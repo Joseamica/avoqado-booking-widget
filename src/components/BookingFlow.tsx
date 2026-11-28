@@ -1657,7 +1657,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
           }}
           confirmacionDeClase={recovery.saved?.cancelSecret !== manageSecret.value ? undefined : (r, verGestion) => pantallaDeClaseLista({
             clase: r.className ?? r.product?.name ?? '', coach: r.instructorName ?? null, startsAt: r.startsAt, endsAt: r.endsAt,
-            lugares: r.spotIds ?? [], confirmationCode: r.confirmationCode, nombre: r.guestName, canje: null,
+            // El GET trae el id interno del lugar («t9»); se enseña su número del mapa, como al reservar (D2).
+            lugares: (r.spotIds ?? []).map(id => info.products.find(p => p.id === r.product?.id)?.layoutConfig?.spots.find(sp => sp.id === id)?.label ?? id),
+            confirmationCode: r.confirmationCode, nombre: r.guestName, canje: null,
             pago: { forma: 'tarjeta', monto: montoVisible(r.depositAmount) }, pagaCon: 'tarjeta',
             sesiones: Math.max(r.spotIds?.length ?? 0, r.partySize ?? 0, 1),
             verGestion, otraClase: () => closeManage(info),

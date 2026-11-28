@@ -3414,10 +3414,10 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
         ...detail, confirmationCode: 'OK-9', startsAt: '2026-10-08T21:00:00Z', endsAt: '2026-10-08T21:50:00Z', duration: 50,
         depositAmount: 325, depositStatus: 'PAID', status: 'CONFIRMED', className: 'Lagree', instructorName: 'Fer Ruiz', spotIds: ['3'],
       }
-      async function volverDeStripe(reserva: object) {
+      async function volverDeStripe(reserva: object, productos: object[] = [enLinea]) {
         sessionStorage.setItem('avq:pendingReservation:studio-a', JSON.stringify({ venue: 'studio-a', cancelSecret: 'sec-9', confirmationCode: 'OK-9', ref: 'r9' }))
         window.history.replaceState({}, '', '/studio-a/classes?avq_payment=success&avq_ref=r9')
-        vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true, products: [enLinea as any] })
+        vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true, products: productos as any })
         vi.mocked(api.getClassSessionsRange).mockResolvedValue({ ...VENTANA, slots: [s15()] } as any)
         vi.mocked(api.getReservation).mockResolvedValue(reserva as PublicReservationDetail)
         render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush(); await flush()
@@ -3435,7 +3435,15 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
         expect(screen.getByText('Tu Reservación')).toBeTruthy()
       })
 
-      const portalCon = (upcoming: object[]) => ({
+      it('el lugar se ve con su número del mapa, no con su id interno (D2: salía «Lugar t9»)', async () => {
+        const conMapa = { ...enLinea, layoutConfig: { iconType: 'mat', rows: 1, cols: 3, spots: [{ id: 't3', row: 0, col: 2, label: '3', enabled: true }] } }
+        await volverDeStripe({ ...pagada, product: { id: 'class-a', name: 'Lagree', price: 325 }, spotIds: ['t3'] }, [conMapa])
+        expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+        expect(screen.getByText('Lugar 3')).toBeTruthy()
+        expect(texto()).not.toContain('t3')
+      })
+
+      const portalCon =(upcoming: object[]) => ({
         customer: { ...ANA, loyaltyPoints: 0, totalVisits: 0 }, credits: { purchases: [] }, reservations: { upcoming, past: [] },
         invitadaRequiereEntrar: false, descuentos: { items: [], total: 0, nextCursor: null }, tarjetas: { items: [], total: 0, nextCursor: null },
         pedidos: { items: [], total: 0, nextCursor: null }, otraFicha: null,
