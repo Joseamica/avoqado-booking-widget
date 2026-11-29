@@ -345,46 +345,36 @@ export function ClassSessionList({
        * was clipping the dropdown menu below each chip. Switched to
        * flex-wrap so chips wrap on small widths and the dropdown is free
        * to render outside the row. */}
-      <div class="avq-horario-filtros" style={{ position: 'relative' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 0 4px' }}>
-          <FilterChip
-            label={classFilter || t('classList.filterClasses')}
-            active={Boolean(classFilter)}
-            open={openChip === 'class'}
-            onToggle={() => setOpenChip(openChip === 'class' ? null : 'class')}
-            options={classOptions}
-            allLabel={t('classList.filterClasses')}
-            onPick={(v) => { setClassFilter(v); setOpenChip(null) }}
-          />
-          <FilterChip
-            label={instructorFilter || t('classList.filterInstructors')}
-            active={Boolean(instructorFilter)}
-            open={openChip === 'instructor'}
-            onToggle={() => setOpenChip(openChip === 'instructor' ? null : 'instructor')}
-            options={instructorOptions}
-            allLabel={t('classList.filterInstructors')}
-            onPick={(v) => { setInstructorFilter(v); setOpenChip(null) }}
-          />
-          {/* Rooms filter stays placeholder until Venue.rooms is in the schema */}
-          <span
-            class="avq-filtro"
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '7px 12px', borderRadius: '999px',
-              background: 'var(--avq-bg, #ffffff)',
-              border: '1px solid var(--avq-border, #e8eaed)',
-              fontSize: '12px', fontWeight: '500',
-              color: 'var(--avq-muted-fg, #9ca3af)',
-              whiteSpace: 'nowrap', flexShrink: 0,
-              cursor: 'not-allowed',
-            }}
-            title="Próximamente"
-          >
-            {t('classList.filterRooms')}
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9"/></svg>
-          </span>
+      {/* Founder 28-nov: una sola fila corta («Clase · Coach»), y cada filtro sólo si hay 2 o más opciones; «salas» se quitó
+       * (era de relleno: las salas no existen todavía). Sin ninguno, la fila no sale. */}
+      {(classOptions.length > 1 || instructorOptions.length > 1) && (
+        <div class="avq-horario-filtros" style={{ position: 'relative' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 0 4px' }}>
+            {classOptions.length > 1 && (
+              <FilterChip
+                label={classFilter || t('classList.filterClassShort')}
+                active={Boolean(classFilter)}
+                open={openChip === 'class'}
+                onToggle={() => setOpenChip(openChip === 'class' ? null : 'class')}
+                options={classOptions}
+                allLabel={t('classList.filterClasses')}
+                onPick={(v) => { setClassFilter(v); setOpenChip(null) }}
+              />
+            )}
+            {instructorOptions.length > 1 && (
+              <FilterChip
+                label={instructorFilter || t('classList.filterInstructorShort')}
+                active={Boolean(instructorFilter)}
+                open={openChip === 'instructor'}
+                onToggle={() => setOpenChip(openChip === 'instructor' ? null : 'instructor')}
+                options={instructorOptions}
+                allLabel={t('classList.filterInstructors')}
+                onPick={(v) => { setInstructorFilter(v); setOpenChip(null) }}
+              />
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Las fechas de más no llegaron (sin red, error): lo que ya estaba se sigue viendo, y se puede reintentar. */}
       {error && slots.length > 0 && (

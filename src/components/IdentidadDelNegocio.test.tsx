@@ -25,6 +25,12 @@ describe('IdentidadDelNegocio: la portada de la página propia (diseño 27-nov)'
     expect(screen.getByText('Calle Uno 10, Centro')).toBeTruthy()
   })
 
+  it('con teléfono, el botón dice «Escríbenos por WhatsApp» y va en verde (founder, 28-nov)', () => {
+    pintar({ phone: '+52 55 3202 0146' })
+    const b = screen.getByRole('button', { name: 'Escríbenos por WhatsApp' })
+    expect(b.className).toContain('avq-identidad-escribenos-wa')
+  })
+
   it('sin dirección no deja un renglón vacío', () => {
     pintar({ address: null })
     expect(document.querySelector('.avq-identidad-dir')).toBeNull()

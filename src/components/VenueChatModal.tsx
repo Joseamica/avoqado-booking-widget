@@ -4,6 +4,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { createSession, pollMessages, postMessage, resumeSession, VenueNotAvailableError, type ChatMessage } from '../api/venueChat'
 import { clearSession, loadSession, saveSession } from '../state/venueChatSession'
 
+/** Saludo que llega ya escrito en el WhatsApp de la clienta. */
+const SALUDO_WHATSAPP = 'Hola, vi su página de reservas y tengo una duda.'
+
+/** wa.me del teléfono del negocio (sólo dígitos; 10 dígitos de México llevan el 52). Sin número usable, null. */
+export function enlaceDeWhatsApp(telefono: string | null | undefined, texto: string): string | null {
+  // La extensión («x448», «ext. 12») no es parte del número de WhatsApp.
+  let d = (telefono ?? '').split(/x|ext/i)[0].replace(/\D/g, '')
+  if (d.length === 10) d = `52${d}`
+  if (d.length < 11) return null
+  return `https://wa.me/${d}?text=${encodeURIComponent(texto)}`
+}
+
+/** Globo de WhatsApp (contorno): burbuja con el auricular adentro. */
+export const RUTA_WHATSAPP =
+  'M3.5 20.5l1.3-4.2A8.5 8.5 0 1 1 8 19.3l-4.5 1.2ZM9 8.2c-.4 2.9 3.4 7 6.8 6.8l.9-1.5-2-1-.9.8a4.6 4.6 0 0 1-2.3-2.3l.8-.9-1-2-1.5.9Z'
+
 type ModalState =
   | { kind: 'closed' }
   | { kind: 'form' }
@@ -53,10 +69,17 @@ export function VenueChatModal({ venueSlug, venuePhone, flowOrigin = 'appointmen
     const stored = loadSession(venueSlug)
     if (stored?.sessionId && stored?.accessToken) {
       setState({ kind: 'chat', sessionId: stored.sessionId, accessToken: stored.accessToken })
-    } else {
-      setState({ kind: 'form' })
+      return
     }
-  }, [state.kind, venueSlug])
+    // Founder 28-nov: con teléfono, «Escríbenos» abre el WhatsApp de la clienta con el negocio (wa.me) y la plática queda
+    // en su WhatsApp. El formulario (que el SERVIDOR reenvía al WhatsApp del QR) queda sólo para el negocio sin teléfono.
+    const wa = enlaceDeWhatsApp(venuePhone, SALUDO_WHATSAPP)
+    if (wa) {
+      window.open(wa, '_blank', 'noopener,noreferrer')
+      return
+    }
+    setState({ kind: 'form' })
+  }, [state.kind, venueSlug, venuePhone])
 
   // External trigger: host pages (book.avoqado.io) render their own FAB in
   // the light DOM and dispatch this window event to open the modal that lives
@@ -68,6 +91,8 @@ export function VenueChatModal({ venueSlug, venuePhone, flowOrigin = 'appointmen
     return () => window.removeEventListener('avoqado:open-chat', onOpen)
   }, [openModal])
 
+  const porWhatsApp = enlaceDeWhatsApp(venuePhone, '') !== null
+
   const closeModal = useCallback(() => {
     setState({ kind: 'closed' })
     setError(null)
@@ -76,21 +101,30 @@ export function VenueChatModal({ venueSlug, venuePhone, flowOrigin = 'appointmen
   return (
     <div class="avq-chat-root">
       {!hideFab && (state.kind === 'closed' || state.kind === 'closed_session') ? (
-        <button type="button" class="avq-chat-fab" onClick={openModal} aria-label="Envíanos un mensaje">
+        <button
+          type="button"
+          class={porWhatsApp ? 'avq-chat-fab avq-chat-fab-wa' : 'avq-chat-fab'}
+          onClick={openModal}
+          aria-label={porWhatsApp ? 'Escríbenos por WhatsApp' : 'Envíanos un mensaje'}
+        >
           <span class="avq-chat-fab-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              {porWhatsApp ? (
+                <path d={RUTA_WHATSAPP} />
+              ) : (
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              )}
             </svg>
           </span>
-          <span class="avq-chat-fab-label">Envíanos un mensaje</span>
+          <span class="avq-chat-fab-label">{porWhatsApp ? 'Escríbenos por WhatsApp' : 'Envíanos un mensaje'}</span>
         </button>
       ) : null}
 
       {state.kind !== 'closed' ? (
-        <div class="avq-chat-overlay" role="dialog" aria-modal="true" aria-label="Chat con el venue">
+        <div class="avq-chat-overlay" role="dialog" aria-modal="true" aria-label="Escríbenos">
           <div class="avq-chat-modal">
             <header class="avq-chat-modal-head">
-              <strong>Mensaje al venue</strong>
+              <strong>Escríbenos</strong>
               <button type="button" class="avq-chat-close" onClick={closeModal} aria-label="Cerrar">
                 ×
               </button>
@@ -181,7 +215,7 @@ function FormView({ venueSlug, venuePhone, flowOrigin, submitting, error, setSub
           const url = `https://wa.me/${venuePhone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`
           window.open(url, '_blank', 'noopener,noreferrer')
         } else {
-          setError('El venue todavía no tiene WhatsApp configurado. Intenta más tarde.')
+          setError('El negocio todavía no tiene WhatsApp configurado. Intenta más tarde.')
         }
       } else {
         setError('No pudimos enviar tu mensaje. Intenta de nuevo.')
@@ -320,7 +354,7 @@ function ChatView({ sessionId, accessToken, venueSlug, messages, setMessages, on
     <div class="avq-chat-view">
       <div class="avq-chat-messages" ref={listRef}>
         {messages.length === 0 ? (
-          <p class="avq-chat-info">Esperando respuesta del venue…</p>
+          <p class="avq-chat-info">Esperando respuesta del negocio…</p>
         ) : (
           messages.map(m => (
             <div

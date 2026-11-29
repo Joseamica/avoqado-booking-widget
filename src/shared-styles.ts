@@ -204,6 +204,9 @@ export const SHARED_CSS = `
   .avq-chat-fab:hover { box-shadow: 0 10px 28px rgba(15, 15, 16, 0.18); transform: translateY(-1px); }
   .avq-chat-fab-icon { display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex-shrink: 0; }
   .avq-chat-fab-icon svg { width: 18px; height: 18px; }
+  /* Con teléfono abre WhatsApp: el verde de WhatsApp oscurecido para que el texto blanco se lea (5:1). */
+  .avq-chat-fab-wa { background: #15803d; color: #ffffff; border-color: #15803d; }
+  .avq-chat-fab-wa:hover { background: #166534; }
 
   .avq-chat-overlay {
     position: fixed; inset: 0;

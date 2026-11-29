@@ -270,7 +270,8 @@
     "withInstructor": "with {{name}}",
     "filterClasses": "All classes",
     "filterInstructors": "All instructors",
-    "filterRooms": "All rooms"
+    "filterClassShort": "Class",
+    "filterInstructorShort": "Coach"
   },
   "creditPacks": {
     "perSession": "{{precio}} per session",
@@ -580,7 +581,8 @@
       "citas": "Appointments",
       "ayudaClases": "Group classes on a fixed schedule",
       "ayudaCitas": "Sessions just for you: you pick the service, the day and the time",
-      "escribenos": "Message us"
+      "escribenos": "Message us",
+      "escribenosWhatsApp": "Message us on WhatsApp"
     },
     "horario": {
       "vista": "Schedule view",

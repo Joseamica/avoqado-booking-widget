@@ -1,0 +1,45 @@
+import { h } from 'preact'
+import { act, cleanup, render, screen } from '@testing-library/preact'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { VenueChatModal, enlaceDeWhatsApp } from './VenueChatModal'
+
+// Founder 28-nov: «Escríbenos» abre el WhatsApp de la clienta con el negocio (wa.me). El formulario queda sólo para el
+// negocio sin teléfono.
+const abrir = () => act(() => { window.dispatchEvent(new CustomEvent('avoqado:open-chat')) })
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear() })
+
+describe('Escríbenos por WhatsApp', () => {
+  it('con teléfono abre wa.me con un saludo ya escrito, y no el formulario', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    render(<VenueChatModal venueSlug="un-estudio" venuePhone="+52 55 3202 0146" />)
+    await abrir()
+    expect(open).toHaveBeenCalledTimes(1)
+    const url = String(open.mock.calls[0][0])
+    expect(url.startsWith('https://wa.me/525532020146?text=')).toBe(true)
+    expect(decodeURIComponent(url.split('text=')[1])).toContain('Hola')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('sin teléfono abre el formulario, que no dice «venue»', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    render(<VenueChatModal venueSlug="un-estudio" venuePhone={null} />)
+    await abrir()
+    expect(open).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/venue/i)
+  })
+
+  it('el botón flotante dice «Escríbenos por WhatsApp» cuando hay teléfono', () => {
+    render(<VenueChatModal venueSlug="un-estudio" venuePhone="5532020146" />)
+    expect(screen.getByRole('button', { name: 'Escríbenos por WhatsApp' })).toBeTruthy()
+  })
+
+  it('el número: 10 dígitos de México llevan el 52; sin número no hay liga', () => {
+    expect(enlaceDeWhatsApp('55 3202 0146', 'Hola')).toBe('https://wa.me/525532020146?text=Hola')
+    expect(enlaceDeWhatsApp('+52 1 55 3202 0146', 'Hola')).toBe('https://wa.me/5215532020146?text=Hola')
+    expect(enlaceDeWhatsApp('(55) 3202-0146 x448', 'Hola')).toBe('https://wa.me/525532020146?text=Hola')
+    expect(enlaceDeWhatsApp(null, 'Hola')).toBeNull()
+    expect(enlaceDeWhatsApp('123', 'Hola')).toBeNull()
+  })
+})

@@ -270,7 +270,8 @@
     "withInstructor": "con {{name}}",
     "filterClasses": "Todas las clases",
     "filterInstructors": "Todos los instructores",
-    "filterRooms": "Todas las salas"
+    "filterClassShort": "Clase",
+    "filterInstructorShort": "Coach"
   },
   "creditPacks": {
     "perSession": "{{precio}} por sesión",
@@ -580,7 +581,8 @@
       "citas": "Citas",
       "ayudaClases": "Clases en grupo con horario fijo",
       "ayudaCitas": "Sesiones sólo para ti: eliges el servicio, el día y la hora",
-      "escribenos": "Escríbenos"
+      "escribenos": "Escríbenos",
+      "escribenosWhatsApp": "Escríbenos por WhatsApp"
     },
     "horario": {
       "vista": "Vista del horario",

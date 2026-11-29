@@ -519,3 +519,23 @@ describe('W1: la burbuja del chat del widget no tapa la última fila del horario
     expect(Number(regla![1])).toBeGreaterThanOrEqual(24 + 46 + 16)
   })
 })
+
+// Founder 28-nov («está un poco grande todo»): en el celular los filtros ocupaban tres renglones, y «Todas las salas» no hacía nada.
+describe('Filtros: una sola fila corta, sólo los que sirven', () => {
+  it('con una sola clase y una sola coach no sale ningún filtro, y «salas» ya no existe', async () => {
+    await pintar([s11, s13])
+    expect(screen.queryByRole('button', { name: /^Clase/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Coach/ })).toBeNull()
+    expect(screen.queryByText(/salas/i)).toBeNull()
+  })
+
+  it('con dos clases y dos coaches salen «Clase» y «Coach» (nombres cortos), sin «salas»', async () => {
+    const otra = sesion('s-12', '2026-11-28T18:00:00Z', '2026-11-28T18:50:00Z', {
+      productId: 'clase-yoga', productName: 'Yoga', instructor: { firstName: 'Ana', lastName: 'Gil', photoUrl: null },
+    })
+    await pintar([s11, otra])
+    expect(screen.getByRole('button', { name: /^Clase/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Coach/ })).toBeTruthy()
+    expect(screen.queryByText(/salas/i)).toBeNull()
+  })
+})
