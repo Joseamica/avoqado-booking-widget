@@ -632,7 +632,7 @@
 
         <button class="drawer-row is-button" id="drawer-textus-row" type="button">
           <div class="drawer-row-content">
-            <span class="drawer-row-label">Envíanos un SMS</span>
+            <span class="drawer-row-label">Envíanos un mensaje</span>
             <span class="drawer-row-value">Te responderemos lo antes posible</span>
           </div>
           <span class="drawer-row-icon">
@@ -1285,6 +1285,22 @@
         if (drawerTextus) drawerTextus.style.display = canMessage ? '' : 'none'
         // «Escríbenos» de la barra sale sólo con el «sí» explícito: sin el dato, la barra queda como antes.
         if (bottombarChat) bottombarChat.hidden = !(e && e.detail && e.detail.canMessage === true)
+        // Con teléfono del negocio, «Escríbenos» abre WhatsApp (founder, 28-nov): la página lo dice igual, discreto, con el
+        // ícono verde de WhatsApp.
+        if (e && e.detail && e.detail.porWhatsApp) {
+          var wa = 'M3.5 20.5l1.3-4.2A8.5 8.5 0 1 1 8 19.3l-4.5 1.2ZM9 8.2c-.4 2.9 3.4 7 6.8 6.8l.9-1.5-2-1-.9.8a4.6 4.6 0 0 1-2.3-2.3l.8-.9-1-2-1.5.9Z'
+          var aWhatsApp = function (boton, texto, etiqueta) {
+            if (!boton) return
+            var p = boton.querySelector('svg path'); if (p) p.setAttribute('d', wa)
+            var svg = boton.querySelector('svg'); if (svg) svg.style.color = '#16a34a'
+            var t = boton.querySelector(etiqueta); if (t) t.textContent = texto
+            boton.setAttribute('aria-label', 'Escríbenos por WhatsApp')
+          }
+          aWhatsApp(textusFab, 'WhatsApp', 'span')
+          aWhatsApp(bottombarChat, 'WhatsApp', 'span')
+          aWhatsApp(drawerTextus, 'Escríbenos por WhatsApp', '.drawer-row-label')
+          var valor = drawerTextus && drawerTextus.querySelector('.drawer-row-value'); if (valor) valor.textContent = 'Te contestamos en tu WhatsApp'
+        }
       })
 
       // ----- Body flow class sync on client-side navigation ----------------

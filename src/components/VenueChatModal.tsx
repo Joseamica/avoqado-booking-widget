@@ -116,7 +116,7 @@ export function VenueChatModal({ venueSlug, venuePhone, flowOrigin = 'appointmen
               )}
             </svg>
           </span>
-          <span class="avq-chat-fab-label">{porWhatsApp ? 'Escríbenos por WhatsApp' : 'Envíanos un mensaje'}</span>
+          <span class="avq-chat-fab-label">{porWhatsApp ? 'WhatsApp' : 'Envíanos un mensaje'}</span>
         </button>
       ) : null}
 

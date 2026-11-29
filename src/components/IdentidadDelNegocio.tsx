@@ -48,13 +48,14 @@ export function IdentidadDelNegocio({ info, puedeEscribir, t }: IdentidadDelNego
               // El chat que ya existe (VenueChatModal) escucha este evento en la ventana, también desde la página propia; con
               // teléfono abre el WhatsApp de la clienta con el negocio (founder, 28-nov).
               onClick={() => window.dispatchEvent(new CustomEvent('avoqado:open-chat'))}
+              aria-label={porWhatsApp ? t('reservaClases.portada.escribenosWhatsApp') : undefined}
             >
               {porWhatsApp ? (
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d={RUTA_WHATSAPP} />
                 </svg>
               ) : <Icono nombre="chat" size={18} />}
-              {porWhatsApp ? t('reservaClases.portada.escribenosWhatsApp') : t('reservaClases.portada.escribenos')}
+              {porWhatsApp ? 'WhatsApp' : t('reservaClases.portada.escribenos')}
             </button>
           )}
         </div>
@@ -98,8 +99,8 @@ const ESTILOS = `
     font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
   }
   .avq-identidad-escribenos:hover { border-color: var(--avq-accent, #6366f1); }
-  .avq-identidad-escribenos-wa { background: #15803d; border-color: #15803d; color: #ffffff; }
-  .avq-identidad-escribenos-wa:hover { background: #166534; border-color: #166534; }
+  /* Discreto (founder, 28-nov): el botón blanco de siempre; sólo el ícono va en verde de WhatsApp. */
+  .avq-identidad-escribenos-wa svg { color: #16a34a; }
   .avq-identidad-escribenos:focus-visible { outline: 2px solid var(--avq-accent, #6366f1); outline-offset: 2px; }
   @media (max-width: 640px) {
     .avq-identidad-portada { height: 120px; border-radius: 14px; }
