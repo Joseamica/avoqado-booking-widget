@@ -3475,7 +3475,14 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
         expect(texto()).not.toContain('t3')
       })
 
-      const portalCon =(upcoming: object[]) => ({
+      it('si el mapa cambió mientras pagaba y el lugar ya no está, no enseña su id (codex r1 #9)', async () => {
+        const otroMapa = { ...enLinea, layoutConfig: { iconType: 'mat', rows: 1, cols: 1, spots: [{ id: 'r0c0', row: 0, col: 0, label: '1', enabled: true }] } }
+        await volverDeStripe({ ...pagada, product: { id: 'class-a', name: 'Lagree', price: 325 }, spotIds: ['t3'] }, [otroMapa])
+        expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+        expect(texto()).not.toContain('t3')
+      })
+
+      const portalCon = (upcoming: object[]) => ({
         customer: { ...ANA, loyaltyPoints: 0, totalVisits: 0 }, credits: { purchases: [] }, reservations: { upcoming, past: [] },
         invitadaRequiereEntrar: false, descuentos: { items: [], total: 0, nextCursor: null }, tarjetas: { items: [], total: 0, nextCursor: null },
         pedidos: { items: [], total: 0, nextCursor: null }, otraFicha: null,

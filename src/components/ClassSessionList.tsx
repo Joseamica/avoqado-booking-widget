@@ -347,10 +347,12 @@ export function ClassSessionList({
        * to render outside the row. */}
       {/* Founder 28-nov: una sola fila corta («Clase · Coach»), y cada filtro sólo si hay 2 o más opciones; «salas» se quitó
        * (era de relleno: las salas no existen todavía). Sin ninguno, la fila no sale. */}
-      {(classOptions.length > 1 || instructorOptions.length > 1) && (
+      {/* Un filtro ya elegido siempre se ve, aunque las fechas nuevas dejen una sola opción: si no, vaciaba el horario sin
+       * forma de quitarlo (codex r1 #8). */}
+      {(classOptions.length > 1 || instructorOptions.length > 1 || classFilter || instructorFilter) && (
         <div class="avq-horario-filtros" style={{ position: 'relative' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 0 4px' }}>
-            {classOptions.length > 1 && (
+            {(classOptions.length > 1 || classFilter) && (
               <FilterChip
                 label={classFilter || t('classList.filterClassShort')}
                 active={Boolean(classFilter)}
@@ -361,7 +363,7 @@ export function ClassSessionList({
                 onPick={(v) => { setClassFilter(v); setOpenChip(null) }}
               />
             )}
-            {instructorOptions.length > 1 && (
+            {(instructorOptions.length > 1 || instructorFilter) && (
               <FilterChip
                 label={instructorFilter || t('classList.filterInstructorShort')}
                 active={Boolean(instructorFilter)}

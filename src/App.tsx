@@ -44,6 +44,8 @@ export default function App(props: WidgetProps) {
   const [chatCanMessage, setChatCanMessage] = useState(true)
   useEffect(() => {
     let active = true
+    // Otro negocio: mientras carga, nada del anterior (su WhatsApp abría el del negocio de antes, codex r1 #7).
+    setVenuePhone(null)
     getVenueInfo(props.venue)
       .then(v => {
         if (!active) return

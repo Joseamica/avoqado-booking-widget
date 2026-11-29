@@ -1453,27 +1453,30 @@
       // Founder 28-nov: con «Mi cuenta» abierta la barra seguía marcando «Horario» y «atrás» sacaba a la clienta del sitio. El widget
       // avisa qué enseña (avoqado:vista): la barra marca la pestaña real y «Mi cuenta» deja una entrada (#cuenta) en el historial,
       // así «atrás» la cierra. La entrada se quita al cerrarla desde la página (Horario, Paquetes, su propio «Volver»).
-      var hashEmpujado = null
+      var vistaVista = null
       var barraCuenta = document.getElementById('bottombar-account')
       var HASH_DE_VISTA = { cuenta: '#cuenta', paquetes: '#packs' }
       el.addEventListener('avoqado:vista', function (e) {
         var vista = e && e.detail && e.detail.vista
         var quiere = HASH_DE_VISTA[vista] || ''
         var hay = window.location.hash
-        if (hay === quiere || (!quiere && hay !== '#cuenta' && hay !== '#packs')) return
-        // Cambiar la liga repinta la barra (syncFlowFromUrl lee el `#`).
+        var anterior = vistaVista
+        vistaVista = vista
+        // Abrir deja una entrada (#cuenta / #packs) para que «atrás» la cierre. Cerrar desde la página la quita al instante con
+        // replaceState (nunca history.back(): llegaba tarde y cerraba lo que se abría después, codex r1 #1 y #4). Sólo se limpia
+        // un `#` que la clienta vio abrirse aquí: una liga directa con #cuenta o #packs se respeta al cargar (codex r1 #2).
+        if (hay === quiere) return
         try {
           var sinHash = window.location.pathname + window.location.search
-          if (!quiere && hashEmpujado === hay) { hashEmpujado = null; history.back(); return }
-          if (quiere && !hay) { history.pushState({}, '', sinHash + quiere); hashEmpujado = quiere; return }
-          history.replaceState({}, '', sinHash + quiere); if (hashEmpujado) hashEmpujado = quiere || null
+          if (quiere && !hay) history.pushState({}, '', sinHash + quiere)
+          else if (quiere) history.replaceState({}, '', sinHash + quiere)
+          else if (anterior && anterior !== 'reserva' && (hay === '#cuenta' || hay === '#packs')) history.replaceState({}, '', sinHash)
         } catch (err) { if (barraCuenta) barraCuenta.classList.toggle('is-active', vista === 'cuenta') }
       })
       window.addEventListener('popstate', function () {
         var h = window.location.hash
         if (h === '#cuenta') { callShowAccount(); return }
         if (h === '#packs') { if (typeof el.showCreditPacks === 'function') el.showCreditPacks(); return }
-        hashEmpujado = null
         if (typeof el.hideAccount === 'function') el.hideAccount()
         else el.dispatchEvent(new CustomEvent('_avq_hide_account', { bubbles: false }))
       })

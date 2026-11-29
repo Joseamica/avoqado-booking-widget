@@ -595,11 +595,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // navegar dentro del widget, no debe reabrir el portal encima de lo que el cliente
   // este haciendo. Se aceptan las dos formas por si el cartel se imprimio en el otro
   // idioma.
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const hash = window.location.hash.toLowerCase()
-    if (hash === '#cuenta' || hash === '#account') showPortal.value = true
-  }, [])
+  // El reinicio de la reserva al llegar los datos del negocio la volvía a cerrar: la liga la abre otra vez después de él, una sola
+  // vez (codex r1 #2).
+  const cuentaDeLaLiga = useRef(typeof window !== 'undefined' && /^#(cuenta|account)$/i.test(window.location.hash))
 
   // Listen for the custom `_avq_show_account` event the host page top-nav fires
   // when the customer clicks "Mi Cuenta". The host calls widgetEl.showAccount()
@@ -755,6 +753,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
         if (step.value !== MANAGE_STEP) resetBooking(info)
+        if (cuentaDeLaLiga.current) { cuentaDeLaLiga.current = false; showPortal.value = true }
         // Notify the hosted page (book.avoqado.io) so it can populate the
         // appointments drawer with venue contact info. Plain hosts that don't
         // listen ignore it harmlessly.
@@ -1607,7 +1606,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         {/* Venue header */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', marginBottom: '28px', paddingTop: '4px' }}>
           {info.logo ? (
-            <img src={info.logo} alt={info.name} style={{ width: '56px', height: '56px', borderRadius: '14px', objectFit: 'cover', boxShadow: 'var(--avq-card-shadow, 0 1px 3px rgba(0,0,0,0.04))', border: '1px solid var(--avq-border, #e8eaed)' }} />
+            // Un logo que no abre se esconde (queda el nombre); nunca el ícono roto (codex r1 #10).
+            <img src={info.logo} alt={info.name} onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none' }} style={{ width: '56px', height: '56px', borderRadius: '14px', objectFit: 'cover', boxShadow: 'var(--avq-card-shadow, 0 1px 3px rgba(0,0,0,0.04))', border: '1px solid var(--avq-border, #e8eaed)' }} />
           ) : (
             <div style={{ width: '56px', height: '56px', borderRadius: '14px', background: 'var(--avq-accent, #6366f1)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '22px', fontWeight: '700', color: '#ffffff', boxShadow: '0 2px 8px rgba(99,102,241,0.25)' }}>
               {info.name.charAt(0).toUpperCase()}
@@ -1677,7 +1677,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
           confirmacionDeClase={recovery.saved?.cancelSecret !== manageSecret.value ? undefined : (r, verGestion) => pantallaDeClaseLista({
             clase: r.className ?? r.product?.name ?? '', coach: r.instructorName ?? null, startsAt: r.startsAt, endsAt: r.endsAt,
             // El GET trae el id interno del lugar («t9»); se enseña su número del mapa, como al reservar (D2).
-            lugares: (r.spotIds ?? []).map(id => info.products.find(p => p.id === r.product?.id)?.layoutConfig?.spots.find(sp => sp.id === id)?.label ?? id),
+            // Si el mapa cambió mientras pagaba y el lugar ya no está, no se enseña su id («t9»); sin número (codex r1 #9).
+            lugares: (r.spotIds ?? []).map(id => {
+              const mapa = info.products.find(p => p.id === r.product?.id)?.layoutConfig
+              return mapa ? mapa.spots.find(sp => sp.id === id)?.label : id // sin mapa, lo guardado ya es el número
+            }).filter((l): l is string => Boolean(l)),
             confirmationCode: r.confirmationCode, nombre: r.guestName, canje: null,
             pago: { forma: 'tarjeta', monto: montoVisible(r.depositAmount) }, pagaCon: 'tarjeta',
             sesiones: Math.max(r.spotIds?.length ?? 0, r.partySize ?? 0, 1),
@@ -1931,6 +1935,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     try {
       // Build success URL with a flag so we know we came back from a successful checkout.
       const url = new URL(window.location.href)
+      // El `#packs` / `#cuenta` de la lista abierta no viaja a Stripe: al volver reabría la compra encima del aviso (codex r1 #4).
+      if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
       url.searchParams.set('avq_credits', 'success')
       const successUrl = url.toString()
       url.searchParams.set('avq_credits', 'cancel')
