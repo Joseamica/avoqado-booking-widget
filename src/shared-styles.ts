@@ -204,6 +204,8 @@ export const SHARED_CSS = `
   .avq-chat-fab:hover { box-shadow: 0 10px 28px rgba(15, 15, 16, 0.18); transform: translateY(-1px); }
   .avq-chat-fab-icon { display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex-shrink: 0; }
   .avq-chat-fab-icon svg { width: 18px; height: 18px; }
+  /* Con teléfono abre WhatsApp: el botón sigue blanco y discreto; sólo el ícono lleva el verde de WhatsApp (founder, 28-nov). */
+  .avq-chat-fab-wa .avq-chat-fab-icon { color: #16a34a; }
 
   .avq-chat-overlay {
     position: fixed; inset: 0;
@@ -221,7 +223,7 @@ export const SHARED_CSS = `
   }
   @media (max-width: 480px) {
     .avq-chat-overlay { padding: 0; align-items: stretch; justify-content: stretch; }
-    .avq-chat-modal { max-width: 100%; height: 100vh; border-radius: 0; }
+    .avq-chat-modal { max-width: 100%; height: 100vh; height: 100dvh; border-radius: 0; }
   }
   .avq-chat-modal-head {
     display: flex; justify-content: space-between; align-items: center;
