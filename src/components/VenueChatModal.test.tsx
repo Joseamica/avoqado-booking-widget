@@ -2,6 +2,7 @@ import { h } from 'preact'
 import { act, cleanup, render, screen } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { VenueChatModal, enlaceDeWhatsApp } from './VenueChatModal'
+import { saveSession } from '../state/venueChatSession'
 
 // Founder 28-nov: «Escríbenos» abre el WhatsApp de la clienta con el negocio (wa.me). El formulario queda sólo para el
 // negocio sin teléfono.
@@ -33,6 +34,15 @@ describe('Escríbenos por WhatsApp', () => {
   it('el botón flotante dice «Escríbenos por WhatsApp» cuando hay teléfono', () => {
     render(<VenueChatModal venueSlug="un-estudio" venuePhone="5532020146" />)
     expect(screen.getByRole('button', { name: 'Escríbenos por WhatsApp' })).toBeTruthy()
+  })
+
+  it('con una plática ya guardada en la página, el botón dice «Envíanos un mensaje» y la retoma (codex r3 #5)', async () => {
+    saveSession('un-estudio', { sessionId: 's1', accessToken: 'tok' } as any)
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    render(<VenueChatModal venueSlug="un-estudio" venuePhone="5532020146" />)
+    expect(screen.getByRole('button', { name: 'Envíanos un mensaje' })).toBeTruthy()
+    await abrir()
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('el número: 10 dígitos de México llevan el 52; sin número no hay liga', () => {

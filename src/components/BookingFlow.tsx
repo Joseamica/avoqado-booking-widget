@@ -366,7 +366,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const host = props.hostElement
     if (!props.showIdentity || !host) return
     return effect(() => {
-      const vista = showPortal.value ? 'cuenta' : packsAbierta.value ? 'paquetes' : 'reserva'
+      const vista = showPortal.value ? 'cuenta' : packsAbierta.value || portadaEnPaquetes.value ? 'paquetes' : 'reserva'
       host.dispatchEvent(new CustomEvent('avoqado:vista', { bubbles: true, composed: true, detail: { vista } }))
     })
   }, [props.showIdentity, props.hostElement])
@@ -426,6 +426,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // a pack in the modal hands off to the existing CheckoutModal flow.
   // Señal (no estado) para que la página sepa cuándo está abierta y «atrás» la cierre (founder, 28-nov).
   const packsAbierta = useSignal(false)
+  const portadaEnPaquetes = useSignal(false)
   const showCreditPacksModal = packsAbierta.value
   const setShowCreditPacksModal = (v: boolean) => { packsAbierta.value = v }
   const pendingHoldReleaseActionRef = useRef<(() => void | Promise<void>) | null>(null)
@@ -1933,12 +1934,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
     try {
       // Build success URL with a flag so we know we came back from a successful checkout.
       const url = new URL(window.location.href)
-      // El `#packs` / `#cuenta` de la lista abierta no viaja a Stripe: al volver reabría la compra encima del aviso (codex r1 #4).
-      if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
-      url.searchParams.set('avq_credits', 'success')
-      const successUrl = url.toString()
+      // Al cancelar se regresa a donde estaba (con su #packs, codex r3 #2). Al pagar no: la lista o el recordatorio (?packs=1)
+      // se reabrían encima del aviso de pago recibido (codex r1 #4, r3 #4).
       url.searchParams.set('avq_credits', 'cancel')
       const cancelUrl = url.toString()
+      if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
+      url.searchParams.delete('packs')
+      url.searchParams.set('avq_credits', 'success')
+      const successUrl = url.toString()
 
       // Fase 0.B / D655: la compra se liga a la clienta de la sesión (metadata.customerId del SERVIDOR), sin teléfono ni correo.
       const result = await api.createPackCheckout(venue, packId, { successUrl, cancelUrl }, token)
@@ -2827,6 +2830,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             creditPacks={creditPacks.value}
             buyingPackId={buyingPackId}
             initialTab={landingInitialTab}
+            onTabChange={pestana => { portadaEnPaquetes.value = pestana === 'packs' }}
             heroImageUrl={info.heroImageUrl ?? null}
             venueName={info.name}
             onBuyPack={handleBuyPack}

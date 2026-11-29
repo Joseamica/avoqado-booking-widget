@@ -27,6 +27,12 @@ export function enlaceDeWhatsApp(telefono: string | null | undefined, texto: str
 export const RUTA_WHATSAPP =
   'M3.5 20.5l1.3-4.2A8.5 8.5 0 1 1 8 19.3l-4.5 1.2ZM9 8.2c-.4 2.9 3.4 7 6.8 6.8l.9-1.5-2-1-.9.8a4.6 4.6 0 0 1-2.3-2.3l.8-.9-1-2-1.5.9Z'
 
+/** ¿«Escríbenos» abrirá WhatsApp? Sí con teléfono usable, salvo que la clienta ya tenga una plática en la página: ésa se retoma
+ *  (y el botón no debe decir «WhatsApp», codex r3 #5). */
+export function abreWhatsApp(venueSlug: string, telefono: string | null | undefined): boolean {
+  return enlaceDeWhatsApp(telefono, '') !== null && !loadSession(venueSlug)?.accessToken
+}
+
 type ModalState =
   | { kind: 'closed' }
   | { kind: 'form' }
@@ -98,7 +104,7 @@ export function VenueChatModal({ venueSlug, venuePhone, flowOrigin = 'appointmen
     return () => window.removeEventListener('avoqado:open-chat', onOpen)
   }, [openModal])
 
-  const porWhatsApp = enlaceDeWhatsApp(venuePhone, '') !== null
+  const porWhatsApp = abreWhatsApp(venueSlug, venuePhone)
 
   const closeModal = useCallback(() => {
     setState({ kind: 'closed' })

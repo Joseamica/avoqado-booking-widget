@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import type { PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import { Icono } from './ui/Icono'
-import { enlaceDeWhatsApp, RUTA_WHATSAPP } from './VenueChatModal'
+import { abreWhatsApp, RUTA_WHATSAPP } from './VenueChatModal'
 
 interface IdentidadDelNegocioProps {
   info: PublicVenueInfo
@@ -18,7 +18,7 @@ interface IdentidadDelNegocioProps {
  * (`show-identity`): pegado en el sitio de otro negocio, ese sitio ya es su portada.
  */
 export function IdentidadDelNegocio({ info, puedeEscribir, t }: IdentidadDelNegocioProps) {
-  const porWhatsApp = enlaceDeWhatsApp(info.phone, '') !== null
+  const porWhatsApp = abreWhatsApp(info.slug, info.phone)
   // Una imagen que no abre (liga vieja o borrada) regresa a la inicial o al color de la marca, nunca al ícono roto (founder, 28-nov).
   const [logoRoto, setLogoRoto] = useState(false)
   const [fotoRota, setFotoRota] = useState(false)

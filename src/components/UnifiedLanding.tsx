@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import type { Product, CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
 import { totalDeSesiones } from '../lib/credits'
@@ -25,6 +25,8 @@ interface UnifiedLandingProps {
    *  just returned from a successful Stripe checkout so they immediately see
    *  the credits they just bought. */
   initialTab?: Tab
+  /** Avisa la pestaña que se ve (la página marca «Paquetes» en su barra). */
+  onTabChange?: (tab: Tab) => void
   /** Phase 7: hero photo URL — when present, renders a full-bleed banner
    *  above the title. Falls back to a subtle gradient when null. */
   heroImageUrl?: string | null
@@ -54,9 +56,13 @@ export function UnifiedLanding({
   initialTab,
   heroImageUrl,
   venueName,
+  onTabChange,
   t,
 }: UnifiedLandingProps) {
   const [tab, setTab] = useState<Tab>(initialTab ?? 'book')
+  // La página marca «Paquetes» en su barra mientras se ve esta pestaña (codex r3 #3); al salir de la portada, ya no.
+  useEffect(() => { onTabChange?.(tab) }, [tab])
+  useEffect(() => () => onTabChange?.('book'), [])
   const hasClasses = products.some(p => p.type === 'CLASS')
   const hasAppointments = products.some(p => p.type !== 'CLASS')
   const hasPacks = creditPacks.length > 0

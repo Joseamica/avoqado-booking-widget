@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import type { WidgetProps } from './types'
 import { BookingFlow } from './components/BookingFlow'
 import { Toast } from './components/ui/Toast'
-import { VenueChatModal, enlaceDeWhatsApp } from './components/VenueChatModal'
+import { VenueChatModal, abreWhatsApp } from './components/VenueChatModal'
 import { getVenueInfo } from './api/booking'
 import { branding, flowType } from './state/booking'
 import { loadBrandingFont } from './lib/brandingFont'
@@ -59,7 +59,7 @@ export default function App(props: WidgetProps) {
         // false. Absent listener (third-party embeds) → harmless no-op.
         if (typeof window !== 'undefined') {
           // porWhatsApp: con teléfono, «Escríbenos» abre WhatsApp y la página lo dice así (founder, 28-nov).
-          window.dispatchEvent(new CustomEvent('avoqado:chat-availability', { detail: { canMessage, porWhatsApp: enlaceDeWhatsApp(v?.phone, '') !== null } }))
+          window.dispatchEvent(new CustomEvent('avoqado:chat-availability', { detail: { canMessage, porWhatsApp: abreWhatsApp(props.venue, v?.phone) } }))
         }
       })
       .catch(() => {})

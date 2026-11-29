@@ -60,8 +60,10 @@ export function resolveDepositReturn(venue: string) {
 export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string) {
   const url = new URL(window.location.href)
   url.searchParams.delete('manage')
-  // La lista o la cuenta abiertas (#packs / #cuenta) no viajan a Stripe (codex r1 #4).
+  // La lista o la cuenta abiertas (#packs / #cuenta) y el recordatorio de paquetes (?packs=1) no viajan a Stripe: al volver
+  // reabrían la lista encima del resultado del depósito (codex r1 #4, r3 #4).
   if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
+  url.searchParams.delete('packs')
   url.searchParams.delete('avq_payment')
   url.searchParams.delete('avq_credits')
   url.searchParams.delete('avq_ref')
