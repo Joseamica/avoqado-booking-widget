@@ -1,4 +1,5 @@
 import { h } from 'preact'
+import { useState } from 'preact/hooks'
 import type { PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import { Icono } from './ui/Icono'
@@ -18,18 +19,21 @@ interface IdentidadDelNegocioProps {
  */
 export function IdentidadDelNegocio({ info, puedeEscribir, t }: IdentidadDelNegocioProps) {
   const porWhatsApp = enlaceDeWhatsApp(info.phone, '') !== null
-  const foto = info.branding?.showHeroImage === false ? null : (info.heroImageUrl ?? null)
-  const logo = info.branding?.showLogo === false ? null : info.logo
+  // Una imagen que no abre (liga vieja o borrada) regresa a la inicial o al color de la marca, nunca al ícono roto (founder, 28-nov).
+  const [logoRoto, setLogoRoto] = useState(false)
+  const [fotoRota, setFotoRota] = useState(false)
+  const foto = info.branding?.showHeroImage === false || fotoRota ? null : (info.heroImageUrl ?? null)
+  const logo = info.branding?.showLogo === false || logoRoto ? null : info.logo
   return (
     <section class="avq-identidad" aria-label={info.name}>
       <style>{ESTILOS}</style>
       {/* Sin foto, el color de la marca va en línea; si no es un color válido, el navegador lo ignora y queda el de la clase. */}
       <div class="avq-identidad-portada" style={foto ? undefined : { backgroundColor: info.primaryColor ?? undefined }}>
-        {foto && <img src={foto} alt="" />}
+        {foto && <img src={foto} alt="" onError={() => setFotoRota(true)} />}
       </div>
       <div class="avq-identidad-fila">
         <div class="avq-identidad-logo">
-          {logo ? <img src={logo} alt="" /> : <span class="avq-identidad-inicial">{info.name.charAt(0).toUpperCase()}</span>}
+          {logo ? <img src={logo} alt="" onError={() => setLogoRoto(true)} /> : <span class="avq-identidad-inicial">{info.name.charAt(0).toUpperCase()}</span>}
         </div>
         <h1 class="avq-identidad-nombre">{info.name}</h1>
       </div>

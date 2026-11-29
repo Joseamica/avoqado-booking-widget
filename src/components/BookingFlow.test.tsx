@@ -1323,6 +1323,38 @@ describe('D656: el pago de un paquete se prepara una sola vez, y sólo para quie
   })
 })
 
+describe('founder 28-nov: desde «Mi cuenta» la barra de la página sí lleva a otra pantalla', () => {
+  afterEach(() => { cleanup(); state.showPortal.value = false })
+  async function enMiCuenta() {
+    const widgetProps = { ...props(), flowType: 'classes' as const, showIdentity: true }
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true })
+    vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE] as any)
+    const vistas: string[] = []
+    widgetProps.hostElement!.addEventListener('avoqado:vista', e => { vistas.push((e as CustomEvent).detail.vista) })
+    render(<BookingFlow props={widgetProps} />); await flush()
+    await act(async () => { widgetProps.hostElement!.dispatchEvent(new CustomEvent('_avq_show_account')) }); await flush()
+    expect(state.showPortal.value).toBe(true)
+    expect(vistas[vistas.length - 1]).toBe('cuenta')
+    return { host: widgetProps.hostElement!, vistas }
+  }
+
+  it('«Paquetes» de la barra cierra «Mi cuenta» y abre la lista', async () => {
+    const { host, vistas } = await enMiCuenta()
+    await act(async () => { host.dispatchEvent(new CustomEvent('_avq_show_credit_packs')) }); await flush()
+    expect(state.showPortal.value).toBe(false)
+    // Un solo aviso: de «cuenta» directo a «paquetes» (la página cambia #cuenta por #packs, sin regresar a medias).
+    expect(vistas.slice(-2)).toEqual(['cuenta', 'paquetes'])
+    expect(screen.getByText('Comprar créditos')).toBeTruthy()
+  })
+
+  it('«atrás» del navegador (la página llama hideAccount) cierra «Mi cuenta»', async () => {
+    const { host, vistas } = await enMiCuenta()
+    await act(async () => { host.dispatchEvent(new CustomEvent('_avq_hide_account')) }); await flush()
+    expect(state.showPortal.value).toBe(false)
+    expect(vistas[vistas.length - 1]).toBe('reserva')
+  })
+})
+
 describe('diseño 18-nov: la portada de la reserva no se repite en el detalle de un servicio', () => {
   afterEach(() => { cleanup() })
   it('se ve en la lista de servicios y no en el detalle', async () => {

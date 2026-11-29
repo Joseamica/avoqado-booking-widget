@@ -868,6 +868,7 @@
       }
       function activeRoute() {
         if (window.location.hash === '#packs') return 'packs'
+        if (window.location.hash === '#cuenta') return 'cuenta'
         return 'book'
       }
       var activeNow = activeRoute()
@@ -877,6 +878,9 @@
           a.href = buildHref(route)
           a.classList.toggle('is-active', route === activeNow)
         })
+        // «Mi cuenta» es un botón, no una liga: se marca con `#cuenta` (founder, 28-nov).
+        var cuentaBtn = scope.querySelector('#bottombar-account')
+        if (cuentaBtn) cuentaBtn.classList.toggle('is-active', activeNow === 'cuenta')
       }
       var bottombar = document.getElementById('bottombar')
       applyActive(nav)
@@ -1446,6 +1450,33 @@
           history[d.replace ? 'replaceState' : 'pushState']({}, '', path + window.location.search)
         } catch (err) { /* sin historial: el widget ya cambió de flujo por dentro */ }
       })
+      // Founder 28-nov: con «Mi cuenta» abierta la barra seguía marcando «Horario» y «atrás» sacaba a la clienta del sitio. El widget
+      // avisa qué enseña (avoqado:vista): la barra marca la pestaña real y «Mi cuenta» deja una entrada (#cuenta) en el historial,
+      // así «atrás» la cierra. La entrada se quita al cerrarla desde la página (Horario, Paquetes, su propio «Volver»).
+      var hashEmpujado = null
+      var barraCuenta = document.getElementById('bottombar-account')
+      var HASH_DE_VISTA = { cuenta: '#cuenta', paquetes: '#packs' }
+      el.addEventListener('avoqado:vista', function (e) {
+        var vista = e && e.detail && e.detail.vista
+        var quiere = HASH_DE_VISTA[vista] || ''
+        var hay = window.location.hash
+        if (hay === quiere || (!quiere && hay !== '#cuenta' && hay !== '#packs')) return
+        // Cambiar la liga repinta la barra (syncFlowFromUrl lee el `#`).
+        try {
+          var sinHash = window.location.pathname + window.location.search
+          if (!quiere && hashEmpujado === hay) { hashEmpujado = null; history.back(); return }
+          if (quiere && !hay) { history.pushState({}, '', sinHash + quiere); hashEmpujado = quiere; return }
+          history.replaceState({}, '', sinHash + quiere); if (hashEmpujado) hashEmpujado = quiere || null
+        } catch (err) { if (barraCuenta) barraCuenta.classList.toggle('is-active', vista === 'cuenta') }
+      })
+      window.addEventListener('popstate', function () {
+        var h = window.location.hash
+        if (h === '#cuenta') { callShowAccount(); return }
+        if (h === '#packs') { if (typeof el.showCreditPacks === 'function') el.showCreditPacks(); return }
+        hashEmpujado = null
+        if (typeof el.hideAccount === 'function') el.hideAccount()
+        else el.dispatchEvent(new CustomEvent('_avq_hide_account', { bubbles: false }))
+      })
       var drawerSigninAppts = document.getElementById('drawer-signin-appointments')
       if (drawerSigninAppts) drawerSigninAppts.addEventListener('click', callShowAccount)
 
@@ -1560,6 +1591,9 @@
         if (!info) return
         if (drawerVenueName && info.name) drawerVenueName.textContent = info.name
         if (navVenue && info.name) navVenue.textContent = info.name
+        // La inicial también sale del nombre real, no de la liga («avoqado-wellness» daba «A» para «Mindform»). Si después carga el
+        // logo, lo reemplaza.
+        if (navLogo && info.name && !navLogo.querySelector('img')) navLogo.textContent = info.name.charAt(0).toUpperCase()
 
         // Diseño 27-nov: la portada se llama «Horario» en un negocio que sólo da clases y «Reservar» si también (o sólo) da
         // citas, como las maquetas. Ya no hay ligas «Citas» y «Clases»: se eligen dentro, con «Clases | Citas». Sin el dato,
@@ -1604,14 +1638,17 @@
           img.style.maxWidth = '180px'
           img.style.objectFit = 'contain'
           img.style.display = 'block'
-          navLogo.innerHTML = ''
-          navLogo.appendChild(img)
-          navLogo.style.background = 'transparent'
-          navLogo.style.border = '0'
-          navLogo.style.width = 'auto'
-          navLogo.style.height = 'auto'
-          // Hide the redundant name text once the wordmark is shown.
-          if (navVenue) navVenue.style.display = 'none'
+          // Sólo cuando carga: un logo que no abre dejaba la imagen rota y el nombre escondido (founder, 28-nov).
+          img.onload = function () {
+            navLogo.innerHTML = ''
+            navLogo.appendChild(img)
+            navLogo.style.background = 'transparent'
+            navLogo.style.border = '0'
+            navLogo.style.width = 'auto'
+            navLogo.style.height = 'auto'
+            // Hide the redundant name text once the wordmark is shown.
+            if (navVenue) navVenue.style.display = 'none'
+          }
         } else if (info.logo && typeof info.logo === 'string' && navLogo) {
           // Fall back to the small square logo if no wide variant exists.
           var img2 = document.createElement('img')
@@ -1621,8 +1658,8 @@
           img2.style.height = '100%'
           img2.style.objectFit = 'cover'
           img2.style.borderRadius = '8px'
-          navLogo.innerHTML = ''
-          navLogo.appendChild(img2)
+          // Sólo cuando carga; si no, se queda la inicial (founder, 28-nov).
+          img2.onload = function () { navLogo.innerHTML = ''; navLogo.appendChild(img2) }
         }
 
         var phoneRow = document.getElementById('drawer-phone-row')

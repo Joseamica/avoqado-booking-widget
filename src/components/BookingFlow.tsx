@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { useSignal } from '@preact/signals'
+import { batch, effect, useSignal } from '@preact/signals'
 import type { WidgetProps, PublicClassSessionSlot, OperatingHours, PublicVenueInfo } from '../types'
 import type { PublicSlot } from '../types'
 import { createT } from '../i18n'
@@ -360,6 +360,16 @@ export function BookingFlow({ props }: BookingFlowProps) {
     setCheckoutPackId(null)
     cerrarEntrar()
   }, [showPortal.value])
+  // Founder 28-nov: la página propia sigue a «Mi cuenta» (marca su pestaña y deja una entrada en el historial, para que «atrás» la
+  // cierre en vez de sacar a la clienta del sitio). Pegado en el sitio de otro negocio no se avisa: su URL no se toca.
+  useEffect(() => {
+    const host = props.hostElement
+    if (!props.showIdentity || !host) return
+    return effect(() => {
+      const vista = showPortal.value ? 'cuenta' : packsAbierta.value ? 'paquetes' : 'reserva'
+      host.dispatchEvent(new CustomEvent('avoqado:vista', { bubbles: true, composed: true, detail: { vista } }))
+    })
+  }, [props.showIdentity, props.hostElement])
   const [pendingFormData, setPendingFormData] = useState<GuestFormData | null>(null)
   const [showCreditSelector, setShowCreditSelector] = useState(false)
   const [showNoCreditsBuyPrompt, setShowNoCreditsBuyPrompt] = useState(false)
@@ -414,7 +424,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // page calls widget.showCreditPacks() → the widget dispatches
   // _avq_show_credit_packs on its host element → this flag flips on. Picking
   // a pack in the modal hands off to the existing CheckoutModal flow.
-  const [showCreditPacksModal, setShowCreditPacksModal] = useState(false)
+  // Señal (no estado) para que la página sepa cuándo está abierta y «atrás» la cierre (founder, 28-nov).
+  const packsAbierta = useSignal(false)
+  const showCreditPacksModal = packsAbierta.value
+  const setShowCreditPacksModal = (v: boolean) => { packsAbierta.value = v }
   const pendingHoldReleaseActionRef = useRef<(() => void | Promise<void>) | null>(null)
   const baseDurationOverrideRef = useRef<{ productKey: string; duration: number } | null>(null)
 
@@ -600,7 +613,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
       if (reservationSubmittingRef.current || expiryTransition.value) return
       showPortal.value = true
     }
-    const onShowCreditPacks = () => { setShowCreditPacksModal(true) }
+    // Founder 28-nov: «Paquetes» de la barra también desde «Mi cuenta»; la cuenta tapaba la lista y el botón parecía muerto.
+    // En un solo paso (batch): la página ve «paquetes» una vez, no «reserva» y luego «paquetes».
+    const onShowCreditPacks = () => batch(() => { showPortal.value = false; setShowCreditPacksModal(true) })
+    // «Atrás» del navegador desde «Mi cuenta» o «Paquetes» (la página llama hideAccount): los cierra.
+    const onHideAccount = () => batch(() => { showPortal.value = false; setShowCreditPacksModal(false) })
     // Deep-link from email "Ver mi reservación" CTA: host extracts the
     // cancelSecret from ?manage=<secret> and calls widget.showManageBooking().
     // We open ManageBooking with that secret so the customer lands on their
@@ -622,11 +639,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
     }
     host.addEventListener('_avq_show_account', onShowAccount)
     host.addEventListener('_avq_show_credit_packs', onShowCreditPacks)
+    host.addEventListener('_avq_hide_account', onHideAccount)
     host.addEventListener('_avq_show_manage', onShowManage as EventListener)
     host.addEventListener('_avq_leave_manage', onLeaveManage)
     return () => {
       host.removeEventListener('_avq_show_account', onShowAccount)
       host.removeEventListener('_avq_show_credit_packs', onShowCreditPacks)
+      host.removeEventListener('_avq_hide_account', onHideAccount)
       host.removeEventListener('_avq_show_manage', onShowManage as EventListener)
       host.removeEventListener('_avq_leave_manage', onLeaveManage)
     }

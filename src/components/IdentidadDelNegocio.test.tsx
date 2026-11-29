@@ -31,6 +31,13 @@ describe('IdentidadDelNegocio: la portada de la página propia (diseño 27-nov)'
     expect(b.className).toContain('avq-identidad-escribenos-wa')
   })
 
+  it('un logo que no abre regresa a la inicial, nunca al ícono roto (founder, 28-nov)', () => {
+    pintar({ logo: 'https://img.test/logo-borrado.png' })
+    fireEvent.error(document.querySelector('.avq-identidad-logo img')!)
+    expect(document.querySelector('.avq-identidad-logo img')).toBeNull()
+    expect(document.querySelector('.avq-identidad-inicial')!.textContent).toBe('U')
+  })
+
   it('sin dirección no deja un renglón vacío', () => {
     pintar({ address: null })
     expect(document.querySelector('.avq-identidad-dir')).toBeNull()
