@@ -1939,7 +1939,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       url.searchParams.set('avq_credits', 'cancel')
       const cancelUrl = url.toString()
       if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
-      url.searchParams.delete('packs')
+      if (url.searchParams.get('packs') === '1') url.searchParams.delete('packs') // sólo el recordatorio; un ?packs= del sitio se queda (codex r4 #1)
       url.searchParams.set('avq_credits', 'success')
       const successUrl = url.toString()
 

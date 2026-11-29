@@ -12,4 +12,8 @@ describe('depositCheckoutUrl', () => {
     expect(url.searchParams.get('manage')).toBeNull()
     expect(url.searchParams.get('packs')).toBeNull() // el recordatorio no reabre la lista al volver (codex r3 #4)
   })
+  it('un ?packs= que es del sitio del negocio se queda (codex r4 #1)', () => {
+    window.history.replaceState({}, '', '/un-estudio?packs=citas')
+    expect(new URL(depositCheckoutUrl('cancelled')).searchParams.get('packs')).toBe('citas')
+  })
 })
