@@ -16,13 +16,15 @@ interface InputProps {
   error?: string
   maxLength?: number
   autoComplete?: string
+  inputMode?: 'text' | 'tel' | 'numeric' | 'decimal' | 'email'
 }
 
-export function Input({ id, type = 'text', value, placeholder, onInput, onChange, required, min, max, class: cls, error, maxLength, autoComplete }: InputProps) {
+export function Input({ id, type = 'text', value, placeholder, onInput, onChange, required, min, max, class: cls, error, maxLength, autoComplete, inputMode }: InputProps) {
   const [focused, setFocused] = useState(false)
 
   return (
     <input
+      inputMode={inputMode}
       id={id}
       type={type}
       value={value}

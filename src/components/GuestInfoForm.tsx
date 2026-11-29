@@ -55,11 +55,16 @@ interface GuestInfoFormProps {
   sinPeticiones?: boolean
 }
 
+/** Sólo números y un «+» al principio (lada): las letras no entran (founder, 28-nov). */
+export const soloTelefono = (v: string) => v.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '')
+// Vacío no es «corto»: eso lo dice «requerido».
+const DIEZ_DIGITOS = (v: string) => v === '' || v.replace(/\D/g, '').length >= 10
+
 function createSchema(requireEmail: boolean, requirePhone: boolean) {
   return z.object({
     guestPhone: requirePhone
-      ? z.string().min(1)
-      : z.string().optional().or(z.literal('')),
+      ? z.string().min(1).refine(DIEZ_DIGITOS, { params: { corto: true } })
+      : z.string().refine(DIEZ_DIGITOS, { params: { corto: true } }).optional(),
     guestName: z.string().min(1),
     guestEmail: requireEmail
       ? z.string().min(1).email()
@@ -122,7 +127,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
       const errs: Record<string, string> = {}
       for (const issue of result.error.issues) {
         const field = issue.path[0] as string
-        if (field === 'guestPhone') errs.guestPhone = t('validation.phoneRequired')
+        if (field === 'guestPhone') errs.guestPhone = issue.code === 'custom' ? t('validation.phoneShort') : t('validation.phoneRequired')
         else if (field === 'guestName') errs.guestName = t('validation.nameRequired')
         else if (field === 'guestEmail') errs.guestEmail = venueInfo.publicBooking.requireEmail ? t('validation.emailRequired') : t('validation.emailInvalid')
       }
@@ -207,9 +212,17 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
             <Input
               id="avq-phone"
               type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={16}
               value={phone}
               placeholder={t('form.phonePlaceholder')}
-              onInput={(e) => setPhone((e.target as HTMLInputElement).value)}
+              onInput={(e) => {
+                const campo = e.target as HTMLInputElement
+                const limpio = soloTelefono(campo.value)
+                campo.value = limpio // si sólo tecleó una letra, el estado no cambia y el campo la seguiría enseñando
+                setPhone(limpio)
+              }}
               error={errors.guestPhone}
             />
             {errors.guestPhone && <p style={{ margin: 0, fontSize: '12px', color: '#ef4444' }}>{errors.guestPhone}</p>}

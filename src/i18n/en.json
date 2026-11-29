@@ -84,6 +84,7 @@
   },
   "validation": {
     "phoneRequired": "Phone is required",
+    "phoneShort": "Enter a 10-digit phone number",
     "nameRequired": "Name is required",
     "emailInvalid": "Enter a valid email",
     "emailRequired": "Email is required",
