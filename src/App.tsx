@@ -36,7 +36,9 @@ export default function App(props: WidgetProps) {
 
   // Lightweight venue fetch for the wa.me fallback + chat availability. Doesn't
   // block BookingFlow — that component also fetches venue info on its own.
-  const [venuePhone, setVenuePhone] = useState<string | null>(null)
+  // El teléfono va con su negocio: si la página cambia el atributo `venue`, el del anterior no se usa ni un toque (codex r2 #7).
+  const [telefonoDe, setTelefonoDe] = useState<{ venue: string; phone: string | null } | null>(null)
+  const venuePhone = telefonoDe?.venue === props.venue ? telefonoDe.phone : null
   // Whether a "message us" affordance can actually reach the venue (server-
   // resolved: RELAY, or WA_ME_FALLBACK with a phone). Defaults to true so we
   // fail-open when the fetch errors or an older server omits `chat` — the FAB
@@ -44,12 +46,10 @@ export default function App(props: WidgetProps) {
   const [chatCanMessage, setChatCanMessage] = useState(true)
   useEffect(() => {
     let active = true
-    // Otro negocio: mientras carga, nada del anterior (su WhatsApp abría el del negocio de antes, codex r1 #7).
-    setVenuePhone(null)
     getVenueInfo(props.venue)
       .then(v => {
         if (!active) return
-        setVenuePhone(v?.phone ?? null)
+        setTelefonoDe({ venue: props.venue, phone: v?.phone ?? null })
         const canMessage = v?.chat?.canMessage ?? true
         setChatCanMessage(canMessage)
         // Mirror the verdict to the host page: book.avoqado.io renders its own

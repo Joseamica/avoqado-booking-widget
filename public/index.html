@@ -866,9 +866,13 @@
         if (route === 'packs') return '/' + slug + '#packs'
         return '/' + slug
       }
+      var vistaActual = null
       function activeRoute() {
+        // Lo que el widget dice que enseña gana; antes de su primer aviso, la liga (#packs de las ligas viejas).
+        if (vistaActual === 'cuenta') return 'cuenta'
+        if (vistaActual === 'paquetes') return 'packs'
+        if (vistaActual) return 'book'
         if (window.location.hash === '#packs') return 'packs'
-        if (window.location.hash === '#cuenta') return 'cuenta'
         return 'book'
       }
       var activeNow = activeRoute()
@@ -878,7 +882,7 @@
           a.href = buildHref(route)
           a.classList.toggle('is-active', route === activeNow)
         })
-        // «Mi cuenta» es un botón, no una liga: se marca con `#cuenta` (founder, 28-nov).
+        // «Mi cuenta» es un botón, no una liga: se marca con lo que avisa el widget (founder, 28-nov).
         var cuentaBtn = scope.querySelector('#bottombar-account')
         if (cuentaBtn) cuentaBtn.classList.toggle('is-active', activeNow === 'cuenta')
       }
@@ -1450,35 +1454,15 @@
           history[d.replace ? 'replaceState' : 'pushState']({}, '', path + window.location.search)
         } catch (err) { /* sin historial: el widget ya cambió de flujo por dentro */ }
       })
-      // Founder 28-nov: con «Mi cuenta» abierta la barra seguía marcando «Horario» y «atrás» sacaba a la clienta del sitio. El widget
-      // avisa qué enseña (avoqado:vista): la barra marca la pestaña real y «Mi cuenta» deja una entrada (#cuenta) en el historial,
-      // así «atrás» la cierra. La entrada se quita al cerrarla desde la página (Horario, Paquetes, su propio «Volver»).
-      var vistaVista = null
-      var barraCuenta = document.getElementById('bottombar-account')
-      var HASH_DE_VISTA = { cuenta: '#cuenta', paquetes: '#packs' }
+      // Founder 28-nov: con «Mi cuenta» abierta la barra seguía marcando «Horario». El widget avisa qué enseña (avoqado:vista) y la
+      // barra marca esa pantalla. La dirección y el historial NO se tocan: hacerlo chocaba con la vuelta de Stripe y las ligas
+      // viejas (codex r1/r2), y «atrás» queda como siempre.
       el.addEventListener('avoqado:vista', function (e) {
-        var vista = e && e.detail && e.detail.vista
-        var quiere = HASH_DE_VISTA[vista] || ''
-        var hay = window.location.hash
-        var anterior = vistaVista
-        vistaVista = vista
-        // Abrir deja una entrada (#cuenta / #packs) para que «atrás» la cierre. Cerrar desde la página la quita al instante con
-        // replaceState (nunca history.back(): llegaba tarde y cerraba lo que se abría después, codex r1 #1 y #4). Sólo se limpia
-        // un `#` que la clienta vio abrirse aquí: una liga directa con #cuenta o #packs se respeta al cargar (codex r1 #2).
-        if (hay === quiere) return
-        try {
-          var sinHash = window.location.pathname + window.location.search
-          if (quiere && !hay) history.pushState({}, '', sinHash + quiere)
-          else if (quiere) history.replaceState({}, '', sinHash + quiere)
-          else if (anterior && anterior !== 'reserva' && (hay === '#cuenta' || hay === '#packs')) history.replaceState({}, '', sinHash)
-        } catch (err) { if (barraCuenta) barraCuenta.classList.toggle('is-active', vista === 'cuenta') }
-      })
-      window.addEventListener('popstate', function () {
-        var h = window.location.hash
-        if (h === '#cuenta') { callShowAccount(); return }
-        if (h === '#packs') { if (typeof el.showCreditPacks === 'function') el.showCreditPacks(); return }
-        if (typeof el.hideAccount === 'function') el.hideAccount()
-        else el.dispatchEvent(new CustomEvent('_avq_hide_account', { bubbles: false }))
+        vistaActual = (e && e.detail && e.detail.vista) || null
+        activeNow = activeRoute()
+        applyActive(nav)
+        applyActive(document.getElementById('drawer'))
+        applyActive(bottombar)
       })
       var drawerSigninAppts = document.getElementById('drawer-signin-appointments')
       if (drawerSigninAppts) drawerSigninAppts.addEventListener('click', callShowAccount)

@@ -62,8 +62,6 @@ class AvoqadoBookingWidget extends HTMLElement {
    *  every available pack and hands off to the existing CheckoutModal on
    *  pick. */
   showCreditPacks() { this.dispatchEvent(new CustomEvent('_avq_show_credit_packs', { bubbles: false })) }
-  /** Cierra «Mi cuenta» (la página la llama con «atrás» del navegador). */
-  hideAccount() { this.dispatchEvent(new CustomEvent('_avq_hide_account', { bubbles: false })) }
   /** Open the Manage Booking screen for a specific reservation. Used by the
    *  hosted page when the URL has `?manage=<cancelSecret>` (e.g. from the
    *  reminder email CTA) so the customer lands directly in their booking

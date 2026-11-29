@@ -11,11 +11,15 @@ const SALUDO_WHATSAPP = 'Hola, vi su página de reservas y tengo una duda.'
 export function enlaceDeWhatsApp(telefono: string | null | undefined, texto: string): string | null {
   // La extensión («x448», «ext. 12», «#12») no es parte del número de WhatsApp.
   let d = (telefono ?? '').split(/x|ext|#/i)[0].replace(/\D/g, '')
-  if (d.startsWith('00')) d = d.slice(2) // prefijo internacional («00 1 …»)
-  if (d.length === 13 && /^04[45]/.test(d)) d = d.slice(3) // celular con 044/045 (marcación vieja de México)
-  if (d.length === 10) d = `52${d}`
+  // «00 47 …» ya dice su país: nunca se le pone el 52 (codex r2 #6).
+  const internacional = d.startsWith('00')
+  if (internacional) d = d.slice(2)
+  else {
+    if (d.length === 13 && /^04[45]/.test(d)) d = d.slice(3) // celular con 044/045 (marcación vieja de México)
+    if (d.length === 10) d = `52${d}`
+  }
   // Sin forma de número internacional, mejor el formulario que un WhatsApp equivocado (codex r1 #6).
-  if (d.length < 11 || d.length > 15 || d.startsWith('0')) return null
+  if (d.length < (internacional ? 8 : 11) || d.length > 15 || d.startsWith('0')) return null
   return `https://wa.me/${d}?text=${encodeURIComponent(texto)}`
 }
 

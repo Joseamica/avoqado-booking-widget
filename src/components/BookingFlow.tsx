@@ -360,8 +360,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     setCheckoutPackId(null)
     cerrarEntrar()
   }, [showPortal.value])
-  // Founder 28-nov: la página propia sigue a «Mi cuenta» (marca su pestaña y deja una entrada en el historial, para que «atrás» la
-  // cierre en vez de sacar a la clienta del sitio). Pegado en el sitio de otro negocio no se avisa: su URL no se toca.
+  // Founder 28-nov: la página propia marca en su barra lo que se ve («Mi cuenta», «Paquetes» o la reserva). Pegado en el sitio
+  // de otro negocio no se avisa.
   useEffect(() => {
     const host = props.hostElement
     if (!props.showIdentity || !host) return
@@ -595,9 +595,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // navegar dentro del widget, no debe reabrir el portal encima de lo que el cliente
   // este haciendo. Se aceptan las dos formas por si el cartel se imprimio en el otro
   // idioma.
-  // El reinicio de la reserva al llegar los datos del negocio la volvía a cerrar: la liga la abre otra vez después de él, una sola
-  // vez (codex r1 #2).
-  const cuentaDeLaLiga = useRef(typeof window !== 'undefined' && /^#(cuenta|account)$/i.test(window.location.hash))
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const hash = window.location.hash.toLowerCase()
+    if (hash === '#cuenta' || hash === '#account') showPortal.value = true
+  }, [])
 
   // Listen for the custom `_avq_show_account` event the host page top-nav fires
   // when the customer clicks "Mi Cuenta". The host calls widgetEl.showAccount()
@@ -614,8 +616,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // Founder 28-nov: «Paquetes» de la barra también desde «Mi cuenta»; la cuenta tapaba la lista y el botón parecía muerto.
     // En un solo paso (batch): la página ve «paquetes» una vez, no «reserva» y luego «paquetes».
     const onShowCreditPacks = () => batch(() => { showPortal.value = false; setShowCreditPacksModal(true) })
-    // «Atrás» del navegador desde «Mi cuenta» o «Paquetes» (la página llama hideAccount): los cierra.
-    const onHideAccount = () => batch(() => { showPortal.value = false; setShowCreditPacksModal(false) })
     // Deep-link from email "Ver mi reservación" CTA: host extracts the
     // cancelSecret from ?manage=<secret> and calls widget.showManageBooking().
     // We open ManageBooking with that secret so the customer lands on their
@@ -637,13 +637,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
     }
     host.addEventListener('_avq_show_account', onShowAccount)
     host.addEventListener('_avq_show_credit_packs', onShowCreditPacks)
-    host.addEventListener('_avq_hide_account', onHideAccount)
     host.addEventListener('_avq_show_manage', onShowManage as EventListener)
     host.addEventListener('_avq_leave_manage', onLeaveManage)
     return () => {
       host.removeEventListener('_avq_show_account', onShowAccount)
       host.removeEventListener('_avq_show_credit_packs', onShowCreditPacks)
-      host.removeEventListener('_avq_hide_account', onHideAccount)
       host.removeEventListener('_avq_show_manage', onShowManage as EventListener)
       host.removeEventListener('_avq_leave_manage', onLeaveManage)
     }
@@ -753,7 +751,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
         if (step.value !== MANAGE_STEP) resetBooking(info)
-        if (cuentaDeLaLiga.current) { cuentaDeLaLiga.current = false; showPortal.value = true }
         // Notify the hosted page (book.avoqado.io) so it can populate the
         // appointments drawer with venue contact info. Plain hosts that don't
         // listen ignore it harmlessly.
@@ -1680,7 +1677,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
             // Si el mapa cambió mientras pagaba y el lugar ya no está, no se enseña su id («t9»); sin número (codex r1 #9).
             lugares: (r.spotIds ?? []).map(id => {
               const mapa = info.products.find(p => p.id === r.product?.id)?.layoutConfig
-              return mapa ? mapa.spots.find(sp => sp.id === id)?.label : id // sin mapa, lo guardado ya es el número
+              // Sin mapa (o la clase salió del catálogo) sólo se enseña lo guardado si ya es un número; un id interno («t9») nunca.
+              return mapa ? mapa.spots.find(sp => sp.id === id)?.label : (/^\d+$/.test(id) ? id : undefined)
             }).filter((l): l is string => Boolean(l)),
             confirmationCode: r.confirmationCode, nombre: r.guestName, canje: null,
             pago: { forma: 'tarjeta', monto: montoVisible(r.depositAmount) }, pagaCon: 'tarjeta',

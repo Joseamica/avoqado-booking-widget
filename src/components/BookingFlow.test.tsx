@@ -1346,13 +1346,6 @@ describe('founder 28-nov: desde «Mi cuenta» la barra de la página sí lleva a
     expect(vistas.slice(-2)).toEqual(['cuenta', 'paquetes'])
     expect(screen.getByText('Comprar créditos')).toBeTruthy()
   })
-
-  it('«atrás» del navegador (la página llama hideAccount) cierra «Mi cuenta»', async () => {
-    const { host, vistas } = await enMiCuenta()
-    await act(async () => { host.dispatchEvent(new CustomEvent('_avq_hide_account')) }); await flush()
-    expect(state.showPortal.value).toBe(false)
-    expect(vistas[vistas.length - 1]).toBe('reserva')
-  })
 })
 
 describe('diseño 18-nov: la portada de la reserva no se repite en el detalle de un servicio', () => {

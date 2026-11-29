@@ -42,6 +42,7 @@ describe('Escríbenos por WhatsApp', () => {
     expect(enlaceDeWhatsApp('044 55 3202 0146', 'Hola')).toBe('https://wa.me/525532020146?text=Hola')
     expect(enlaceDeWhatsApp('00 1 631 294 9028', 'Hola')).toBe('https://wa.me/16312949028?text=Hola')
     expect(enlaceDeWhatsApp('55 3202 0146 #12', 'Hola')).toBe('https://wa.me/525532020146?text=Hola')
+    expect(enlaceDeWhatsApp('00 47 2212 3456', 'Hola')).toBe('https://wa.me/4722123456?text=Hola')
     expect(enlaceDeWhatsApp('01 800 123 4567', 'Hola')).toBeNull()
     expect(enlaceDeWhatsApp(null, 'Hola')).toBeNull()
     expect(enlaceDeWhatsApp('123', 'Hola')).toBeNull()
