@@ -832,6 +832,41 @@
         return
       }
 
+      // ----- /:venueSlug/compra  (kiosco: la compra del paquete, en el celular) ---
+      //
+      // El QR del kiosco cobra en Stripe y Stripe regresa aquí con `?s=<id de la sesión>`. Ese id es la llave para consultar la
+      // compra, así que se guarda en sessionStorage y se QUITA de la barra antes de cualquier petición (widget.js va con `defer`:
+      // corre después de esto). No queda en el historial ni en una captura, y en esta ruta no se manda `Referer` (también lo
+      // pone `_headers`). Recargar lo lee del almacenamiento. NO monta el widget de reservas: <avoqado-compra> sólo consulta.
+      if (flowType === 'compra' && slug) {
+        var compraLlave = 'avq_compra:' + slug
+        var compraQs = new URLSearchParams(window.location.search)
+        var compraSesion = compraQs.get('s')
+        if (compraSesion) {
+          try { sessionStorage.setItem(compraLlave, compraSesion) } catch (e) { /* sin almacenamiento: vale para esta carga */ }
+          compraQs.delete('s')
+          var compraResto = compraQs.toString()
+          try { history.replaceState(null, '', window.location.pathname + (compraResto ? '?' + compraResto : '')) } catch (e) {}
+        } else {
+          try { compraSesion = sessionStorage.getItem(compraLlave) } catch (e) { compraSesion = null }
+        }
+        var sinReferer = document.createElement('meta')
+        sinReferer.name = 'referrer'
+        sinReferer.content = 'no-referrer'
+        document.head.appendChild(sinReferer)
+        document.title = 'Tu compra | Avoqado'
+        // El chat lo abre el widget de reservas, que aquí no se monta: el botón quedaría muerto.
+        var compraFab = document.getElementById('textus-fab')
+        if (compraFab) compraFab.style.display = 'none'
+        var compraEl = document.createElement('avoqado-compra')
+        compraEl.setAttribute('venue', slug)
+        if (compraSesion) compraEl.setAttribute('sesion', compraSesion)
+        var compraMount = document.getElementById('mount')
+        compraMount.innerHTML = ''
+        compraMount.appendChild(compraEl)
+        return
+      }
+
       if (!slug) {
         var mountEmpty = document.getElementById('mount')
         mountEmpty.innerHTML =
