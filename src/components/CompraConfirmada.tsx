@@ -38,6 +38,8 @@ function useCompra(venue: string, sesion: string | null): [Estado, () => void] {
     let viva = true
     let espera: ReturnType<typeof setTimeout> | undefined
     // Lo que se enseña si se acaba el tiempo: lo último que se supo. Sin respuesta, «no pudimos confirmar».
+    // Codex r2 #20: «Todavía no vemos tu pago» sólo si la última consulta TERMINÓ en `OPEN`; una colgada o fallida después de
+    // ella ya es «no sabemos».
     let ultimo: Estado = referencia.current ? enRevision(false) : { fase: 'sinConfirmar' }
     const terminar = (e: Estado) => {
       viva = false
@@ -48,14 +50,14 @@ function useCompra(venue: string, sesion: string | null): [Estado, () => void] {
     const tope = setTimeout(() => terminar(ultimo), TOPE_MS)
     const otraVez = () => { espera = setTimeout(consultar, CADA_MS) }
     async function consultar() {
+      // Mientras esta consulta no conteste (sin red, un 429, un 5xx o colgada), es «no sabemos», nunca «no pagó».
+      if (!referencia.current) ultimo = { fase: 'sinConfirmar' }
       let r: CompraDelKiosco
       try {
         r = await api.getPackPurchase(venue, sesion!)
       } catch (e) {
         if (!viva) return
         if ((e as { status?: number }).status === 404) return terminar({ fase: 'noDisponible' })
-        // Sin red, un 429 o un 5xx: es «no sabemos», nunca «no pagó».
-        if (!referencia.current) ultimo = { fase: 'sinConfirmar' }
         return otraVez()
       }
       if (!viva) return
@@ -108,7 +110,8 @@ function clases(c: Purchase): string | null {
 const TEXTOS: Record<Exclude<Estado['fase'], 'pagada' | 'enRevision'>, [string, string | null]> = {
   confirmando: ['Confirmando tu pago…', null],
   sinConfirmar: ['No pudimos confirmar todavía', 'Vuelve a revisar en un momento.'],
-  sinPago: ['Todavía no vemos tu pago', 'Si ya pagaste, vuelve a revisar en un momento; si no, vuelve a intentarlo en el kiosco.'],
+  // #20: nunca invita a pagar otra vez; un pago tardío llega a la misma compra.
+  sinPago: ['Todavía no vemos tu pago', 'Si ya pagaste, vuelve a revisar en un momento.'],
   noDisponible: ['Este enlace ya no está disponible', null],
 }
 

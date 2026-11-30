@@ -23,12 +23,27 @@ function scriptDeLaPagina(): string {
   if (!m) throw new Error('no encontré el <script> en línea de public/index.html')
   return m[1]
 }
-/** El orden de la página real: primero el <head>, luego el script del cuerpo. */
-function abrir(url: string) {
-  window.history.replaceState({}, '', url)
+/** Una carga de la página en la entrada actual del historial: memoria y cuerpo nuevos, el historial y la pestaña se quedan. */
+function cargar() {
+  document.body.innerHTML = '<nav id="topnav" hidden></nav><button id="textus-fab"></button><main id="mount"></main>'
+  delete (window as { __avqLlaveDeCompra?: string }).__avqLlaveDeCompra
   new Function(scriptDeLaLlave())()
   new Function(scriptDeLaPagina())()
 }
+/** El orden de la página real: primero el <head>, luego el script del cuerpo. */
+function abrir(url: string) {
+  window.history.replaceState({}, '', url)
+  cargar()
+}
+/** Lo que el regreso de Stripe hace en la misma pestaña: una entrada nueva del historial. */
+function navegarA(url: string) {
+  window.history.pushState(null, '', url)
+  cargar()
+}
+const atras = () => new Promise<void>(resolve => {
+  window.addEventListener('popstate', () => resolve(), { once: true })
+  window.history.back()
+})
 const elemento = () => document.querySelector('avoqado-compra')
 const ultimaPolitica = () => {
   const metas = document.head.querySelectorAll('meta[name="referrer"]')
@@ -72,10 +87,12 @@ describe('página de la compra del kiosco', () => {
   })
 
   it('el script del <head> guarda la llave, la quita de la barra y apaga el Referer; ninguna petición sale con ella', async () => {
-    window.history.replaceState({}, '', '/un-estudio/compra?s=cs_test_llave123&utm_source=kiosco')
+    window.history.replaceState({ previo: 'x' }, '', '/un-estudio/compra?s=cs_test_llave123&utm_source=kiosco')
     new Function(scriptDeLaLlave())()
     expect(window.location.pathname + window.location.search).toBe('/un-estudio/compra?utm_source=kiosco')
-    expect(sessionStorage.getItem('avq_compra:un-estudio')).toBe('cs_test_llave123')
+    // #21: la llave vive en el estado de ESTA entrada del historial (sin pisar lo que ya tenía); la pestaña sólo la respalda.
+    expect(window.history.state).toEqual({ previo: 'x', avqCompra: 'cs_test_llave123' })
+    expect(sessionStorage.getItem('avq_compra:un-estudio:cs_test_llave123')).not.toBeNull()
     expect(ultimaPolitica()).toBe('no-referrer')
     expect(fetchMock).not.toHaveBeenCalled()
 
@@ -95,8 +112,44 @@ describe('página de la compra del kiosco', () => {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
   })
 
-  it('al recargar (ya sin ?s=) toma la llave del almacenamiento de la pestaña, también sin Referer', async () => {
-    sessionStorage.setItem('avq_compra:un-estudio', 'cs_test_guardada')
+  it('#21: dos compras de la misma sucursal en la pestaña; «atrás» a la primera y recargar ⇒ la primera, no la segunda', async () => {
+    abrir('/un-estudio/compra?s=cs_test_uno')
+    expect(elemento()!.getAttribute('sesion')).toBe('cs_test_uno')
+    navegarA('/un-estudio/compra?s=cs_test_dos')
+    expect(elemento()!.getAttribute('sesion')).toBe('cs_test_dos')
+    await atras()
+    expect(window.location.search).toBe('') // las dos entradas tienen la misma dirección: sólo el estado las distingue
+    cargar() // recargar
+    expect(elemento()!.getAttribute('sesion')).toBe('cs_test_uno')
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(fetchMock.mock.calls.at(-1)![0]).toContain('/pack-purchase/cs_test_uno')
+    // Y hacia adelante, la segunda.
+    await new Promise<void>(resolve => {
+      window.addEventListener('popstate', () => resolve(), { once: true })
+      window.history.forward()
+    })
+    cargar()
+    expect(elemento()!.getAttribute('sesion')).toBe('cs_test_dos')
+  })
+
+  it('#21: el estado de la entrada manda sobre el respaldo de la pestaña', () => {
+    sessionStorage.setItem('avq_compra:un-estudio:cs_test_otra', '1')
+    window.history.replaceState({ avqCompra: 'cs_test_de_esta_entrada' }, '', '/un-estudio/compra')
+    cargar()
+    expect(elemento()!.getAttribute('sesion')).toBe('cs_test_de_esta_entrada')
+  })
+
+  it('#21: sin estado y con dos compras de la sucursal guardadas, no adivina cuál', async () => {
+    sessionStorage.setItem('avq_compra:un-estudio:cs_test_uno', '1')
+    sessionStorage.setItem('avq_compra:un-estudio:cs_test_dos', '1')
+    abrir('/un-estudio/compra')
+    expect(elemento()!.hasAttribute('sesion')).toBe(false)
+    await vi.waitFor(() => expect(elemento()!.shadowRoot!.textContent).toContain('Este enlace ya no está disponible'))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('al recargar sin estado en la entrada (ya sin ?s=) toma la llave del almacenamiento de la pestaña, también sin Referer', async () => {
+    sessionStorage.setItem('avq_compra:un-estudio:cs_test_guardada', '1')
     abrir('/un-estudio/compra')
     expect(ultimaPolitica()).toBe('no-referrer')
     expect(elemento()!.getAttribute('sesion')).toBe('cs_test_guardada')
@@ -105,7 +158,7 @@ describe('página de la compra del kiosco', () => {
   })
 
   it('la llave de un negocio no sirve en la página de otro', async () => {
-    sessionStorage.setItem('avq_compra:otro-estudio', 'cs_test_ajena')
+    sessionStorage.setItem('avq_compra:otro-estudio:cs_test_ajena', '1')
     abrir('/un-estudio/compra')
     expect(elemento()!.hasAttribute('sesion')).toBe(false)
     await vi.waitFor(() => expect(elemento()!.shadowRoot!.textContent).toContain('Este enlace ya no está disponible'))

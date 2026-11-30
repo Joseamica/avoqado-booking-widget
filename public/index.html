@@ -6,7 +6,9 @@
   <!-- Kiosco (Codex r1 #12): en /<negocio>/compra?s=<sesión de Stripe> la llave sale de la barra ANTES de cualquier petición
        (íconos, estilos, logotipo, widget.js), por eso va antes de todo <link>. Sólo la preceden dos metas que no piden nada: la
        codificación (tiene que ir en los primeros 1024 bytes) y la política de Referer de siempre, que este script reemplaza por
-       `no-referrer` en esta ruta. El carril `compra` del script de abajo toma la llave de sessionStorage. -->
+       `no-referrer` en esta ruta. Codex r2 #21: la llave vive en el estado de ESTA entrada del historial (`avqCompra`), así
+       «atrás» + recargar abre la compra de esa entrada aunque la pestaña tenga otra de la misma sucursal; la pestaña guarda una
+       entrada por compra sólo como respaldo. El carril `compra` del script de abajo la lee en ese orden. -->
   <script id="avq-llave-de-compra">
     (function () {
       try {
@@ -19,12 +21,13 @@
         var qs = new URLSearchParams(location.search)
         var s = qs.get('s')
         if (!s) return
-        // Sin almacenamiento (bloqueado), la llave vale sólo para esta carga.
+        // Sin historial ni almacenamiento, la llave vale sólo para esta carga.
         window.__avqLlaveDeCompra = s
-        try { sessionStorage.setItem('avq_compra:' + partes[0], s) } catch (e) {}
+        try { sessionStorage.setItem('avq_compra:' + partes[0] + ':' + s, '1') } catch (e) {}
         qs.delete('s')
         var resto = qs.toString()
-        history.replaceState(null, '', location.pathname + (resto ? '?' + resto : '') + location.hash)
+        var estado = Object.assign({}, typeof history.state === 'object' ? history.state : null, { avqCompra: s })
+        history.replaceState(estado, '', location.pathname + (resto ? '?' + resto : '') + location.hash)
       } catch (e) { /* sin historial: el Referer ya va apagado */ }
     })()
   </script>
@@ -861,12 +864,23 @@
       //
       // El QR del kiosco cobra en Stripe y Stripe regresa aquí con `?s=<id de la sesión>`. Ese id es la llave para consultar la
       // compra: el script del <head> (`avq-llave-de-compra`) ya la guardó, la quitó de la barra y apagó el Referer antes de
-      // cualquier petición. Aquí sólo se lee (al recargar, del almacenamiento de la pestaña). NO monta el widget de reservas:
-      // <avoqado-compra> sólo consulta esa compra.
+      // cualquier petición. Aquí sólo se lee: primero del estado de esta entrada del historial (#21: al recargar o volver con
+      // «atrás», cada entrada abre SU compra), luego de esta carga y, sólo sin estado, del respaldo de la pestaña si ahí hay
+      // UNA compra de la sucursal (con dos no se adivina). NO monta el widget de reservas: <avoqado-compra> sólo consulta esa compra.
       if (flowType === 'compra' && slug) {
-        var compraSesion = window.__avqLlaveDeCompra || null
+        var compraSesion = null
+        try { if (history.state && typeof history.state.avqCompra === 'string') compraSesion = history.state.avqCompra } catch (e) {}
+        if (!compraSesion) compraSesion = window.__avqLlaveDeCompra || null
         if (!compraSesion) {
-          try { compraSesion = sessionStorage.getItem('avq_compra:' + slug) } catch (e) { compraSesion = null }
+          try {
+            var compraPrefijo = 'avq_compra:' + slug + ':'
+            var compraGuardadas = []
+            for (var ci = 0; ci < sessionStorage.length; ci++) {
+              var compraClave = sessionStorage.key(ci)
+              if (compraClave && compraClave.indexOf(compraPrefijo) === 0) compraGuardadas.push(compraClave.slice(compraPrefijo.length))
+            }
+            if (compraGuardadas.length === 1) compraSesion = compraGuardadas[0]
+          } catch (e) { compraSesion = null }
         }
         document.title = 'Tu compra | Avoqado'
         // El chat lo abre el widget de reservas, que aquí no se monta: el botón quedaría muerto.

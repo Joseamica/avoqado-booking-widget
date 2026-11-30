@@ -32,6 +32,10 @@ async function abrir(sesion: string | null = SESION) {
 function sinPromesas() {
   expect(texto()).not.toMatch(/quedó|minutos|te mandamos|te enviamos/i)
 }
+/** Codex r2 #20: la página nunca invita a pagar otra vez ni a volver al kiosco. */
+function sinInvitarAPagar() {
+  expect(texto()).not.toMatch(/kiosco|intent|paga(r)? (otra|de nuevo)|vuelve a pagar/i)
+}
 
 beforeEach(() => { vi.useFakeTimers(); consulta.mockReset() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -95,10 +99,36 @@ describe('compra del kiosco en el celular', () => {
     expect(texto()).toContain('Confirmando tu pago…')
     expect(consulta).toHaveBeenCalledTimes(30) // 0, 2, 4 … 58 s
     await avanza(2_000)
-    expect(texto()).toContain('Todavía no vemos tu pago')
-    expect(texto()).toContain('Si ya pagaste, vuelve a revisar en un momento; si no, vuelve a intentarlo en el kiosco.')
+    expect(screen.getByRole('status').textContent).toBe('Todavía no vemos tu pagoSi ya pagaste, vuelve a revisar en un momento.')
+    expect(screen.getByRole('button', { name: 'Volver a revisar' })).toBeTruthy()
+    sinInvitarAPagar()
     await avanza(60_000)
     expect(consulta).toHaveBeenCalledTimes(30)
+  })
+
+  it('#20: OPEN y luego una consulta colgada al vencer ⇒ «No pudimos confirmar todavía», nunca el OPEN viejo', async () => {
+    consulta.mockResolvedValueOnce({ status: 'OPEN' }).mockReturnValue(new Promise<CompraDelKiosco>(() => {}))
+    await abrir()
+    await avanza(60_000)
+    expect(consulta).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('status').textContent).toContain('No pudimos confirmar todavía')
+    expect(texto()).not.toContain('Todavía no vemos tu pago')
+    expect(screen.getByRole('button', { name: 'Volver a revisar' })).toBeTruthy()
+    sinInvitarAPagar()
+  })
+
+  it('#20: OPEN y después sólo consultas fallidas ⇒ «No pudimos confirmar todavía»; un OPEN después de la falla sí cuenta', async () => {
+    consulta.mockResolvedValueOnce({ status: 'OPEN' }).mockRejectedValue(new TypeError('Failed to fetch'))
+    await abrir()
+    await avanza(60_000)
+    expect(screen.getByRole('status').textContent).toContain('No pudimos confirmar todavía')
+    cleanup()
+    consulta.mockReset()
+    consulta.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ status: 'OPEN' })
+    await abrir()
+    await avanza(60_000)
+    expect(screen.getByRole('status').textContent).toContain('Todavía no vemos tu pago')
+    sinInvitarAPagar()
   })
 
   it('#11: DESCONOCIDO, sin red o 429 durante 60 s ⇒ «No pudimos confirmar todavía» y «Volver a revisar», nunca «tu pago quedó»', async () => {
@@ -170,6 +200,7 @@ describe('compra del kiosco en el celular', () => {
     consulta.mockResolvedValue({ status: 'EXPIRED' })
     await abrir()
     expect(texto()).toContain('Todavía no vemos tu pago')
+    sinInvitarAPagar()
     await avanza(10_000)
     expect(consulta).toHaveBeenCalledTimes(1)
   })
