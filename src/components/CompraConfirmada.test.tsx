@@ -13,12 +13,14 @@ const SESION = 'cs_test_a1b2c3d4e5f6g7h8'
 const PAGADA: CompraDelKiosco = {
   status: 'PAID',
   purchase: {
-    ref: 'E5F6G7H8', firstName: 'Ana', packName: 'Premium 20', items: [{ name: 'Lagree', qty: 20 }],
+    ref: 'E5F6G7H8', firstName: 'Ana', packName: 'Premium 20', items: [{ name: 'Lagree', qty: 20 }], totalClasses: 20,
     amountPaidCents: 590000, currency: 'MXN',
     // 03:00 UTC del 31 = 21:00 del 30 en la Ciudad de México.
     expiresAt: '2026-12-31T03:00:00Z', purchasedAt: '2026-11-30T18:00:00Z', venueName: 'Un estudio',
   },
 }
+const conCompra = (extra: Partial<NonNullable<CompraDelKiosco['purchase']>>): CompraDelKiosco =>
+  ({ ...PAGADA, purchase: { ...PAGADA.purchase!, ...extra } })
 const falla = (status?: number) => Object.assign(new Error('x'), status ? { status } : {})
 const texto = () => document.body.textContent ?? ''
 const avanza = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -52,10 +54,37 @@ describe('compra del kiosco en el celular', () => {
   })
 
   it('un paquete Ilimitado dice «Ilimitado», nunca su número por dentro', async () => {
-    consulta.mockResolvedValue({ ...PAGADA, purchase: { ...PAGADA.purchase!, items: [{ name: 'Lagree', qty: 99999, unlimited: true }] } })
+    consulta.mockResolvedValue(conCompra({ items: [{ name: 'Lagree', qty: 99999 }], totalClasses: 99999, unlimited: true }))
     await abrir()
     expect(texto()).toContain('Ilimitado')
     expect(texto()).not.toContain('99999')
+  })
+
+  it('#15: el total de clases es el del SERVIDOR, no la suma de los renglones que llegaron', async () => {
+    const cincuenta = Array.from({ length: 50 }, (_, i) => ({ name: `Clase ${i}`, qty: 1 }))
+    consulta.mockResolvedValue(conCompra({ items: cincuenta, totalClasses: 51 }))
+    await abrir()
+    expect(texto()).toContain('51 clases')
+    cleanup()
+    consulta.mockResolvedValue(conCompra({ items: cincuenta, totalClasses: undefined }))
+    await abrir()
+    expect(texto()).toContain('Premium 20')
+    expect(texto()).not.toMatch(/Clases|50 clases/) // sin el total del SERVIDOR, no se adivina
+  })
+
+  it('#14: la vigencia sale en la zona de la sucursal; sin ella, en la Ciudad de México', async () => {
+    // 06:30 UTC del 2 de diciembre = 22:30 del 1 en Tijuana y 00:30 del 2 en la Ciudad de México.
+    consulta.mockResolvedValue(conCompra({ expiresAt: '2026-12-02T06:30:00Z', timeZone: 'America/Tijuana' }))
+    await abrir()
+    expect(texto()).toContain('Hasta el 1 de diciembre de 2026')
+    cleanup()
+    consulta.mockResolvedValue(conCompra({ expiresAt: '2026-12-02T06:30:00Z', timeZone: null }))
+    await abrir()
+    expect(texto()).toContain('Hasta el 2 de diciembre de 2026')
+    cleanup()
+    consulta.mockResolvedValue(conCompra({ expiresAt: '2026-12-02T06:30:00Z', timeZone: 'No/Existe' }))
+    await abrir()
+    expect(texto()).toContain('Hasta el 2 de diciembre de 2026') // una zona que no se reconoce no tumba la página
   })
 
   it('mientras no hay respuesta final pregunta cada 2 s y a los 60 s deja de preguntar', async () => {
@@ -72,11 +101,12 @@ describe('compra del kiosco en el celular', () => {
     expect(consulta).toHaveBeenCalledTimes(30)
   })
 
-  it('DESCONOCIDO, sin red o 429 durante 60 s ⇒ «No pudimos confirmar todavía», nunca «tu pago quedó»', async () => {
+  it('#11: DESCONOCIDO, sin red o 429 durante 60 s ⇒ «No pudimos confirmar todavía» y «Volver a revisar», nunca «tu pago quedó»', async () => {
     consulta.mockResolvedValueOnce({ status: 'DESCONOCIDO' }).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValue(falla(429))
     await abrir()
     await avanza(60_000)
     expect(screen.getByRole('status').textContent).toContain('No pudimos confirmar todavía')
+    expect(screen.getByRole('button', { name: 'Volver a revisar' })).toBeTruthy()
     expect(texto()).not.toContain('Compra confirmada')
     sinPromesas()
   })
@@ -101,14 +131,39 @@ describe('compra del kiosco en el celular', () => {
     expect(texto()).toContain('Compra confirmada')
   })
 
-  it('PAID_EN_REVISION: «Recibimos tu pago; sigue en revisión» con su referencia; no promete minutos ni invita a pagar otra vez', async () => {
-    consulta.mockResolvedValue({ status: 'PAID_EN_REVISION' })
+  it('#9/#13: PAID_EN_REVISION dice «Recibimos tu pago» con la referencia del SERVIDOR y sigue preguntando hasta PAID', async () => {
+    consulta.mockResolvedValueOnce({ status: 'PAID_EN_REVISION', ref: 'ZZZZ1234' }).mockResolvedValueOnce({ status: 'OPEN' }).mockResolvedValue(PAGADA)
     await abrir()
-    expect(screen.getByRole('status').textContent).toBe('Recibimos tu pago; sigue en revisión.Referencia e5f6g7h8')
+    expect(screen.getByRole('status').textContent).toBe('Recibimos tu pagoTus clases se están registrando. Referencia ZZZZ1234')
+    expect(screen.queryByRole('button')).toBeNull() // todavía pregunta
     expect(texto()).not.toMatch(/intent|vuelve a pagar|kiosco/i)
     sinPromesas()
-    await avanza(10_000)
-    expect(consulta).toHaveBeenCalledTimes(1)
+    await avanza(2_000) // OPEN después del pago: no lo baja
+    expect(texto()).toContain('Recibimos tu pago')
+    expect(texto()).not.toContain('Todavía no vemos tu pago')
+    await avanza(2_000)
+    expect(texto()).toContain('Compra confirmada')
+  })
+
+  it('#9: tras PAID_EN_REVISION, ni OPEN, ni DESCONOCIDO, ni el fin de los 60 s, ni otra vuelta dicen «Todavía no vemos tu pago»', async () => {
+    consulta.mockResolvedValueOnce({ status: 'PAID_EN_REVISION', ref: 'ZZZZ1234' }).mockResolvedValueOnce({ status: 'DESCONOCIDO' })
+      .mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ status: 'OPEN' })
+    await abrir()
+    await avanza(60_000)
+    expect(screen.getByRole('status').textContent).toContain('Recibimos tu pago')
+    expect(consulta.mock.calls.length).toBe(30) // siguió preguntando los 60 s
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Volver a revisar' })) })
+    await avanza(0)
+    expect(screen.getByRole('status').textContent).toContain('Referencia ZZZZ1234')
+    await avanza(60_000)
+    expect(screen.getByRole('status').textContent).toContain('Recibimos tu pago')
+    expect(texto()).not.toMatch(/Todavía no vemos tu pago|No pudimos confirmar/)
+  })
+
+  it('#13: sin `ref` del SERVIDOR, la referencia son los últimos 8 de la sesión en mayúsculas', async () => {
+    consulta.mockResolvedValue({ status: 'PAID_EN_REVISION' })
+    await abrir()
+    expect(screen.getByRole('status').textContent).toContain('Referencia E5F6G7H8')
   })
 
   it('EXPIRED ya no se puede pagar: deja de preguntar y dice que no vemos el pago', async () => {

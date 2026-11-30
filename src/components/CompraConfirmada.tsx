@@ -1,21 +1,20 @@
 import { h } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import * as api from '../api/booking'
-import { totalDeSesiones } from '../lib/credits'
 import type { CompraDelKiosco } from '../types'
 import { Icono } from './ui/Icono'
 import { Spinner } from './ui/Spinner'
 
 /**
  * Kiosco (D4 r4): la página del celular de la alumna tras pagar un paquete con el QR (`book.avoqado.io/<negocio>/compra`).
- * Sólo afirma lo que el SERVIDOR afirma: «Compra confirmada» si la compra existe, «en revisión» si Stripe dice pagado y aún no
- * hay compra, y nunca «tu pago quedó» porque pasó el tiempo. Sólo español, como los demás carriles del kiosco.
+ * Sólo afirma lo que el SERVIDOR afirma: «Compra confirmada» si la compra existe, «Recibimos tu pago» si Stripe dice pagado y
+ * aún no hay compra, y nunca «tu pago quedó» porque pasó el tiempo. Sólo español, como los demás carriles del kiosco.
  */
 type Purchase = NonNullable<CompraDelKiosco['purchase']>
 type Estado =
   | { fase: 'confirmando' }
   | { fase: 'pagada'; compra: Purchase }
-  | { fase: 'enRevision'; ref: string }
+  | { fase: 'enRevision'; ref: string; preguntando: boolean }
   | { fase: 'sinConfirmar' }
   | { fase: 'sinPago' }
   | { fase: 'noDisponible' }
@@ -23,17 +22,23 @@ type Estado =
 const CADA_MS = 2_000
 const TOPE_MS = 60_000
 
-/** Consulta cada 2 s hasta 60 s. `revisar()` empieza otra vuelta completa. */
+/**
+ * Consulta cada 2 s hasta 60 s. `revisar()` empieza otra vuelta completa.
+ * Codex r1 #9: el pago visto por Stripe (`PAID_EN_REVISION`) no se olvida en toda la página. Se sigue preguntando hasta que
+ * llegue `PAID`, y lo que venga después (`OPEN`, `DESCONOCIDO`, sin red) ya no lo baja a «Todavía no vemos tu pago».
+ */
 function useCompra(venue: string, sesion: string | null): [Estado, () => void] {
   const [estado, setEstado] = useState<Estado>({ fase: sesion ? 'confirmando' : 'noDisponible' })
   const [vuelta, setVuelta] = useState(0)
+  const referencia = useRef<string | null>(null)
   useEffect(() => {
     if (!sesion) return
-    setEstado({ fase: 'confirmando' })
+    const enRevision = (preguntando: boolean): Estado => ({ fase: 'enRevision', ref: referencia.current!, preguntando })
+    setEstado(referencia.current ? enRevision(true) : { fase: 'confirmando' })
     let viva = true
     let espera: ReturnType<typeof setTimeout> | undefined
     // Lo que se enseña si se acaba el tiempo: lo último que se supo. Sin respuesta, «no pudimos confirmar».
-    let ultimo: Estado = { fase: 'sinConfirmar' }
+    let ultimo: Estado = referencia.current ? enRevision(false) : { fase: 'sinConfirmar' }
     const terminar = (e: Estado) => {
       viva = false
       clearTimeout(espera)
@@ -50,15 +55,21 @@ function useCompra(venue: string, sesion: string | null): [Estado, () => void] {
         if (!viva) return
         if ((e as { status?: number }).status === 404) return terminar({ fase: 'noDisponible' })
         // Sin red, un 429 o un 5xx: es «no sabemos», nunca «no pagó».
-        ultimo = { fase: 'sinConfirmar' }
+        if (!referencia.current) ultimo = { fase: 'sinConfirmar' }
         return otraVez()
       }
       if (!viva) return
       if (r.status === 'PAID' && r.purchase) return terminar({ fase: 'pagada', compra: r.purchase })
-      if (r.status === 'PAID_EN_REVISION') return terminar({ fase: 'enRevision', ref: r.purchase?.ref || sesion!.slice(-8) })
-      // Una sesión vencida en Stripe ya no se puede pagar: no hay que esperar más.
-      if (r.status === 'EXPIRED') return terminar({ fase: 'sinPago' })
-      ultimo = r.status === 'OPEN' ? { fase: 'sinPago' } : { fase: 'sinConfirmar' }
+      if (r.status === 'PAID_EN_REVISION') {
+        // #13: la referencia es la del SERVIDOR (hermana de `status`); sólo si falta, los últimos 8 de la sesión en mayúsculas.
+        referencia.current = r.ref || sesion!.slice(-8).toUpperCase()
+        ultimo = enRevision(false)
+        setEstado(enRevision(true))
+      } else if (!referencia.current) {
+        // Una sesión vencida en Stripe ya no se puede pagar: no hay que esperar más.
+        if (r.status === 'EXPIRED') return terminar({ fase: 'sinPago' })
+        ultimo = r.status === 'OPEN' ? { fase: 'sinPago' } : { fase: 'sinConfirmar' }
+      }
       otraVez()
     }
     void consultar()
@@ -78,11 +89,20 @@ const dinero = (centavos: number, moneda: string | null) => {
     return `$${(centavos / 100).toFixed(2)}`
   }
 }
-const fechaLarga = (iso: string) =>
-  new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Mexico_City' }).format(new Date(iso))
-function clases(items: Purchase['items']): string {
-  const n = totalDeSesiones(items.map(i => ({ quantity: i.qty, unlimited: i.unlimited })))
-  return n === 'ilimitado' ? 'Ilimitado' : `${n} ${n === 1 ? 'clase' : 'clases'}`
+/** #14: en la zona de la sucursal, como la D3; sin ella (o si no se reconoce), la de la Ciudad de México. */
+function fechaLarga(iso: string, timeZone: string | null | undefined): string {
+  const fmt = (zona: string) =>
+    new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: zona }).format(new Date(iso))
+  try {
+    return fmt(timeZone || 'America/Mexico_City')
+  } catch {
+    return fmt('America/Mexico_City')
+  }
+}
+/** #15: el total lo calcula el SERVIDOR con todos los renglones; aquí no se suman. Sin `totalClasses` no se enseña el renglón. */
+function clases(c: Purchase): string | null {
+  if (c.unlimited || c.items.some(i => i.unlimited)) return 'Ilimitado'
+  return typeof c.totalClasses === 'number' ? `${c.totalClasses} ${c.totalClasses === 1 ? 'clase' : 'clases'}` : null
 }
 
 const TEXTOS: Record<Exclude<Estado['fase'], 'pagada' | 'enRevision'>, [string, string | null]> = {
@@ -105,9 +125,9 @@ export function CompraConfirmada({ venue, sesion }: { venue: string; sesion: str
   const negocio = `/${encodeURIComponent(venue)}`
   const [titulo, cuerpo] =
     estado.fase === 'pagada' ? ['Compra confirmada', estado.compra.venueName]
-    : estado.fase === 'enRevision' ? ['Recibimos tu pago; sigue en revisión.', `Referencia ${estado.ref}`]
+    : estado.fase === 'enRevision' ? ['Recibimos tu pago', `Tus clases se están registrando. Referencia ${estado.ref}`]
     : TEXTOS[estado.fase]
-  const conRevisar = estado.fase === 'sinConfirmar' || estado.fase === 'sinPago' || estado.fase === 'enRevision'
+  const conRevisar = estado.fase === 'sinConfirmar' || estado.fase === 'sinPago' || (estado.fase === 'enRevision' && !estado.preguntando)
 
   return (
     <div data-avq-theme="light" class="avq-root">
@@ -131,11 +151,11 @@ export function CompraConfirmada({ venue, sesion }: { venue: string; sesion: str
             <dl style={{ margin: 0, borderRadius: '14px', border: '1px solid var(--avq-border, #e8eaed)', background: 'var(--avq-muted, #f8f9fb)', padding: '4px 16px' }}>
               {([
                 ['Paquete', estado.compra.packName],
-                ['Clases', clases(estado.compra.items)],
-                ...(estado.compra.expiresAt ? [['Vigencia', `Hasta el ${fechaLarga(estado.compra.expiresAt)}`]] : []),
+                ['Clases', clases(estado.compra)],
+                ['Vigencia', estado.compra.expiresAt && `Hasta el ${fechaLarga(estado.compra.expiresAt, estado.compra.timeZone)}`],
                 ['Folio', estado.compra.ref],
                 ['Total', dinero(estado.compra.amountPaidCents, estado.compra.currency)],
-              ] as [string, string][]).map(([k, v], i) => (
+              ] as [string, string | null][]).filter((fila): fila is [string, string] => !!fila[1]).map(([k, v], i) => (
                 <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '12px 0', borderTop: i ? '1px solid var(--avq-border, #e8eaed)' : 'none' }}>
                   <dt style={{ fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)' }}>{k}</dt>
                   <dd style={{ margin: 0, fontSize: '14px', fontWeight: '600', textAlign: 'right', color: 'var(--avq-fg, #111827)' }}>{v}</dd>

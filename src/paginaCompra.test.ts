@@ -1,6 +1,7 @@
-// La página de la compra del kiosco (book.avoqado.io/<negocio>/compra?s=<sesión de Stripe>). El carril vive en el script en
-// línea de public/index.html y monta <avoqado-compra> (el elemento real de widget.ts). Esta prueba corre ESE script tal cual, en
-// el jsdom de vitest y con un `fetch` falso: el id de la sesión es la llave de la compra y no puede quedarse en la barra.
+// La página de la compra del kiosco (book.avoqado.io/<negocio>/compra?s=<sesión de Stripe>). El id de la sesión es la llave de la
+// compra y no puede quedarse en la barra. La quita el script del <head> (`avq-llave-de-compra`), antes de cualquier petición; el
+// carril `compra` del script de abajo monta <avoqado-compra> (el elemento real de widget.ts). Esta prueba corre LOS DOS scripts
+// tal cual, en el jsdom de vitest y con un `fetch` falso.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import paginaHospedada from '../public/index.html?raw'
 import './widget'
@@ -10,17 +11,35 @@ const fetchMock = vi.fn<(url: string) => Promise<RespuestaFalsa>>()
 /** La barra de direcciones en el momento de cada petición. */
 let barraAlPedir: string[] = []
 
+const SIN_COMENTARIOS = paginaHospedada.replace(/<!--[\s\S]*?-->/g, '')
+const ETIQUETA_DE_LA_LLAVE = '<script id="avq-llave-de-compra">'
+function scriptDeLaLlave(): string {
+  const m = /<script id="avq-llave-de-compra">([\s\S]*?)<\/script>/.exec(paginaHospedada)
+  if (!m) throw new Error('no encontré el script de la llave en el <head> de public/index.html')
+  return m[1]
+}
 function scriptDeLaPagina(): string {
   const m = /<script>([\s\S]*?)<\/script>/.exec(paginaHospedada)
   if (!m) throw new Error('no encontré el <script> en línea de public/index.html')
   return m[1]
 }
+/** El orden de la página real: primero el <head>, luego el script del cuerpo. */
+function abrir(url: string) {
+  window.history.replaceState({}, '', url)
+  new Function(scriptDeLaLlave())()
+  new Function(scriptDeLaPagina())()
+}
 const elemento = () => document.querySelector('avoqado-compra')
+const ultimaPolitica = () => {
+  const metas = document.head.querySelectorAll('meta[name="referrer"]')
+  return metas[metas.length - 1]?.getAttribute('content')
+}
 
 beforeEach(() => {
   document.head.querySelectorAll('meta[name="referrer"]').forEach(m => m.remove())
   document.body.innerHTML = '<nav id="topnav" hidden></nav><button id="textus-fab"></button><main id="mount"></main>'
   sessionStorage.clear()
+  delete (window as { __avqLlaveDeCompra?: string }).__avqLlaveDeCompra
   barraAlPedir = []
   fetchMock.mockReset()
   fetchMock.mockImplementation(async () => {
@@ -32,29 +51,54 @@ beforeEach(() => {
 afterEach(() => {
   document.body.innerHTML = '' // desmonta el elemento: corta sus consultas
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('página de la compra del kiosco', () => {
-  it('guarda la llave, la quita de la barra ANTES de la primera petición y apaga el Referer', async () => {
+  it('#12: en el HTML nada que pida algo (ícono, estilo, logotipo, script) va antes del script de la llave', () => {
+    const head = /<head>([\s\S]*?)<\/head>/.exec(SIN_COMENTARIOS)![1]
+    const inicio = head.indexOf(ETIQUETA_DE_LA_LLAVE)
+    expect(inicio).toBeGreaterThan(-1)
+    // Antes, sólo la codificación y la política de Referer de siempre (ninguna pide nada).
+    expect(head.slice(0, inicio).match(/<[a-z][^>]*>/gi)).toEqual([
+      '<meta charset="UTF-8">',
+      '<meta name="referrer" content="strict-origin-when-cross-origin">',
+    ])
+    // Después, ninguna otra política de Referer que pise el `no-referrer` que pone el script.
+    expect(head.slice(head.indexOf('</script>', inicio)).match(/<meta[^>]*name="referrer"/i)).toBeNull()
+    // En todo el documento, la primera etiqueta que pide algo va después.
+    const primeraPeticion = SIN_COMENTARIOS.search(/<(link|img|iframe|video|audio|source|object|embed)\b|<script[^>]*\bsrc=|url\(/i)
+    expect(primeraPeticion).toBeGreaterThan(SIN_COMENTARIOS.indexOf(ETIQUETA_DE_LA_LLAVE))
+  })
+
+  it('el script del <head> guarda la llave, la quita de la barra y apaga el Referer; ninguna petición sale con ella', async () => {
     window.history.replaceState({}, '', '/un-estudio/compra?s=cs_test_llave123&utm_source=kiosco')
-    new Function(scriptDeLaPagina())()
+    new Function(scriptDeLaLlave())()
     expect(window.location.pathname + window.location.search).toBe('/un-estudio/compra?utm_source=kiosco')
     expect(sessionStorage.getItem('avq_compra:un-estudio')).toBe('cs_test_llave123')
-    const metas = document.head.querySelectorAll('meta[name="referrer"]')
-    expect(metas[metas.length - 1].getAttribute('content')).toBe('no-referrer')
-    expect(document.getElementById('textus-fab')!.style.display).toBe('none')
+    expect(ultimaPolitica()).toBe('no-referrer')
+    expect(fetchMock).not.toHaveBeenCalled()
 
+    new Function(scriptDeLaPagina())()
+    expect(document.getElementById('textus-fab')!.style.display).toBe('none')
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
     expect(fetchMock.mock.calls[0][0]).toContain('/venues/un-estudio/pack-purchase/cs_test_llave123')
-    expect(barraAlPedir.length).toBeGreaterThan(0)
     expect(barraAlPedir.every(h => !h.includes('cs_test'))).toBe(true)
     expect(elemento()!.shadowRoot!.textContent).toContain('Confirmando tu pago…')
   })
 
-  it('al recargar (ya sin ?s=) toma la llave del almacenamiento de la pestaña', async () => {
+  it('con el almacenamiento bloqueado, la llave igual sale de la barra y sirve en esta carga', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('SecurityError') })
+    abrir('/un-estudio/compra?s=cs_test_sin_almacen')
+    expect(window.location.search).toBe('')
+    expect(elemento()!.getAttribute('sesion')).toBe('cs_test_sin_almacen')
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+  })
+
+  it('al recargar (ya sin ?s=) toma la llave del almacenamiento de la pestaña, también sin Referer', async () => {
     sessionStorage.setItem('avq_compra:un-estudio', 'cs_test_guardada')
-    window.history.replaceState({}, '', '/un-estudio/compra')
-    new Function(scriptDeLaPagina())()
+    abrir('/un-estudio/compra')
+    expect(ultimaPolitica()).toBe('no-referrer')
     expect(elemento()!.getAttribute('sesion')).toBe('cs_test_guardada')
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
     expect(fetchMock.mock.calls[0][0]).toContain('/pack-purchase/cs_test_guardada')
@@ -62,10 +106,17 @@ describe('página de la compra del kiosco', () => {
 
   it('la llave de un negocio no sirve en la página de otro', async () => {
     sessionStorage.setItem('avq_compra:otro-estudio', 'cs_test_ajena')
-    window.history.replaceState({}, '', '/un-estudio/compra')
-    new Function(scriptDeLaPagina())()
+    abrir('/un-estudio/compra')
     expect(elemento()!.hasAttribute('sesion')).toBe(false)
     await vi.waitFor(() => expect(elemento()!.shadowRoot!.textContent).toContain('Este enlace ya no está disponible'))
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('en otras rutas el script del <head> no toca nada', () => {
+    window.history.replaceState({}, '', '/un-estudio/classes?s=algo-del-sitio')
+    new Function(scriptDeLaLlave())()
+    expect(window.location.search).toBe('?s=algo-del-sitio')
+    expect(ultimaPolitica()).toBeUndefined()
+    expect(sessionStorage.length).toBe(0)
   })
 })
