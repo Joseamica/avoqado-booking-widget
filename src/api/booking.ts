@@ -14,6 +14,7 @@ import type {
   MiTarjeta,
   PaginaDeMiCuenta,
   PaginaDeMisReservasDeClase,
+  CompraDelKiosco,
 } from '../types'
 import {
   aplicarRenovacion, epocaDe, renovarLaPagina, soltarLaPagina, tokenDeLaPagina, type FichaNueva, type SesionEmitida, type Superficie,
@@ -200,6 +201,11 @@ export function cancelHold(slug: string, holdId: string): Promise<void> {
 /** Absolute/configured endpoint for the unload-time keepalive cleanup. */
 export function holdReleaseUrl(slug: string, holdId: string): string {
   return `${BASE}/venues/${encodeURIComponent(slug)}/reservations/hold/${encodeURIComponent(holdId)}`
+}
+
+/** Kiosco: la compra de un paquete por el id de su sesión de Stripe. Sin sesión de clienta: el id es la llave (contrato §3). */
+export function getPackPurchase(slug: string, sessionId: string): Promise<CompraDelKiosco> {
+  return request(`${BASE}/venues/${encodeURIComponent(slug)}/pack-purchase/${encodeURIComponent(sessionId)}`)
 }
 
 export function getReservation(slug: string, cancelSecret: string, signal?: AbortSignal): Promise<PublicReservationDetail> {

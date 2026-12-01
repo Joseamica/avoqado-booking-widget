@@ -597,3 +597,27 @@ export interface MiPedido {
 }
 /** `vigenteHasta` ISO o `null` (sin vencimiento). */
 export interface MiDescuento { nombre: string; tipo: string; valor: number; vigenteHasta: string | null }
+
+/** Kiosco · la compra de un paquete vista desde el celular, por su sesión de Stripe (contrato §3 del 30-nov). */
+export interface CompraDelKiosco {
+  status: 'PAID' | 'PAID_EN_REVISION' | 'OPEN' | 'EXPIRED' | 'DESCONOCIDO'
+  /** Con `PAID_EN_REVISION`: los últimos 8 de la sesión, en mayúsculas (sin `purchase`). */
+  ref?: string
+  /** Sólo con `PAID`. */
+  purchase?: {
+    ref: string
+    firstName?: string | null
+    packName: string
+    items: { name: string; qty: number; unlimited?: boolean }[]
+    /** Calculado por el SERVIDOR con todos los renglones; `unlimited` si alguno lo es. */
+    totalClasses?: number | null
+    unlimited?: boolean
+    /** Zona de la sucursal, para la vigencia (como la D3). */
+    timeZone?: string | null
+    amountPaidCents: number
+    currency: string | null
+    expiresAt: string | null
+    purchasedAt: string
+    venueName: string
+  }
+}

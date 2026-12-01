@@ -2,6 +2,7 @@ import { render, h } from 'preact'
 import App from './App'
 import { PortalApp } from './components/PortalApp'
 import { BookButtonApp } from './components/BookButtonApp'
+import { CompraConfirmada } from './components/CompraConfirmada'
 import type { WidgetProps } from './types'
 import { createShadowContainer, readCommonAttrs } from './shared-styles'
 import { OrderApp } from './order/components/OrderApp'
@@ -238,6 +239,23 @@ class AvoqadoOrderWidget extends HTMLElement {
   }
 }
 
+// ==================== <avoqado-compra> ====================
+// Kiosco: la página del celular tras pagar un paquete (`book.avoqado.io/<negocio>/compra`). La monta `public/index.html`, que
+// ya quitó `?s=` de la barra y le pasa el id de la sesión de Stripe en `sesion`.
+
+class AvoqadoCompraWidget extends HTMLElement {
+  private _container: HTMLDivElement | null = null
+
+  connectedCallback() {
+    if (!this._container) this._container = createShadowContainer(this).container
+    render(h(CompraConfirmada, { venue: this.getAttribute('venue') ?? '', sesion: this.getAttribute('sesion') }), this._container)
+  }
+
+  disconnectedCallback() {
+    if (this._container) render(null, this._container)
+  }
+}
+
 // ==================== La sesión, para la página del QR de llegada ====================
 //
 // Asistencia verificada (Codex r3 #5): la página del QR (`public/index.html`) es JS suelto y no ve el respaldo EN MEMORIA de
@@ -259,6 +277,9 @@ if (!customElements.get('avoqado-book-button')) {
 }
 if (!customElements.get('avoqado-order')) {
   customElements.define('avoqado-order', AvoqadoOrderWidget)
+}
+if (!customElements.get('avoqado-compra')) {
+  customElements.define('avoqado-compra', AvoqadoCompraWidget)
 }
 
 // ==================== Auto-discovery ====================
