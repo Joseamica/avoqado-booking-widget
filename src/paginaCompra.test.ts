@@ -119,10 +119,13 @@ describe('página de la compra del kiosco', () => {
     expect(elemento()!.getAttribute('sesion')).toBe('cs_test_dos')
     await atras()
     expect(window.location.search).toBe('') // las dos entradas tienen la misma dirección: sólo el estado las distingue
+    // Las cargas anteriores también pidieron: sólo cuentan las peticiones de ESTA recarga (su orden de llegada no es fijo).
+    const antesDeRecargar = fetchMock.mock.calls.length
     cargar() // recargar
     expect(elemento()!.getAttribute('sesion')).toBe('cs_test_uno')
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
-    expect(fetchMock.mock.calls.at(-1)![0]).toContain('/pack-purchase/cs_test_uno')
+    await vi.waitFor(() =>
+      expect(fetchMock.mock.calls.slice(antesDeRecargar).some(c => String(c[0]).includes('/pack-purchase/cs_test_uno'))).toBe(true),
+    )
     // Y hacia adelante, la segunda.
     await new Promise<void>(resolve => {
       window.addEventListener('popstate', () => resolve(), { once: true })
