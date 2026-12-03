@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useState, useEffect, useRef } from 'preact/hooks'
+import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { z } from 'zod'
 import type { PublicVenueInfo, PublicSlot } from '../types'
 import type { TFunction } from '../i18n'
@@ -94,6 +94,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
 
   function handleSubmit(e: Event) {
     e.preventDefault()
+    if (isSubmitting) return
     const schema = createSchema(
       venueInfo.publicBooking.requireEmail,
       venueInfo.publicBooking.requirePhone,
@@ -137,7 +138,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
   submitRef.current = () => {
     handleSubmit({ preventDefault: () => {} } as Event)
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!registerSubmit) return
     registerSubmit(() => submitRef.current?.())
     return () => registerSubmit(null)
