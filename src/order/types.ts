@@ -35,6 +35,7 @@ export interface StoreInfo {
    * puede venir (la tarjeta con sesión, junto a pagar en caja); el SERVIDOR la ofrece sólo mientras una caja avisa, así que puede irse.
    */
   paymentModes: { payAtPickup: boolean; cardOnline?: boolean }
+  alLlegar?: AlLlegarInfo | null
   /**
    * D661, aditivo: el SERVIDOR puede devolver como saldo a favor. La tienda ya no lo usa para prometer nada (pasada por familias, Ruling
    * 87): devolver, y a dónde, lo decide el negocio, y «No lo recogió» se queda con el cobro.
@@ -145,7 +146,6 @@ export interface Quote {
   }
   /** Lo elegido que ya no está disponible (premio usado, puntos de más, cupón agotado). */
   descartados?: BeneficioElegido[]
-  alLlegar?: AlLlegarInfo | null
 }
 
 export type PaymentMode = 'PAY_AT_PICKUP' | 'CARD_ONLINE'
