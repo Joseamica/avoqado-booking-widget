@@ -130,6 +130,11 @@ export interface Quote {
     /** D8: `lineIndex` = el renglón de `items` donde cae (si lo eligió) o caería (si no); falta si no es de producto gratis. */
     premio: { id: string; etiqueta: string; lineIndex?: number } | null
     /**
+     * W1 (SERVIDOR con la fase 1 de la tarjeta de sellos, opcional): el premio es un producto concreto y la cuenta no lo trae.
+     * `faltante` ya viene armado en español («Agrega Café para usar el premio»): se dice tal cual. Un SERVIDOR viejo no lo manda.
+     */
+    premioPorCompletar?: { premioId: string; nombre: string; faltante: string }
+    /**
      * `usables` (SERVIDOR con W7 A1, opcional): lo que el canje usaría y descontaría pidiendo `maxPuntos`, con su misma regla y en su
      * punto de la cadena; `monto` 0 = ya no cabe. Un SERVIDOR viejo no lo manda.
      */
