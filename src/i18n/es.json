@@ -522,6 +522,7 @@
       "CANCELLED_BY_STAFF": "Cancelado",
       "EXPIRED": "Vencido",
       "AWAITING_PAYMENT": "Esperando tu pago",
+      "GUARDADO": "Se prepara al llegar",
       "PAYMENT_NOT_COMPLETED": "Pago no completado",
       "OTRO": "En curso"
     },

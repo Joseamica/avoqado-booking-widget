@@ -756,7 +756,9 @@ export function CustomerPortal({
   // codex-w4-r2 #2: el estado y el «pagado» los manda la cuenta recién leída; la línea exacta del seguimiento de este aparato («Paga en
   // caja antes de las 10:42.») sólo si es SU folio y dice lo mismo que la cuenta.
   const suyoDelAparato = pedidoDeHoy && pedidos.find(p => p.trackingToken === pedidoDeHoy.trackingToken)
-  const deHoy = suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
+  // Plan 2 r1 #3: un folio guardado (pagar al llegar) todavía no es cuenta y el SERVIDOR no lo lista: sale tal cual lo da este aparato.
+  const deHoy = pedidoDeHoy?.estado === 'GUARDADO' ? { ...pedidoDeHoy, enLinea: false }
+    : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
     ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true }
     : (() => {
         const p = suyoDelAparato && !FINALES.has(suyoDelAparato.estado) ? suyoDelAparato

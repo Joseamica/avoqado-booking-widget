@@ -273,7 +273,8 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
               ...('guardado' in active
                 ? { folio: active.guardado.folio, estado: 'GUARDADO', pagado: false }
                 : { folio: active.tracking.orderNumber, estado: active.tracking.status, pagado: !!active.tracking.paid }),
-              linea: reminder(active).text, trackingToken: active.token,
+              // El folio y «se prepara al llegar» ya van en el renglón de «Mi cuenta»: aquí, qué hacer.
+              linea: 'guardado' in active ? t('guardado.sub') : reminder(active).text, trackingToken: active.token,
             } : undefined}
             alEntrar={r => entroEnLaTienda(store, r, null)}
             alSalir={() => { salioEnLaTienda(store); store.go('menu') }}

@@ -1787,6 +1787,20 @@ describe('pedido guardado (pagar al llegar)', () => {
     expect(screen.queryByText(/Vale hasta/)).toBeNull()
     expect(screen.queryByText(/Abrimos/)).toBeNull()
   })
+  it('Plan 2 r1 #5: una apertura que ya pasó no se anuncia (horario 20:00–02:00, visto a las 00:30 del día siguiente)', async () => {
+    const cdmx = infoOf({ venue: { slug: 'a', name: 'X', timezone: 'America/Mexico_City', currency: 'MXN' } })
+    // Pidió el lunes antes de abrir: abrimos lunes 20:00 (02:00Z del martes), vale hasta martes 02:00 (08:00Z); lo ve el martes 00:30.
+    vi.setSystemTime(new Date('2026-12-08T06:30:00Z'))
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv({ abrimos: '2026-12-08T02:00:00.000Z', valeHasta: '2026-12-08T08:00:00.000Z' }) })
+    const s = makeStore(cdmx, null)
+    s.trackingToken.value = 'T'.repeat(32)
+    s.go('tracking')
+    render(withStore(s, <TrackingScreen />))
+    await flush()
+    expect(screen.getByText('Todavía no se prepara')).toBeTruthy()
+    expect(screen.getByText('Vale hasta hoy a las 02:00')).toBeTruthy()
+    expect(screen.queryByText(/Abrimos/)).toBeNull()
+  })
   it('GUARDADO sondea cada 60 s y al volver a la pestaña', async () => {
     await showG({ guardado: gv() })
     await tick(59_000)

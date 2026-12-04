@@ -855,6 +855,25 @@ describe('(f) el aviso del menú con un pedido guardado (pagar al llegar)', () =
     fireEvent.click(screen.getByRole('button', { name: 'Ver' }))
     expect(s.screen.value).toBe('tracking')
   })
+  it('Plan 2 r1 #3: «Mi cuenta» enseña el folio guardado (la cuenta no lo lista) y «Ver» lleva a su vale', async () => {
+    vi.mocked(bookingApi.getCustomerPortal).mockReset()
+    vi.mocked(bookingApi.getCustomerPortal).mockResolvedValue(portalDeAna())
+    vi.mocked(bookingApi.getCreditPacks).mockResolvedValue([])
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv() })
+    const s = tiendaConAna()
+    localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7' }))
+    render(withStore(s, <OrderApp />))
+    await flush()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mi cuenta' })) })
+    await flush()
+    expect(screen.getByText('Tu pedido de hoy')).toBeTruthy()
+    expect(screen.getByText('W4K7 · se prepara al llegar')).toBeTruthy()
+    expect(screen.getByText('Paga en caja cuando llegues: ahí se prepara.')).toBeTruthy()
+    vi.advanceTimersByTime(500) // el guardia de doble toque
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ver' })) })
+    expect(s.screen.value).toBe('tracking')
+    expect(s.trackingToken.value).toBe('T'.repeat(32))
+  })
   it('VENCIDO o CANCELADO: no hay aviso y se olvida', async () => {
     for (const status of ['VENCIDO', 'CANCELADO'] as const) {
       vi.mocked(getTracking).mockResolvedValue({ guardado: gv({ status }) })

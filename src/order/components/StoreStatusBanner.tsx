@@ -63,7 +63,10 @@ export function storeStatus(info: StoreInfo, t: ReturnType<typeof createOrderT>,
     // «Pedir y pagar al llegar» (spec §3): se puede pedir aunque no haya caja; el aviso dice por qué y hasta cuándo vale.
     const now = new Date()
     const abrimos = info.status === 'CLOSED' ? info.alLlegar.abrimos : null
-    title = abrimos ? t('store.alLlegar.closedTitle', { when: cuandoAbrimos(abrimos, tz, locale, now) }) : t('store.alLlegar.offlineTitle')
+    // Plan 2 r1 #8: «nadie en caja» sólo con OFFLINE. CLOSED sin `abrimos` es el corte de pedidos inmediatos con la caja aún cobrando
+    // (franja posterior el mismo día): sin título, sólo el texto de «al llegar».
+    title = abrimos ? t('store.alLlegar.closedTitle', { when: cuandoAbrimos(abrimos, tz, locale, now) })
+      : info.status === 'OFFLINE' ? t('store.alLlegar.offlineTitle') : undefined
     text = t('store.alLlegar.text', { until: cuandoAbrimos(info.alLlegar.valeHasta, tz, locale, now) })
   } else if (lastOrderAt) {
     text = t('store.lastOrder', { time: formatTime(lastOrderAt, tz, locale) })

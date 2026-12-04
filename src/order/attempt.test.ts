@@ -397,3 +397,33 @@ describe('ronda 2 #1 (Ruling 54): la compra con tarjeta en curso se comparte ent
     expect(beginAttempt('flautas', tarjeta())!.key).not.toBe(a.key)
   })
 })
+
+describe('Plan 2 r1 #2: el intento «al llegar» se comparte entre pestañas como el de tarjeta', () => {
+  const alLlegar = (over: Partial<CreateOrderBody> = {}): CreateOrderBody => ({
+    ...body(), modalidad: 'AL_LLEGAR', abrimosVisto: '2026-12-04T20:00:00.000Z', valeHastaVisto: '2026-12-05T02:00:00.000Z', ...over,
+  })
+  const otraPestana = () => sessionStorage.clear()
+  beforeEach(() => localStorage.clear())
+
+  it('otra pestaña con la misma sesión y el mismo cuerpo recupera la MISMA llave (respuesta perdida no duplica el guardado)', () => {
+    const a = beginAttempt('tienda', alLlegar(), 'tok-A', 'id-A')!
+    otraPestana()
+    expect(beginAttempt('tienda', alLlegar(), 'tok-A2', 'id-A')!.key).toBe(a.key)
+  })
+
+  it('un cuerpo distinto (otro carrito u otra clienta) es otra llave', () => {
+    const a = beginAttempt('tienda', alLlegar(), 'tok-A', 'id-A')!
+    otraPestana()
+    expect(beginAttempt('tienda', alLlegar({ items: [{ productId: 'p-flauta', quantity: 3, modifiers: [] }] }), 'tok-A', 'id-A')!.key)
+      .not.toBe(a.key)
+    otraPestana()
+    expect(beginAttempt('tienda', alLlegar(), 'tok-B', 'id-B')!.key).not.toBe(a.key)
+  })
+
+  it('resuelto (settle), la siguiente pestaña lleva llave nueva', () => {
+    const a = beginAttempt('tienda', alLlegar(), 'tok-A', 'id-A')!
+    settleAttempt('tienda')
+    otraPestana()
+    expect(beginAttempt('tienda', alLlegar(), 'tok-A', 'id-A')!.key).not.toBe(a.key)
+  })
+})

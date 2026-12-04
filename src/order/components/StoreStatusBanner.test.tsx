@@ -21,9 +21,10 @@ describe('storeStatus con «pedir y pagar al llegar»', () => {
     const s = storeStatus(infoOf({ status: 'CLOSED', alLlegar: { permitido: true, abrimos: abre, valeHasta: vale } }), t, 'es')
     expect(s.title).toBe('Cerrado: abrimos mañana a las 11:00')
   })
-  it('CLOSED sin abrimos cae al título de sin caja', () => {
+  it('Plan 2 r1 #8: CLOSED sin abrimos (corte de pedidos inmediatos, la caja sigue cobrando) no dice «nadie en caja»: sólo el texto', () => {
     const s = storeStatus(infoOf({ status: 'CLOSED', alLlegar: { permitido: true, abrimos: null, valeHasta: vale } }), t, 'es')
-    expect(s.title).toBe('Ahorita no hay nadie en caja')
+    expect(s.title).toBeUndefined()
+    expect(s.text).toBe('Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
   })
   it('en inglés', () => {
     const s = storeStatus(infoOf({ status: 'OFFLINE', alLlegar: { permitido: true, abrimos: null, valeHasta: vale } }), createOrderT('en'), 'en')

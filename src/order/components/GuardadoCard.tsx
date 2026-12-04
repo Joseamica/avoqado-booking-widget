@@ -34,7 +34,8 @@ export function GuardadoCard({ guardado: g, tz, locale, onCancel, cancelando, ti
         <p><strong>{t(vivo ? 'guardado.state' : g.status === 'VENCIDO' ? 'guardado.vencido' : 'guardado.cancelado')}</strong></p>
         {vivo && <p>{t('guardado.sub')}</p>}
         {vivo && tz && <p>{t('guardado.valeHasta', { when: cuandoAbrimos(g.valeHasta, tz, locale, now) })}</p>}
-        {vivo && tz && g.abrimos && <p>{t('guardado.abrimos', { when: cuandoAbrimos(g.abrimos, tz, locale, now) })}</p>}
+        {/* Plan 2 r1 #5: una apertura que ya pasó (franja que cruza medianoche, visto de madrugada) no se anuncia. */}
+        {vivo && tz && g.abrimos && Date.parse(g.abrimos) > now.getTime() && <p>{t('guardado.abrimos', { when: cuandoAbrimos(g.abrimos, tz, locale, now) })}</p>}
       </div>
       <div class="avq-o-ticket">
         <div class="avq-o-ticket__folio">
