@@ -417,5 +417,18 @@
     "entrar": "Entrar",
     "mia": "Mi cuenta",
     "volver": "Volver al menú"
+  },
+  "guardado": {
+    "title": "Tu pedido {{folio}}",
+    "state": "Todavía no se prepara",
+    "sub": "Paga en caja cuando llegues: ahí se prepara.",
+    "valeHasta": "Vale hasta {{when}}",
+    "abrimos": "Abrimos {{when}}",
+    "total": "Total estimado {{total}}",
+    "cancel": "Cancelar pedido",
+    "cancelConfirm": "¿Cancelar tu pedido? No se ha cobrado nada.",
+    "vencido": "Este pedido venció: no se preparó y no se cobró nada.",
+    "cancelado": "Pedido cancelado. No se cobró nada.",
+    "reminder": "Tu pedido {{folio}} · se prepara al llegar"
   }
 }

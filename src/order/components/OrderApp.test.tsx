@@ -16,7 +16,7 @@ import * as bookingApi from '../../api/booking'
 import { ApiError, getTracking, quote, requestOrderingOtp } from '../api'
 import { checkoutOf } from '../checkout'
 import type { OrderStore, Screen } from '../store'
-import type { Tracking } from '../types'
+import type { GuardadoVista, Tracking } from '../types'
 import { OrderApp } from './OrderApp'
 import { infoOf, makeStore, menuOf, product, withStore } from './testKit'
 
@@ -834,5 +834,35 @@ describe('D661: la tarjeta en línea de «Nadie» en la portada y en el aviso de
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
     expect(screen.queryByText('Tu pedido W7K3P está pagado')).toBeNull()
     expect(screen.getByText('Tienes un pedido en curso')).toBeTruthy()
+  })
+})
+
+describe('(f) el aviso del menú con un pedido guardado (pagar al llegar)', () => {
+  const gv = (over: Partial<GuardadoVista> = {}): GuardadoVista => ({
+    folio: 'W4K7', status: 'GUARDADO', valeHasta: '2026-12-05T20:00:00.000Z', abrimos: null, total: '84.00', lines: [], ...over,
+  })
+  const open = async () => {
+    const s = makeStore(infoOf(), menuOf(product()))
+    localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7' }))
+    render(withStore(s, <OrderApp />))
+    await flush()
+    return s
+  }
+  it('GUARDADO: «Tu pedido W4K7 · se prepara al llegar» y «Ver» lleva al seguimiento', async () => {
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv() })
+    const s = await open()
+    expect(screen.getByText('Tu pedido W4K7 · se prepara al llegar')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver' }))
+    expect(s.screen.value).toBe('tracking')
+  })
+  it('VENCIDO o CANCELADO: no hay aviso y se olvida', async () => {
+    for (const status of ['VENCIDO', 'CANCELADO'] as const) {
+      vi.mocked(getTracking).mockResolvedValue({ guardado: gv({ status }) })
+      const s = await open()
+      expect(screen.queryByText(/se prepara al llegar/)).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Ver' })).toBeNull()
+      expect(localStorage.getItem(`avq_order_last:${s.slug}`)).toBeNull()
+      cleanup()
+    }
   })
 })

@@ -417,5 +417,18 @@
     "entrar": "Sign in",
     "mia": "My account",
     "volver": "Back to the menu"
+  },
+  "guardado": {
+    "title": "Your order {{folio}}",
+    "state": "Not being prepared yet",
+    "sub": "Pay at the register when you arrive: that's when it gets prepared.",
+    "valeHasta": "Valid until {{when}}",
+    "abrimos": "We open {{when}}",
+    "total": "Estimated total {{total}}",
+    "cancel": "Cancel order",
+    "cancelConfirm": "Cancel your order? Nothing has been charged.",
+    "vencido": "This order expired: it wasn't prepared and nothing was charged.",
+    "cancelado": "Order cancelled. Nothing was charged.",
+    "reminder": "Your order {{folio}} · prepared when you arrive"
   }
 }

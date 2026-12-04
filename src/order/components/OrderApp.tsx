@@ -5,7 +5,7 @@ import { OrderStoreContext, type Screen } from '../store'
 import { ApiError, getTracking } from '../api'
 import { createOrderT } from '../i18n'
 import { clearLastOrder, loadLastOrder } from '../session'
-import { isFinalStatus, type Tracking } from '../types'
+import { isFinalStatus, type GuardadoVista, type Tracking } from '../types'
 import { avisarSiCambio, emitStoreLoaded } from '../events'
 import { closesAt, formatTime } from '../hours'
 import { MenuScreen } from './MenuScreen'
@@ -51,7 +51,8 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // ¿Queda un pedido en curso de este comensal? Aquí y no en la carta: con el plan vencido, la tienda apagada o `/info`
   // caído también tiene que poder volver a su pedido. Final o 404 ⇒ se olvida (y el 404 se avisa). Se vuelve a mirar al
   // salir del seguimiento: el pedido que se acaba de hacer también es «el pedido en curso».
-  const [active, setActive] = useState<{ token: string; tracking: Tracking } | null>(null)
+  // Un pedido guardado (pagar al llegar) en GUARDADO también es «el pedido en curso»; vencido o cancelado, final.
+  const [active, setActive] = useState<{ token: string; tracking: Tracking } | { token: string; guardado: GuardadoVista } | null>(null)
   useEffect(() => {
     const last = loadLastOrder(store.slug)
     if (!last) return void setActive(null)
@@ -70,6 +71,12 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
       return getTracking(store.slug, last.trackingToken).then(
       r => {
         if (off || mine !== seq) return
+        if ('guardado' in r) {
+          seen = null
+          if (r.guardado.status === 'GUARDADO') setActive({ token: last.trackingToken, guardado: r.guardado })
+          else forget()
+          return
+        }
         avisarSiCambio(store.host, store.slug, last.trackingToken, seen, r) // W4: «Mi cuenta» se vuelve a leer
         seen = r
         if (isFinalStatus(r.status) && !lateWindowOpen(r)) forget()
@@ -90,7 +97,9 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
     return () => { off = true; stop(); document.removeEventListener('visibilitychange', again) }
   }, [store, token])
   // Un folio de «Nadie» dice cuál es y hasta qué hora; los demás pedidos, lo de siempre.
-  const reminder = (r: Tracking): { title?: string; text: string } => {
+  const reminder = (a: NonNullable<typeof active>): { title?: string; text: string } => {
+    if ('guardado' in a) return { text: t('guardado.reminder', { folio: a.guardado.folio }) }
+    const r = a.tracking
     if (r.requiresAcceptance !== false) return { text: t('tracking.inProgress') }
     // D661: la tarjeta de «Nadie» nunca se paga en caja: cobrada (y sin devolución), «está pagado»; apartada, lo de siempre.
     if (r.paymentMode === 'CARD_ONLINE') return { text: r.paid && !r.refund ? t('tracking.folio.reminderPaid', { folio: r.orderNumber }) : t('tracking.inProgress') }
@@ -229,7 +238,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
       )}
       {notice && <Notice tone="neutral" text={notice} action={{ label: t('common.close'), onClick: () => { store.notice.value = null } }} />}
       {active && screen !== 'tracking' && screen !== 'cuenta' && (
-        <Notice tone="neutral" {...reminder(active.tracking)}
+        <Notice tone="neutral" {...reminder(active)}
           action={{ label: t('tracking.view'), onClick: () => { store.trackingToken.value = active.token; store.go('tracking') } }} />
       )}
       {/* Datos y código pintan el estado del envío junto a su botón; las demás, arriba. */}
@@ -260,7 +269,12 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
             onBack={() => store.go('menu')}
             onManageBooking={secret => nav.assign(`https://book.avoqado.io/${encodeURIComponent(store.slug)}?manage=${encodeURIComponent(secret)}`)}
             onVerPedido={tt => { store.trackingToken.value = tt; store.go('tracking') }}
-            pedidoDeHoy={active ? { folio: active.tracking.orderNumber, estado: active.tracking.status, pagado: !!active.tracking.paid, linea: reminder(active.tracking).text, trackingToken: active.token } : undefined}
+            pedidoDeHoy={active ? {
+              ...('guardado' in active
+                ? { folio: active.guardado.folio, estado: 'GUARDADO', pagado: false }
+                : { folio: active.tracking.orderNumber, estado: active.tracking.status, pagado: !!active.tracking.paid }),
+              linea: reminder(active).text, trackingToken: active.token,
+            } : undefined}
             alEntrar={r => entroEnLaTienda(store, r, null)}
             alSalir={() => { salioEnLaTienda(store); store.go('menu') }}
             alCambiarAtras={prestarAtras}

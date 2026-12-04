@@ -10,13 +10,16 @@ import { abandonPending, clearAbandon, clearLastOrder, loadLastOrder, markAbando
 import { soltarCompraConTarjeta } from '../attempt'
 import { OrderStoreContext } from '../store'
 import { Icono } from '../../components/ui/Icono'
-import { isFinalStatus, type OnlineOrderStatus, type Tracking } from '../types'
+import { isFinalStatus, type GuardadoVista, type OnlineOrderStatus, type Tracking, type TrackingResponse } from '../types'
+import { GuardadoCard } from './GuardadoCard'
 import { focusLost } from './focus'
 import { Notice, type NoticeIcon } from './StoreStatusBanner'
 import { VenueMark } from './VenueMark'
 import { optionsText } from './lineOptions'
 
 const POLL_MS = 10_000
+/** Un pedido guardado (pagar al llegar) cambia poco: se relee cada minuto (y al volver a la pestaña). */
+const GUARDADO_POLL_MS = 60_000
 /** Los 4 pasos del avance, en orden. Rechazado, vencido y cancelado no tienen paso: ahí no se pinta el avance. */
 const STEPS = ['received', 'preparing', 'ready', 'completed'] as const
 const STEP_OF: Partial<Record<OnlineOrderStatus, number>> = { PENDING_ACCEPTANCE: 0, ACCEPTED: 1, READY: 2, COMPLETED: 3 }
@@ -98,7 +101,12 @@ export function TrackingScreen() {
   const t = createOrderT(store.locale)
   const whereId = useId()
   const token = store.trackingToken.value
-  const [tracking, setTracking] = useState<Tracking | null>(null)
+  /** La última respuesta buena: el seguimiento de hoy, o el vale de un pedido guardado (`'guardado' in r`). */
+  const [resp, setResp] = useState<TrackingResponse | null>(null)
+  const tracking: Tracking | null = resp && !('guardado' in resp) ? resp : null
+  const guardado: GuardadoVista | null = resp && 'guardado' in resp ? resp.guardado : null
+  /** Cancelar un guardado respondió sólo `{status}` (la cuenta ya había nacido y se canceló): «Cancelaste tu pedido.» hasta una relectura buena. */
+  const [cuentaCancelada, setCuentaCancelada] = useState(false)
   /** Ronda 2 #3: la hora de la última lectura buena («Actualizado a las HH:MM» bajo el dinero de un pedido con tarjeta ya final). */
   const [readAt, setReadAt] = useState<number | null>(null)
   /** Llave del aviso de la última consulta fallida: sin red, o el servidor falló (no es lo mismo). */
@@ -107,7 +115,9 @@ export function TrackingScreen() {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [cancelMsg, setCancelMsg] = useState<{ text: string; tone: 'neutral' | 'warn' | 'error'; icon?: NoticeIcon } | null>(null)
-  const refresh = useRef<() => Promise<void>>(async () => {})
+  const refresh = useRef<(relee?: boolean) => Promise<void>>(async () => {})
+  /** Lo que el sondeo hace al terminar un intento de cancelar (con su respuesta, o `null` si falló): ver el efecto. */
+  const afterCancel = useRef<(r: { guardado: GuardadoVista } | { status: string } | null) => void>(() => {})
   const cancelling = useRef(false)
   const cancelBtn = useRef<HTMLButtonElement>(null)
   const noBtn = useRef<HTMLButtonElement>(null)
@@ -142,6 +152,8 @@ export function TrackingScreen() {
     let cancelling = entry.cancel
     let timer: ReturnType<typeof setTimeout> | null = null
     let lastValid: Tracking | null = null // la última respuesta buena: con ella se vigila el tope aunque las lecturas fallen
+    let every = POLL_MS // cada minuto con un pedido guardado
+    let releePending = false // una relectura pedida con otra lectura en camino: se hace al terminar ésa
     /** D661 (ronda 1 M8): desde cuándo esta vista ve la devolución abierta; a las 2 h deja de consultar. */
     let refundSince: number | null = null
     /** Ronda 2 #3: desde cuándo esta vista ve el pedido con tarjeta ya devuelto; mientras, relee cada 10 min. */
@@ -150,14 +162,24 @@ export function TrackingScreen() {
     // Un solo temporizador: si ya hay uno agendado, se respeta. Terminado, sólo la relectura lenta de un «Devuelto».
     const later = () => {
       if (stopped || cancelling || timer) return
-      if (!finished) timer = setTimeout(() => void run(), POLL_MS)
+      if (!finished) timer = setTimeout(() => void run(), every)
       else if (vigilaDevuelto()) timer = setTimeout(() => void run(true), REFUNDED_POLL_MS)
     }
-    const apply = (r: Tracking) => {
+    const apply = (r: TrackingResponse) => {
+      setCuentaCancelada(false)
+      setResp(r)
+      setProblem(null)
+      if ('guardado' in r) {
+        // Pagar al llegar: sin dinero, cocina ni devolución. Sigue mientras esté GUARDADO; vencido o cancelado ya no cambia.
+        lastValid = null
+        refundSince = refundedSince = null
+        every = GUARDADO_POLL_MS
+        finished = r.guardado.status !== 'GUARDADO'
+        return
+      }
+      every = POLL_MS
       avisarSiCambio(store.host, store.slug, token, lastValid, r) // W4: «Mi cuenta» se vuelve a leer
       lastValid = r
-      setTracking(r)
-      setProblem(null)
       setReadAt(Date.now())
       // Ronda 2 #1: su pago ya se resolvió (pagado o no completado): la misma compra en otra pestaña ya es una nueva.
       if (r.status !== 'AWAITING_PAYMENT') soltarCompraConTarjeta(store.slug, token)
@@ -181,7 +203,10 @@ export function TrackingScreen() {
       if (!relee && lastValid && done(lastValid, refundSince)) { finished = true; return }
       // Una consulta vieja sigue en camino (salió antes de un abandono, o la red va lenta): se intenta en el siguiente tick, nunca se
       // deja el sondeo parado (fix ronda 2).
-      if (inflight) return later()
+      if (inflight) {
+        if (relee) releePending = true
+        return later()
+      }
       inflight = true
       const mine = epoch
       try {
@@ -195,6 +220,10 @@ export function TrackingScreen() {
         else setProblem(e instanceof ApiError && e.network ? 'store.reconnecting' : 'tracking.updateFailed')
       } finally {
         inflight = false
+      }
+      if (releePending) {
+        releePending = false
+        return run(true)
       }
       later()
     }
@@ -233,6 +262,14 @@ export function TrackingScreen() {
       later()
     }
     refresh.current = run
+    // Toda lectura que salió antes de terminar el cancelar ya no pinta nada (podría regresar «Cancelar pedido»). Un vale que responde
+    // el POST ya es la verdad; `{status}` dice que la cuenta ya nacida se canceló.
+    afterCancel.current = r => {
+      epoch++
+      if (stopped || !r) return
+      if ('guardado' in r) apply(r)
+      else setCuentaCancelada(true)
+    }
     retryAbandon.current = () => void abandon()
     startAbandon.current = () => {
       cancelling = true
@@ -317,6 +354,25 @@ export function TrackingScreen() {
         )}
       </div>
     )
+  if (guardado) {
+    // Las horas del vale sólo con la zona del negocio de `/info` (sin `/info`, sin horas; nunca la del aparato).
+    const info = store.info.value
+    const tzG = info ? info.venue.timezone ?? 'America/Mexico_City' : null
+    return (
+      <div class="avq-o-track">
+        {problemNotice}
+        {cuentaCancelada ? (
+          <div class="avq-o-track__intro" role="status">
+            <h2 ref={titleRef} class="avq-o-title" tabIndex={-1}>{t('tracking.cancelledByCustomer')}</h2>
+          </div>
+        ) : (
+          <GuardadoCard guardado={guardado} tz={tzG} locale={store.locale} onCancel={() => void doCancel()} cancelando={busy} titleRef={titleRef} />
+        )}
+        {cancelMsg && <Notice tone={cancelMsg.tone} icon={cancelMsg.icon} text={cancelMsg.text} />}
+        {orderMore}
+      </div>
+    )
+  }
   if (!tracking)
     return problemNotice ? <div class="avq-o-track">{problemNotice}{orderMore}</div>
       // `?pago=1`: de regreso de Stripe, lo primero que se ve es que el pago se está confirmando.
@@ -473,11 +529,13 @@ export function TrackingScreen() {
     setBusy(true)
     setCancelMsg(null)
     try {
-      await cancelOrder(store.slug, token)
+      afterCancel.current(await cancelOrder(store.slug, token))
     } catch (e) {
+      afterCancel.current(null)
       const code = e instanceof ApiError ? e.code : undefined
       if (code === 'ORDER_STATE_CHANGED') setCancelMsg({ text: t('tracking.stateChanged'), tone: 'neutral' })
       else if (code === 'ORDER_HAS_PAYMENTS') setCancelMsg({ text: t('tracking.hasPayments'), tone: 'neutral' })
+      else if (code === 'ORDER_NOT_FOUND') setCancelMsg({ text: t('tracking.notFound'), tone: 'neutral' })
       else if (e instanceof ApiError && e.network) setCancelMsg({ text: t('common.offline'), tone: 'warn', icon: 'cloudOff' })
       else setCancelMsg({ text: t('checkout.failed'), tone: 'error', icon: 'alert' })
     } finally {
@@ -485,7 +543,8 @@ export function TrackingScreen() {
       setBusy(false)
       setAsking(false)
     }
-    await refresh.current()
+    // Se relee aunque lo pintado ya sea final (un vale cancelado): una relectura que falla no regresa el botón.
+    await refresh.current(true)
     setSettled(n => n + 1)
   }
 
