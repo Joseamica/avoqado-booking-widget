@@ -181,6 +181,10 @@ export interface Checkout {
   sesionCerrada: Signal<boolean>
   /** W4: la tienda tiene sesión (el guardián): el menú dice «Mi cuenta»; sin ella, «Entrar». */
   conSesion: Signal<boolean>
+  /** Plan 2 r3 #1: la ficha (`sub`) de la sesión de la tienda; `null` sin sesión o si no se lee. El aviso de un guardado la compara. */
+  clientaDeLaPagina: Signal<string | null>
+  /** Plan 2 r3 #2: sube cuando una respuesta tardía (de una sesión que ya salió) deja la referencia del último pedido: la tienda la relee. */
+  referencia: Signal<number>
   /** D661: se fue a entrar para pagar con tarjeta: al entrar regresa a «Tus datos». La tienda lo lee (y lo apaga) al llegar a «entrar». */
   paraPagar: boolean
   /**
@@ -211,6 +215,8 @@ export function checkoutOf(store: OrderStore): Checkout {
       eleccion: signal({}),
       sesionCerrada: signal(false),
       conSesion: signal(false),
+      clientaDeLaPagina: signal(null),
+      referencia: signal(0),
       paraPagar: false,
       clienta: null,
     }
@@ -218,6 +224,7 @@ export function checkoutOf(store: OrderStore): Checkout {
     abrirPagina(store.slug, 'pedidos', leerPedidos(store.slug))
     const abierta = paginaDe(store.slug, 'pedidos')
     c.conSesion.value = !!abierta
+    c.clientaDeLaPagina.value = abierta ? clienteDelToken(abierta.token) : null
     c.clienta = abierta && clienteDelToken(abierta.token)
     // r12, la pantalla no miente: si la tienda pierde su sesión (por donde sea: ya no está guardada, un 401 al cotizar o al pedir), lo
     // cotizado con ella ya no vale (se vuelve a cotizar sin sesión) y se dice con calma. Si entra otra vez, el aviso se va.
@@ -235,6 +242,7 @@ export function checkoutOf(store: OrderStore): Checkout {
       if (misma || !afecta.includes('pedidos')) return
       const p = paginaDe(slug, 'pedidos')
       c!.conSesion.value = !!p
+      c!.clientaDeLaPagina.value = p ? clienteDelToken(p.token) : null
       c!.sesionCerrada.value = !p
       if (!p) store.quote.value = null
       // Limpieza final: llegó la sesión de OTRA clienta sin su «Cerrar sesión» (tras un 401, o tras salir en reservas): lo de la anterior
@@ -563,11 +571,14 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
   }
   // El borrador de tarjeta todavía no tiene folio (nace con el pedido, al confirmarse el pago).
   const orderNumber = 'orderNumber' in order ? order.orderNumber : ''
-  // Ruling 84: de otra sesión, ni su seguimiento se guarda en este navegador, ni se avisa, ni se abre su página de pago.
+  // Ruling 84: de otra sesión, ni se avisa ni se abre su página de pago. Plan 2 r3 #2: un GUARDADO sí deja su referencia con la ficha que
+  // firmó el pedido (sólo ella lo ve al volver: `guardadoVisible`); sin ficha legible, nada, como siempre. Los demás ya los lista su cuenta.
   const mia = !envio.ajena
   // Primero el pedido guardado y luego borrar el intento: si algo muere en medio, el reintento recupera el mismo pedido.
   const cliente = token ? clienteDelToken(token) : null
-  if (mia) saveLastOrder(slug, { trackingToken: order.trackingToken, orderNumber, ...(anon ? { name: attempt.body.customer.name } : {}), ...(cliente ? { cliente } : {}) })
+  const tardio = !mia && !!cliente && 'guardado' in order && !!order.guardado
+  if (mia || tardio) saveLastOrder(slug, { trackingToken: order.trackingToken, orderNumber, ...(anon ? { name: attempt.body.customer.name } : {}), ...(cliente ? { cliente } : {}) })
+  if (tardio) checkoutOf(store).referencia.value++
   // Stripe sólo con un borrador que espera el pago y su liga: una repetición que ya avanzó o venció va al seguimiento (`send`). Ronda 2 #1:
   // mientras esa página siga abierta, la misma compra en otra pestaña la reusa (attempt.ts).
   const pagina = 'checkoutUrl' in order && order.status === 'AWAITING_PAYMENT' && /^https:\/\//.test(order.checkoutUrl) ? order.checkoutUrl : null

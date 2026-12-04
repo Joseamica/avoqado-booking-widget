@@ -63,6 +63,14 @@ export function clienteDelToken(token: string): string | null {
 }
 
 /**
+ * Plan 2 r3 #1: un folio GUARDADO que este navegador recuerda lo ve sólo su dueña. Sin sesión, sí (la invitada o quien lo sigue por su
+ * enlace); con sesión, sólo si es la ficha que lo pidió (`cliente`). Sin `cliente` (referencia de antes) o con la ficha de la sesión
+ * ilegible, no: falla cerrado. La misma regla en el aviso del menú y en «Mi cuenta».
+ */
+export const guardadoVisible = (cliente: string | undefined, conSesion: boolean, fichaDeLaSesion: string | null | undefined): boolean =>
+  !conSesion || (!!cliente && cliente === fichaDeLaSesion)
+
+/**
  * Qué sesión es: la ficha, la versión con que se firmó y los contactos probados. Una renovación (`x-customer-session`) conserva los
  * tres; otra entrada (otra versión tras revocar, otra prueba del contacto, otra ficha) no (codex-r5 E3).
  */

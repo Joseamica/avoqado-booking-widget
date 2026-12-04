@@ -1763,6 +1763,39 @@ describe('pedir y pagar al llegar', () => {
     expect(loadLastOrder(store.slug)).toEqual({ trackingToken: 'T'.repeat(32), orderNumber: expect.any(String), cliente: 'c1' })
   })
 
+  it('Plan 2 r3 #2: cierra sesión con la respuesta del guardado en camino ⇒ no se pinta, pero su referencia queda con la ficha que lo pidió', async () => {
+    const jwt = (sub: string, n: number) => `h.${btoa(JSON.stringify({ sub, n }))}.s`
+    const { store, body } = setupAl({ antes: slug => saveSession(slug, { token: jwt('c1', 1), phone: PHONE, name: 'Ana', savedAt: Date.now() }) })
+    let responder: (o: CreatedOrder) => void = () => {}
+    api.createOrder.mockImplementationOnce(() => new Promise(ok => { responder = ok }))
+    const antes = checkoutOf(store).referencia.value
+    const enVuelo = send(store, body)
+    await flush()
+    salioEnLaTienda(store)
+    responder(created({ guardado: { valeHasta: VALE, abrimos: null } } as any))
+    expect((await enVuelo).kind).toBe('ajena')
+    expect(store.screen.value).not.toBe('tracking')
+    expect(store.trackingToken.value).toBeNull()
+    expect(loadLastOrder(store.slug)).toEqual({ trackingToken: 'T'.repeat(32), orderNumber: expect.any(String), cliente: 'c1' })
+    expect(checkoutOf(store).referencia.value).toBe(antes + 1) // la tienda vuelve a mirar el último pedido
+  })
+
+  it('Plan 2 r3 #2: un pedido de otra sesión que NO quedó guardado (o sin ficha legible) sigue sin dejar referencia', async () => {
+    const jwt = (sub: string, n: number) => `h.${btoa(JSON.stringify({ sub, n }))}.s`
+    for (const [token, guardado] of [[jwt('c1', 1), false], ['tok-ilegible', true]] as const) {
+      localStorage.clear()
+      const { store, body } = setupAl({ antes: slug => saveSession(slug, { token, phone: PHONE, name: 'Ana', savedAt: Date.now() }) })
+      let responder: (o: CreatedOrder) => void = () => {}
+      api.createOrder.mockImplementationOnce(() => new Promise(ok => { responder = ok }))
+      const enVuelo = send(store, body)
+      await flush()
+      salioEnLaTienda(store)
+      responder(created(guardado ? ({ guardado: { valeHasta: VALE, abrimos: null } } as any) : {}))
+      expect((await enVuelo).kind).toBe('ajena')
+      expect(loadLastOrder(store.slug)).toBeNull()
+    }
+  })
+
   it('(b) tienda OPEN con alLlegar {permitido:false}: el cuerpo es el de hoy y la compra con tarjeta comparte llave igual que con el interruptor apagado', async () => {
     const { store } = setup({ sessionPhone: null })
     const hoy = buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null, paymentMode: 'CARD_ONLINE' })

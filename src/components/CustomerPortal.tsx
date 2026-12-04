@@ -13,7 +13,7 @@ import {
   customerToken, setCustomerSession, clearCustomerSession, venueInfo, entroAqui, lectorDe, comprandoPaquete,
 } from '../state/booking'
 import { cuentaDe, leerCuenta } from '../state/miCuenta'
-import { alCambiarLaPagina, epocaDe, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
+import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
 import { FOLIO_CAMBIO, trackingUrl, type FolioCambioDetail } from '../order/events'
 import { formatTime } from '../order/hours'
 import { precio } from '../lib/precio'
@@ -758,7 +758,7 @@ export function CustomerPortal({
   const suyoDelAparato = pedidoDeHoy && pedidos.find(p => p.trackingToken === pedidoDeHoy.trackingToken)
   // Plan 2 r1 #3: un folio guardado (pagar al llegar) todavía no es cuenta y el SERVIDOR no lo lista: sale tal cual lo da este aparato,
   // r2 #2: SÓLO a la ficha que lo pidió (otra cuenta en el mismo navegador cae a la regla de siempre: que su cuenta lo liste).
-  const guardadoSuyo = pedidoDeHoy?.estado === 'GUARDADO' && !!pedidoDeHoy.cliente && pedidoDeHoy.cliente === data.customer?.id
+  const guardadoSuyo = pedidoDeHoy?.estado === 'GUARDADO' && guardadoVisible(pedidoDeHoy.cliente, true, data.customer?.id)
   const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, enLinea: false }
     : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
     ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true }

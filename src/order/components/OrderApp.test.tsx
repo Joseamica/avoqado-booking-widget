@@ -14,7 +14,7 @@ vi.mock('../../api/booking', async () => {
 })
 import * as bookingApi from '../../api/booking'
 import { ApiError, getTracking, quote, requestOrderingOtp } from '../api'
-import { checkoutOf } from '../checkout'
+import { checkoutOf, entroEnLaTienda, salioEnLaTienda } from '../checkout'
 import type { OrderStore, Screen } from '../store'
 import type { GuardadoVista, Tracking } from '../types'
 import { OrderApp } from './OrderApp'
@@ -444,6 +444,8 @@ describe('W3: el aviso del menú con un folio (volvió a abrir el QR)', () => {
 import { borrarSesion as borrarLaSesion, fijarPagina as fijarLaPagina, guardarSesion as guardarLaSesion, leerSesion as leerLaSesion, paginaDe as paginaDeLa } from '../../lib/sesionDeCliente'
 import { desdeUnica } from '../session'
 const ANA = { id: 'c1', firstName: 'Ana', lastName: null, email: null, phone: '+525544422262' }
+/** Un token legible (su `sub` es la ficha), como los que firma el SERVIDOR. */
+const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`
 const TEL_ANA = { tipo: 'PHONE' as const, valor: '+525544422262', metodo: 'WHATSAPP' as const, probadoEn: 1 }
 const portalDeAna = () => ({
   customer: { ...ANA, loyaltyPoints: 340, totalVisits: 1 }, credits: { purchases: [] }, reservations: { upcoming: [], past: [] },
@@ -875,24 +877,86 @@ describe('(f) el aviso del menú con un pedido guardado (pagar al llegar)', () =
     expect(s.screen.value).toBe('tracking')
     expect(s.trackingToken.value).toBe('T'.repeat(32))
   })
-  it('Plan 2 r2 #2: Ana guardó y salió; entra Bea en el mismo navegador ⇒ su «Mi cuenta» no enseña el folio de Ana (el aviso del menú sí)', async () => {
+  it('Plan 2 r2 #2 + r3 #1: Ana guardó y salió; entra Bea en el mismo navegador ⇒ ni el aviso del menú ni su «Mi cuenta» enseñan el folio de Ana', async () => {
     const BEA = { id: 'c2', firstName: 'Bea', lastName: null, email: null, phone: '+525511122233' }
     vi.mocked(bookingApi.getCustomerPortal).mockReset()
     vi.mocked(bookingApi.getCustomerPortal).mockResolvedValue({ ...portalDeAna(), customer: { ...BEA, loyaltyPoints: 0, totalVisits: 0 } })
     vi.mocked(bookingApi.getCreditPacks).mockResolvedValue([])
     vi.mocked(getTracking).mockResolvedValue({ guardado: gv() })
     const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(product()))
-    const sesion = { token: 'tok-B', customer: BEA, contactos: [{ ...TEL_ANA, valor: BEA.phone }], guardadaEn: Date.now() }
+    const sesion = { token: jwt('c2'), customer: BEA, contactos: [{ ...TEL_ANA, valor: BEA.phone }], guardadaEn: Date.now() }
     guardarLaSesion(s.slug, sesion)
     fijarLaPagina(s.slug, 'pedidos', desdeUnica(sesion))
     localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7', cliente: ANA.id }))
     render(withStore(s, <OrderApp />))
     await flush()
-    expect(screen.getByText('Tu pedido W4K7 · se prepara al llegar')).toBeTruthy() // el seguimiento de invitada se queda
+    expect(screen.queryByText('Tu pedido W4K7 · se prepara al llegar')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ver' })).toBeNull()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mi cuenta' })) })
     await flush()
     expect(screen.queryByText('Tu pedido de hoy')).toBeNull()
     expect(screen.queryByText(/W4K7/)).toBeNull()
+  })
+  it('Plan 2 r3 #1: Ana guarda y cierra sesión (aviso de invitada) → entra Bea: el aviso se va; si vuelve Ana, regresa', async () => {
+    const BEA = { id: 'c2', firstName: 'Bea', lastName: null, email: null, phone: '+525511122233' }
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv() })
+    const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(product()))
+    localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7', cliente: ANA.id }))
+    render(withStore(s, <OrderApp />))
+    await flush()
+    expect(screen.getByText('Tu pedido W4K7 · se prepara al llegar')).toBeTruthy() // sin sesión: el seguimiento de invitada
+    const bea = { token: jwt('c2'), customer: BEA, contactos: [{ ...TEL_ANA, valor: BEA.phone }] }
+    await act(async () => { guardarLaSesion(s.slug, { ...bea, guardadaEn: Date.now() }); entroEnLaTienda(s, bea, null) })
+    await flush()
+    expect(screen.queryByText('Tu pedido W4K7 · se prepara al llegar')).toBeNull()
+    await act(async () => { salioEnLaTienda(s) })
+    const ana = { token: jwt('c1'), customer: ANA, contactos: [TEL_ANA] }
+    await act(async () => { guardarLaSesion(s.slug, { ...ana, guardadaEn: Date.now() }); entroEnLaTienda(s, ana, null) })
+    await flush()
+    expect(screen.getByText('Tu pedido W4K7 · se prepara al llegar')).toBeTruthy()
+  })
+  it('Plan 2 r3 #1: con sesión, una referencia sin ficha (de antes) o una sesión ilegible no enseñan el aviso (falla cerrado)', async () => {
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv() })
+    for (const [token, ref] of [[jwt('c1'), {}], ['tok-ilegible', { cliente: ANA.id }]] as const) {
+      const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(product()))
+      const sesion = { token, customer: ANA, contactos: [TEL_ANA], guardadaEn: Date.now() }
+      guardarLaSesion(s.slug, sesion)
+      fijarLaPagina(s.slug, 'pedidos', desdeUnica(sesion))
+      localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7', ...ref }))
+      render(withStore(s, <OrderApp />))
+      await flush()
+      expect(screen.queryByText('Tu pedido W4K7 · se prepara al llegar')).toBeNull()
+      cleanup()
+    }
+  })
+  it('Plan 2 r3 #2: la respuesta de Ana llegó con la sesión ya cerrada (la referencia quedó con su ficha) → vuelve Ana: aviso y «Mi cuenta»; entra Bea: nada', async () => {
+    vi.mocked(bookingApi.getCreditPacks).mockResolvedValue([])
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv() })
+    const BEA = { id: 'c2', firstName: 'Bea', lastName: null, email: null, phone: '+525511122233' }
+    for (const quien of ['ana', 'bea'] as const) {
+      localStorage.clear()
+      const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(product()))
+      const ficha = quien === 'ana' ? ANA : BEA
+      vi.mocked(bookingApi.getCustomerPortal).mockReset()
+      vi.mocked(bookingApi.getCustomerPortal).mockResolvedValue({ ...portalDeAna(), customer: { ...ficha, loyaltyPoints: 0, totalVisits: 0 } })
+      // Entra quien sea con la tienda ya abierta; después llega la respuesta tardía de Ana (lo que deja `doSubmit`).
+      render(withStore(s, <OrderApp />))
+      await flush()
+      const r = { token: jwt(ficha.id), customer: ficha, contactos: [{ ...TEL_ANA, valor: ficha.phone }] }
+      await act(async () => { guardarLaSesion(s.slug, { ...r, guardadaEn: Date.now() }); entroEnLaTienda(s, r, null) })
+      await act(async () => {
+        localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7', cliente: ANA.id }))
+        checkoutOf(s).referencia.value++
+      })
+      await flush()
+      const aviso = screen.queryByText('Tu pedido W4K7 · se prepara al llegar')
+      expect(!!aviso, quien).toBe(quien === 'ana')
+      vi.advanceTimersByTime(500)
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mi cuenta' })) })
+      await flush()
+      expect(!!screen.queryByText('W4K7 · se prepara al llegar'), quien).toBe(quien === 'ana')
+      cleanup()
+    }
   })
   it('VENCIDO o CANCELADO: no hay aviso y se olvida', async () => {
     for (const status of ['VENCIDO', 'CANCELADO'] as const) {

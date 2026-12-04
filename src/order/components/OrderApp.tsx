@@ -15,6 +15,7 @@ import { OtpScreen } from './OtpScreen'
 import { EntrarConCuenta } from '../../components/EntrarConCuenta'
 import { createT } from '../../i18n'
 import { checkoutOf, entroEnLaTienda, nav, salioEnLaTienda } from '../checkout'
+import { guardadoVisible } from '../../lib/sesionDeCliente'
 import { CustomerPortal } from '../../components/CustomerPortal'
 import { Back } from './icons'
 import { CheckoutStatus } from './CheckoutStatus'
@@ -52,6 +53,10 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // caído también tiene que poder volver a su pedido. Final o 404 ⇒ se olvida (y el 404 se avisa). Se vuelve a mirar al
   // salir del seguimiento: el pedido que se acaba de hacer también es «el pedido en curso».
   // Un pedido guardado (pagar al llegar) en GUARDADO también es «el pedido en curso»; vencido o cancelado, final.
+  // Plan 2 r3: la sesión de la tienda decide si se ve un guardado; una respuesta tardía que deja la referencia hace releerla.
+  const { clientaDeLaPagina, referencia } = checkoutOf(store)
+  const clienta = clientaDeLaPagina.value
+  const releer = referencia.value
   const [active, setActive] = useState<{ token: string; tracking: Tracking } | { token: string; guardado: GuardadoVista; cliente?: string } | null>(null)
   useEffect(() => {
     const last = loadLastOrder(store.slug)
@@ -95,7 +100,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
     document.addEventListener('visibilitychange', again)
     void read()
     return () => { off = true; stop(); document.removeEventListener('visibilitychange', again) }
-  }, [store, token])
+  }, [store, token, clienta, releer])
   // Un folio de «Nadie» dice cuál es y hasta qué hora; los demás pedidos, lo de siempre.
   const reminder = (a: NonNullable<typeof active>): { title?: string; text: string } => {
     if ('guardado' in a) return { text: t('guardado.reminder', { folio: a.guardado.folio }) }
@@ -237,7 +242,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
         </header>
       )}
       {notice && <Notice tone="neutral" text={notice} action={{ label: t('common.close'), onClick: () => { store.notice.value = null } }} />}
-      {active && screen !== 'tracking' && screen !== 'cuenta' && (
+      {active && screen !== 'tracking' && screen !== 'cuenta' && (!('guardado' in active) || guardadoVisible(active.cliente, conSesion, clienta)) && (
         <Notice tone="neutral" {...reminder(active)}
           action={{ label: t('tracking.view'), onClick: () => { store.trackingToken.value = active.token; store.go('tracking') } }} />
       )}
