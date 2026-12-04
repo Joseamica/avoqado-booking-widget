@@ -95,7 +95,10 @@ function Beneficios({ q }: { q: Quote }) {
   if (!o) return null
   const fuera = q.descartados ?? []
   const premio = o.premio
-  const porCompletar = o.premioPorCompletar
+  // W1: el aviso de «Agrega X…» sólo sale sin un premio aplicable. Si es del MISMO premio que ella eligió, ese premio sigue disponible
+  // (sólo le falta la pieza): se dice ese aviso y no «ya no está disponible» (un solo aviso, el correcto).
+  const porCompletar = !premio && o.premioPorCompletar?.faltante ? o.premioPorCompletar : undefined
+  const esElElegido = !!porCompletar && porCompletar.premioId === e.premioId
   const usaPremio = !!premio && e.premioId === premio.id && !fuera.includes('PREMIO')
   const enProducto = premio?.lineIndex !== undefined ? store.cart.value[premio.lineIndex]?.name : undefined
   const puntos = o.puntos
@@ -112,9 +115,9 @@ function Beneficios({ q }: { q: Quote }) {
               : { text: t('cart.benefits.premioAsk', { premio: enFrase(premio.etiqueta) }) })}
             action={{ label: t('cart.benefits.premioYes'), onClick: () => set({ premioId: premio.id }) }} />)}
       {/* W1: sin un premio que aplique, dice qué agregar para usar el que le falta una pieza (aviso, no botón: no agrega nada solo). */}
-      {!premio && porCompletar?.faltante && (
+      {porCompletar && (
         <Notice tone="neutral" text={t('cart.benefits.premioPorCompletar', { faltante: porCompletar.faltante, nombre: porCompletar.nombre })} />)}
-      {e.premioId && fuera.includes('PREMIO') && <p class="avq-o-ben__msg">{t('cart.benefits.premioBad')}</p>}
+      {e.premioId && fuera.includes('PREMIO') && !esElElegido && <p class="avq-o-ben__msg">{t('cart.benefits.premioBad')}</p>}
       {(uso || o.cupon) && <p class="avq-o-ben__title">{t('cart.benefits.more')}</p>}
       {/* Se piden todos (`maxPuntos`): el SERVIDOR quema sólo los que usa; la casilla dice ésos. */}
       {puntos && uso && (

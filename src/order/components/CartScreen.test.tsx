@@ -1000,6 +1000,44 @@ describe('W3: el carrito con sus beneficios', () => {
       expect(avisos()).toHaveLength(1)
     })
 
+    // Ronda 1: la clienta ELIGIÓ el premio («Sí»), quitó su pieza y el SERVIDOR lo descarta. Un solo aviso, el correcto: si lo que falta es
+    // la pieza de ESE mismo premio, sigue disponible y no se le dice «ya no está disponible».
+    const malo = 'Tu premio ya no está disponible.'
+    const nuevo = 'Agrega Café para usar el premio'
+    /** Cotiza con el premio aplicable, ella dice «Sí», y la siguiente cotización llega con `despues` (el premio elegido, descartado). */
+    async function eligioYLuegoLoDescartan(despues: Partial<NonNullable<Quote['oferta']>>) {
+      await conSesion(opts => opts.beneficios?.premioId
+        ? quoteOf(170, { oferta: oferta({ premio: null, ...despues }), descartados: ['PREMIO'] })
+        : quoteOf(170, { oferta: oferta() }))
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sí' })) })
+      await flush()
+      expect(optsOf(1)).toMatchObject({ beneficios: { premioId: 'pr1' } })
+    }
+
+    it('Ronda 1: eligió el premio y le falta SU pieza (mismo id): sólo el aviso nuevo, sin «Tu premio ya no está disponible.»', async () => {
+      await eligioYLuegoLoDescartan({ premioPorCompletar: porCompletar })
+      expect(screen.getByText(nuevo)).toBeTruthy()
+      expect(screen.queryByText(malo)).toBeNull()
+    })
+
+    it('Ronda 1: regresión, el aviso nuevo es de OTRO premio (otro id): «Tu premio ya no está disponible.» sigue saliendo', async () => {
+      await eligioYLuegoLoDescartan({ premioPorCompletar: { ...porCompletar, premioId: 'pr2' } })
+      expect(screen.getByText(malo)).toBeTruthy()
+      expect(screen.getByText(nuevo)).toBeTruthy()
+    })
+
+    it('Ronda 1: regresión, SERVIDOR viejo sin el campo: «Tu premio ya no está disponible.» sigue saliendo', async () => {
+      await eligioYLuegoLoDescartan({})
+      expect(screen.getByText(malo)).toBeTruthy()
+      expect(screen.queryByText(nuevo)).toBeNull()
+    })
+
+    it('Ronda 1: si el aviso nuevo no se dice (hay otro premio aplicable), no se calla el «ya no está disponible» de lo que eligió', async () => {
+      await eligioYLuegoLoDescartan({ premio: { id: 'pr3', etiqueta: 'Pan gratis' }, premioPorCompletar: porCompletar })
+      expect(screen.getByText(malo)).toBeTruthy()
+      expect(screen.queryByText(nuevo)).toBeNull()
+    })
+
     it('en inglés no traduce el `faltante` (viene en español): dice «Add the item for your reward (…) to use it»', async () => {
       const s = makeStore(infoOf(), menuOf(), 'en')
       guardarSesion(s.slug, unica('tok-A'))
