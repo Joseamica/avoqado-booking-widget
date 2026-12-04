@@ -2,7 +2,8 @@ import { h } from 'preact'
 import { useContext } from 'preact/hooks'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
-import { formatTime, todayRanges } from '../hours'
+import { cuandoAbrimos, formatTime, todayRanges } from '../hours'
+import { esAlLlegar, puedePedir } from '../alLlegar'
 import type { StoreInfo } from '../types'
 
 // Íconos de trazo de los avisos (spec §9.6), del estilo de la maqueta: 24×24, trazo de 2 con puntas redondas y `currentColor`.
@@ -50,7 +51,7 @@ export function Notice({ tone, icon, title, text, action, role = 'status' }: {
 export function storeStatus(info: StoreInfo, t: ReturnType<typeof createOrderT>, locale: 'es' | 'en') {
   const tz = info.venue.timezone ?? 'America/Mexico_City'
   let text: string
-  // CLOSED y OFFLINE no llevan título: su frase de hoy ya empieza con él («Cerrado ahora. Hoy: …», «El restaurante no está
+  // CLOSED y OFFLINE no llevan título (salvo en «pedir al llegar», que pone el suyo): su frase de hoy ya empieza con él («Cerrado ahora. Hoy: …», «El restaurante no está
   // conectado. …») y se leería dos veces. `store.closedTitle` y `store.offlineTitle` quedan en el JSON por si se acortan esas frases.
   let title: string | undefined
   let icon: NoticeIcon = 'clock'
@@ -58,7 +59,16 @@ export function storeStatus(info: StoreInfo, t: ReturnType<typeof createOrderT>,
   const nadie = info.requiresAcceptance === false
   // Último pedido para pagar en caja: la tienda de «Nadie» cierra los pedidos 10 min antes que la caja (el servidor ya dice `CLOSED`).
   const lastOrderAt = nadie && info.status === 'CLOSED' && info.closesAt && new Date(info.closesAt).getTime() > Date.now() ? info.closesAt : null
-  if (lastOrderAt) {
+  if (esAlLlegar(info) && info.alLlegar?.permitido) {
+    // «Pedir y pagar al llegar» (spec §3): se puede pedir aunque no haya caja; el aviso dice por qué y hasta cuándo vale.
+    const now = new Date()
+    const abrimos = info.status === 'CLOSED' ? info.alLlegar.abrimos : null
+    // Plan 2 r1 #8: «nadie en caja» sólo con OFFLINE. CLOSED sin `abrimos` es el corte de pedidos inmediatos con la caja aún cobrando
+    // (franja posterior el mismo día): sin título, sólo el texto de «al llegar».
+    title = abrimos ? t('store.alLlegar.closedTitle', { when: cuandoAbrimos(abrimos, tz, locale, now) })
+      : info.status === 'OFFLINE' ? t('store.alLlegar.offlineTitle') : undefined
+    text = t('store.alLlegar.text', { until: cuandoAbrimos(info.alLlegar.valeHasta, tz, locale, now) })
+  } else if (lastOrderAt) {
     text = t('store.lastOrder', { time: formatTime(lastOrderAt, tz, locale) })
   } else if (info.status === 'CLOSED') {
     const ranges = todayRanges(info.hours, new Date(), tz)

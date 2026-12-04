@@ -30,6 +30,7 @@
     "range": "{{open}} a {{close}}"
   },
   "store": {
+    "alLlegar": { "offlineTitle": "Ahorita no hay nadie en caja", "closedTitle": "Cerrado: abrimos {{when}}", "text": "Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta {{until}}.", "chip": "Pagas al llegar" },
     "disabled": "Este negocio no recibe pedidos en línea por el momento.",
     "notFound": "No encontramos este negocio.",
     "loadFailed": "No pudimos cargar la tienda.",
@@ -214,6 +215,7 @@
     "sesionCambio": "Tu sesión cambió mientras se mandaba tu pedido. Si llegó, lo ves en «Mi cuenta» al entrar."
   },
   "checkout": {
+    "alLlegar": { "submit": "Pedir y pagar al llegar", "estimado": "Total estimado {{total}} · tu cupón y tus puntos se aplican al pagar en caja", "estimadoSinBeneficios": "Total estimado {{total}} · pagas al llegar a caja", "cambio": "Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.", "actualizando": "Actualizando…" },
     "pending": "Tu pedido anterior no se confirmó por la conexión. Reintenta para saber si llegó.",
     "pendingSesion": "Se cerró tu sesión antes de confirmar tu pedido anterior. Ya entraste: reintenta para terminarlo.",
     "priceChanged": "El precio cambió: el nuevo total es {{total}}. ¿Confirmas?",
@@ -415,5 +417,18 @@
     "entrar": "Entrar",
     "mia": "Mi cuenta",
     "volver": "Volver al menú"
+  },
+  "guardado": {
+    "title": "Tu pedido {{folio}}",
+    "state": "Todavía no se prepara",
+    "sub": "Paga en caja cuando llegues: ahí se prepara.",
+    "valeHasta": "Vale hasta {{when}}",
+    "abrimos": "Abrimos {{when}}",
+    "total": "Total estimado {{total}}",
+    "cancel": "Cancelar pedido",
+    "cancelConfirm": "¿Cancelar tu pedido? No se ha cobrado nada.",
+    "vencido": "Este pedido venció: no se preparó y no se cobró nada.",
+    "cancelado": "Pedido cancelado. No se cobró nada.",
+    "reminder": "Tu pedido {{folio}} · se prepara al llegar"
   }
 }

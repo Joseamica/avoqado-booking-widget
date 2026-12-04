@@ -1,5 +1,6 @@
 import { h } from 'preact'
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
@@ -201,7 +202,7 @@ export function CartScreen() {
   }, [cart])
 
   const info = store.info.value
-  const open = info?.status === 'OPEN'
+  const open = puedePedir(info)
   const name = info?.venue.name || null
   const address = info?.contact?.address || null
   const lineIssues = (i: number) => q?.issues.filter(x => x.lineIndex === i) ?? []

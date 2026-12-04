@@ -10,10 +10,10 @@ import { ApiError, abandonPayment, cancelOrder, getTracking } from '../api'
 import { TrackingScreen } from './TrackingScreen'
 import { createOrderT } from '../i18n'
 import { STORE_CSS } from './theme'
-import { makeStore, withStore } from './testKit'
+import { infoOf, makeStore, withStore } from './testKit'
 import { saveLastOrder } from '../session'
 import { beginAttempt, settleAttempt } from '../attempt'
-import type { CreateOrderBody, OnlineOrderStatus, Tracking } from '../types'
+import type { CreateOrderBody, GuardadoVista, OnlineOrderStatus, StoreInfo, Tracking, TrackingResponse } from '../types'
 
 let visibility = 'visible'
 beforeEach(() => {
@@ -1732,5 +1732,192 @@ describe('D661: el seguimiento de un pedido pagado con tarjeta en «Nadie»', ()
     await show(cobrado({ status: 'COMPLETED', refundedAt: '2026-10-17T21:00:00Z', refund: { status: 'DONE', medio: 'SALDO' } }), 'en')
     expect(heading()).toBe('Refunded')
     expect(money()).toBe('Your payment was refunded as store credit at Flautas.')
+  })
+})
+
+describe('pedido guardado (pagar al llegar)', () => {
+  const gv = (over: Partial<GuardadoVista> = {}): GuardadoVista => ({
+    folio: 'W4K7', status: 'GUARDADO', valeHasta: '2026-12-05T20:00:00.000Z', abrimos: '2026-12-05T19:00:00.000Z', total: '84.00',
+    lines: [{ name: 'Café de olla', quantity: 2, note: 'sin azúcar', modifiers: [{ name: 'Canela', quantity: 1 }] }], ...over,
+  })
+  // La zona del negocio es Tijuana (UTC-8): 20:00Z = 12:00 allá (en Ciudad de México serían las 14:00).
+  const tijuana = infoOf({ venue: { slug: 'a', name: 'X', timezone: 'America/Tijuana', currency: 'MXN' } })
+  const offline = () => new ApiError('Sin conexión', 0, undefined, undefined, true)
+  async function showG(first: TrackingResponse, info: StoreInfo | null = tijuana) {
+    vi.setSystemTime(new Date('2026-12-05T13:00:00Z'))
+    vi.mocked(getTracking).mockResolvedValue(first)
+    const s = makeStore(info, null)
+    s.trackingToken.value = 'T'.repeat(32)
+    s.go('tracking')
+    render(withStore(s, <TrackingScreen />))
+    await flush()
+    return s
+  }
+  const cancelBtn = () => screen.queryByRole('button', { name: 'Cancelar pedido' })
+  async function confirmCancel(double = false) {
+    fireEvent.click(cancelBtn()!)
+    expect(screen.getByText('¿Cancelar tu pedido? No se ha cobrado nada.')).toBeTruthy()
+    expect(cancelOrder).not.toHaveBeenCalled()
+    const yes = screen.getByRole('button', { name: 'Sí, cancelar' })
+    fireEvent.click(yes)
+    if (double) fireEvent.click(yes)
+    await flush()
+  }
+
+  it('(a) con /info: el folio grande, «Todavía no se prepara», «Vale hasta» y «Abrimos» en la hora del negocio', async () => {
+    await showG({ guardado: gv() })
+    expect(screen.getByText('W4K7')).toBeTruthy()
+    expect(screen.getByText('Tu pedido W4K7')).toBeTruthy()
+    expect(screen.getByText('Todavía no se prepara')).toBeTruthy()
+    expect(screen.getByText('Paga en caja cuando llegues: ahí se prepara.')).toBeTruthy()
+    expect(screen.getByText('Vale hasta hoy a las 12:00')).toBeTruthy()
+    expect(screen.getByText('Abrimos hoy a las 11:00')).toBeTruthy()
+    expect(screen.getByText('2 × Café de olla')).toBeTruthy()
+    expect(screen.getByText('Canela')).toBeTruthy()
+    expect(screen.getByText('sin azúcar')).toBeTruthy()
+    expect(screen.getByText('Total estimado $84')).toBeTruthy()
+    expect(cancelBtn()).toBeTruthy()
+    expect(progress()).toBeNull()
+  })
+  it('(a) sin /info: folio, estado y renglones, sin horas (nunca con la zona de Ciudad de México por respaldo)', async () => {
+    await showG({ guardado: gv() }, null)
+    expect(screen.getByText('W4K7')).toBeTruthy()
+    expect(screen.getByText('Todavía no se prepara')).toBeTruthy()
+    expect(screen.getByText('2 × Café de olla')).toBeTruthy()
+    expect(screen.queryByText(/Vale hasta/)).toBeNull()
+    expect(screen.queryByText(/Abrimos/)).toBeNull()
+  })
+  it('Plan 2 r1 #5: una apertura que ya pasó no se anuncia (horario 20:00–02:00, visto a las 00:30 del día siguiente)', async () => {
+    const cdmx = infoOf({ venue: { slug: 'a', name: 'X', timezone: 'America/Mexico_City', currency: 'MXN' } })
+    // Pidió el lunes antes de abrir: abrimos lunes 20:00 (02:00Z del martes), vale hasta martes 02:00 (08:00Z); lo ve el martes 00:30.
+    vi.setSystemTime(new Date('2026-12-08T06:30:00Z'))
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv({ abrimos: '2026-12-08T02:00:00.000Z', valeHasta: '2026-12-08T08:00:00.000Z' }) })
+    const s = makeStore(cdmx, null)
+    s.trackingToken.value = 'T'.repeat(32)
+    s.go('tracking')
+    render(withStore(s, <TrackingScreen />))
+    await flush()
+    expect(screen.getByText('Todavía no se prepara')).toBeTruthy()
+    expect(screen.getByText('Vale hasta hoy a las 02:00')).toBeTruthy()
+    expect(screen.queryByText(/Abrimos/)).toBeNull()
+  })
+  it('GUARDADO sondea cada 60 s y al volver a la pestaña', async () => {
+    await showG({ guardado: gv() })
+    await tick(59_000)
+    expect(getTracking).toHaveBeenCalledTimes(1)
+    await tick(1_000)
+    expect(getTracking).toHaveBeenCalledTimes(2)
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await flush()
+    expect(getTracking).toHaveBeenCalledTimes(3)
+  })
+  it('(b) una lectura que trae la respuesta de hoy (ya llegó): sale el vale y entra la pantalla del folio de hoy', async () => {
+    await showG({ guardado: gv() })
+    vi.mocked(getTracking).mockResolvedValue(tr({ orderNumber: 'W4K7', requiresAcceptance: false, acceptDeadlineAt: '2026-12-05T13:30:00Z' }))
+    await tick(60_000)
+    expect(screen.queryByText('Todavía no se prepara')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Pasa a pagar en caja' })).toBeTruthy()
+    expect(screen.getByText('W4K7')).toBeTruthy()
+  })
+  it('(c) VENCIDO: su texto, sin «Cancelar pedido» y sin más lecturas', async () => {
+    await showG({ guardado: gv({ status: 'VENCIDO' }) })
+    expect(screen.getByText('Este pedido venció: no se preparó y no se cobró nada.')).toBeTruthy()
+    expect(screen.queryByText('Todavía no se prepara')).toBeNull()
+    expect(cancelBtn()).toBeNull()
+    await tick(10 * 60_000)
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await flush()
+    expect(getTracking).toHaveBeenCalledTimes(1)
+  })
+  it('CANCELADO: su texto y sin «Cancelar pedido»', async () => {
+    await showG({ guardado: gv({ status: 'CANCELADO' }) })
+    expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
+    expect(cancelBtn()).toBeNull()
+  })
+  it('(d) cancelar pide confirmación, manda UNA vez con doble toque; responde la cuenta cancelada y la relectura trae la de hoy', async () => {
+    vi.mocked(cancelOrder).mockResolvedValue({ status: 'CANCELLED_BY_CUSTOMER' })
+    await showG({ guardado: gv() })
+    vi.mocked(getTracking).mockResolvedValue(tr({ orderNumber: 'W4K7', requiresAcceptance: false, status: 'CANCELLED_BY_CUSTOMER', canCancel: false }))
+    await confirmCancel(true)
+    expect(cancelOrder).toHaveBeenCalledTimes(1)
+    expect(getTracking).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('heading', { name: 'Cancelaste tu pedido.' })).toBeTruthy()
+    expect(cancelBtn()).toBeNull()
+  })
+  it('(d) responde la cuenta cancelada y la relectura falla: «Cancelaste tu pedido.» y no vuelve «Cancelar pedido»', async () => {
+    vi.mocked(cancelOrder).mockResolvedValue({ status: 'CANCELLED_BY_CUSTOMER' })
+    await showG({ guardado: gv() })
+    vi.mocked(getTracking).mockRejectedValue(offline())
+    await confirmCancel()
+    expect(getTracking).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('heading', { name: 'Cancelaste tu pedido.' })).toBeTruthy()
+    expect(cancelBtn()).toBeNull()
+  })
+  it('(d2) 409 ORDER_HAS_PAYMENTS: «llama al negocio» y se relee', async () => {
+    vi.mocked(cancelOrder).mockRejectedValue(new ApiError('x', 409, 'ORDER_HAS_PAYMENTS'))
+    await showG({ guardado: gv() })
+    await confirmCancel()
+    expect(screen.getByText('Este pedido ya tiene un pago; llama al negocio.')).toBeTruthy()
+    expect(getTracking).toHaveBeenCalledTimes(2)
+  })
+  it('409 ORDER_STATE_CHANGED y sin red: sus textos de hoy', async () => {
+    for (const [e, text] of [
+      [new ApiError('x', 409, 'ORDER_STATE_CHANGED'), 'Tu pedido ya no se puede cancelar.'],
+      [offline(), 'Sin conexión. Revisa tu internet y vuelve a intentar.'],
+    ] as const) {
+      vi.mocked(cancelOrder).mockReset().mockRejectedValue(e)
+      await showG({ guardado: gv() })
+      await confirmCancel()
+      expect(screen.getByText(text)).toBeTruthy()
+      cleanup()
+    }
+  })
+  it('(d4) responde el vale CANCELADO y la relectura falla por red: «Pedido cancelado…» y NO vuelve «Cancelar pedido»', async () => {
+    vi.mocked(cancelOrder).mockResolvedValue({ guardado: gv({ status: 'CANCELADO' }) })
+    await showG({ guardado: gv() })
+    vi.mocked(getTracking).mockRejectedValue(offline())
+    await confirmCancel()
+    expect(getTracking).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
+    expect(cancelBtn()).toBeNull()
+  })
+  it('con /info pero sin zona del negocio: folio y estado, sin horas (nunca Ciudad de México por respaldo)', async () => {
+    await showG({ guardado: gv() }, infoOf({ venue: { slug: 'a', name: 'X', timezone: null, currency: 'MXN' } }))
+    expect(screen.getByText('W4K7')).toBeTruthy()
+    expect(screen.getByText('Todavía no se prepara')).toBeTruthy()
+    expect(screen.queryByText(/Vale hasta/)).toBeNull()
+    expect(screen.queryByText(/Abrimos/)).toBeNull()
+  })
+  it('vale CANCELADO por el POST y la relectura falla: no queda «Sin conexión; reintentando…» pegado', async () => {
+    vi.mocked(cancelOrder).mockResolvedValue({ guardado: gv({ status: 'CANCELADO' }) })
+    await showG({ guardado: gv() })
+    vi.mocked(getTracking).mockRejectedValue(offline())
+    await confirmCancel()
+    expect(getTracking).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
+    expect(screen.queryByText('Sin conexión; reintentando…')).toBeNull()
+    expect(screen.queryByText('No pudimos actualizar tu pedido; reintentando…')).toBeNull()
+  })
+  it('(d3) una lectura empezada antes de cancelar y contestada después (GUARDADO) se descarta', async () => {
+    vi.mocked(cancelOrder).mockResolvedValue({ guardado: gv({ status: 'CANCELADO' }) })
+    await showG({ guardado: gv() })
+    let answer!: (r: TrackingResponse) => void
+    vi.mocked(getTracking).mockReturnValueOnce(new Promise(r => { answer = r }))
+    await tick(60_000)
+    expect(getTracking).toHaveBeenCalledTimes(2)
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv({ status: 'CANCELADO' }) })
+    await confirmCancel()
+    await act(async () => { answer({ guardado: gv() }) })
+    await flush()
+    expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
+    expect(cancelBtn()).toBeNull()
+    // La relectura de después de cancelar sí se hace (cuando termina la vieja).
+    expect(getTracking).toHaveBeenCalledTimes(3)
+  })
+  it('(e) un seguimiento de hoy sin `guardado` se pinta igual que antes', async () => {
+    await showG(tr())
+    expect(screen.getByRole('heading', { name: 'Esperando que el negocio acepte' })).toBeTruthy()
+    expect(screen.queryByText('Todavía no se prepara')).toBeNull()
+    expect(cancelBtn()).toBeTruthy()
   })
 })

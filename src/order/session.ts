@@ -11,7 +11,11 @@ export interface SesionDeHoy { token: string; phone: string; name: string | null
  * (sirve igual para sus beneficios en «Nadie», como en el SERVIDOR: `clientaDeLaSesion.ts`).
  */
 export interface OrderingSession extends Lectura { phone: string | null; name: string | null; savedAt: number }
-export interface LastOrder { trackingToken: string; orderNumber: string; /** Para el folio de «Nadie»: el nombre con que se pidió (el seguimiento no lo trae). */ name?: string }
+export interface LastOrder {
+  trackingToken: string; orderNumber: string; /** Para el folio de «Nadie»: el nombre con que se pidió (el seguimiento no lo trae). */ name?: string
+  /** Plan 2 r2 #2: la ficha (`sub` del token) de la sesión que lo pidió: un folio guardado sale en «Mi cuenta» sólo para ella. */
+  cliente?: string
+}
 
 const TTL_MS = 29 * 24 * 60 * 60 * 1000
 const sKey = (slug: string) => `avq_order_session:${slug}`
@@ -73,7 +77,10 @@ export const saveLastOrder = (slug: string, o: LastOrder): void => write(lKey(sl
 export function loadLastOrder(slug: string): LastOrder | null {
   const o = read(lKey(slug))
   return o && typeof o.trackingToken === 'string' && typeof o.orderNumber === 'string'
-    ? { trackingToken: o.trackingToken, orderNumber: o.orderNumber, ...(typeof o.name === 'string' && o.name ? { name: o.name } : {}) }
+    ? {
+        trackingToken: o.trackingToken, orderNumber: o.orderNumber, ...(typeof o.name === 'string' && o.name ? { name: o.name } : {}),
+        ...(typeof o.cliente === 'string' && o.cliente ? { cliente: o.cliente } : {}),
+      }
     : null
 }
 export const clearLastOrder = (slug: string): void => remove(lKey(slug))

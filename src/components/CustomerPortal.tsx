@@ -13,7 +13,7 @@ import {
   customerToken, setCustomerSession, clearCustomerSession, venueInfo, entroAqui, lectorDe, comprandoPaquete,
 } from '../state/booking'
 import { cuentaDe, leerCuenta } from '../state/miCuenta'
-import { alCambiarLaPagina, epocaDe, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
+import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
 import { FOLIO_CAMBIO, trackingUrl, type FolioCambioDetail } from '../order/events'
 import { formatTime } from '../order/hours'
 import { precio } from '../lib/precio'
@@ -34,7 +34,7 @@ interface CustomerPortalProps {
   /** W4: abrir el seguimiento de un pedido. Por omisión, su liga. */
   onVerPedido?: (trackingToken: string) => void
   /** W4 (tienda): el folio de este aparato con la línea exacta de su seguimiento («Paga en caja antes de las 10:42.»). */
-  pedidoDeHoy?: { folio: string; estado: string; pagado: boolean; linea: string; trackingToken: string } | null
+  pedidoDeHoy?: { folio: string; estado: string; pagado: boolean; linea: string; trackingToken: string; /** Plan 2 r2 #2: quién lo guardó. */ cliente?: string } | null
   /** W4 (tienda): entró o salió en «Mi cuenta»; por omisión, la sesión de reservas. */
   alEntrar?: (r: SesionEmitida) => void
   alSalir?: () => void
@@ -756,7 +756,11 @@ export function CustomerPortal({
   // codex-w4-r2 #2: el estado y el «pagado» los manda la cuenta recién leída; la línea exacta del seguimiento de este aparato («Paga en
   // caja antes de las 10:42.») sólo si es SU folio y dice lo mismo que la cuenta.
   const suyoDelAparato = pedidoDeHoy && pedidos.find(p => p.trackingToken === pedidoDeHoy.trackingToken)
-  const deHoy = suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
+  // Plan 2 r1 #3: un folio guardado (pagar al llegar) todavía no es cuenta y el SERVIDOR no lo lista: sale tal cual lo da este aparato,
+  // r2 #2: SÓLO a la ficha que lo pidió (otra cuenta en el mismo navegador cae a la regla de siempre: que su cuenta lo liste).
+  const guardadoSuyo = pedidoDeHoy?.estado === 'GUARDADO' && guardadoVisible(pedidoDeHoy.cliente, true, data.customer?.id)
+  const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, enLinea: false }
+    : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
     ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true }
     : (() => {
         const p = suyoDelAparato && !FINALES.has(suyoDelAparato.estado) ? suyoDelAparato

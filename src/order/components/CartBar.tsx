@@ -1,5 +1,6 @@
 import { h } from 'preact'
 import { useContext, useId } from 'preact/hooks'
+import { puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { estimateCents } from '../cart'
@@ -36,7 +37,7 @@ export function CartBar() {
   const n = cart.reduce((s, l) => s + l.quantity, 0)
   const total = formatMXN(estimateCents(cart) / 100, store.locale)
   const info = store.info.value
-  const open = info?.status === 'OPEN'
+  const open = puedePedir(info)
   const reason = info && !open ? reasonOf(info, store.locale, t) : null
   return (
     <button type="button" class={open ? 'avq-o-bar' : 'avq-o-bar avq-o-bar--neutral'}

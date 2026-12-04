@@ -1,5 +1,6 @@
 import { h } from 'preact'
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { addLine } from '../cart'
@@ -58,7 +59,7 @@ export function ProductSheet({ product, onLeave }: { product: MenuProduct; onLea
   const unitCents = toCents(product.price) + picked.reduce((n, s) => n + toCents(s.mod.price) * s.quantity, 0)
 
   const cart = store.cart.value
-  const open = store.info.value?.status === 'OPEN'
+  const open = puedePedir(store.info.value)
   const full = cart.length >= MAX_LINES
   const tooMany = options > MAX_OPTIONS
   const blocker = full ? t('sheet.maxLines') : tooMany ? t('sheet.maxOptions') : null
