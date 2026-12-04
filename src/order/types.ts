@@ -14,6 +14,13 @@ export type WeeklyHours = Record<Weekday, DayHours>
 
 export interface VenueContact { address: string | null; phone: string | null }
 
+/** «Pedir y pagar al llegar»: el SERVIDOR dice si se puede pedir con la tienda cerrada. Aditivo: un servidor viejo no lo manda. */
+export type AlLlegarInfo =
+  | { permitido: true; abrimos: string | null; valeHasta: string }
+  | { permitido: false; abrimos: null; valeHasta: null }
+/** Espejo del contrato del SERVIDOR; la tienda sólo manda `'AL_LLEGAR'` (nunca `'AHORA'`). */
+export type Modalidad = 'AL_LLEGAR' | 'AHORA'
+
 export interface StoreInfo {
   venue: { slug: string; name: string | null; timezone: string | null; currency: string }
   /** `heroImageUrl` (la portada) es aditivo: un servidor viejo no lo manda y la tienda sale sin foto. */
@@ -138,6 +145,7 @@ export interface Quote {
   }
   /** Lo elegido que ya no está disponible (premio usado, puntos de más, cupón agotado). */
   descartados?: BeneficioElegido[]
+  alLlegar?: AlLlegarInfo | null
 }
 
 export type PaymentMode = 'PAY_AT_PICKUP' | 'CARD_ONLINE'
@@ -154,6 +162,10 @@ export interface CreateOrderBody {
   channel?: 'QR' | 'LINK'
   /** W3 (S11): lo que eligió usar; sólo con sesión (sin ella el SERVIDOR responde `PRICE_CHANGED` con `motivo: 'SIN_SESION'`). */
   beneficios?: EleccionDeBeneficios
+  /** Pedir y pagar al llegar: sólo con la tienda cerrada; lo que la clienta VIO, para que el SERVIDOR detecte si cambió. */
+  modalidad?: Modalidad
+  abrimosVisto?: string | null
+  valeHastaVisto?: string
 }
 
 export type OnlineOrderStatus =
@@ -186,6 +198,8 @@ export interface CreatedOrder {
   total: string
   acceptDeadlineAt: string
   replay: boolean
+  /** Presente cuando el pedido quedó guardado para pagar al llegar. */
+  guardado?: { valeHasta: string; abrimos: string | null }
 }
 
 /**
@@ -249,6 +263,17 @@ export interface Tracking {
    */
   refund?: { status: 'PENDING' | 'DONE' | 'REVERSED'; medio: 'TARJETA' | 'SALDO' | 'EFECTIVO' | 'TRANSFERENCIA' }
 }
+
+/** Un pedido guardado (pagar al llegar): el seguimiento lo enseña como vale, sin estado de cocina. */
+export interface GuardadoVista {
+  folio: string
+  status: 'GUARDADO' | 'VENCIDO' | 'CANCELADO'
+  valeHasta: string
+  abrimos: string | null
+  total: string
+  lines: Array<{ name: string | null; quantity: number; note: string | null; modifiers: Array<{ name: string | null; quantity: number }> }>
+}
+export type TrackingResponse = Tracking | { guardado: GuardadoVista }
 
 export interface OrderingCustomer {
   id: string

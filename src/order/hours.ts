@@ -94,3 +94,18 @@ export function formatClock(hhmm: string, locale: 'es' | 'en'): string {
   const m = minutes(hhmm)
   return Number.isFinite(m) ? formatTime(new Date(m * 60_000).toISOString(), 'UTC', locale) : hhmm
 }
+
+/**
+ * «hoy a las 11:00» / «mañana a las 11:00» / «el lunes a las 11:00» (en: «today at 11:00 AM»…): cuándo abre la tienda, con los días
+ * contados en la zona del negocio (no en la del aparato). Pasado mañana se dice con el nombre del día.
+ */
+export function cuandoAbrimos(iso: string, timeZone: string, locale: 'es' | 'en', now: Date): string {
+  const ymd = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+  const days = Math.round((Date.parse(ymd(new Date(iso))) - Date.parse(ymd(now))) / 86_400_000)
+  const hora = formatTime(iso, timeZone, locale)
+  const es = locale === 'es'
+  if (days <= 0) return es ? `hoy a las ${hora}` : `today at ${hora}`
+  if (days === 1) return es ? `mañana a las ${hora}` : `tomorrow at ${hora}`
+  const dia = new Intl.DateTimeFormat(es ? 'es-MX' : 'en-US', { weekday: 'long', timeZone }).format(new Date(iso))
+  return es ? `el ${dia} a las ${hora}` : `${dia} at ${hora}`
+}
