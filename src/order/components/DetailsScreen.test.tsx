@@ -12,7 +12,7 @@ vi.mock('../../api/booking', async () => {
   return { ...actual, requestOtp: vi.fn(), verifyOtp: vi.fn() }
 })
 import * as bookingApi from '../../api/booking'
-import { API_BASE, ApiError, createOrder, getInfo, quote } from '../api'
+import { API_BASE, ApiError, createOrder, getInfo, getMenu, quote } from '../api'
 import { loadSession, saveSession } from '../session'
 import { fijarPagina, guardarSesion } from '../../lib/sesionDeCliente'
 import { clearCustomerSession } from '../../state/booking'
@@ -1224,5 +1224,133 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Pay now by card' }))
     expect(screen.getByText('To pay online, sign in to your account.')).toBeTruthy()
     expect(screen.getByText("Your card is charged when Flautas opens your order; if nobody opens it in time, you aren't charged. If you don't pick it up or change your mind, it isn't refunded automatically: Flautas decides.")).toBeTruthy()
+  })
+})
+
+describe('pedir y pagar al llegar', () => {
+  const VALE = '2026-12-05T02:00:00.000Z'
+  const AL = {
+    status: 'OFFLINE' as const, reason: 'NO_DEVICE' as const, paymentModes: { payAtPickup: true, cardOnline: true },
+    alLlegar: { permitido: true as const, abrimos: null, valeHasta: VALE },
+  }
+  const sinRed = () => new ApiError('Sin conexión', 0, undefined, undefined, true)
+  const cambio = () => new ApiError('Cambió', 409, 'MODALIDAD_CAMBIO', { status: 'OPEN', reason: null, alLlegar: { permitido: false, abrimos: null, valeHasta: null } })
+  const boton = () => screen.getByRole('button', { name: /Pedir y pagar al llegar|Actualizando…|Enviando…|Confirmar pedido/ }) as HTMLButtonElement
+  const conSesion = (slug: string) => {
+    saveSession(slug, { token: 'tok', phone: '+525544422262', name: null, savedAt: Date.now() })
+    fijarPagina(slug, 'pedidos', loadSession(slug))
+  }
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+  /** Datos completos y «Pedir y pagar al llegar» tocado. */
+  async function pedirAlLlegar() {
+    fill()
+    accept()
+    await pastGuard()
+    fireEvent.click(boton())
+    await flush()
+  }
+
+  it('dice «Pedir y pagar al llegar», sin opción de tarjeta, con el teléfono obligatorio (también en «Nadie») y el total estimado', async () => {
+    for (const modo of [{}, { requiresAcceptance: false }]) {
+      const s = show({ ...AL, ...modo })
+      expect(screen.queryByRole('radiogroup'), JSON.stringify(modo)).toBeNull()
+      expect(screen.queryByText('Pagar ahora con tarjeta')).toBeNull()
+      expect(boton().textContent).toBe('Pedir y pagar al llegar')
+      fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+      expect(screen.getByText('Escribe un teléfono válido.')).toBeTruthy()
+      expect(boton().disabled).toBe(true)
+      expect(screen.getByText('Total estimado $170 · pagas al llegar a caja')).toBeTruthy()
+      await act(() => { checkoutOf(s).eleccion.value = { cupon: 'ANA10' } })
+      expect(screen.getByText('Total estimado $170 · tu cupón y tus puntos se aplican al pagar en caja')).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('con sesión, el teléfono nace con el de la sesión; manda AL_LLEGAR con la ventana vista y PAY_AT_PICKUP', async () => {
+    const s = show(AL, conSesion)
+    expect((screen.getByPlaceholderText('10 dígitos') as HTMLInputElement).value.replace(/\D/g, '')).toBe('5544422262')
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    accept()
+    await pastGuard()
+    fireEvent.click(boton())
+    await flush()
+    expect(vi.mocked(createOrder).mock.calls[0][1]).toMatchObject({
+      modalidad: 'AL_LLEGAR', abrimosVisto: null, valeHastaVisto: VALE, paymentMode: 'PAY_AT_PICKUP', customer: { name: 'Ana López', phone: '+525544422262' },
+    })
+    expect(s.screen.value).toBe('details')
+  })
+
+  it('(e) 409 MODALIDAD_CAMBIO con la relectura retenida: «Actualizando…» apagado y un toque no manda nada; releída, se puede pedir otra vez', async () => {
+    const s = show(AL, conSesion)
+    const relectura = deferred<any>()
+    vi.mocked(getInfo).mockReturnValueOnce(relectura.promise)
+    vi.mocked(getMenu).mockResolvedValue(menuOf())
+    vi.mocked(createOrder).mockRejectedValueOnce(cambio())
+    await pedirAlLlegar()
+    expect(screen.getByText('Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.')).toBeTruthy()
+    expect(boton().textContent).toBe('Actualizando…')
+    expect(boton().disabled).toBe(true)
+    fireEvent.click(boton())
+    await flush()
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    await act(async () => { relectura.resolve(infoOf({ status: 'OPEN' })) })
+    await flush()
+    expect(s.infoVieja.value).toBe(false)
+    expect(boton().textContent).toMatch(/^Confirmar pedido/)
+    expect(boton().disabled).toBe(false)
+  })
+
+  it('(e3) la relectura dice «Mi equipo» con sólo tarjeta: el formulario ya no ofrece pagar en caja', async () => {
+    show({ ...AL, requiresAcceptance: false }, conSesion)
+    expect(screen.queryByText('Pagar ahora con tarjeta')).toBeNull()
+    vi.mocked(getInfo).mockResolvedValueOnce(infoOf({ status: 'OPEN', requiresAcceptance: true, paymentModes: { payAtPickup: false, cardOnline: true } }))
+    vi.mocked(getMenu).mockResolvedValue(menuOf())
+    vi.mocked(createOrder).mockRejectedValueOnce(cambio())
+    await pedirAlLlegar()
+    await flush()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByText('Pagar en caja')).toBeNull()
+    expect(screen.queryByText('Pagar al recoger')).toBeNull()
+    expect(screen.getByText('Pagas ahora con tarjeta.')).toBeTruthy()
+  })
+
+  it('(e4) la relectura falla: sigue apagado con el error de red y «Reintentar» relee', async () => {
+    const s = show(AL, conSesion)
+    vi.mocked(getInfo).mockRejectedValueOnce(sinRed()).mockResolvedValueOnce(infoOf({ status: 'OPEN' }))
+    vi.mocked(getMenu).mockResolvedValue(menuOf())
+    vi.mocked(createOrder).mockRejectedValueOnce(cambio())
+    await pedirAlLlegar()
+    await flush()
+    expect(boton().disabled).toBe(true)
+    expect(boton().textContent).toBe('Actualizando…')
+    expect(screen.getByText('Sin conexión. Revisa tu internet y vuelve a intentar.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+    await flush()
+    expect(getInfo).toHaveBeenCalledTimes(2)
+    expect(s.infoVieja.value).toBe(false)
+    expect(boton().disabled).toBe(false)
+  })
+
+  it('(h) un intento «al llegar» pendiente sin red no ofrece «Empezar de nuevo»; con la cuenta desactivada, sí', async () => {
+    const casos: [string, () => ApiError, string, boolean][] = [
+      ['sin red', sinRed, 'Tu pedido sigue en camino: reintenta para saber si llegó.', false],
+      ['cuenta desactivada', () => new ApiError('Tu cuenta está desactivada.', 401, 'CUSTOMER_INACTIVE'), 'Tu pedido sigue en camino: puedes empezar de nuevo.', true],
+    ]
+    for (const [caso, falla, linea, empezar] of casos) {
+      show(AL, conSesion)
+      vi.mocked(createOrder).mockRejectedValueOnce(falla())
+      await pedirAlLlegar()
+      expect(vi.mocked(createOrder).mock.lastCall![1], caso).toMatchObject({ modalidad: 'AL_LLEGAR', paymentMode: 'PAY_AT_PICKUP' })
+      expect(screen.getByText(linea), caso).toBeTruthy()
+      expect(!!screen.queryByRole('button', { name: 'Empezar de nuevo' }), caso).toBe(empezar)
+      cleanup()
+      sessionStorage.clear()
+    }
   })
 })

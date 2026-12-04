@@ -17,6 +17,7 @@ import {
   abrirPagina, alCambiarLaPagina, clienteDelToken, entrarAqui, epocaDe, epocaDelNegocio, fijarPagina, paginaDe, salidaDe, sesionParaMandar,
   soltarLaPagina, type SesionEmitida,
 } from '../lib/sesionDeCliente'
+import { camposDeModalidad } from './alLlegar'
 import { toQuoteItems } from './cart'
 import { expectedTotalFromQuote } from './money'
 import { createOrderT } from './i18n'
@@ -56,6 +57,11 @@ export type SubmitResult =
   | { kind: 'cartInvalid'; issues: QuoteIssue[] }
   | { kind: 'storeUnavailable'; status: StoreStatus; reason: StoreReason }
   | { kind: 'error'; message: string; retryable: boolean }
+  /**
+   * Pedir sin caja prendida: 409 `MODALIDAD_CAMBIO` (definitivo, el intento se borra). La tienda relee `/info` completo antes de dejar
+   * confirmar otra vez (`store.releerTrasCambio`); el siguiente toque es un intento nuevo con lo que ya se ve.
+   */
+  | { kind: 'modalidadCambio' }
   /**
    * Pasada por familias (Ruling 84): la respuesta llegó cuando la sesión que la mandó ya no está en la tienda (salió, entró otra, o la
    * página ya es de otra clienta). Lo que toca al intento se hizo igual; la pantalla no la pinta: ni Stripe, ni el seguimiento guardado,
@@ -119,14 +125,18 @@ export function buildOrderBody(
   const email = input.customer.email?.trim()
   const note = input.note?.trim()
   const beneficios = beneficiosCotizados(store, quote)
+  // Pedir sin caja prendida: la modalidad y la ventana que la clienta VE en el toque viajan en este cuerpo (y en `lastBody`): el envío tras
+  // el código y cada reintento de la misma llave mandan lo visto, aunque `/info` cambie después. «Al llegar» se paga siempre en caja.
+  const modalidad = camposDeModalidad(store.info.value)
   return {
     items: toQuoteItems(store.cart.value),
-    paymentMode: input.paymentMode ?? 'PAY_AT_PICKUP',
+    paymentMode: modalidad.modalidad ? 'PAY_AT_PICKUP' : input.paymentMode ?? 'PAY_AT_PICKUP',
     expectedTotal: expectedTotalFromQuote(quote.total),
     customer: { name: input.customer.name.trim(), ...(input.customer.phone ? { phone: input.customer.phone } : {}), ...(email ? { email } : {}) },
     channel: store.channel,
     ...(note ? { note } : {}),
     ...(beneficios ? { beneficios } : {}),
+    ...modalidad,
   }
 }
 
@@ -278,6 +288,9 @@ function sesionDeLaTienda(store: OrderStore): OrderingSession | null {
   return sesionParaMandar(store.slug, 'pedidos', leerPedidos(store.slug))
 }
 
+/** Pedir sin caja prendida: el teléfono de la sesión de la tienda, para que «Tus datos» nazca con él. */
+export const telefonoDeLaSesion = (store: OrderStore): string | null => sesionDeLaTienda(store)?.phone ?? null
+
 /** Un 401 del token con que pidió la tienda: el guardián lo suelta (si es de su sesión, también la renovación) y queda sin sesión. */
 const soltar401 = (store: OrderStore, token: string | undefined) => {
   if (token) soltarLaPagina(store.slug, 'pedidos', token, leerPedidos(store.slug))
@@ -426,6 +439,8 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
   const anon = !card && !phone
   // D661: la tarjeta de «Nadie» va sin teléfono y SIEMPRE con la sesión (de ella es el apartado y su saldo a favor).
   const cardNadie = card && !phone
+  // Pedir sin caja prendida: «al llegar» lleva teléfono verificado y se paga en caja; su intento sigue la regla de la tarjeta (Ruling 111).
+  const alLlegar = (pending?.body ?? body).modalidad === 'AL_LLEGAR'
   let attempt = pending
   // codex-w3-r3 #3: en un reintento se lee la sesión de la página para que la pantalla se entere si se perdió («Tu sesión se cerró»,
   // sin premios); lo que se manda es lo guardado. codex-w3-r4 #1: UNA lectura, que también usa un intento viejo sin `token`.
@@ -465,7 +480,7 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
         soltar401(store, token)
         return { kind: 'error', message: t('checkout.inactive'), retryable: false }
       }
-      if (e instanceof ApiError && e.status === 401 && e.code === 'PHONE_VERIFICATION_REQUIRED' && anon) {
+      if (e instanceof ApiError && e.status === 401 && e.code === 'PHONE_VERIFICATION_REQUIRED' && anon && !alLlegar) {
         // Nunca llegó a crearse: se suelta el intento y la persona da los datos de «Mi equipo».
         settleAttempt(slug)
         return { kind: 'needsPhone' }
@@ -476,9 +491,10 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
         settleAttempt(slug)
         return { kind: 'entrarParaPagar' }
       }
-      if (e instanceof ApiError && e.status === 401 && token) {
+      if (e instanceof ApiError && e.status === 401 && (token || alLlegar)) {
         // W3-r3: el token guardado ya no vale (vencido o revocado). El SERVIDOR lo rechazó antes de tocar el pedido; el intento se queda y
-        // sólo entrar otra vez lo termina («Mi equipo», con el código): nunca se reintenta con la vieja ni sale sin ella.
+        // sólo entrar otra vez lo termina («Mi equipo», con el código): nunca se reintenta con la vieja ni sale sin ella. «Al llegar»
+        // (PHONE_VERIFICATION_REQUIRED o el token vencido, con o sin token): igual, al código; al verificar sale la MISMA llave y cuerpo.
         soltar401(store, token)
         autorizarIntento(slug, { requiereEntrar: true })
         return card || anon ? { kind: 'needsSesion' } : { kind: 'needsOtp' }
@@ -508,6 +524,8 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
       }
     }
     if (e.code === 'CART_INVALID') return { kind: 'cartInvalid', issues: details.issues ?? [] }
+    // Nada de sus campos se pinta: `send` relee /info completo (modo, medios de pago, horario) antes de dejar confirmar otra vez.
+    if (e.status === 409 && e.code === 'MODALIDAD_CAMBIO') return { kind: 'modalidadCambio' }
     // D661: la tarjeta de «Nadie» se ofrece sólo mientras una caja avisa (puede irse entre cargar y pagar) y tiene cupo por sucursal.
     // Ninguna de las dos es «la tienda no recibe pedidos» (nunca `ORDERING_*`): en caja se sigue pagando. Ronda 2 (Ruling 59): la tarjeta
     // que ya no se acepta SIEMPRE relee /info, también en «Mi equipo» (el negocio pudo cambiar de modo: el SERVIDOR revisa la tarjeta antes
@@ -642,6 +660,12 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
       void store.refreshInfo()
       // Al carrito, que conserva lo pedido y dice el motivo (la pantalla del código no tiene ese aviso).
       store.go('cart')
+      break
+    case 'modalidadCambio':
+      // Lo de la pantalla ya no vale: «Actualizando…» (confirmar apagado) hasta releer /info completo; carrito y datos se quedan.
+      c.feedback.value = { kind: 'error', message: createOrderT(store.locale)('checkout.alLlegar.cambio'), retryable: false }
+      void store.releerTrasCambio()
+      store.go('details')
       break
     case 'error':
       c.feedback.value = { kind: 'error', message: r.message, retryable: r.retryable }

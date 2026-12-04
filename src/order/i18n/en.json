@@ -215,6 +215,7 @@
     "sesionCambio": "Your session changed while your order was being sent. If it arrived, you’ll see it in “My account” when you sign in."
   },
   "checkout": {
+    "alLlegar": { "submit": "Order and pay on arrival", "estimado": "Estimated total {{total}} · your coupon and points are applied when you pay at the register", "estimadoSinBeneficios": "Estimated total {{total}} · you pay when you arrive at the register", "cambio": "How you can order has changed. Review your order and confirm again.", "actualizando": "Updating…" },
     "pending": "Your previous order was not confirmed because of the connection. Retry to find out if it went through.",
     "pendingSesion": "Your session ended before your previous order was confirmed. You're signed in now: retry to finish it.",
     "priceChanged": "The price changed: the new total is {{total}}. Do you confirm?",

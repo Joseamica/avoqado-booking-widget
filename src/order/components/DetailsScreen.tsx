@@ -1,13 +1,14 @@
 import { h } from 'preact'
-import { useContext, useId, useState } from 'preact/hooks'
-import { puedePedir } from '../alLlegar'
+import { useContext, useEffect, useId, useState } from 'preact/hooks'
+import { esAlLlegar, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
-import { buildOrderBody, checkoutOf, empezarDeNuevo, medioFijo, send } from '../checkout'
+import { buildOrderBody, checkoutOf, empezarDeNuevo, errorText, medioFijo, send, telefonoDeLaSesion } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { formatMXN } from '../money'
 import { phoneE164 } from '../phone'
+import { detectCountryFromFullNumber } from '../../data/countries'
 import { CountryPhoneInput } from '../../components/ui/CountryPhoneInput'
 import { ClosingSoonNotice, Notice, StoreStatusBanner } from './StoreStatusBanner'
 import { CheckoutStatus } from './CheckoutStatus'
@@ -37,16 +38,24 @@ export function DetailsScreen() {
   const set = (patch: Partial<typeof d>) => { c.draft.value = { ...c.draft.value, ...patch } }
   const info = store.info.value
   const q = store.quote.value
+  // Pedir sin caja prendida: «al llegar» pide el teléfono (como «Mi equipo», con su código) y se paga en caja: sin opción de tarjeta.
+  const alLlegar = esAlLlegar(info)
+  // Nace con el teléfono de la sesión, si hay y todavía no escribió uno (después de pintar: leer la sesión puede soltarla).
+  useEffect(() => {
+    const tel = alLlegar && !c.draft.value.national && telefonoDeLaSesion(store)
+    const partes = tel ? detectCountryFromFullNumber(tel) : null
+    if (partes) set(partes)
+  }, [])
   // «Nadie»: sólo nombre y nota, sin teléfono ni código (se paga en caja). Un servidor viejo = «Mi equipo». D661: con tarjeta en línea
   // también se elige «Pagar ahora con tarjeta» (con su cuenta) o «Pagar en caja», que en «Nadie» siempre existe.
-  const nadie = info?.requiresAcceptance === false
+  const nadie = info?.requiresAcceptance === false && !alLlegar
   const modes = info?.paymentModes
-  const choose = !!modes?.cardOnline && (nadie || modes.payAtPickup)
+  const choose = !alLlegar && !!modes?.cardOnline && (nadie || modes.payAtPickup)
   // Sin elegir: en «Mi equipo» la tarjeta (no pide código); en «Nadie» sólo con sesión, porque sin ella «Pedir» llevaría a entrar
   // (ronda 1, Ruling 46). Las dos opciones siguen a la vista. Pasada por familias (Ruling 83): con un pedido en camino o la pregunta del
   // precio a la vista, el medio que se ve es el que se manda (`medioFijo`); con el pedido en camino, además, el radio no se mueve.
   const pendiente = c.pending.value
-  const payment: PaymentMode = medioFijo(store) ?? (!modes?.cardOnline ? 'PAY_AT_PICKUP'
+  const payment: PaymentMode = medioFijo(store) ?? (alLlegar || !modes?.cardOnline ? 'PAY_AT_PICKUP'
     : !choose ? 'CARD_ONLINE'
     : d.payment ?? (nadie && !c.conSesion.value ? 'PAY_AT_PICKUP' : 'CARD_ONLINE'))
   const card = payment === 'CARD_ONLINE'
@@ -73,8 +82,9 @@ export function DetailsScreen() {
   // «Reintentar»), sólo empezar de nuevo (su cuenta está desactivada: tampoco), o reintentar. Mientras va en camino, nada.
   // Ajuste final (Ruling 111): una compra con tarjeta pendiente se recupera con SU llave antes de empezar otra (pudo pagarse en otra pestaña):
   // sin «Empezar de nuevo» mientras «Reintentar» o entrar otra vez la puedan traer. Sólo con la cuenta desactivada (no hay cómo traerla).
+  // Pedir sin caja prendida: un intento «al llegar» sigue la misma regla (reintentar o verificar el teléfono lo traen con su llave).
   const intento = pendingAttempt(store.slug)
-  const deTarjeta = intento?.body.paymentMode === 'CARD_ONLINE'
+  const deTarjeta = intento?.body.paymentMode === 'CARD_ONLINE' || intento?.body.modalidad === 'AL_LLEGAR'
   const sinSalida = f?.kind === 'error' && !f.retryable
   const bloqueo = !pendiente || busy ? null
     : intento?.requiereEntrar || f?.kind === 'sesionParaTerminar' ? (deTarjeta ? 'details.payLockedCardSesion' : 'details.payLockedSesion')
@@ -83,7 +93,9 @@ export function DetailsScreen() {
   const empezar = !!bloqueo && (!deTarjeta || sinSalida)
   const open = puedePedir(info)
   // Con un intento pendiente se manda ESE (el pedido anterior), no lo que hay en pantalla: su «Reintentar» o «Empezar de nuevo».
-  const canSend = !missing && !!q?.ok && !busy && open && !pendiente
+  // Tras un 409 MODALIDAD_CAMBIO, apagado («Actualizando…») hasta releer /info completo.
+  const vieja = store.infoVieja.value
+  const canSend = !missing && !!q?.ok && !busy && open && !pendiente && !vieja
 
   const confirm = (e: Event) => {
     // Al aparecer, «Confirmar pedido» queda donde estaba «Continuar» del carrito: con la sesión verificada y los datos ya completos,
@@ -194,7 +206,7 @@ export function DetailsScreen() {
       <div class="avq-o-foot">
         {info?.contact?.address && <p>{info.contact.address}</p>}
         {info?.contact?.phone && <p>{info.contact.phone}</p>}
-        {!nadie && !pendiente && <>
+        {!nadie && !alLlegar && !pendiente && <>
           <p>{card ? t('details.payCardNote') : t('cart.payAtPickup')}</p>
           <p>{t('details.cancelPolicy')}</p>
           <p>{t('details.updates')}</p>
@@ -208,12 +220,23 @@ export function DetailsScreen() {
         {/* D661: con «Pagar ahora», antes de pagar, qué pasa con su dinero. Pasada por familias (Ruling 87): sólo lo que la promesa garantiza
             (se cobra al abrirlo; si nadie lo abre a tiempo, no; sin recoger o arrepentida, no se devuelve solo): nunca saldo a favor ni un destino. */}
         {nadie && !pendiente && <p class="avq-o-confirm__pay">{card ? t('details.cardNadieNote', { negocio: venue }) : t('details.payAtCounter')}</p>}
+        {/* «Al llegar»: el total es estimado; lo elegido (cupón, puntos) se aplica al pagar en caja. */}
+        {alLlegar && !pendiente && q && <p class="avq-o-confirm__pay">{t(
+          Object.values(c.eleccion.value).some(Boolean) ? 'checkout.alLlegar.estimado' : 'checkout.alLlegar.estimadoSinBeneficios',
+          { total: formatMXN(q.total, store.locale) })}</p>}
         <CheckoutStatus />
+        {/* La relectura tras el cambio falló: el error de red de siempre y «Reintentar» relee. */}
+        {vieja && store.infoError.value && (
+          <Notice role="alert" tone={store.infoError.value.network ? 'warn' : 'error'} icon={store.infoError.value.network ? 'cloudOff' : 'alert'}
+            text={errorText(t, store.infoError.value)} action={{ label: t('common.retry'), onClick: () => void store.releerTrasCambio() }} />
+        )}
         {missing && <p class="avq-o-confirm__msg">{missing}</p>}
         {/* Pulido W4 (1h·3 y 1h·4): el aviso trae sus propios botones («Confirmar» / «Pedir sin beneficios»); el del pie no compite. */}
         {!(f?.kind === 'priceChanged' && f.motivo) && (
           <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!canSend} onClick={confirm}>
             {busy ? <span>{t('details.sending')}</span>
+              : vieja ? <span>{t('checkout.alLlegar.actualizando')}</span>
+              : alLlegar ? <span>{t('checkout.alLlegar.submit')}</span>
               : q ? <><span>{t(nadie ? 'details.confirmNadie' : 'details.confirm')}</span> <span>{formatMXN(q.total, store.locale)}</span></>
               : <span>{t(nadie ? 'details.confirmNadie' : 'details.confirm')}</span>}
           </button>

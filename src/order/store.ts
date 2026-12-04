@@ -32,6 +32,13 @@ export interface OrderStore {
   notice: Signal<string | null>
   load(): Promise<void>
   refreshInfo(): Promise<void>
+  /**
+   * Pedir sin caja prendida: tras un 409 `MODALIDAD_CAMBIO` lo que se ve ya no vale. `infoVieja` es verdadera desde el 409 hasta una
+   * lectura COMPLETA de `/info` pedida después de él (mientras, confirmar está apagado; carrito y datos se quedan). Nada se pinta con los
+   * campos del 409, y una lectura pedida antes de él se descarta al llegar.
+   */
+  infoVieja: Signal<boolean>
+  releerTrasCambio(): Promise<void>
   go(screen: Screen): void
   /** Detiene el sondeo de `/info` y de la carta (al quitar el elemento de la página). */
   dispose(): void
@@ -57,6 +64,10 @@ export function createOrderStore(
   const screen = signal<Screen>(trackingToken.value ? 'tracking' : 'menu')
   let timer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
+  const infoVieja = signal(false)
+  // Contador de lecturas de /info: una que salió antes de `vigenteDesde` (el último 409 MODALIDAD_CAMBIO) ya no cuenta al llegar.
+  let lecturas = 0
+  let vigenteDesde = 0
 
   const unsubscribeCart = cart.subscribe(c => saveCart(slug, c))
   // ¿Hay que preguntar otra vez? Con el seguimiento no (sondea lo suyo). Abierta tampoco, salvo con la carta sin productos.
@@ -97,11 +108,21 @@ export function createOrderStore(
     go: s => {
       screen.value = s
     },
+    infoVieja,
+    async releerTrasCambio() {
+      infoVieja.value = true
+      vigenteDesde = lecturas + 1
+      await store.refreshInfo()
+    },
     async refreshInfo() {
+      const n = ++lecturas
       try {
         const wasOpen = info.value?.status === 'OPEN'
-        info.value = await getInfo(slug)
+        const leida = await getInfo(slug)
+        if (n < vigenteDesde) return // pedida antes del cambio: ni su respuesta ni su error
+        info.value = leida
         infoError.value = null
+        infoVieja.value = false
         // Acaba de abrir: la carta que se cargó cerrada pudo venir vacía (categorías con horario que aún no empezaba).
         // Si no se puede recargar, sin carta y con el error: la pantalla ofrece «Reintentar» (nunca una carta vacía muda).
         // Abierta y con la carta aún sin productos (la copia de caché de antes de abrir) se vuelve a pedir en cada vuelta;
@@ -115,6 +136,7 @@ export function createOrderStore(
           }
         }
       } catch (e) {
+        if (n < vigenteDesde) return
         infoError.value = asApiError(e)
       }
       schedule()

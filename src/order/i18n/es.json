@@ -215,6 +215,7 @@
     "sesionCambio": "Tu sesión cambió mientras se mandaba tu pedido. Si llegó, lo ves en «Mi cuenta» al entrar."
   },
   "checkout": {
+    "alLlegar": { "submit": "Pedir y pagar al llegar", "estimado": "Total estimado {{total}} · tu cupón y tus puntos se aplican al pagar en caja", "estimadoSinBeneficios": "Total estimado {{total}} · pagas al llegar a caja", "cambio": "Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.", "actualizando": "Actualizando…" },
     "pending": "Tu pedido anterior no se confirmó por la conexión. Reintenta para saber si llegó.",
     "pendingSesion": "Se cerró tu sesión antes de confirmar tu pedido anterior. Ya entraste: reintenta para terminarlo.",
     "priceChanged": "El precio cambió: el nuevo total es {{total}}. ¿Confirmas?",

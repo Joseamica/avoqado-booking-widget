@@ -1724,3 +1724,205 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     })
   })
 })
+
+describe('pedir y pagar al llegar', () => {
+  const VALE = '2026-12-05T02:00:00.000Z'
+  const alInfo = { ...info, status: 'OFFLINE', reason: 'NO_DEVICE', alLlegar: { permitido: true, abrimos: null, valeHasta: VALE } } as unknown as StoreInfo
+  const abierta = { ...info, alLlegar: null } as unknown as StoreInfo
+  const cambio = () => new ApiError('Cambió', 409, 'MODALIDAD_CAMBIO', { status: 'OPEN', reason: null, alLlegar: { permitido: false, abrimos: null, valeHasta: null } })
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+  /** «Al llegar» a la vista: el cuerpo se arma en el toque, con lo que se ve. */
+  function setupAl(opts: Parameters<typeof setup>[0] & { paymentMode?: 'CARD_ONLINE' | 'PAY_AT_PICKUP' } = {}) {
+    const { store } = setup(opts)
+    store.info.value = alInfo
+    const body = buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null, ...(opts.paymentMode ? { paymentMode: opts.paymentMode } : {}) })
+    return { store, body }
+  }
+
+  it('(a) tienda OFFLINE con «al llegar» permitido: el pedido lleva modalidad AL_LLEGAR, la ventana vista y PAY_AT_PICKUP aunque el selector diga tarjeta', async () => {
+    const { store, body } = setupAl({ paymentMode: 'CARD_ONLINE' })
+    api.createOrder.mockResolvedValueOnce(created({ guardado: { valeHasta: VALE, abrimos: null } } as any))
+    const r = await send(store, body)
+    expect(r.kind).toBe('created')
+    expect(sent().body).toMatchObject({ modalidad: 'AL_LLEGAR', abrimosVisto: null, valeHastaVisto: VALE, paymentMode: 'PAY_AT_PICKUP' })
+    // El guardado va al seguimiento de hoy, por su trackingToken.
+    expect(store.screen.value).toBe('tracking')
+    expect(store.trackingToken.value).toBe('T'.repeat(32))
+  })
+
+  it('(b) tienda OPEN con alLlegar {permitido:false}: el cuerpo es el de hoy y la compra con tarjeta comparte llave igual que con el interruptor apagado', async () => {
+    const { store } = setup({ sessionPhone: null })
+    const hoy = buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null, paymentMode: 'CARD_ONLINE' })
+    store.info.value = { ...info, alLlegar: { permitido: false, abrimos: null, valeHasta: null } } as unknown as StoreInfo
+    const body = buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null, paymentMode: 'CARD_ONLINE' })
+    expect(body).toEqual(hoy)
+    expect('modalidad' in body).toBe(false)
+    api.createOrder.mockRejectedValueOnce(offline())
+    await send(store, body)
+    // Otra pestaña, ya con el interruptor apagado (sin alLlegar): la misma compra recupera la misma llave.
+    sessionStorage.clear()
+    const tab2 = createOrderStore(store.slug, { locale: 'es' })
+    tab2.cart.value = [line()]
+    tab2.quote.value = quoteOf(170)
+    tab2.info.value = info
+    api.createOrder.mockRejectedValueOnce(offline())
+    await send(tab2, buildOrderBody(tab2, { customer: { name: 'Ana', phone: PHONE }, note: null, paymentMode: 'CARD_ONLINE' }))
+    expect(sent(1).key).toBe(sent(0).key)
+    expect(sent(1).body).toEqual(sent(0).body)
+  })
+
+  it('(c) sin alLlegar (servidor viejo): el cuerpo es idéntico al de hoy, sin modalidad', () => {
+    const { store } = setup()
+    store.info.value = { ...info, status: 'OFFLINE' } as unknown as StoreInfo
+    const body = buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null })
+    expect(body).toEqual({
+      items: toQuoteItems([line()]), paymentMode: 'PAY_AT_PICKUP', expectedTotal: '170.00', customer: { name: 'Ana', phone: PHONE }, channel: 'LINK',
+    })
+  })
+
+  it('(d) AL_LLEGAR sin sesión con ese teléfono ⇒ needsOtp sin llamar a createOrder ni guardar intento', async () => {
+    const { store, body } = setupAl({ sessionPhone: null })
+    expect(await submitOrder(store, body)).toEqual({ kind: 'needsOtp' })
+    expect(api.createOrder).not.toHaveBeenCalled()
+    expect(pendingAttempt(store.slug)).toBeNull()
+  })
+
+  it('(e) 409 MODALIDAD_CAMBIO ⇒ modalidadCambio, intento borrado, /info releído; con la relectura retenida la info es vieja; ya abierta, el siguiente envío es otra llave sin modalidad', async () => {
+    const { store, body } = setupAl()
+    const relectura = deferred<StoreInfo>()
+    api.getInfo.mockReturnValueOnce(relectura.promise)
+    api.getMenu.mockResolvedValue({ generatedAt: '', truncated: false, categories: [] })
+    api.createOrder.mockRejectedValueOnce(cambio())
+    const r = await send(store, body)
+    expect(r).toEqual({ kind: 'modalidadCambio' })
+    expect(pendingAttempt(store.slug)).toBeNull()
+    expect(api.getInfo).toHaveBeenCalledTimes(1)
+    expect(store.infoVieja.value).toBe(true)
+    // No pinta nada a medias con los campos del 409: lo de antes sigue hasta la relectura completa.
+    expect(store.info.value).toEqual(alInfo)
+    expect(checkoutOf(store).feedback.value).toEqual({
+      kind: 'error', message: 'Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.', retryable: false,
+    })
+    relectura.resolve(abierta)
+    await flush()
+    expect(store.infoVieja.value).toBe(false)
+    expect(store.info.value).toEqual(abierta)
+    api.createOrder.mockResolvedValueOnce(created())
+    await send(store, buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null }))
+    expect(sent(1).key).not.toBe(sent(0).key)
+    expect('modalidad' in sent(1).body).toBe(false)
+    store.dispose()
+  })
+
+  it('(e2) una lectura de /info empezada antes del 409 que responde después no pisa la relectura', async () => {
+    const { store, body } = setupAl()
+    const vieja = deferred<StoreInfo>()
+    const nueva = deferred<StoreInfo>()
+    api.getInfo.mockReturnValueOnce(vieja.promise).mockReturnValueOnce(nueva.promise)
+    api.getMenu.mockResolvedValue({ generatedAt: '', truncated: false, categories: [] })
+    const sondeo = store.refreshInfo()
+    api.createOrder.mockRejectedValueOnce(cambio())
+    await send(store, body)
+    // La vieja llega antes que la relectura: no cuenta, la información sigue vieja.
+    vieja.resolve(alInfo)
+    await sondeo
+    expect(store.infoVieja.value).toBe(true)
+    nueva.resolve(abierta)
+    await flush()
+    expect(store.info.value).toEqual(abierta)
+    expect(store.infoVieja.value).toBe(false)
+    store.dispose()
+  })
+
+  it('(e2) …y si la vieja llega DESPUÉS de la relectura, tampoco la pisa', async () => {
+    const { store, body } = setupAl()
+    const vieja = deferred<StoreInfo>()
+    api.getInfo.mockReturnValueOnce(vieja.promise).mockResolvedValueOnce(abierta)
+    api.getMenu.mockResolvedValue({ generatedAt: '', truncated: false, categories: [] })
+    const sondeo = store.refreshInfo()
+    api.createOrder.mockRejectedValueOnce(cambio())
+    await send(store, body)
+    await flush()
+    expect(store.info.value).toEqual(abierta)
+    vieja.resolve(alInfo)
+    await sondeo
+    expect(store.info.value).toEqual(abierta)
+    expect(store.infoVieja.value).toBe(false)
+    store.dispose()
+  })
+
+  it('(e4) la relectura falla ⇒ la info sigue vieja con el error; releer otra vez la pone al día', async () => {
+    const { store, body } = setupAl()
+    api.getInfo.mockRejectedValueOnce(offline()).mockResolvedValueOnce(abierta)
+    api.getMenu.mockResolvedValue({ generatedAt: '', truncated: false, categories: [] })
+    api.createOrder.mockRejectedValueOnce(cambio())
+    await send(store, body)
+    await flush()
+    expect(store.infoVieja.value).toBe(true)
+    expect(store.infoError.value?.network).toBe(true)
+    await store.releerTrasCambio()
+    expect(store.infoVieja.value).toBe(false)
+    expect(store.info.value).toEqual(abierta)
+    store.dispose()
+  })
+
+  it('(e5) toque con «al llegar» ⇒ código ⇒ /info pasa a OPEN antes de verificar ⇒ el POST tras el código lleva la modalidad y la ventana vistas', async () => {
+    const { store, body } = setupAl({ sessionPhone: null })
+    expect((await send(store, body)).kind).toBe('needsOtp')
+    expect(store.screen.value).toBe('otp')
+    store.info.value = abierta
+    api.verifyOrderingOtp.mockResolvedValueOnce(sesion('tok-otp'))
+    await verifyPhone(store, phoneToVerify(store)!, '123456')
+    api.createOrder.mockResolvedValueOnce(created())
+    await send(store, checkoutOf(store).lastBody.value!)
+    expect(sent().body).toMatchObject({ modalidad: 'AL_LLEGAR', abrimosVisto: null, valeHastaVisto: VALE, paymentMode: 'PAY_AT_PICKUP' })
+    expect(sent().token).toBe('tok-otp')
+  })
+
+  it('(f) reintento tras un error de red: misma llave y mismo cuerpo (con la modalidad de la primera vez) aunque /info haya cambiado', async () => {
+    const { store, body } = setupAl()
+    api.createOrder.mockRejectedValueOnce(offline())
+    await send(store, body)
+    store.info.value = abierta
+    api.createOrder.mockResolvedValueOnce(created())
+    await retry(store)
+    expect(sent(1).key).toBe(sent(0).key)
+    expect(sent(1).body).toEqual(sent(0).body)
+    expect(sent(1).body.modalidad).toBe('AL_LLEGAR')
+  })
+
+  it('(g) 401 PHONE_VERIFICATION_REQUIRED en un intento «al llegar» ⇒ needsOtp, el intento se queda; tras verificar, misma llave y mismo cuerpo', async () => {
+    const { store, body } = setupAl()
+    api.createOrder.mockRejectedValueOnce(new ApiError('Verifica tu teléfono', 401, 'PHONE_VERIFICATION_REQUIRED'))
+    expect((await send(store, body)).kind).toBe('needsOtp')
+    expect(store.screen.value).toBe('otp')
+    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
+    api.verifyOrderingOtp.mockResolvedValueOnce(sesion('tok-2'))
+    await verifyPhone(store, phoneToVerify(store)!, '123456')
+    api.createOrder.mockResolvedValueOnce(created())
+    expect((await send(store, pendingAttempt(store.slug)!.body)).kind).toBe('created')
+    expect(sent(1).key).toBe(sent(0).key)
+    expect(sent(1).body).toEqual(sent(0).body)
+    expect(sent(1).token).toBe('tok-2')
+  })
+
+  it('(g) …también si el intento salió sin token: nunca se suelta (la rama anónima es sólo para cuerpos sin AL_LLEGAR)', async () => {
+    const { store, body } = setupAl({ sessionPhone: null })
+    const { beginAttempt } = await import('./attempt')
+    const a = beginAttempt(store.slug, body, null)!
+    api.createOrder.mockRejectedValueOnce(new ApiError('Verifica tu teléfono', 401, 'PHONE_VERIFICATION_REQUIRED'))
+    expect(await submitOrder(store, body)).toEqual({ kind: 'needsOtp' })
+    expect(pendingAttempt(store.slug)?.key).toBe(a.key)
+    api.verifyOrderingOtp.mockResolvedValueOnce(sesion('tok-3'))
+    await verifyPhone(store, phoneToVerify(store)!, '123456')
+    api.createOrder.mockResolvedValueOnce(created())
+    expect((await submitOrder(store, body)).kind).toBe('created')
+    expect(sent(1).key).toBe(a.key)
+    expect(sent(1).token).toBe('tok-3')
+  })
+})
