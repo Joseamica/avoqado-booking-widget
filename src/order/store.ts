@@ -111,6 +111,7 @@ export function createOrderStore(
     infoVieja,
     async releerTrasCambio() {
       infoVieja.value = true
+      infoError.value = null // el error de un sondeo anterior no es el de esta relectura
       vigenteDesde = lecturas + 1
       await store.refreshInfo()
     },

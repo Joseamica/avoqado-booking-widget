@@ -1306,6 +1306,20 @@ describe('pedir y pagar al llegar', () => {
     expect(boton().disabled).toBe(false)
   })
 
+  it('(e) un sondeo anterior falló sin red: durante la relectura tras el 409 no sale «Sin conexión · Reintentar», sólo «Actualizando…»', async () => {
+    const s = show(AL, conSesion)
+    vi.mocked(getInfo).mockRejectedValueOnce(sinRed())
+    await act(async () => { await s.refreshInfo() })
+    expect(s.infoError.value?.network).toBe(true)
+    const relectura = deferred<any>()
+    vi.mocked(getInfo).mockReturnValueOnce(relectura.promise)
+    vi.mocked(createOrder).mockRejectedValueOnce(cambio())
+    await pedirAlLlegar()
+    expect(boton().textContent).toBe('Actualizando…')
+    expect(screen.queryByText('Sin conexión. Revisa tu internet y vuelve a intentar.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull()
+  })
+
   it('(e3) la relectura dice «Mi equipo» con sólo tarjeta: el formulario ya no ofrece pagar en caja', async () => {
     show({ ...AL, requiresAcceptance: false }, conSesion)
     expect(screen.queryByText('Pagar ahora con tarjeta')).toBeNull()
