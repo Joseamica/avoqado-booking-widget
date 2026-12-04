@@ -1,22 +1,25 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createOrderT } from '../i18n'
 import { storeStatus } from './StoreStatusBanner'
 import { infoOf } from './testKit'
 
 const t = createOrderT('es')
-const vale = new Date(Date.now() + 3_600_000).toISOString()
-const abre = new Date(Date.now() + 36 * 3_600_000).toISOString()
+// Reloj fijo: jueves 10-dic-2026 12:00 en Ciudad de México (UTC-6).
+const vale = '2026-12-11T04:00:00Z' // hoy 22:00
+const abre = '2026-12-11T17:00:00Z' // mañana 11:00
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-10T18:00:00Z')) })
+afterEach(() => { vi.useRealTimers() })
 
 describe('storeStatus con «pedir y pagar al llegar»', () => {
   it('OFFLINE + permitido: «Ahorita no hay nadie en caja», tono warn y «Vale hasta»', () => {
     const s = storeStatus(infoOf({ status: 'OFFLINE', requiresAcceptance: false, alLlegar: { permitido: true, abrimos: null, valeHasta: vale } }), t, 'es')
     expect(s.title).toBe('Ahorita no hay nadie en caja')
     expect(s.tone).toBe('warn')
-    expect(s.text).toMatch(/^Puedes pedir ahora y pagar al llegar\..*Vale hasta (hoy|mañana) a las \d+:\d\d\.$/)
+    expect(s.text).toBe('Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
   })
   it('CLOSED + abrimos: «Cerrado: abrimos …»', () => {
     const s = storeStatus(infoOf({ status: 'CLOSED', alLlegar: { permitido: true, abrimos: abre, valeHasta: vale } }), t, 'es')
-    expect(s.title).toMatch(/^Cerrado: abrimos (mañana|el \S+|hoy) a las \d+:\d\d$/)
+    expect(s.title).toBe('Cerrado: abrimos mañana a las 11:00')
   })
   it('CLOSED sin abrimos cae al título de sin caja', () => {
     const s = storeStatus(infoOf({ status: 'CLOSED', alLlegar: { permitido: true, abrimos: null, valeHasta: vale } }), t, 'es')

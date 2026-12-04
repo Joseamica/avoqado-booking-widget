@@ -51,7 +51,7 @@ export function Notice({ tone, icon, title, text, action, role = 'status' }: {
 export function storeStatus(info: StoreInfo, t: ReturnType<typeof createOrderT>, locale: 'es' | 'en') {
   const tz = info.venue.timezone ?? 'America/Mexico_City'
   let text: string
-  // CLOSED y OFFLINE no llevan título: su frase de hoy ya empieza con él («Cerrado ahora. Hoy: …», «El restaurante no está
+  // CLOSED y OFFLINE no llevan título (salvo en «pedir al llegar», que pone el suyo): su frase de hoy ya empieza con él («Cerrado ahora. Hoy: …», «El restaurante no está
   // conectado. …») y se leería dos veces. `store.closedTitle` y `store.offlineTitle` quedan en el JSON por si se acortan esas frases.
   let title: string | undefined
   let icon: NoticeIcon = 'clock'
