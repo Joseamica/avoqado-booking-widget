@@ -1867,6 +1867,23 @@ describe('pedido guardado (pagar al llegar)', () => {
     expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
     expect(cancelBtn()).toBeNull()
   })
+  it('con /info pero sin zona del negocio: folio y estado, sin horas (nunca Ciudad de México por respaldo)', async () => {
+    await showG({ guardado: gv() }, infoOf({ venue: { slug: 'a', name: 'X', timezone: null, currency: 'MXN' } }))
+    expect(screen.getByText('W4K7')).toBeTruthy()
+    expect(screen.getByText('Todavía no se prepara')).toBeTruthy()
+    expect(screen.queryByText(/Vale hasta/)).toBeNull()
+    expect(screen.queryByText(/Abrimos/)).toBeNull()
+  })
+  it('vale CANCELADO por el POST y la relectura falla: no queda «Sin conexión; reintentando…» pegado', async () => {
+    vi.mocked(cancelOrder).mockResolvedValue({ guardado: gv({ status: 'CANCELADO' }) })
+    await showG({ guardado: gv() })
+    vi.mocked(getTracking).mockRejectedValue(offline())
+    await confirmCancel()
+    expect(getTracking).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
+    expect(screen.queryByText('Sin conexión; reintentando…')).toBeNull()
+    expect(screen.queryByText('No pudimos actualizar tu pedido; reintentando…')).toBeNull()
+  })
   it('(d3) una lectura empezada antes de cancelar y contestada después (GUARDADO) se descarta', async () => {
     vi.mocked(cancelOrder).mockResolvedValue({ guardado: gv({ status: 'CANCELADO' }) })
     await showG({ guardado: gv() })

@@ -217,6 +217,9 @@ export function TrackingScreen() {
         if (stopped || mine !== epoch) {
           /* respuesta vieja: se descarta */
         } else if (e instanceof ApiError && e.status === 404) vanish()
+        // Un vale ya final (vencido o cancelado; `lastValid` sólo guarda el seguimiento de hoy) es la verdad: una relectura que falla no
+        // deja «reintentando…» pegado (ya no se reintenta).
+        else if (finished && !lastValid) { /* nada que avisar */ }
         else setProblem(e instanceof ApiError && e.network ? 'store.reconnecting' : 'tracking.updateFailed')
       } finally {
         inflight = false
@@ -355,9 +358,9 @@ export function TrackingScreen() {
       </div>
     )
   if (guardado) {
-    // Las horas del vale sólo con la zona del negocio de `/info` (sin `/info`, sin horas; nunca la del aparato).
+    // Las horas del vale sólo con la zona del negocio de `/info` (sin ella, sin horas; nunca la del aparato ni una por respaldo).
     const info = store.info.value
-    const tzG = info ? info.venue.timezone ?? 'America/Mexico_City' : null
+    const tzG = info?.venue.timezone ?? null
     return (
       <div class="avq-o-track">
         {problemNotice}
