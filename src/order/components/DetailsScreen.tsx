@@ -1,5 +1,6 @@
 import { h } from 'preact'
 import { useContext, useId, useState } from 'preact/hooks'
+import { puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
@@ -80,7 +81,7 @@ export function DetailsScreen() {
     : sinSalida ? 'details.payLockedSolo'
     : deTarjeta ? 'details.payLockedCard' : 'details.payLocked'
   const empezar = !!bloqueo && (!deTarjeta || sinSalida)
-  const open = info?.status === 'OPEN'
+  const open = puedePedir(info)
   // Con un intento pendiente se manda ESE (el pedido anterior), no lo que hay en pantalla: su «Reintentar» o «Empezar de nuevo».
   const canSend = !missing && !!q?.ok && !busy && open && !pendiente
 

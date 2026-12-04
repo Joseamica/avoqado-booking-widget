@@ -30,6 +30,7 @@
     "range": "{{open}} to {{close}}"
   },
   "store": {
+    "alLlegar": { "offlineTitle": "No one is at the register right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "chip": "Pay on arrival" },
     "disabled": "This business is not taking online orders right now.",
     "notFound": "We could not find this business.",
     "loadFailed": "We could not load the store.",

@@ -30,6 +30,7 @@
     "range": "{{open}} a {{close}}"
   },
   "store": {
+    "alLlegar": { "offlineTitle": "Ahorita no hay nadie en caja", "closedTitle": "Cerrado: abrimos {{when}}", "text": "Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta {{until}}.", "chip": "Pagas al llegar" },
     "disabled": "Este negocio no recibe pedidos en línea por el momento.",
     "notFound": "No encontramos este negocio.",
     "loadFailed": "No pudimos cargar la tienda.",

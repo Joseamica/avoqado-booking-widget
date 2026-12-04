@@ -2,7 +2,8 @@ import { h } from 'preact'
 import { useContext } from 'preact/hooks'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
-import { formatTime, todayRanges } from '../hours'
+import { cuandoAbrimos, formatTime, todayRanges } from '../hours'
+import { esAlLlegar, puedePedir } from '../alLlegar'
 import type { StoreInfo } from '../types'
 
 // Íconos de trazo de los avisos (spec §9.6), del estilo de la maqueta: 24×24, trazo de 2 con puntas redondas y `currentColor`.
@@ -58,7 +59,13 @@ export function storeStatus(info: StoreInfo, t: ReturnType<typeof createOrderT>,
   const nadie = info.requiresAcceptance === false
   // Último pedido para pagar en caja: la tienda de «Nadie» cierra los pedidos 10 min antes que la caja (el servidor ya dice `CLOSED`).
   const lastOrderAt = nadie && info.status === 'CLOSED' && info.closesAt && new Date(info.closesAt).getTime() > Date.now() ? info.closesAt : null
-  if (lastOrderAt) {
+  if (esAlLlegar(info) && info.alLlegar?.permitido) {
+    // «Pedir y pagar al llegar» (spec §3): se puede pedir aunque no haya caja; el aviso dice por qué y hasta cuándo vale.
+    const now = new Date()
+    const abrimos = info.status === 'CLOSED' ? info.alLlegar.abrimos : null
+    title = abrimos ? t('store.alLlegar.closedTitle', { when: cuandoAbrimos(abrimos, tz, locale, now) }) : t('store.alLlegar.offlineTitle')
+    text = t('store.alLlegar.text', { until: cuandoAbrimos(info.alLlegar.valeHasta, tz, locale, now) })
+  } else if (lastOrderAt) {
     text = t('store.lastOrder', { time: formatTime(lastOrderAt, tz, locale) })
   } else if (info.status === 'CLOSED') {
     const ranges = todayRanges(info.hours, new Date(), tz)

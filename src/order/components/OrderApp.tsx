@@ -1,5 +1,6 @@
 import { h } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { esAlLlegar } from '../alLlegar'
 import { OrderStoreContext, type Screen } from '../store'
 import { ApiError, getTracking } from '../api'
 import { createOrderT } from '../i18n'
@@ -115,6 +116,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // tienda no abierta no hay chips: el aviso de abajo (pausa, cerrado…) ocupa su lugar.
   const chips = () => {
     // «Nadie» sin aparato que cobre folios: sólo el chip que lo dice (el aviso de abajo explica qué hacer).
+    if (esAlLlegar(info)) return <div class="avq-o-chips"><span class="avq-o-chip">{t('store.alLlegar.chip')}</span></div>
     if (info?.status === 'OFFLINE' && info.requiresAcceptance === false)
       return <div class="avq-o-chips"><span class="avq-o-chip">{t('store.noDeviceChip')}</span></div>
     if (info?.status !== 'OPEN') return null

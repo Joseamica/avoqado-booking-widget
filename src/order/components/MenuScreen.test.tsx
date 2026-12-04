@@ -26,6 +26,12 @@ describe('estado de la tienda', () => {
     expect(screen.getByText('Este negocio no recibe pedidos en línea por el momento.')).toBeTruthy()
     expect(screen.queryByText('Flautas de pollo')).toBeNull()
   })
+  it('CLOSED + «pedir al llegar» permitido: la carta se pinta abierta y se puede agregar', () => {
+    const info = infoOf({ status: 'CLOSED', alLlegar: { permitido: true, abrimos: null, valeHasta: new Date(Date.now() + 3_600_000).toISOString() } })
+    show(makeStore(info, menuOf(product())))
+    expect(screen.getByText('Ahorita no hay nadie en caja')).toBeTruthy()
+    expect((screen.getByText('Flautas de pollo').closest('button') as HTMLButtonElement).disabled).toBe(false)
+  })
   it('403 PLAN_REQUIRED: igual que DISABLED', () => {
     const s = makeStore(null, null)
     s.infoError.value = new ApiError('x', 403, 'PLAN_REQUIRED')
