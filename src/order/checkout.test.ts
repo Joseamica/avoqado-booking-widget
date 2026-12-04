@@ -1755,6 +1755,14 @@ describe('pedir y pagar al llegar', () => {
     expect(store.trackingToken.value).toBe('T'.repeat(32))
   })
 
+  it('Plan 2 r2 #2: el pedido guardado deja con su referencia la ficha de la sesión que lo pidió (para «Mi cuenta» sólo de ella)', async () => {
+    const jwt = (sub: string, n: number) => `h.${btoa(JSON.stringify({ sub, n }))}.s`
+    const { store, body } = setupAl({ antes: slug => saveSession(slug, { token: jwt('c1', 1), phone: PHONE, name: 'Ana', savedAt: Date.now() }) })
+    api.createOrder.mockResolvedValueOnce(created({ guardado: { valeHasta: VALE, abrimos: null } } as any))
+    expect((await send(store, body)).kind).toBe('created')
+    expect(loadLastOrder(store.slug)).toEqual({ trackingToken: 'T'.repeat(32), orderNumber: expect.any(String), cliente: 'c1' })
+  })
+
   it('(b) tienda OPEN con alLlegar {permitido:false}: el cuerpo es el de hoy y la compra con tarjeta comparte llave igual que con el interruptor apagado', async () => {
     const { store } = setup({ sessionPhone: null })
     const hoy = buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null, paymentMode: 'CARD_ONLINE' })

@@ -737,7 +737,7 @@ describe('W4 codex-w4-r1: nada de una clienta queda a la mano de la siguiente; �
     renderPortal('es', {
       superficie: 'pedidos',
       onVerPedido,
-      pedidoDeHoy: { folio: 'W8G2D', estado: 'GUARDADO', pagado: false, linea: 'Paga en caja cuando llegues: ahí se prepara.', trackingToken: 'guardado-1' },
+      pedidoDeHoy: { folio: 'W8G2D', estado: 'GUARDADO', pagado: false, linea: 'Paga en caja cuando llegues: ahí se prepara.', trackingToken: 'guardado-1', cliente: 'c1' },
     })
     expect(await screen.findByText('Tu pedido de hoy')).toBeTruthy()
     expect(screen.getByText('W8G2D · se prepara al llegar')).toBeTruthy()
@@ -747,9 +747,29 @@ describe('W4 codex-w4-r1: nada de una clienta queda a la mano de la siguiente; �
     cleanup()
     renderPortal('en', {
       superficie: 'pedidos',
-      pedidoDeHoy: { folio: 'W8G2D', estado: 'GUARDADO', pagado: false, linea: '', trackingToken: 'guardado-1' },
+      pedidoDeHoy: { folio: 'W8G2D', estado: 'GUARDADO', pagado: false, linea: '', trackingToken: 'guardado-1', cliente: 'c1' },
     })
     expect(await screen.findByText('W8G2D · prepared when you arrive')).toBeTruthy()
+  })
+
+  it('Plan 2 r2 #2: el folio guardado por OTRA sesión (u otra ficha, o sin ficha) no sale si la cuenta no lo lista', async () => {
+    const { fijarPagina } = await import('../lib/sesionDeCliente')
+    const { desdeUnica } = await import('../order/session')
+    const BEA = { id: 'c2', firstName: 'Bea', lastName: null, email: null, phone: '+525511122233' }
+    const sesion = { token: 'tok-B', customer: BEA, contactos: [{ ...TEL, valor: BEA.phone }], guardadaEn: Date.now() }
+    guardarSesion('testarudo', sesion)
+    fijarPagina('testarudo', 'pedidos', desdeUnica(sesion))
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ customer: { ...BEA, loyaltyPoints: 0, totalVisits: 0 }, pedidos: { items: [], total: 0, nextCursor: null } }))
+    for (const cliente of ['c1', undefined]) {
+      renderPortal('es', {
+        superficie: 'pedidos',
+        pedidoDeHoy: { folio: 'W8G2D', estado: 'GUARDADO', pagado: false, linea: 'Paga en caja cuando llegues: ahí se prepara.', trackingToken: 'guardado-1', ...(cliente ? { cliente } : {}) },
+      })
+      expect(await screen.findByText(/Bea/)).toBeTruthy()
+      expect(screen.queryByText('Tu pedido de hoy')).toBeNull()
+      expect(screen.queryByText(/W8G2D/)).toBeNull()
+      cleanup()
+    }
   })
 })
 

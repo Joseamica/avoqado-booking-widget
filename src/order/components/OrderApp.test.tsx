@@ -861,7 +861,8 @@ describe('(f) el aviso del menú con un pedido guardado (pagar al llegar)', () =
     vi.mocked(bookingApi.getCreditPacks).mockResolvedValue([])
     vi.mocked(getTracking).mockResolvedValue({ guardado: gv() })
     const s = tiendaConAna()
-    localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7' }))
+    // Plan 2 r2 #2: lo guardó la sesión de Ana (su ficha va con la referencia).
+    localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7', cliente: ANA.id }))
     render(withStore(s, <OrderApp />))
     await flush()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mi cuenta' })) })
@@ -873,6 +874,25 @@ describe('(f) el aviso del menú con un pedido guardado (pagar al llegar)', () =
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ver' })) })
     expect(s.screen.value).toBe('tracking')
     expect(s.trackingToken.value).toBe('T'.repeat(32))
+  })
+  it('Plan 2 r2 #2: Ana guardó y salió; entra Bea en el mismo navegador ⇒ su «Mi cuenta» no enseña el folio de Ana (el aviso del menú sí)', async () => {
+    const BEA = { id: 'c2', firstName: 'Bea', lastName: null, email: null, phone: '+525511122233' }
+    vi.mocked(bookingApi.getCustomerPortal).mockReset()
+    vi.mocked(bookingApi.getCustomerPortal).mockResolvedValue({ ...portalDeAna(), customer: { ...BEA, loyaltyPoints: 0, totalVisits: 0 } })
+    vi.mocked(bookingApi.getCreditPacks).mockResolvedValue([])
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv() })
+    const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(product()))
+    const sesion = { token: 'tok-B', customer: BEA, contactos: [{ ...TEL_ANA, valor: BEA.phone }], guardadaEn: Date.now() }
+    guardarLaSesion(s.slug, sesion)
+    fijarLaPagina(s.slug, 'pedidos', desdeUnica(sesion))
+    localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7', cliente: ANA.id }))
+    render(withStore(s, <OrderApp />))
+    await flush()
+    expect(screen.getByText('Tu pedido W4K7 · se prepara al llegar')).toBeTruthy() // el seguimiento de invitada se queda
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mi cuenta' })) })
+    await flush()
+    expect(screen.queryByText('Tu pedido de hoy')).toBeNull()
+    expect(screen.queryByText(/W4K7/)).toBeNull()
   })
   it('VENCIDO o CANCELADO: no hay aviso y se olvida', async () => {
     for (const status of ['VENCIDO', 'CANCELADO'] as const) {

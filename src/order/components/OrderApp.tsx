@@ -52,7 +52,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // caído también tiene que poder volver a su pedido. Final o 404 ⇒ se olvida (y el 404 se avisa). Se vuelve a mirar al
   // salir del seguimiento: el pedido que se acaba de hacer también es «el pedido en curso».
   // Un pedido guardado (pagar al llegar) en GUARDADO también es «el pedido en curso»; vencido o cancelado, final.
-  const [active, setActive] = useState<{ token: string; tracking: Tracking } | { token: string; guardado: GuardadoVista } | null>(null)
+  const [active, setActive] = useState<{ token: string; tracking: Tracking } | { token: string; guardado: GuardadoVista; cliente?: string } | null>(null)
   useEffect(() => {
     const last = loadLastOrder(store.slug)
     if (!last) return void setActive(null)
@@ -73,7 +73,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
         if (off || mine !== seq) return
         if ('guardado' in r) {
           seen = null
-          if (r.guardado.status === 'GUARDADO') setActive({ token: last.trackingToken, guardado: r.guardado })
+          if (r.guardado.status === 'GUARDADO') setActive({ token: last.trackingToken, guardado: r.guardado, cliente: last.cliente })
           else forget()
           return
         }
@@ -271,7 +271,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
             onVerPedido={tt => { store.trackingToken.value = tt; store.go('tracking') }}
             pedidoDeHoy={active ? {
               ...('guardado' in active
-                ? { folio: active.guardado.folio, estado: 'GUARDADO', pagado: false }
+                ? { folio: active.guardado.folio, estado: 'GUARDADO', pagado: false, cliente: active.cliente }
                 : { folio: active.tracking.orderNumber, estado: active.tracking.status, pagado: !!active.tracking.paid }),
               // El folio y «se prepara al llegar» ya van en el renglón de «Mi cuenta»: aquí, qué hacer.
               linea: 'guardado' in active ? t('guardado.sub') : reminder(active).text, trackingToken: active.token,
