@@ -95,6 +95,7 @@ function Beneficios({ q }: { q: Quote }) {
   if (!o) return null
   const fuera = q.descartados ?? []
   const premio = o.premio
+  const porCompletar = o.premioPorCompletar
   const usaPremio = !!premio && e.premioId === premio.id && !fuera.includes('PREMIO')
   const enProducto = premio?.lineIndex !== undefined ? store.cart.value[premio.lineIndex]?.name : undefined
   const puntos = o.puntos
@@ -110,6 +111,9 @@ function Beneficios({ q }: { q: Quote }) {
               ? { title: t('cart.benefits.premioAsk', { premio: enFrase(premio.etiqueta) }), text: t('cart.benefits.vaEn', { producto: enProducto }) }
               : { text: t('cart.benefits.premioAsk', { premio: enFrase(premio.etiqueta) }) })}
             action={{ label: t('cart.benefits.premioYes'), onClick: () => set({ premioId: premio.id }) }} />)}
+      {/* W1: sin un premio que aplique, dice qué agregar para usar el que le falta una pieza (aviso, no botón: no agrega nada solo). */}
+      {!premio && porCompletar?.faltante && (
+        <Notice tone="neutral" text={t('cart.benefits.premioPorCompletar', { faltante: porCompletar.faltante, nombre: porCompletar.nombre })} />)}
       {e.premioId && fuera.includes('PREMIO') && <p class="avq-o-ben__msg">{t('cart.benefits.premioBad')}</p>}
       {(uso || o.cupon) && <p class="avq-o-ben__title">{t('cart.benefits.more')}</p>}
       {/* Se piden todos (`maxPuntos`): el SERVIDOR quema sólo los que usa; la casilla dice ésos. */}

@@ -140,6 +140,7 @@
       "couponBad": "That coupon can't be used on this order.",
       "pointsBad": "Your points can't be used on this order.",
       "premioBad": "Your reward is no longer available.",
+      "premioPorCompletar": "Add the item for your reward ({{nombre}}) to use it",
       "premioRow": "{{premio}} (your reward)",
       "subtotal": "Subtotal",
       "later": "Your rewards are calculated when you order.",

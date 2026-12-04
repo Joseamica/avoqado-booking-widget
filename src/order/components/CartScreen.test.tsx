@@ -965,6 +965,53 @@ describe('W3: el carrito con sus beneficios', () => {
     await flush()
     expect(screen.getByText('You have café gratis! Use it?')).toBeTruthy()
   })
+
+  // W1 (hz:ca384958:D2): el premio es un producto concreto y la cuenta no lo trae. El SERVIDOR manda `oferta.premioPorCompletar` con el texto
+  // ya armado en español; la tienda sólo lo dice (sin botón: no agrega nada sola ni lo pinta de error).
+  describe('premio por completar', () => {
+    const porCompletar = { premioId: 'pr1', nombre: 'Café gratis', faltante: 'Agrega Café para usar el premio' }
+    const avisos = () => document.querySelectorAll('.avq-o-ben .avq-o-notice')
+
+    it('con `premioPorCompletar` y sin `premio` aplicable: dice el `faltante` tal cual, en tono neutro y sin botón', async () => {
+      await conSesion(() => quoteOf(170, { oferta: oferta({ premio: null, premioPorCompletar: porCompletar }) }))
+      expect(screen.getByText('Agrega Café para usar el premio')).toBeTruthy()
+      expect(avisos()).toHaveLength(1)
+      expect(avisos()[0].classList.contains('avq-o-notice--neutral')).toBe(true)
+      expect(document.querySelector('.avq-o-notice--error')).toBeNull()
+      expect(avisos()[0].querySelector('button')).toBeNull()
+      expect(screen.queryByText(/¿Lo usas\?/)).toBeNull()
+    })
+
+    it('con varias piezas, el `faltante` del SERVIDOR sale completo', async () => {
+      await conSesion(() => quoteOf(170, { oferta: oferta({ premio: null, premioPorCompletar: { ...porCompletar, faltante: 'Agrega Café, Pan y Jugo para usar el premio' } }) }))
+      expect(screen.getByText('Agrega Café, Pan y Jugo para usar el premio')).toBeTruthy()
+    })
+
+    it('sin el campo (un SERVIDOR viejo) la tienda queda como hoy: sin aviso', async () => {
+      await conSesion(() => quoteOf(170, { oferta: oferta({ premio: null }) }))
+      expect(avisos()).toHaveLength(0)
+      expect(screen.queryByText(/para usar el premio/)).toBeNull()
+    })
+
+    it('con un `premio` aplicable no lo dice: sigue la pregunta de siempre', async () => {
+      await conSesion(() => quoteOf(170, { oferta: oferta({ premioPorCompletar: porCompletar }) }))
+      expect(screen.getByText('¡Tienes café gratis! ¿Lo usas?')).toBeTruthy()
+      expect(screen.queryByText('Agrega Café para usar el premio')).toBeNull()
+      expect(avisos()).toHaveLength(1)
+    })
+
+    it('en inglés no traduce el `faltante` (viene en español): dice «Add the item for your reward (…) to use it»', async () => {
+      const s = makeStore(infoOf(), menuOf(), 'en')
+      guardarSesion(s.slug, unica('tok-A'))
+      fijarPagina(s.slug, 'pedidos', loadSession(s.slug))
+      s.cart.value = [flautas]
+      vi.mocked(quote).mockResolvedValue(quoteOf(170, { oferta: oferta({ premio: null, premioPorCompletar: porCompletar }) }))
+      render(withStore(s, <CartScreen />))
+      await flush()
+      expect(screen.getByText('Add the item for your reward (Café gratis) to use it')).toBeTruthy()
+      expect(screen.queryByText('Agrega Café para usar el premio')).toBeNull()
+    })
+  })
 })
 
 describe('D8: «Va en tu Latte» (lineIndex del premio)', () => {
