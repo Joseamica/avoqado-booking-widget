@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import type { CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
+import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
 import { avisoDelIlimitado, cubreLugares } from '../lib/credits'
@@ -29,6 +29,8 @@ interface PaymentChoiceInlineProps {
   credits: CustomerCreditBalance | null
   /** Lead product's policy — drives the cash label (now / at venue). */
   upfrontPolicy: UpfrontPolicy
+  /** hz:cf6cbc51:D1: el cobro que calculó el SERVIDOR. Si llega, la opción en dinero dice lo mismo que el resumen. */
+  cobro?: CobroDeLaCita | null
   selected: InlineChoice
   onChange: (choice: InlineChoice) => void
   locale: 'en' | 'es'
@@ -112,6 +114,7 @@ export function PaymentChoiceInline({
   timezone,
   credits,
   upfrontPolicy,
+  cobro,
   selected,
   onChange,
   locale,
@@ -143,7 +146,9 @@ export function PaymentChoiceInline({
   // (cash-only or credit-only) keep going through the post-submit selectors.
   if (!acceptsCredits || !acceptsCash) return null
 
-  const cashTotal = products.reduce((acc, p) => acc + (p.price ?? 0), 0) * seats
+  // `Number`: la API puede mandar el precio como texto y `+` lo pegaba («$250,400», Codex D1 r3 #9).
+  const cashTotal = products.reduce((acc, p) => acc + Number(p.price ?? 0), 0) * seats
+  const pagaHoy = cobro ? cobro.aPagarHoy > 0 : upfrontPolicy === 'required'
 
   // The picker stores the LEAD balance id in creditBalanceId for back-compat
   // with the legacy single-balance redemption path; the full per-product map
@@ -161,20 +166,22 @@ export function PaymentChoiceInline({
     ? {
       title: 'How do you want to pay?',
       credits: 'Pay with credits',
-      cash: upfrontPolicy === 'required' ? 'Pay now' : 'Pay at the appointment',
+      cash: pagaHoy ? 'Pay now' : 'Pay at the appointment',
       creditsHintSingle: (n: number, p: string) => `Use ${n} credit${n === 1 ? '' : 's'} from "${p}"`,
       creditsHintMulti: (n: number, p: string) => `Use ${n} credits across ${products.length} services from "${p}"`,
       creditsHintMixed: (n: number, services: number) => `Use ${n} credits across ${services} services`,
-      cashHint: (price: string) => upfrontPolicy === 'required' ? `Charge ${price} now to your card` : `Pay ${price} when you arrive`,
+      cashHint: (price: string) => pagaHoy ? `Charge ${price} now to your card` : `Pay ${price} when you arrive`,
+      cashHintMixto: (hoy: string, enLaCita: string) => `Charge ${hoy} now to your card and pay ${enLaCita} at the appointment`,
     }
     : {
       title: '¿Cómo quieres pagar?',
       credits: 'Pagar con créditos',
-      cash: upfrontPolicy === 'required' ? 'Pagar ahora' : 'Pagar al llegar',
+      cash: pagaHoy ? 'Pagar ahora' : 'Pagar al llegar',
       creditsHintSingle: (n: number, p: string) => `Usa ${n} crédito${n === 1 ? '' : 's'} de "${p}"`,
       creditsHintMulti: (n: number, p: string) => `Usa ${n} créditos en ${products.length} servicios de "${p}"`,
       creditsHintMixed: (n: number, services: number) => `Usa ${n} créditos en ${services} servicios`,
-      cashHint: (price: string) => upfrontPolicy === 'required' ? `Cobramos ${price} ahora a tu tarjeta` : `Pagas ${price} en la cita`,
+      cashHint: (price: string) => pagaHoy ? `Cobramos ${price} ahora a tu tarjeta` : `Pagas ${price} en la cita`,
+      cashHintMixto: (hoy: string, enLaCita: string) => `Cobramos ${hoy} ahora a tu tarjeta y pagas ${enLaCita} en la cita`,
     }
 
   const isCreditsSelected = selected?.kind === 'credits'
@@ -219,7 +226,11 @@ export function PaymentChoiceInline({
           onClick={() => onChange({ kind: 'cash' })}
           icon="banco"
           title={tx.cash}
-          hint={tx.cashHint(formatPriceMXN(cashTotal))}
+          hint={
+            !cobro ? tx.cashHint(formatPriceMXN(cashTotal))
+              : cobro.aPagarHoy > 0 && cobro.aPagarEnLaCita > 0 ? tx.cashHintMixto(formatPriceMXN(cobro.aPagarHoy), formatPriceMXN(cobro.aPagarEnLaCita))
+                : tx.cashHint(formatPriceMXN(cobro.aPagarHoy > 0 ? cobro.aPagarHoy : cobro.aPagarEnLaCita))
+          }
         />
       </div>
     </div>

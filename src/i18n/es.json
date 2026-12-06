@@ -196,6 +196,8 @@
     "slotExpired": "Tu reservación temporal expiró. Por favor elige tu horario de nuevo.",
     "holdReleaseFailed": "No pudimos liberar el horario reservado. Reintenta antes de continuar.",
     "appointmentWindowChanged": "La duración cambió. Revisa los servicios y elige un horario nuevo.",
+    "appointmentBusyRetry": "Había mucho movimiento y tu cita no se guardó. Vuelve a tocar «{{boton}}».",
+    "appointmentAmountChanged": "Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «{{boton}}».",
     "generic": "Algo salió mal. Por favor intenta de nuevo.",
     "reservationQueryFailed": "No pudimos consultar la reserva"
   },

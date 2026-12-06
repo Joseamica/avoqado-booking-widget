@@ -254,6 +254,8 @@ export interface PublicClassSessionRangeResponse {
 export interface PublicCreateReservationRequest {
   /** hz:cf6cbc51:D1: el «A pagar hoy» que vio la clienta; si cambió, el SERVIDOR contesta 409 APPOINTMENT_AMOUNT_CHANGED. */
   aPagarHoyEsperado?: number
+  /** hz:cf6cbc51:D1 r3 #2: lo que la página enseñó como «A pagar en la cita»; el SERVIDOR lo compara igual que el de hoy. */
+  aPagarEnLaCitaEsperado?: number
   startsAt: string
   endsAt: string
   duration: number

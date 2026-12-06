@@ -425,12 +425,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // cita» espera; si no llega (sin red), se puede reservar igual y la confirmación enseña lo que guardó el SERVIDOR.
   const [cobroCita, setCobroCita] = useState<CobroDeLaCita | null>(null)
   const [cargandoCobro, setCargandoCobro] = useState(false)
+  // Sube cuando el SERVIDOR dice que el importe cambió: se vuelve a cotizar la selección de AHORA (no se cree el 409, que pudo
+  // ser de una selección anterior; Codex D1 r3 #2).
+  const [recotizar, setRecotizar] = useState(0)
   const idsDeLaCita = flowType.value === 'classes'
     ? []
     : (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : [])
       .filter(p => p.type !== 'CLASS')
       .map(p => p.id)
-  const llaveDelCobro = JSON.stringify([props.venue, idsDeLaCita, selectedModifiers.value, creditSeats])
+  const llaveDelCobro = JSON.stringify([props.venue, idsDeLaCita, selectedModifiers.value, creditSeats, recotizar])
   useEffect(() => {
     setCobroCita(null)
     if (idsDeLaCita.length === 0) { setCargandoCobro(false); return }
@@ -2141,7 +2144,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         creditItemBalanceIds: creditBalanceIds,
         modifierSelections: selectedModifiers.value.length > 0 ? selectedModifiers.value : undefined,
         // hz:cf6cbc51:D1: el «A pagar hoy» que vio; si el SERVIDOR ya calcula otro, no guarda y contesta 409.
-        ...(!clase && cobroCita && !creditBalanceId && !creditBalanceIds?.length ? { aPagarHoyEsperado: cobroCita.aPagarHoy } : {}),
+        ...(!clase && cobroCita && !creditBalanceId && !creditBalanceIds?.length
+          ? { aPagarHoyEsperado: cobroCita.aPagarHoy, aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita }
+          : {}),
         holdId: slotHoldToken.value ?? undefined,
         successUrl,
         cancelUrl,
@@ -2195,11 +2200,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
       if (err?.data?.code === 'APPOINTMENT_WINDOW_CHANGED') {
         await recoverAppointmentWindow(data, err?.data?.details?.expectedBaseDurationMin)
       } else if (err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED' || err?.data?.code === 'APPOINTMENT_BUSY_RETRY') {
-        // hz:cf6cbc51:D1 y D2 r5: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga hoy (se enseña el nuevo)
-        // o hubo mucho movimiento: se dice tal cual (el aviso que se queda, D687) y la clienta vuelve a tocar «Reservar cita».
-        // Nunca «horario ocupado».
-        if (err.data.details?.cobro) setCobroCita(err.data.details.cobro)
-        setSubmissionError(err.data.message ?? t('errors.generic'))
+        // hz:cf6cbc51:D1 y D2: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga (se vuelve a cotizar lo que
+        // está elegido ahora) o hubo mucho movimiento: se dice en el idioma de la página (el aviso que se queda, D687) y la clienta
+        // vuelve a tocar el botón. Nunca «horario ocupado». (El 503 de «mucho movimiento» también llega aquí por su código.)
+        const boton = t('summary.reserveAppointment')
+        if (err.data.code === 'APPOINTMENT_AMOUNT_CHANGED') {
+          setRecotizar(n => n + 1)
+          setSubmissionError(t('errors.appointmentAmountChanged', { boton }))
+        } else setSubmissionError(t('errors.appointmentBusyRetry', { boton }))
         expireAfterError = holdHasExpired()
       } else if (err?.data?.code === 'CUSTOMER_APPROVAL_PENDING' || err?.data?.code === 'CUSTOMER_APPROVAL_REJECTED') {
         // 🔴 Fase 1 — el negocio decidió mientras esta persona estaba a media reserva. El
@@ -3465,6 +3473,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                         timezone={info.timezone}
                         credits={customerCredits.value}
                         upfrontPolicy={selectedProduct.value.upfrontPolicy ?? 'at_venue'}
+                        cobro={cobroCita}
                         selected={inlinePayment}
                         onChange={setInlinePayment}
                         locale={props.locale}

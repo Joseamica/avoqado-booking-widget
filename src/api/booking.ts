@@ -154,7 +154,8 @@ export function cotizarCita(
   slug: string,
   data: { productIds: string[]; partySize?: number; modifierSelections?: ModifierSelection[] },
 ): Promise<CobroDeLaCita> {
-  return request(`${BASE}/venues/${slug}/reservations/quote`, { method: 'POST', body: JSON.stringify(data) })
+  // Tope de 10 s (Codex D1 r3 #8): sin respuesta, «Reserva cita» deja de esperar y el SERVIDOR calcula al guardar.
+  return request(`${BASE}/venues/${slug}/reservations/quote`, { method: 'POST', body: JSON.stringify(data), signal: conTope(10_000) })
 }
 
 // ==================== Slot Hold (Square countdown UX) ====================
@@ -364,9 +365,9 @@ export function customerLogin(slug: string, data: { email: string; password: str
  * Entrar nunca gira para siempre: sin respuesta en 20 s se corta y la pantalla dice «Sin conexión». Repetir no duplica nada: un
  * código ya usado se rechaza y una ficha nueva repetida encuentra la que ya se creó (S7).
  */
-function conTope(): AbortSignal {
+function conTope(ms = 20_000): AbortSignal {
   const c = new AbortController()
-  setTimeout(() => c.abort(), 20_000)
+  setTimeout(() => c.abort(), ms)
   return c.signal
 }
 

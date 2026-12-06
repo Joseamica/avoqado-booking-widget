@@ -3553,33 +3553,37 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     expect(fila('A pagar en la cita')).toMatch(/500/)
     await llenar(); await reservar()
     expect(enviado(0).aPagarHoyEsperado).toBe(0)
+    expect(enviado(0).aPagarEnLaCitaEsperado).toBe(500)
   })
 
-  it('409 «Lo que pagas hoy cambió»: se queda en el formulario con el horario apartado y el importe nuevo; al volver a tocar manda el nuevo', async () => {
-    vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(0, 500))
+  it('409 «el importe cambió»: se queda en el formulario con el horario apartado, vuelve a cotizar lo elegido AHORA y manda el nuevo', async () => {
+    vi.mocked((api as any).cotizarCita).mockResolvedValueOnce(cobro(0, 500)).mockResolvedValue(cobro(500, 0))
     vi.mocked(api.createReservation).mockRejectedValueOnce({
       status: 409,
-      data: { code: 'APPOINTMENT_AMOUNT_CHANGED', message: 'Lo que pagas hoy cambió: ahora son $500.00.', details: { cobro: cobro(500, 0) } },
+      // `details.cobro` viejo a propósito: la página no se lo cree (pudo ser de otra selección, Codex r3 #2); vuelve a cotizar.
+      data: { code: 'APPOINTMENT_AMOUNT_CHANGED', message: 'Lo que pagas hoy cambió: ahora son $500.00.', details: { cobro: cobro(1, 1) } },
     })
     await openAppointmentForm()
     await llenar(); await reservar()
-    expect(screen.getByRole('alert').textContent).toContain('Lo que pagas hoy cambió')
+    expect(screen.getByRole('alert').textContent).toContain('Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «Reserva cita».')
+    expect((api as any).cotizarCita).toHaveBeenCalledTimes(2)
     expect(state.toastMessage.value).toBeNull()
     expect(api.cancelHold).not.toHaveBeenCalled()
     expect(state.selectedSlot.value).not.toBeNull()
     expect(fila('A pagar hoy')).toMatch(/500/)
     await reservar()
     expect(enviado(1).aPagarHoyEsperado).toBe(500)
+    expect(enviado(1).aPagarEnLaCitaEsperado).toBe(0)
   })
 
-  it('409 «mucho movimiento» (D2 r5): se queda en el formulario con el horario apartado, sin «horario ocupado»', async () => {
+  it('503 «mucho movimiento» (D2 r6): se queda en el formulario con el horario apartado, sin «horario ocupado» y en el idioma de la página', async () => {
     vi.mocked(api.createReservation).mockRejectedValueOnce({
-      status: 409,
-      data: { code: 'APPOINTMENT_BUSY_RETRY', message: 'Había mucho movimiento al guardar tu cita y no se guardó. Vuelve a tocar «Reservar cita».' },
+      status: 503,
+      data: { code: 'APPOINTMENT_BUSY_RETRY', message: 'texto del servidor que no se enseña' },
     })
     await openAppointmentForm()
     await llenar(); await reservar()
-    expect(screen.getByRole('alert').textContent).toContain('Había mucho movimiento')
+    expect(screen.getByRole('alert').textContent).toContain('Había mucho movimiento y tu cita no se guardó. Vuelve a tocar «Reserva cita».')
     expect(state.toastMessage.value).toBeNull()
     expect(api.cancelHold).not.toHaveBeenCalled()
     expect(state.selectedSlot.value).not.toBeNull()
