@@ -23,7 +23,6 @@ import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { avisoDelIlimitado, cubreLugares } from '../lib/credits'
 import { lineaDePolitica } from '../lib/politica'
 import { pagoDeLaClase, type OpcionDePaquete } from '../lib/eleccionDePaquete'
-import { prepagoDeLaCita } from '../lib/prepagoDeLaCita'
 import { decidirConflicto } from '../lib/conflictoDeClase'
 import { esResultadoIncierto, revisarSiQuedo, type Intento, type ReservaPropia } from '../lib/revisarSiQuedo'
 
@@ -69,7 +68,7 @@ import { PaymentChoiceInline, type InlineChoice } from './PaymentChoiceInline'
 import { CreditPacksModal } from './CreditPacksModal'
 import { AppointmentConfirmation } from './AppointmentConfirmation'
 import type { GuestFormData } from './GuestInfoForm'
-import type { Product, PublicReservationDetail } from '../types'
+import type { CobroDeLaCita, Product, PublicReservationDetail } from '../types'
 import {
   baseWindowForSlot,
   intersectEligibleStaff,
@@ -421,6 +420,32 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const creditSeats = selectedSpotIds.value.length || formPartySize
   const slotStartsAt = selectedSlot.value?.startsAt ?? null
   useEffect(() => { setInlinePayment(prev => (prev?.kind === 'credits' ? null : prev)) }, [creditSeats, slotStartsAt])
+  // hz:cf6cbc51:D1 (dirección A): «A pagar hoy / en la cita» los calcula el SERVIDOR con lo mismo que cobra; aquí sólo se enseña.
+  // Se vuelve a pedir cuando cambian los servicios, los extras o las personas. Mientras llega, el resumen dice «—» y «Reservar
+  // cita» espera; si no llega (sin red), se puede reservar igual y la confirmación enseña lo que guardó el SERVIDOR.
+  const [cobroCita, setCobroCita] = useState<CobroDeLaCita | null>(null)
+  const [cargandoCobro, setCargandoCobro] = useState(false)
+  const idsDeLaCita = flowType.value === 'classes'
+    ? []
+    : (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : [])
+      .filter(p => p.type !== 'CLASS')
+      .map(p => p.id)
+  const llaveDelCobro = JSON.stringify([props.venue, idsDeLaCita, selectedModifiers.value, creditSeats])
+  useEffect(() => {
+    setCobroCita(null)
+    if (idsDeLaCita.length === 0) { setCargandoCobro(false); return }
+    let vigente = true
+    setCargandoCobro(true)
+    api.cotizarCita(props.venue, {
+      productIds: idsDeLaCita,
+      partySize: creditSeats,
+      ...(selectedModifiers.value.length > 0 ? { modifierSelections: selectedModifiers.value } : {}),
+    })
+      .then(c => { if (vigente) setCobroCita(c) })
+      .catch(() => { if (vigente) setCobroCita(null) })
+      .finally(() => { if (vigente) setCargandoCobro(false) })
+    return () => { vigente = false }
+  }, [llaveDelCobro])
   // Visibility of the top-nav-triggered "Comprar créditos" modal. The host
   // page calls widget.showCreditPacks() → the widget dispatches
   // _avq_show_credit_packs on its host element → this flag flips on. Picking
@@ -2115,6 +2140,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         creditItemBalanceId: creditBalanceId || undefined,
         creditItemBalanceIds: creditBalanceIds,
         modifierSelections: selectedModifiers.value.length > 0 ? selectedModifiers.value : undefined,
+        // hz:cf6cbc51:D1: el «A pagar hoy» que vio; si el SERVIDOR ya calcula otro, no guarda y contesta 409.
+        ...(!clase && cobroCita && !creditBalanceId && !creditBalanceIds?.length ? { aPagarHoyEsperado: cobroCita.aPagarHoy } : {}),
         holdId: slotHoldToken.value ?? undefined,
         successUrl,
         cancelUrl,
@@ -2167,6 +2194,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
     } catch (err: any) {
       if (err?.data?.code === 'APPOINTMENT_WINDOW_CHANGED') {
         await recoverAppointmentWindow(data, err?.data?.details?.expectedBaseDurationMin)
+      } else if (err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED' || err?.data?.code === 'APPOINTMENT_BUSY_RETRY') {
+        // hz:cf6cbc51:D1 y D2 r5: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga hoy (se enseña el nuevo)
+        // o hubo mucho movimiento: se dice tal cual (el aviso que se queda, D687) y la clienta vuelve a tocar «Reservar cita».
+        // Nunca «horario ocupado».
+        if (err.data.details?.cobro) setCobroCita(err.data.details.cobro)
+        setSubmissionError(err.data.message ?? t('errors.generic'))
+        expireAfterError = holdHasExpired()
       } else if (err?.data?.code === 'CUSTOMER_APPROVAL_PENDING' || err?.data?.code === 'CUSTOMER_APPROVAL_REJECTED') {
         // 🔴 Fase 1 — el negocio decidió mientras esta persona estaba a media reserva. El
         // estado que traía de su inicio de sesión ya es viejo: se corrige con lo que acaba de
@@ -3712,13 +3746,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   selectedSlot={selectedSlot.value}
                   staffLabel={staffSummaryLabel}
                   showTotals
-                  subtotal={subtotal ?? 0}
+                  subtotal={inlinePayment?.kind !== 'credits' && cobroCita ? cobroCita.total : (subtotal ?? 0)}
                   taxes={0}
-                  /* «A pagar hoy» = la suma de los servicios con prepago obligatorio, igual que lo que cobra el SERVIDOR
-                   * (hz:cf6cbc51:D1; antes decidía el primer servicio). El resto, extras incluidos, se paga en la cita.
-                   * Con créditos, las dos filas en cero. */
-                  dueToday={inlinePayment?.kind === 'credits' ? 0 : Math.min(prepagoDeLaCita(sidebarProducts, venueInfo.value?.canCharge), subtotal ?? Infinity)}
-                  dueAtVenue={inlinePayment?.kind === 'credits' ? 0 : Math.max((subtotal ?? 0) - prepagoDeLaCita(sidebarProducts, venueInfo.value?.canCharge), 0)}
+                  /* «A pagar hoy / en la cita» los calcula el SERVIDOR (hz:cf6cbc51:D1, dirección A) con lo mismo que cobra: servicios
+                   * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, las dos filas en cero.
+                   * Mientras llega, «—». */
+                  dueToday={inlinePayment?.kind === 'credits' ? 0 : cobroCita?.aPagarHoy}
+                  dueAtVenue={inlinePayment?.kind === 'credits' ? 0 : cobroCita?.aPagarEnLaCita}
                   totalsNote={variableNote}
                   /* "Reserva cita" lives in the sidebar — the form's inline
                    * submit is hidden via hideSubmitButton and exposes itself
@@ -3727,7 +3761,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * must commit a choice before the button enables. */
                   onNext={formSubmitFn ?? undefined}
                   nextLabel={t('summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment)}
+                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (inlinePayment?.kind !== 'credits' && cargandoCobro)}
                   t={t}
                 />
               </aside>

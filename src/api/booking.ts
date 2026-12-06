@@ -1,4 +1,4 @@
-import type {
+import type { CobroDeLaCita,
   PublicVenueInfo,
   PublicAvailabilityResponse,
   PublicClassSessionRangeResponse,
@@ -149,8 +149,15 @@ export function createReservation(
   }, { slug, token })
 }
 
-// ==================== Slot Hold (Square countdown UX) ====================
+/** hz:cf6cbc51:D1: lo que la cita paga hoy y en la cita. Sólo lee: no aparta ni guarda nada. */
+export function cotizarCita(
+  slug: string,
+  data: { productIds: string[]; partySize?: number; modifierSelections?: ModifierSelection[] },
+): Promise<CobroDeLaCita> {
+  return request(`${BASE}/venues/${slug}/reservations/quote`, { method: 'POST', body: JSON.stringify(data) })
+}
 
+// ==================== Slot Hold (Square countdown UX) ====================
 export interface CreateHoldRequest {
   startsAt: string  // ISO 8601
   endsAt: string    // ISO 8601

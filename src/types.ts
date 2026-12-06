@@ -252,6 +252,8 @@ export interface PublicClassSessionRangeResponse {
 }
 
 export interface PublicCreateReservationRequest {
+  /** hz:cf6cbc51:D1: el «A pagar hoy» que vio la clienta; si cambió, el SERVIDOR contesta 409 APPOINTMENT_AMOUNT_CHANGED. */
+  aPagarHoyEsperado?: number
   startsAt: string
   endsAt: string
   duration: number
@@ -294,6 +296,15 @@ export interface PublicBookingStaff {
   photoUrl: string | null
 }
 
+/** hz:cf6cbc51:D1: lo que la cita paga hoy y en la cita, en pesos, calculado por el SERVIDOR. La página sólo lo enseña. */
+export interface CobroDeLaCita {
+  aPagarHoy: number
+  aPagarEnLaCita: number
+  total: number
+  precioVariable: boolean
+  forma: 'EN_LINEA' | 'EN_EL_LOCAL' | 'SIN_COBRO'
+}
+
 export interface PublicBookingResult {
   confirmationCode: string
   cancelSecret: string
@@ -317,6 +328,8 @@ export interface PublicBookingResult {
    * what the customer owes when they arrive. Show a "pay at venue" banner.
    */
   owesAtVenue?: boolean
+  /** hz:cf6cbc51:D1: el cobro con el que se guardó la cita (servidores viejos no lo mandan). */
+  cobro?: CobroDeLaCita
   /**
    * Task 1b: sólo con canje, el saldo del paquete canjeado DESPUÉS de canjear (leído en la misma transacción; `remaining: 0` si usó
    * la última). Un SERVIDOR viejo no lo manda. En un Ilimitado `remaining`/`original` son internos (≈99,998/99,999): nunca se enseñan.

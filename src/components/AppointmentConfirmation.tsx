@@ -85,15 +85,21 @@ export function AppointmentConfirmation({
   // When the venue requires upfront payment but lacks Stripe, the server
   // confirms the booking and stamps depositAmount as "owed at the venue".
   // Surface it so the customer knows the exact amount due on arrival.
-  const owedAmountLabel = booking.owesAtVenue && booking.depositAmount != null
-    ? `$${Number(booking.depositAmount).toLocaleString('es-MX')}`
-    : null
+  // hz:cf6cbc51:D1: con el cobro del SERVIDOR, lo que se paga en la cita es TODO lo pendiente (servicios, personas y extras), no
+  // sólo el prepago que no se pudo cobrar. Un SERVIDOR viejo no lo manda y sigue lo de antes.
+  const owedAmountLabel = booking.cobro
+    ? (booking.cobro.aPagarEnLaCita > 0 ? `$${booking.cobro.aPagarEnLaCita.toLocaleString('es-MX')}` : null)
+    : booking.owesAtVenue && booking.depositAmount != null
+      ? `$${Number(booking.depositAmount).toLocaleString('es-MX')}`
+      : null
 
   // autoConfirm=false venues land the booking in PENDING awaiting manual
   // approval (NOT a deposit/checkout-pending PENDING). Reflect that in the
   // heading so the customer doesn't think they're confirmed and show up.
+  // hz:cf6cbc51:D1 (r2 #3): una cita que se paga en el local también puede esperar la aprobación del negocio.
   const awaitingApproval =
-    booking.status === 'PENDING' && !booking.checkoutUrl && booking.depositAmount == null && !booking.owesAtVenue
+    booking.status === 'PENDING' && !booking.checkoutUrl &&
+    (booking.cobro ? booking.cobro.forma !== 'EN_LINEA' : booking.depositAmount == null && !booking.owesAtVenue)
 
   const tx = locale === 'en'
     ? {
