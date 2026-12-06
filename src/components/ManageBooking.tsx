@@ -9,6 +9,7 @@ import { Textarea } from './ui/Input'
 import * as api from '../api/booking'
 import { RescheduleFlow } from './RescheduleFlow'
 import { depositNotice } from '../lib/depositReturn'
+import { peticionesDeLaClienta } from '../lib/peticionesDeLaClienta'
 
 interface ManageBookingProps {
   venueSlug: string
@@ -301,14 +302,14 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           </div>
         )}
 
-        {reservation.specialRequests && (
+        {peticionesDeLaClienta(reservation.specialRequests) && (
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
             <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'var(--avq-muted, #f8f9fb)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--avq-muted-fg, #6b7280)" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             </div>
             <div>
               <p style={{ margin: '0 0 2px', fontSize: '13px', fontWeight: '500', color: 'var(--avq-fg, #111827)' }}>{t('manage.specialRequests')}</p>
-              <p style={{ margin: 0, fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>{reservation.specialRequests}</p>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>{peticionesDeLaClienta(reservation.specialRequests)}</p>
             </div>
           </div>
         )}
