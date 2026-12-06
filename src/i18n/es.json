@@ -166,6 +166,7 @@
     "disputed": "Depósito en disputa",
     "returnUnverified": "Volviste del pago; aún no pudimos consultar su resultado",
     "unknown": "Aún no pudimos confirmar el estado del depósito",
+    "owedAtAppointment": "Pagas {{monto}} en la cita",
     "missingReference": "No pudimos recuperar esta reserva en este navegador. Consulta tu confirmación o contacta al negocio",
     "close": "Cerrar aviso",
     "waiting": "Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago",

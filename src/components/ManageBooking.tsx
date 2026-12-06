@@ -9,6 +9,7 @@ import { Textarea } from './ui/Input'
 import * as api from '../api/booking'
 import { RescheduleFlow } from './RescheduleFlow'
 import { depositNotice } from '../lib/depositReturn'
+import { precio } from '../lib/precio'
 
 interface ManageBookingProps {
   venueSlug: string
@@ -172,6 +173,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       {awaitingPayment
         ? t(paymentCancelled ? 'deposit.notCompleted' : 'deposit.waiting')
         : t(depositNotice(reservation?.depositStatus ?? null, querying && returnedPaid, depositReturn))}
+      {/* hz:cf6cbc51:D1 r3 #6: lo que falta pagar en la cita (antes sólo se veía el estado del anticipo). */}
+      {(reservation?.aPagarEnLaCita ?? 0) > 0 && (
+        <div style={{ marginTop: '4px' }}>{t('deposit.owedAtAppointment', { monto: precio(reservation!.aPagarEnLaCita!, 'MXN', locale) })}</div>
+      )}
     </div>
   )
 

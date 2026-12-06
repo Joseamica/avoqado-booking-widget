@@ -266,3 +266,18 @@ describe('D679 · cancelar una reserva pagada con un Ilimitado', () => {
     expect(screen.queryByText(/queda igual/)).toBeNull()
   })
 })
+
+// hz:cf6cbc51:D1 r3 #6: al volver de Stripe, «Tu Reservación» dice también lo que falta pagar en la cita.
+describe('D1 · lo que falta pagar en la cita', () => {
+  it('con anticipo pagado y saldo de $250 → «Pago recibido» y «Pagas $250 en la cita»', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 250 })
+    render(<ManageBooking {...props} />); await flush()
+    expect(screen.getByRole('status').textContent).toContain('Pago recibido')
+    expect(screen.getByRole('status').textContent).toContain('Pagas $250 en la cita')
+  })
+  it('sin saldo (o servidor viejo que no lo manda) → no aparece', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 0 })
+    render(<ManageBooking {...props} />); await flush()
+    expect(screen.getByRole('status').textContent).not.toContain('en la cita')
+  })
+})
