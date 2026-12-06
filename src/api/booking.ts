@@ -222,7 +222,8 @@ export function cancelReservation(slug: string, cancelSecret: string, reason?: s
 export function rescheduleReservation(
   slug: string,
   cancelSecret: string,
-  body: { classSessionId: string; spotIds?: string[] },
+  // fromClassSessionId: la clase en la que se vio la reserva (hz:ea4f509b:D2); si otro la movió, el servidor no la pisa.
+  body: { classSessionId: string; spotIds?: string[]; fromClassSessionId?: string },
 ): Promise<{ confirmationCode: string; status: string; startsAt: string; endsAt: string; partySize: number; spotIds: string[] }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule`, {
     method: 'POST',

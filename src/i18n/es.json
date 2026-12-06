@@ -138,7 +138,8 @@
     "holdExpired": "Se agotó el tiempo para confirmar. Elige el horario de nuevo.",
     "slotTakenError": "Ese horario ya no está disponible, elige otro.",
     "applying": "Aplicando cambio…",
-    "success": "¡Listo! Tu reserva quedó en el nuevo horario."
+    "success": "¡Listo! Tu reserva quedó en el nuevo horario.",
+    "mapChanged": "Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo."
   },
   "account": {
     "requireTitle": "Inicia sesión para reservar",

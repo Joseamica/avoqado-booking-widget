@@ -138,7 +138,8 @@
     "holdExpired": "Time to confirm ran out. Please pick the slot again.",
     "slotTakenError": "That time is no longer available, pick another.",
     "applying": "Applying change…",
-    "success": "Done! Your reservation is at the new time."
+    "success": "Done! Your reservation is at the new time.",
+    "mapChanged": "This class now has assigned spots. Reload the page to pick yours."
   },
   "account": {
     "requireTitle": "Sign in to book",

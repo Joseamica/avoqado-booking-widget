@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { PublicReservationDetail, PublicSlot, PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import * as api from '../api/booking'
@@ -122,6 +122,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   const [selectedSpotIds, setSelectedSpotIds] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const enviando = useRef(false)
 
   useEffect(() => {
     if (!selectedDate || !productId) return
@@ -138,19 +139,29 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
       .finally(() => setSlotsLoading(false))
   }, [selectedDate, productId])
 
-  async function handleSubmit(spotIds?: string[]) {
-    if (!selectedSlot?.classSessionId) return
+  // hz:ea4f509b:D2: la clase llega como argumento (leer `selectedSlot` aquí daba la de ANTES del toque) y una sola petición a la vez.
+  async function handleSubmit(slot: PublicSlot, spotIds?: string[]) {
+    if (!slot.classSessionId || enviando.current) return
+    enviando.current = true
     setSubmitting(true)
     setError(null)
     try {
       await api.rescheduleReservation(venueSlug, cancelSecret, {
-        classSessionId: selectedSlot.classSessionId,
+        classSessionId: slot.classSessionId,
         spotIds: spotIds && spotIds.length > 0 ? spotIds : undefined,
+        fromClassSessionId: (reservation as any).classSessionId ?? undefined,
       })
       onSuccess()
     } catch (err: any) {
-      setError(err.data?.message ?? t('errors.generic'))
+      // Codex r1 #4: el negocio prendió el mapa con la página abierta; esta página no tiene el mapa para elegir lugar.
+      const sinMapaAqui = err.data?.code === 'SPOT_SELECTION_REQUIRED' && !hasLayout
+      setError(
+        sinMapaAqui
+          ? t('reschedule.mapChanged', { defaultValue: 'Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.' })
+          : (err.data?.message ?? t('errors.generic')),
+      )
     } finally {
+      enviando.current = false
       setSubmitting(false)
     }
   }
@@ -192,7 +203,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
               setSelectedSpotIds([])
               setStep('seat')
             } else {
-              handleSubmit()
+              handleSubmit(slot)
             }
           }}
           timezone={venueInfo.timezone}
@@ -215,7 +226,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
               setSelectedSpotIds([...current, spotId])
             }
           }}
-          onConfirm={() => handleSubmit(selectedSpotIds)}
+          onConfirm={() => handleSubmit(selectedSlot, selectedSpotIds)}
           t={t}
         />
       )}
