@@ -34,6 +34,11 @@ interface AppointmentConfirmationProps {
   booking: PublicBookingResult
   venueInfo: PublicVenueInfo
   selectedProducts: Product[]
+  /**
+   * hz:cf6cbc51:D7 — el total del servicio que el resumen previo enseñó como «A pagar en la cita» (`totalPrice`). Sin nada
+   * cobrado en línea, eso es lo que la clienta paga al llegar; null si no se conoce (precio variable, sin productos).
+   */
+  aPagarEnLaCita?: number | null
   onReschedule: () => void
   onCancel: () => void
   onBookAgain: () => void
@@ -51,6 +56,7 @@ export function AppointmentConfirmation({
   booking,
   venueInfo,
   selectedProducts,
+  aPagarEnLaCita = null,
   onReschedule,
   onCancel,
   onBookAgain,
@@ -82,11 +88,11 @@ export function AppointmentConfirmation({
 
   const isPayAtVenue = booking.owesAtVenue || (!booking.creditRedeemed && booking.depositAmount == null)
   const hasVariablePrice = selectedProducts.some(p => p.price == null)
-  // When the venue requires upfront payment but lacks Stripe, the server
-  // confirms the booking and stamps depositAmount as "owed at the venue".
-  // Surface it so the customer knows the exact amount due on arrival.
-  const owedAmountLabel = booking.owesAtVenue && booking.depositAmount != null
-    ? `$${Number(booking.depositAmount).toLocaleString('es-MX')}`
+  // hz:cf6cbc51:D7 — sin nada cobrado en línea, la clienta paga en la cita el total del servicio: el MISMO número que el
+  // resumen previo («A pagar en la cita»). Antes se pintaba `depositAmount`, que sin Stripe puede ser el anticipo configurado
+  // ($200 de una cita de $500) y no cuadraba con el resumen. Sin el total (precio variable), sin monto: nunca uno inventado.
+  const owedAmountLabel = isPayAtVenue && !hasVariablePrice && aPagarEnLaCita != null && aPagarEnLaCita > 0
+    ? formatPriceMXN(aPagarEnLaCita)
     : null
 
   // autoConfirm=false venues land the booking in PENDING awaiting manual
@@ -131,8 +137,8 @@ export function AppointmentConfirmation({
       payment: 'Pago',
       payAtVenuePill: owedAmountLabel ? `${owedAmountLabel} a pagar en la cita` : 'A pagar en la cita',
       payAtVenueBody: owedAmountLabel
-        ? `Abonarás ${owedAmountLabel} en la cita.`
-        : 'Abonarás el pago en la cita.',
+        ? `Pagarás ${owedAmountLabel} en la cita.`
+        : 'Pagarás en la cita.',
       variableNote: 'Esta cita incluye un servicio con un precio variable. El importe se determinará en la cita.',
       policyTitle: 'Política de cancelación',
       policyBody: 'Puedes cancelar o reprogramar tu cita antes de que comience.',
