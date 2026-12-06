@@ -23,6 +23,7 @@ import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { avisoDelIlimitado, cubreLugares } from '../lib/credits'
 import { lineaDePolitica } from '../lib/politica'
 import { pagoDeLaClase, type OpcionDePaquete } from '../lib/eleccionDePaquete'
+import { prepagoDeLaCita } from '../lib/prepagoDeLaCita'
 import { decidirConflicto } from '../lib/conflictoDeClase'
 import { esResultadoIncierto, revisarSiQuedo, type Intento, type ReservaPropia } from '../lib/revisarSiQuedo'
 
@@ -3713,21 +3714,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   showTotals
                   subtotal={subtotal ?? 0}
                   taxes={0}
-                  /* Split the total into "due today" vs "due at venue" based
-                   * on the lead product's upfrontPolicy + the inline payment
-                   * choice. Credits cover everything → both rows zero. Cash
-                   * with policy=required → charge now. Cash with policy=at_venue
-                   * (the Mindform default) → pay on arrival. */
-                  dueToday={(() => {
-                    if (inlinePayment?.kind === 'credits') return 0
-                    if (selectedProduct.value?.upfrontPolicy === 'required') return subtotal ?? 0
-                    return 0
-                  })()}
-                  dueAtVenue={(() => {
-                    if (inlinePayment?.kind === 'credits') return 0
-                    if (selectedProduct.value?.upfrontPolicy === 'required') return 0
-                    return subtotal ?? 0
-                  })()}
+                  /* «A pagar hoy» = la suma de los servicios con prepago obligatorio, igual que lo que cobra el SERVIDOR
+                   * (hz:cf6cbc51:D1; antes decidía el primer servicio). El resto, extras incluidos, se paga en la cita.
+                   * Con créditos, las dos filas en cero. */
+                  dueToday={inlinePayment?.kind === 'credits' ? 0 : Math.min(prepagoDeLaCita(sidebarProducts, venueInfo.value?.canCharge), subtotal ?? Infinity)}
+                  dueAtVenue={inlinePayment?.kind === 'credits' ? 0 : Math.max((subtotal ?? 0) - prepagoDeLaCita(sidebarProducts, venueInfo.value?.canCharge), 0)}
                   totalsNote={variableNote}
                   /* "Reserva cita" lives in the sidebar — the form's inline
                    * submit is hidden via hideSubmitButton and exposes itself
