@@ -59,7 +59,7 @@ describe('financial source of truth and one bounded read round', () => {
     ['PENDING', 'PENDING', 'Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],
     ['REFUNDED', 'CONFIRMED', 'Depósito reembolsado'], ['FORFEITED', 'CONFIRMED', 'Depósito retenido'],
     ['EXPIRED', 'CONFIRMED', 'El plazo del depósito expiró'], ['DISPUTED', 'CONFIRMED', 'Depósito en disputa'],
-    ['CARD_HOLD', 'CONFIRMED', 'Retención de tarjeta'], [null, 'CONFIRMED', 'Aún no pudimos confirmar el estado del depósito'],
+    ['CARD_HOLD', 'CONFIRMED', 'Retención de tarjeta'],
     ['NEW_STATUS', 'CONFIRMED', 'Aún no pudimos confirmar el estado del depósito'],
     ['constructor', 'CONFIRMED', 'Aún no pudimos confirmar el estado del depósito'],
   ])('%s financial status with %s administrative status', async (financial, administrative, notice) => {
@@ -69,6 +69,25 @@ describe('financial source of truth and one bounded read round', () => {
     expect(screen.queryByText(/sin cargo|no se hizo cargo|no charge/i)).toBeNull()
     if (financial !== 'PAID') expect(screen.queryByText('Pago recibido')).toBeNull()
     if (financial !== 'PENDING') { await advance(40000); expect(api.getReservation).toHaveBeenCalledTimes(1) }
+  })
+  // hz:cf6cbc51:D3: una reserva sin depósito (pagada con paquete, o «pagas en el estudio») no lleva aviso de depósito.
+  it.each([
+    ['pagada con su paquete', null],
+    ['pagas en el estudio (monto apuntado, sin depósito en línea)', 500],
+  ])('D3: sin depósito (%s) no enseña «Aún no pudimos confirmar el estado del depósito»', async (_caso, monto) => {
+    const reservation = detail(null)
+    reservation.depositAmount = monto
+    vi.mocked(api.getReservation).mockResolvedValue(reservation)
+    const { container } = render(<ManageBooking {...props} />); await flush()
+    expect(screen.getByText('Tu Reservación')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(container.textContent).not.toMatch(/depósito|Pago recibido|Volviste del pago/)
+    await advance(40000); expect(api.getReservation).toHaveBeenCalledTimes(1)
+  })
+  it('D3: volvió de Stripe y la reserva aún no trae estado de depósito: sigue diciendo que no pudimos consultar el resultado', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue(detail(null))
+    render(<ManageBooking {...props} depositReturn />); await flush()
+    expect(screen.getByRole('status').textContent).toBe('Volviste del pago; aún no pudimos consultar su resultado')
   })
   // D681 (sólo texto): nadie lee «Estamos confirmando» si no volvió por la liga de pago hecho, y el lugar lo suelta el aviso de Stripe.
   it('D681: con la reserva y el depósito pendientes dice que espera el pago, sin hora y sin «confirmando»', async () => {

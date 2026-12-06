@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { depositCheckoutUrl } from './depositReturn'
+import { depositCheckoutUrl, depositNotice } from './depositReturn'
 
 afterEach(() => { window.history.replaceState({}, '', '/') })
 
@@ -15,5 +15,23 @@ describe('depositCheckoutUrl', () => {
   it('un ?packs= que es del sitio del negocio se queda (codex r4 #1)', () => {
     window.history.replaceState({}, '', '/un-estudio?packs=citas')
     expect(new URL(depositCheckoutUrl('cancelled')).searchParams.get('packs')).toBe('citas')
+  })
+})
+
+describe('depositNotice (hz:cf6cbc51:D3)', () => {
+  it('sin depósito (estado null) y sin volver de Stripe no hay aviso', () => {
+    expect(depositNotice(null, false, false)).toBeNull()
+  })
+  it('con depósito y un estado que no conocemos sigue diciendo «deposit.unknown»', () => {
+    expect(depositNotice('NEW_STATUS', false, false)).toBe('deposit.unknown')
+    expect(depositNotice('constructor', false, false)).toBe('deposit.unknown')
+  })
+  it('volvió de Stripe sin estado todavía: «deposit.returnUnverified»', () => {
+    expect(depositNotice(null, false, true)).toBe('deposit.returnUnverified')
+  })
+  it('los estados conocidos no cambian', () => {
+    expect(depositNotice('PAID', false, false)).toBe('deposit.paid')
+    expect(depositNotice('PENDING', true, true)).toBe('deposit.confirming')
+    expect(depositNotice('PENDING', false, false)).toBe('deposit.pending')
   })
 })

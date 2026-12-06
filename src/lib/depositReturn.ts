@@ -77,7 +77,10 @@ export function newReturnRef() {
   return Math.random().toString(36).slice(2, 12)
 }
 
-export function depositNotice(status: PublicReservationDetail['depositStatus'], querying: boolean, returned: boolean) {
+/** `null` = sin aviso: la reserva no tiene depósito en línea (pagada con paquete, o «pagas en el estudio»: el SERVIDOR deja
+ *  `depositStatus` en null) y no volvió de Stripe. Antes caía en «deposit.unknown» y parecía un pago mal hecho (hz:cf6cbc51:D3). */
+export function depositNotice(status: PublicReservationDetail['depositStatus'], querying: boolean, returned: boolean): string | null {
+  if (status == null && !returned) return null
   if (status === 'PENDING') return querying ? 'deposit.confirming' : 'deposit.pending'
   const known: Record<string, string> = {
     PAID: 'deposit.paid', REFUNDED: 'deposit.refunded', CARD_HOLD: 'deposit.cardHold',
