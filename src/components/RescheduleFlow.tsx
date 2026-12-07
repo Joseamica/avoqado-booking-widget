@@ -229,6 +229,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
             }
           }}
           onConfirm={() => handleSubmit(selectedSlot, selectedSpotIds)}
+          lugares={seatCount}
           t={t}
         />
       )}

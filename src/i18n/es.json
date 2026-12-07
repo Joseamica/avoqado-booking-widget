@@ -659,6 +659,9 @@
       "continuarLugares": "Continuar con los lugares {{lugares}}",
       "soloQueda": "Sólo queda {{n}} lugar",
       "soloQuedan": "Sólo quedan {{n}} lugares",
+      "eligeLugares": "Elige {{n}} lugares",
+      "faltaLugar": "Elige 1 lugar más",
+      "faltanLugares": "Elige {{n}} lugares más",
       "y": "y"
     },
     "conflicto": {

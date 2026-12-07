@@ -659,6 +659,9 @@
       "continuarLugares": "Continue with spots {{lugares}}",
       "soloQueda": "Only {{n}} spot left",
       "soloQuedan": "Only {{n}} spots left",
+      "eligeLugares": "Choose {{n}} spots",
+      "faltaLugar": "Choose 1 more spot",
+      "faltanLugares": "Choose {{n}} more spots",
       "y": "and"
     },
     "conflicto": {

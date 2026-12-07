@@ -90,3 +90,52 @@ describe('Cambiar de horario una clase sin mapa', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })
+
+// hz:ea4f509b:D2 (Codex, auditoría de compatibilidad r2 #2): la reserva es para 2 y el servidor exige 2 lugares
+// (SPOT_COUNT_MISMATCH). Con 1 elegido, «Continuar» no se deja tocar y dice cuántos faltan.
+describe('Cambiar de horario una clase con mapa para 2 personas', () => {
+  const layoutConfig = {
+    iconType: 'bike', rows: 1, cols: 3, showInstructor: false,
+    spots: [1, 2, 3].map(n => ({ id: `s${n}`, row: 0, col: n - 1, label: String(n), enabled: true })),
+  }
+  const venueConMapa = { ...venue, products: [{ ...venue.products![0], layoutConfig }] } as PublicVenueInfo
+  const reservaDeDos = { ...reserva, partySize: 2 } as PublicReservationDetail
+
+  async function abrirMapa() {
+    render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reservaDeDos} venueInfo={venueConMapa} t={createT('es')} onSuccess={vi.fn()} onCancel={vi.fn()} />)
+    const dia = screen.getAllByRole('button').find(b => !(b as HTMLButtonElement).disabled && /^\d{1,2}$/.test((b.textContent ?? '').trim()))!
+    fireEvent.click(dia)
+    await flush()
+    fireEvent.click(screen.getAllByRole('button').filter(b => /\d{1,2}:\d{2}/.test(b.textContent ?? ''))[0])
+    await flush()
+  }
+  const boton = () => screen.getAllByRole('button').find(b => /^(Elige|Continuar)/.test(b.textContent ?? ''))! as HTMLButtonElement
+
+  it('sin lugares: el botón dice «Elige 2 lugares» y no se puede tocar', async () => {
+    await abrirMapa()
+    expect(boton().textContent).toBe('Elige 2 lugares')
+    expect(boton().disabled).toBe(true)
+  })
+
+  it('con 1 de 2: dice «Elige 1 lugar más», no se puede tocar y no manda nada', async () => {
+    await abrirMapa()
+    fireEvent.click(screen.getByRole('button', { name: 'Lugar 1' }))
+    expect(boton().textContent).toBe('Elige 1 lugar más')
+    expect(boton().disabled).toBe(true)
+    fireEvent.click(boton())
+    await flush()
+    expect(api.rescheduleReservation).not.toHaveBeenCalled()
+  })
+
+  it('con 2 de 2: «Continuar con los lugares 1 y 3» manda los dos', async () => {
+    vi.mocked(api.rescheduleReservation).mockResolvedValue({} as any)
+    await abrirMapa()
+    fireEvent.click(screen.getByRole('button', { name: 'Lugar 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lugar 3' }))
+    expect(boton().textContent).toBe('Continuar con los lugares 1 y 3')
+    expect(boton().disabled).toBe(false)
+    fireEvent.click(boton())
+    await flush()
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'] })
+  })
+})
