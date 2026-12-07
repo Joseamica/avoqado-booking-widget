@@ -530,10 +530,11 @@ describe('D1 · lo que falta pagar en la cita', () => {
 })
 
 // hz:ea4f509b:D2: la liga de una reserva cambiada de clase abre la vigente (el servidor la devuelve con changedFrom) y lo dice.
-// hz:ea4f509b:D2 (dirección A del founder, 7-dic): cambiar de clase sin respuesta tras el reenvío corto. La página sale de «Aplicando
-// cambio…», relee la reserva (esta liga abre la vigente: la nueva si el cambio sí quedó) y dice que no se supo. No deduce nada.
+// hz:ea4f509b:D2 (r13): cambiar de clase sin respuesta (o plazo vencido, 5xx, 429). UN envío; la página sale de «Aplicando cambio…»,
+// relee la reserva sin enseñar la de antes mientras llega (esta liga abre la vigente: la nueva si el cambio sí quedó) y dice que no se
+// supo. No deduce nada ni lo reenvía sola.
 describe('cambiar de clase sin respuesta', () => {
-  it('🔴 sigue sin respuesta → sale del cambio, relee y dice «No supimos si el cambio quedó. Así está tu reserva ahora.»', async () => {
+  it('🔴 sin respuesta → un envío, sale del cambio, relee sin lo de antes y dice «No supimos si el cambio quedó. Revisa cómo quedó tu reserva.»', async () => {
     const clase = { ...detail(null, 'CONFIRMED'), product: { id: 'p-yoga', name: 'Yoga', price: null }, classSessionId: 'cs-actual',
       reschedule: { allowed: true, kind: 'class', minHoursBeforeStart: 2, productId: 'p-yoga' } } as unknown as PublicReservationDetail
     vi.mocked(api.getReservation).mockResolvedValue(clase)
@@ -545,16 +546,21 @@ describe('cambiar de clase sin respuesta', () => {
     const conYoga = { ...venue, products: [{ id: 'p-yoga', name: 'Yoga', type: 'CLASS', duration: 60, layoutConfig: null } as any] }
     render(<ManageBooking {...props} venueInfo={conYoga} />); await flush()
 
+    let releer!: (r: PublicReservationDetail) => void
+    vi.mocked(api.getReservation).mockImplementation(() => new Promise(res => { releer = res }))
     fireEvent.click(screen.getByRole('button', { name: 'Cambiar horario' })); await flush()
     fireEvent.click(screen.getByRole('button', { name: '8' })); await flush()
     fireEvent.click(screen.getByRole('button', { name: /12:00/ })); await flush()
-    expect(screen.getByText('Aplicando cambio…')).toBeTruthy()
     for (let i = 0; i < 20; i++) { await advance(100); await flush() }
 
-    expect(api.rescheduleReservation).toHaveBeenCalledTimes(3)
+    expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
     expect(api.getReservation).toHaveBeenCalledTimes(2)
-    expect(screen.getByText('No supimos si el cambio quedó. Así está tu reserva ahora.')).toBeTruthy()
     expect(screen.queryByText('Aplicando cambio…')).toBeNull()
+    // Mientras llega la lectura nueva, nada de la reserva de antes.
+    expect(screen.queryByText('OWN-A')).toBeNull()
+
+    await act(async () => releer(clase)); await flush()
+    expect(screen.getByText('No supimos si el cambio quedó. Revisa cómo quedó tu reserva.')).toBeTruthy()
     expect(screen.getByText('OWN-A')).toBeTruthy()
   })
 })

@@ -127,7 +127,7 @@
     "reservationChangedNow": "Your reservation changed: it is now {{className}} ({{date}}, {{time}}). Review it and try again.",
     "reservationChangedCancelled": "Your reservation changed: it is already cancelled.",
     "reservationChangedGeneric": "Your reservation changed. Review it and try again.",
-    "rescheduleUnknownOutcome": "We couldn't tell if the change went through. This is your reservation now.",
+    "rescheduleUnknownOutcome": "We couldn't tell if the change went through. Check how your reservation looks now.",
     "cancelRetrying": "We got no answer. Retrying the cancellation…",
     "cancelRetry": "Retry"
   },

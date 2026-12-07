@@ -21,7 +21,7 @@ const reserva = {
 const slot = (id: string, startsAt: string) => ({ startsAt, endsAt: startsAt, available: true, classSessionId: id, capacity: 10, remaining: 10 }) as unknown as PublicSlot
 
 async function flush() { for (let i = 0; i < 4; i++) await act(async () => { for (let j = 0; j < 8; j++) await Promise.resolve() }) }
-/** Deja pasar `ms` del reloj de los reenvíos (sus pausas) y lo que esté pendiente. */
+/** Deja pasar `ms` del reloj y lo que esté pendiente. */
 async function pasar(ms: number) {
   for (let t = 0; t < ms; t += 100) {
     await act(async () => { await vi.advanceTimersByTimeAsync(100) })
@@ -55,7 +55,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(a)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.stringMatching(/^[A-Za-z0-9_-]{8,100}$/) }, expect.any(Number))
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.stringMatching(/^[A-Za-z0-9_-]{8,100}$/) })
   })
 
   it('tocar otra hora mientras se manda la primera no manda una segunda', async () => {
@@ -65,7 +65,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(b)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.stringMatching(/^[A-Za-z0-9_-]{8,100}$/) }, expect.any(Number))
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.stringMatching(/^[A-Za-z0-9_-]{8,100}$/) })
   })
 
   // Codex r1 #4: el negocio prendió el mapa con la página abierta; el servidor pide lugar y esta página no tiene el mapa.
@@ -99,22 +99,20 @@ describe('Cambiar de horario una clase sin mapa', () => {
   // Codex r9 #5: tras perder la respuesta el negocio movió esa clase de hora; tocarla a la hora nueva es OTRO cambio: otra llave (el
   // SERVIDOR contesta «La reserva cambió…» si el primero sí quedó, en vez de «listo» con la hora vieja).
   it('🔴 la misma clase a otra hora es otro cambio: otra llave', async () => {
-    vi.mocked(api.rescheduleReservation)
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockRejectedValue(
-        Object.assign(new Error('x'), { status: 409, data: { code: 'CLASS_TIME_CHANGED', message: 'La clase cambió de hora.' } }),
-      )
+    vi.mocked(api.rescheduleReservation).mockRejectedValue(
+      Object.assign(new Error('x'), { status: 409, data: { code: 'CLASS_TIME_CHANGED', message: 'La clase cambió de hora.' } }),
+    )
     const [a] = await abrirHorarios()
     vi.mocked(api.getAvailability).mockResolvedValue({ slots: [slot('cs-a', '2099-01-15T17:00:00Z')] } as any)
-    fireEvent.click(a) // se pierde, se reenvía solo y el 409 relee los horarios
+    fireEvent.click(a) // el 409 relee los horarios
     await pasar(600)
     const movida = screen.getAllByRole('button').filter(b => /\d{1,2}:\d{2}/.test(b.textContent ?? ''))[0]
     fireEvent.click(movida)
     await flush()
     const envios = vi.mocked(api.rescheduleReservation).mock.calls.map(c => c[2])
-    expect(envios).toHaveLength(3)
-    expect(envios[2].expectedStartsAt).toBe('2099-01-15T17:00:00Z')
-    expect(envios[2].changeKey).not.toBe(envios[0].changeKey)
+    expect(envios).toHaveLength(2)
+    expect(envios[1].expectedStartsAt).toBe('2099-01-15T17:00:00Z')
+    expect(envios[1].changeKey).not.toBe(envios[0].changeKey)
   })
 
   // Esa llave ya se usó con otros datos: el siguiente toque va con otra.
@@ -176,41 +174,25 @@ describe('Cambiar de horario una clase sin mapa', () => {
     expect(screen.getAllByRole('button').filter(b => /\d{1,2}:\d{2}/.test(b.textContent ?? '')).length).toBe(2)
   })
 
-  // Dirección A del founder (7-dic): una respuesta dudosa (sin respuesta, plazo vencido o 5xx) se reenvía SOLA, igual (mismo cuerpo,
-  // misma llave), unos 10 s con «Aplicando cambio…». «Listo» sólo con la respuesta real del SERVIDOR.
-  it('🔴 respuesta perdida una vez: se reenvía sola lo mismo y con el «listo» del SERVIDOR termina', async () => {
-    vi.mocked(api.rescheduleReservation).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({} as any)
-    const onSuccess = vi.fn()
-    const onDudosa = vi.fn()
-    const [a] = await abrirHorarios(onSuccess, vi.fn(), onDudosa)
-    fireEvent.click(a)
-    await flush()
-    expect(screen.getByText('Aplicando cambio…')).toBeTruthy()
-    await pasar(600)
-    const [primero, segundo] = vi.mocked(api.rescheduleReservation).mock.calls
-    expect(segundo.slice(0, 3)).toEqual(primero.slice(0, 3))
-    expect(primero[3]).toBeLessThanOrEqual(7_000)
-    expect(onSuccess).toHaveBeenCalled()
-    expect(onDudosa).not.toHaveBeenCalled()
-    expect(api.getAvailability).toHaveBeenCalledTimes(1)
-  })
-
-  it('🔴 sigue sin respuesta (o el SERVIDOR falla con 5xx): sale de «Aplicando cambio…» y la gestión relee y lo dice; nunca «listo»', async () => {
-    vi.mocked(api.rescheduleReservation)
-      .mockRejectedValueOnce(new DOMException('The operation timed out.', 'TimeoutError'))
-      .mockRejectedValue(Object.assign(new Error('x'), { status: 503, data: { message: 'Servicio no disponible' } }))
+  // hz:ea4f509b:D2 (r13): una respuesta dudosa (sin respuesta, plazo vencido, 5xx o 429) NO se reenvía sola: UN envío, sale de
+  // «Aplicando cambio…» y la gestión relee y lo dice. Si la clienta lo repite y ya había quedado, el SERVIDOR lo frena.
+  it.each([
+    ['sin respuesta', new TypeError('Failed to fetch')],
+    ['plazo vencido', new DOMException('The operation was aborted.', 'AbortError')],
+    ['el SERVIDOR falla con 5xx', Object.assign(new Error('x'), { status: 503, data: { message: 'Servicio no disponible' } })],
+    ['demasiadas peticiones (429)', Object.assign(new Error('x'), { status: 429, data: { message: 'Demasiadas solicitudes' } })],
+  ])('🔴 %s: un solo envío, sale de «Aplicando cambio…» y la gestión relee y lo dice; nunca «listo»', async (_, error) => {
+    vi.mocked(api.rescheduleReservation).mockRejectedValue(error)
     const onSuccess = vi.fn()
     const onDudosa = vi.fn()
     const [a] = await abrirHorarios(onSuccess, vi.fn(), onDudosa)
     fireEvent.click(a)
     await pasar(2_000)
-    expect(api.rescheduleReservation).toHaveBeenCalledTimes(3)
-    const envios = vi.mocked(api.rescheduleReservation).mock.calls.map(c => c[2])
-    expect(envios[1]).toEqual(envios[0])
-    expect(envios[2]).toEqual(envios[0])
+    expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
     expect(onDudosa).toHaveBeenCalledTimes(1)
     expect(onSuccess).not.toHaveBeenCalled()
     expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('Aplicando cambio…')).toBeNull()
   })
 
   it('🔴 el SERVIDOR contesta 409 (se llenó): lo dice y relee los horarios', async () => {
@@ -281,6 +263,6 @@ describe('Cambiar de horario una clase con mapa para 2 personas', () => {
     expect(boton().disabled).toBe(false)
     fireEvent.click(boton())
     await flush()
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'], expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.any(String) }, expect.any(Number))
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'], expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.any(String) })
   })
 })

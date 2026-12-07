@@ -248,14 +248,13 @@ export function rescheduleReservation(
   // `expectedStartsAt`: la hora de la clase nueva que la clienta vio; si el negocio la movió, 409 CLASS_TIME_CHANGED.
   // `changeKey`: la llave de ESTE cambio; repetirlo con la misma tras perder la respuesta contesta la nueva que ya se hizo.
   body: { classSessionId: string; spotIds?: string[]; expectedConfirmationCode?: string; expectedStartsAt?: string; changeKey?: string },
-  // Dirección A (7-dic): el plazo de ESTE envío; vencido, se corta y quien llama reenvía lo mismo (`conReenvioCorto`).
-  plazoMs?: number,
 ): Promise<{ confirmationCode: string; cancelSecret?: string; status: string; startsAt: string; endsAt: string; partySize: number; spotIds: string[] }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule`, {
     method: 'POST',
     body: JSON.stringify(body),
-    // `conTope` (AbortController + reloj) y no `AbortSignal.timeout`: éste no existe en Safari < 16, donde cada envío fallaría.
-    ...(plazoMs ? { signal: conTope(plazoMs) } : {}),
+    // r13: siempre con plazo; al vencer, la respuesta es dudosa y la gestión lo dice (sin reenvío). `conTope` (AbortController + reloj) y
+    // no `AbortSignal.timeout`: éste no existe en Safari < 16, donde cada envío fallaría.
+    signal: conTope(15_000),
   })
 }
 

@@ -9,7 +9,7 @@ import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { newAttemptKey } from '../order/attempt'
-import { conReenvioCorto, esRespuestaDudosa } from '../api/reenvioCorto'
+import { esRespuestaDudosa } from '../api/respuestaDudosa'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -170,11 +170,11 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
       changeKey: llaveDelCambio.current.llave,
     }
     try {
-      // Dirección A del founder (7-dic): una respuesta dudosa se reenvía sola, igual (mismo cuerpo y llave), unos 10 s.
-      await conReenvioCorto(plazo => api.rescheduleReservation(venueSlug, cancelSecret, cuerpo, plazo))
+      // r13: un solo envío, con plazo. Si la clienta lo repite tras perder la respuesta, la misma llave contesta la nueva que ya se hizo.
+      await api.rescheduleReservation(venueSlug, cancelSecret, cuerpo)
       onSuccess()
     } catch (err: any) {
-      // Sigue sin saberse: sale de «Aplicando cambio…» y la gestión relee la reserva y lo dice. La página no deduce nada.
+      // No se sabe (sin respuesta, plazo vencido, 5xx o 429): sale de «Aplicando cambio…» y la gestión relee la reserva y lo dice.
       if (esRespuestaDudosa(err)) return onDudosa()
       // La reserva que se enseña ya cambió (otra pestaña, recepción u otro cambio): el servidor no tocó nada. Repetir ESTE mismo
       // cambio tras perder la respuesta es «listo» (200), no llega aquí.
