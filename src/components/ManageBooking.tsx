@@ -397,7 +397,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
             />
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <Button variant="outline" onClick={() => setShowCancel(false)} class="flex-1">{t('actions.goBack')}</Button>
+            {/* r11 #2: con la cancelación en camino no se sale del diálogo (no se abre «Cambiar horario» a media cancelación) */}
+            <Button variant="outline" onClick={() => setShowCancel(false)} disabled={cancelling} class="flex-1">{t('actions.goBack')}</Button>
             <Button variant="destructive" onClick={handleCancel} disabled={cancelling} class="flex-1">
               {cancelling ? <Spinner size={16} /> : t('manage.cancelConfirm')}
             </Button>
@@ -437,7 +438,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
               <Button
                 variant="outline"
                 fullWidth
-                onClick={() => { stopReads(); setQuerying(false); setShowReschedule(true) }}
+                // r11 #1: la clienta eligió otra cosa: el aviso de la cancelación sin respuesta ya no aplica
+                onClick={() => { stopReads(); setQuerying(false); setSinRespuesta(null); setShowReschedule(true) }}
                 disabled={!reservation.reschedule.allowed || revisando}
                 title={!reservation.reschedule.allowed && reservation.reschedule.minHoursBeforeStart != null
                   ? t('manage.rescheduleDisabledTooltip', {
