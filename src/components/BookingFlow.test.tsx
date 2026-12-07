@@ -3616,6 +3616,9 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     await llenar(); await reservar()
     expect(api.createReservation).toHaveBeenCalledTimes(1)
     expect(enviado(0)).not.toHaveProperty('aPagarHoyEsperado')
+    // Compatibilidad r1 #1: aun sin cotización, la página nueva dice que cobra por servicio; el SERVIDOR no la confunde con la
+    // página publicada (que no manda importes) y no le aplica la regla vieja del primer servicio.
+    expect(enviado(0).cobroPorServicio).toBe(true)
   })
 
   // hz:cf6cbc51:D2 r7 #3: pagando con el selector de créditos, el botón que se vuelve a tocar es «Usar crédito», no «Reserva cita».

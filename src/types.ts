@@ -256,6 +256,8 @@ export interface PublicCreateReservationRequest {
   aPagarHoyEsperado?: number
   /** hz:cf6cbc51:D1 r3 #2: lo que la página enseñó como «A pagar en la cita»; el SERVIDOR lo compara igual que el de hoy. */
   aPagarEnLaCitaEsperado?: number
+  /** hz:cf6cbc51:D1: esta página cobra por servicio (la publicada antes no lo manda y el SERVIDOR le aplica la regla vieja). */
+  cobroPorServicio?: true
   startsAt: string
   endsAt: string
   duration: number

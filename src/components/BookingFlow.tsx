@@ -2155,6 +2155,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         ...(!clase && cobroCita && !creditBalanceId && !creditBalanceIds?.length
           ? { aPagarHoyEsperado: cobroCita.aPagarHoy, aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita }
           : {}),
+        // Compatibilidad r1 #1: esta página cobra por servicio aunque no haya podido cotizar; sin la marca, el SERVIDOR la tomaría
+        // por la página publicada y le aplicaría la regla vieja (sólo el primer servicio).
+        ...(!clase ? { cobroPorServicio: true as const } : {}),
         holdId: slotHoldToken.value ?? undefined,
         successUrl,
         cancelUrl,
