@@ -64,6 +64,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const [notFound, setNotFound] = useState(false)
   // hz:cf6cbc51:D1 r9 #1: la cancelación no tuvo respuesta. «revisando» hasta que llega la primera lectura; luego, lo que ella diga.
   const [sinRespuesta, setSinRespuesta] = useState<'revisando' | 'sabido' | null>(null)
+  // r13 #2: el motivo del rechazo de una cancelación; si al releer la ficha ya está cancelada, se dice eso en vez del motivo.
+  const [rechazo, setRechazo] = useState<string | null>(null)
+  // r13 #1: el reloj de 15 s de la cancelación en camino; se limpia al salir de la ficha (sin cortar la petición).
+  const relojDeCancelarRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const sourceRef = useRef({ venueSlug, cancelSecret })
   if (sourceRef.current.venueSlug !== venueSlug || sourceRef.current.cancelSecret !== cancelSecret) {
     sourceRef.current = { venueSlug, cancelSecret }
@@ -137,8 +141,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setShowReschedule(false)
     setCancelReason('')
     setCancelling(false)
+    setRechazo(null)
     startRound(true)
-    return () => { stopReads(); sourceRef.current = { ...sourceRef.current } }
+    return () => { stopReads(); clearTimeout(relojDeCancelarRef.current); sourceRef.current = { ...sourceRef.current } }
   }, [venueSlug, cancelSecret])
 
   async function handleCancel() {
@@ -148,15 +153,17 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setCancelling(true)
     setError(null)
     setSinRespuesta(null) // r10 #2: el intento nuevo trae su propia respuesta; el aviso del anterior ya no aplica
+    setRechazo(null)
     try {
       // hz:cf6cbc51:D1 r12 #1: la espera tiene tope, como la consulta: a los 15 s cuenta como «sin respuesta» (no trae `status`) y
       // se revisa cómo quedó. Sin tope, una respuesta que se queda a medias dejaba la pantalla girando para siempre.
       const tope = new AbortController()
-      let reloj: ReturnType<typeof setTimeout> | undefined
       const cancelada = await Promise.race([
         api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined, tope.signal),
-        new Promise<never>((_, reject) => { reloj = setTimeout(() => { tope.abort(); reject(new Error('Cancel timed out')) }, 15000) }),
-      ]).finally(() => clearTimeout(reloj))
+        new Promise<never>((_, reject) => {
+          relojDeCancelarRef.current = setTimeout(() => { tope.abort(); reject(new Error('Cancel timed out')) }, 15000)
+        }),
+      ]).finally(() => clearTimeout(relojDeCancelarRef.current))
       if (source !== sourceRef.current) return
       setShowCancel(false)
       // hz:cf6cbc51:D1 r5 #5: lo que dijo la cancelación ya vale, aunque la consulta siguiente falle: nada de «Confirmada» con saldo.
@@ -175,7 +182,11 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         return
       }
       const serverMsg = err instanceof Error && err.message ? err.message : ''
-      setError(serverMsg || t('errors.generic'))
+      // r13 #2: un rechazo puede venir de que la cancelación anterior (la que no tuvo respuesta) sí entró: se relee la ficha y, si
+      // ya está cancelada, se dice eso en vez del motivo.
+      setShowCancel(false)
+      startRound()
+      setRechazo(serverMsg || t('errors.generic'))
     } finally {
       if (source === sourceRef.current) setCancelling(false)
     }
@@ -262,12 +273,15 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
       {financialNotice}
       {error && <p role="alert">{error}</p>}
+      {rechazo && <p role="alert">{isCancelled ? t('errors.cancelAlreadyCancelled') : rechazo}</p>}
       {sinRespuesta && (
         <p role="alert">
-          {t(sinRespuesta === 'revisando' ? 'errors.cancelNoAnswerChecking'
-            : reservation.status === 'CANCELLED' ? 'errors.cancelNoAnswerCancelled'
-            // r10 #3: «Vuelve a intentarlo» sólo si el botón de cancelar sigue disponible
-            : puedeCancelar ? 'errors.cancelNoAnswerNotCancelled' : 'errors.cancelNoAnswerNotCancelledFinal')}
+          {/* r13 #2 (founder, 7-dic: «Nunca afirmar»): la consulta puede adelantarse a una cancelación que sigue en camino, así que
+              nunca se dice «no se canceló»: se dice cómo aparece ahora y, si todavía puede, que reintentar es seguro (r10 #3). */}
+          {sinRespuesta === 'revisando' ? t('errors.cancelNoAnswerChecking')
+            : reservation.status === 'CANCELLED' ? t('errors.cancelNoAnswerCancelled')
+            : t(puedeCancelar ? 'errors.cancelNoAnswerNotCancelled' : 'errors.cancelNoAnswerNotCancelledFinal',
+              { estado: t(`status.${reservation.status}`) })}
         </p>
       )}
 
@@ -446,7 +460,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                 variant="outline"
                 fullWidth
                 // r11 #1: la clienta eligió otra cosa: el aviso de la cancelación sin respuesta ya no aplica
-                onClick={() => { stopReads(); setQuerying(false); setSinRespuesta(null); setShowReschedule(true) }}
+                onClick={() => { stopReads(); setQuerying(false); setSinRespuesta(null); setRechazo(null); setShowReschedule(true) }}
                 disabled={!reservation.reschedule.allowed || revisando}
                 title={!reservation.reschedule.allowed && reservation.reschedule.minHoursBeforeStart != null
                   ? t('manage.rescheduleDisabledTooltip', {
