@@ -34,8 +34,6 @@ interface ManageBookingProps {
   confirmacionYaVista?: boolean
   /** Fix r1 #1: se enseñó la pantalla de «Listo» de esta reserva. */
   onConfirmacionVista?: () => void
-  /** hz:ea4f509b:D2: la reserva es OTRA (cambio de clase): abrir la gestión de esa liga. */
-  onOtraReserva?: (cancelSecret: string) => void
 }
 
 const statusConfig: Record<string, { bg: string; text: string }> = {
@@ -47,7 +45,7 @@ const statusConfig: Record<string, { bg: string; text: string }> = {
   NO_SHOW: { bg: '#ffedd5', text: '#9a3412' },
 }
 
-export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es', venueInfo, t, onBack, depositReturn = false, paymentUnfinished = false, paymentCancelled = false, confirmacionDeClase, confirmacionYaVista = false, onConfirmacionVista, onOtraReserva }: ManageBookingProps) {
+export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es', venueInfo, t, onBack, depositReturn = false, paymentUnfinished = false, paymentCancelled = false, confirmacionDeClase, confirmacionYaVista = false, onConfirmacionVista }: ManageBookingProps) {
   const [reservation, setReservation] = useState<PublicReservationDetail | null>(null)
   // Se lee al abrir (no después): marcarla vista mientras se ve no la quita de la pantalla; al volver de «Mi cuenta», «Gestionar».
   const yaVista = useRef(confirmacionYaVista)
@@ -254,35 +252,25 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         </p>
       </div>
 
-      {/* hz:ea4f509b:D2: la liga vieja de una reserva cambiada de clase dice a cuál y lleva a la vigente (sus créditos pasaron allá). */}
-      {reservation.changedTo && (
+      {/* hz:ea4f509b:D2: la liga de una reserva que se cambió de clase abre la vigente (ésta): se dice a qué clase pasó. */}
+      {reservation.changedFrom && (
         <div
           role="status"
           style={{
             marginBottom: '16px', padding: '12px 14px', borderRadius: '12px',
             background: 'var(--avq-muted, #f8f9fb)', border: '1px solid var(--avq-border, #e8eaed)',
             color: 'var(--avq-fg, #111827)', fontSize: '13px', fontWeight: '500',
-            display: 'flex', flexDirection: 'column', gap: '10px',
           }}
         >
-          <span>
-            {t('manage.changedTo', {
-              date: new Date(reservation.changedTo.startsAt).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: timezone }),
-              time: new Date(reservation.changedTo.startsAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone }),
-            })}
-          </span>
-          {onOtraReserva ? (
-            <Button variant="outline" fullWidth onClick={() => onOtraReserva(reservation.changedTo!.cancelSecret)}>
-              {t('manage.changedToOpen')}
-            </Button>
-          ) : (
-            <a href={`?manage=${encodeURIComponent(reservation.changedTo.cancelSecret)}`}>{t('manage.changedToOpen')}</a>
-          )}
+          {t('manage.changedTo', {
+            date: new Date(reservation.startsAt).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: timezone }),
+            time: new Date(reservation.startsAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone }),
+          })}
         </div>
       )}
 
       {/* Refund result — visible after a CANCELLED transition that returned credits */}
-      {isCancelled && !reservation.changedTo && reservation.cancellation && reservation.cancellation.creditsRefundable > 0 && (
+      {isCancelled && reservation.cancellation && reservation.cancellation.creditsRefundable > 0 && (
         <div
           role="status"
           aria-live="polite"
@@ -408,12 +396,11 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
             reservation={reservation}
             venueInfo={venueInfo}
             t={t}
-            onSuccess={nuevoSecreto => {
+            onSuccess={() => {
               if (renderSource !== sourceRef.current) return
               setShowReschedule(false)
-              // Cambio de clase: la reserva de ahora es otra, con su liga; la página se queda en ella.
-              if (nuevoSecreto && nuevoSecreto !== cancelSecret && onOtraReserva) onOtraReserva(nuevoSecreto)
-              else startRound()
+              // Cambio de clase: la reserva de ahora es otra, y esta misma liga ya la abre (con el aviso de a qué clase pasó).
+              startRound()
             }}
             onCancel={() => setShowReschedule(false)}
           />

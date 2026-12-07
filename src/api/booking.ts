@@ -222,7 +222,7 @@ export function cancelReservation(slug: string, cancelSecret: string, reason?: s
 export function rescheduleReservation(
   slug: string,
   cancelSecret: string,
-  // Clase: cancela esta reserva y reserva la nueva en un paso (hz:ea4f509b:D2); responde la NUEVA con su liga (`cancelSecret`).
+  // Clase: cancela esta reserva y reserva la nueva en un paso (hz:ea4f509b:D2); responde la NUEVA. La liga de siempre ya la abre.
   body: { classSessionId: string; spotIds?: string[] },
 ): Promise<{ confirmationCode: string; cancelSecret?: string; status: string; startsAt: string; endsAt: string; partySize: number; spotIds: string[] }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule`, {

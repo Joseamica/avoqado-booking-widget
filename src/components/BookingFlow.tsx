@@ -1661,18 +1661,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
           venueInfo={info}
           t={t}
           onBack={() => closeManage(info)}
-          // hz:ea4f509b:D2: cambiar de clase deja la reserva vieja cancelada y crea otra; la gestión se queda en la nueva y la liga de la
-          // barra pasa a la nueva (recargar abre la de ahora, no la cancelada).
-          onOtraReserva={secreto => {
-            try {
-              const url = new URL(window.location.href)
-              if (url.searchParams.has('manage')) {
-                url.searchParams.set('manage', secreto)
-                window.history.replaceState(window.history.state, '', url.toString())
-              }
-            } catch { /* sin historial: sólo cambia la pantalla */ }
-            openManage(secreto)
-          }}
           depositReturn={Boolean(recovery.saved)}
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
           paymentCancelled={recovery.saved?.outcome === 'cancelled' && recovery.saved?.cancelSecret === manageSecret.value}

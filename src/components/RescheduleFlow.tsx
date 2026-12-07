@@ -15,8 +15,7 @@ interface RescheduleFlowProps {
   reservation: PublicReservationDetail
   venueInfo: PublicVenueInfo
   t: TFunction
-  /** `nuevoSecreto`: al cambiar de clase la reserva es OTRA (hz:ea4f509b:D2); la página se va a ella. */
-  onSuccess: (nuevoSecreto?: string) => void
+  onSuccess: () => void
   onCancel: () => void
 }
 
@@ -24,7 +23,7 @@ interface RescheduleFlowProps {
  * Inline reschedule mini-flow inside ManageBooking. Branches on the reservation
  * kind the backend reports:
  *   - 'class':       another session of the same class: the server cancels this reservation and books the new one in one
- *                    step (hz:ea4f509b:D2), so the page moves to the NEW reservation.
+ *                    step (hz:ea4f509b:D2); this same link then opens the NEW one.
  *   - 'appointment': pick a new date/time slot of the same service, hold it for
  *                    ~10 min, then confirm. No seat step.
  *
@@ -148,11 +147,11 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     setSubmitting(true)
     setError(null)
     try {
-      const nueva = await api.rescheduleReservation(venueSlug, cancelSecret, {
+      await api.rescheduleReservation(venueSlug, cancelSecret, {
         classSessionId: slot.classSessionId,
         spotIds: spotIds && spotIds.length > 0 ? spotIds : undefined,
       })
-      onSuccess(nueva.cancelSecret)
+      onSuccess()
     } catch (err: any) {
       // Ya se había cambiado (otra pestaña, o la respuesta se perdió y fue a otra clase): la gestión se vuelve a leer y enseña la vigente.
       if (err.data?.code === 'RESERVATION_CHANGED') return onSuccess()

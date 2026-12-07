@@ -68,14 +68,14 @@ describe('Cambiar de horario una clase sin mapa', () => {
     expect(screen.getByRole('alert').textContent).toBe('Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.')
   })
 
-  // hz:ea4f509b:D2: cambiar de clase cancela esta reserva y crea otra; la página recibe la liga NUEVA para quedarse en ella.
-  it('al cambiar, entrega la liga de la reserva nueva', async () => {
+  // hz:ea4f509b:D2: cambiar de clase cancela esta reserva y crea otra; la misma liga ya abre la nueva, así que sólo se vuelve a leer.
+  it('al cambiar, avisa que terminó (la gestión se vuelve a leer con la misma liga)', async () => {
     vi.mocked(api.rescheduleReservation).mockResolvedValue({ confirmationCode: 'RES-B', cancelSecret: 'sec-nuevo' } as any)
     const onSuccess = vi.fn()
     const [a] = await abrirHorarios(onSuccess)
     fireEvent.click(a)
     await flush()
-    expect(onSuccess).toHaveBeenCalledWith('sec-nuevo')
+    expect(onSuccess).toHaveBeenCalledWith()
   })
 
   it('si ya se había cambiado (RESERVATION_CHANGED), vuelve a leer la gestión en vez de enseñar el error', async () => {

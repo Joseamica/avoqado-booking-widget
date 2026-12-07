@@ -267,22 +267,23 @@ describe('D679 · cancelar una reserva pagada con un Ilimitado', () => {
   })
 })
 
-// hz:ea4f509b:D2: la liga vieja de una reserva cambiada de clase dice a cuál y lleva a la vigente; no dice «te devolvimos créditos».
-describe('liga vieja de una reserva cambiada de clase', () => {
-  const cambiada = () => ({
-    ...detail(null, 'CANCELLED'),
-    cancellation: { allowed: false, minHoursBeforeStart: null, creditsUsed: 1, creditsRefundable: 1, refundPercent: 100, policyLabel: '' },
-    changedTo: { confirmationCode: 'NEW-B', cancelSecret: 'sec-nuevo', startsAt: '2026-10-08T22:00:00Z', endsAt: '2026-10-08T23:00:00Z', status: 'CONFIRMED' },
-  })
-
-  it('enseña la clase nueva y su botón abre esa liga', async () => {
-    vi.mocked(api.getReservation).mockResolvedValue(cambiada() as PublicReservationDetail)
-    const onOtraReserva = vi.fn()
-    render(<ManageBooking {...props} onOtraReserva={onOtraReserva} />); await flush()
+// hz:ea4f509b:D2: la liga de una reserva cambiada de clase abre la vigente (el servidor la devuelve con changedFrom) y lo dice.
+describe('liga de una reserva cambiada de clase', () => {
+  it('enseña la reserva vigente con el aviso de a qué clase pasó, y se puede gestionar', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({
+      ...detail(null, 'CONFIRMED'),
+      startsAt: '2026-10-08T22:00:00Z',
+      changedFrom: { confirmationCode: 'OLD-A' },
+    } as PublicReservationDetail)
+    render(<ManageBooking {...props} />); await flush()
     expect(screen.getByText('Tu reserva se cambió a la clase del jue 8 de oct a las 04:00 p.m.')).toBeTruthy()
     expect(screen.queryByText(/Te devolvimos/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Ver tu reserva' }))
-    expect(onOtraReserva).toHaveBeenCalledWith('sec-nuevo')
+  })
+
+  it('la liga de la reserva misma no lleva el aviso', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue(detail(null, 'CONFIRMED') as PublicReservationDetail)
+    render(<ManageBooking {...props} />); await flush()
+    expect(screen.queryByText(/Tu reserva se cambió/)).toBeNull()
   })
 })
 

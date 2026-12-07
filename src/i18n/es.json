@@ -123,8 +123,7 @@
     "checkAgain": "Consultar de nuevo",
     "unlimitedCancelFree": "Cancelar no te cuesta nada: tu Ilimitado queda igual.",
     "unlimitedKept": "Tu Ilimitado queda igual.",
-    "changedTo": "Tu reserva se cambió a la clase del {{date}} a las {{time}}",
-    "changedToOpen": "Ver tu reserva"
+    "changedTo": "Tu reserva se cambió a la clase del {{date}} a las {{time}}"
   },
   "reschedule": {
     "title": "Cambiar horario",
