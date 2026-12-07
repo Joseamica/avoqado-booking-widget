@@ -326,7 +326,7 @@ describe('D1 · lo que falta pagar en la cita', () => {
     render(<ManageBooking {...props} />); await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
-    expect(screen.getByRole('alert').textContent).toBe('No recibimos respuesta al cancelar. Revisa abajo cómo quedó tu reservación.')
+    expect(screen.getByRole('alert').textContent).toBe('No recibimos respuesta al cancelar. Estamos revisando tu reservación; si al terminar sigue confirmada, vuelve a intentarlo.')
     expect(screen.getByText('Confirmada')).toBeTruthy()
   })
   // D1 + D3 juntos: sin depósito en línea no hay aviso de su estado, pero el saldo de la cita se sigue enseñando.
