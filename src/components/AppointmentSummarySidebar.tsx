@@ -272,7 +272,7 @@ export function AppointmentSummarySidebar({
           <div style={{ height: '1px', background: 'var(--avq-border, #e8eaed)', margin: '4px 0' }} />
           <TotalRow
             label={t('summary.dueToday')}
-            value={dueToday != null ? formatPriceMXN(dueToday) : formatPriceMXN(0)}
+            value={dueToday != null ? formatPriceMXN(dueToday) : '—'}
             bold
           />
           <TotalRow

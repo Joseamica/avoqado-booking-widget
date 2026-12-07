@@ -1,4 +1,4 @@
-import type {
+import type { CobroDeLaCita,
   PublicVenueInfo,
   PublicAvailabilityResponse,
   PublicClassSessionRangeResponse,
@@ -149,8 +149,16 @@ export function createReservation(
   }, { slug, token })
 }
 
-// ==================== Slot Hold (Square countdown UX) ====================
+/** hz:cf6cbc51:D1: lo que la cita paga hoy y en la cita. Sólo lee: no aparta ni guarda nada. */
+export function cotizarCita(
+  slug: string,
+  data: { productIds: string[]; partySize?: number; modifierSelections?: ModifierSelection[] },
+): Promise<CobroDeLaCita> {
+  // Tope de 10 s (Codex D1 r3 #8): sin respuesta, «Reserva cita» deja de esperar y el SERVIDOR calcula al guardar.
+  return request(`${BASE}/venues/${slug}/reservations/quote`, { method: 'POST', body: JSON.stringify(data), signal: conTope(10_000) })
+}
 
+// ==================== Slot Hold (Square countdown UX) ====================
 export interface CreateHoldRequest {
   startsAt: string  // ISO 8601
   endsAt: string    // ISO 8601
@@ -212,11 +220,21 @@ export function getReservation(slug: string, cancelSecret: string, signal?: Abor
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}`, { signal })
 }
 
-/** `expectedConfirmationCode`: la reserva que la clienta VE (hz:ea4f509b:D2). Si ya cambió, el servidor contesta 409 RESERVATION_CHANGED y no cancela. */
-export function cancelReservation(slug: string, cancelSecret: string, reason?: string, expectedConfirmationCode?: string): Promise<{ confirmationCode: string; status: string; cancelledAt: string }> {
+/**
+ * `expectedConfirmationCode`: la reserva que la clienta VE (hz:ea4f509b:D2). Si ya cambió, el servidor contesta 409 RESERVATION_CHANGED y
+ * no cancela. Repetir la misma cancelación (hz:cf6cbc51:D1) contesta «Cancelada» con lo que ya quedó.
+ */
+export function cancelReservation(
+  slug: string,
+  cancelSecret: string,
+  reason?: string,
+  expectedConfirmationCode?: string,
+  signal?: AbortSignal,
+): Promise<{ confirmationCode: string; status: string; cancelledAt: string; depositStatus?: string | null; creditsRefunded?: number }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/cancel`, {
     method: 'POST',
     body: JSON.stringify({ reason, expectedConfirmationCode }),
+    signal,
   })
 }
 
@@ -360,9 +378,9 @@ export function customerLogin(slug: string, data: { email: string; password: str
  * Entrar nunca gira para siempre: sin respuesta en 20 s se corta y la pantalla dice «Sin conexión». Repetir no duplica nada: un
  * código ya usado se rechaza y una ficha nueva repetida encuentra la que ya se creó (S7).
  */
-function conTope(): AbortSignal {
+function conTope(ms = 20_000): AbortSignal {
   const c = new AbortController()
-  setTimeout(() => c.abort(), 20_000)
+  setTimeout(() => c.abort(), ms)
   return c.signal
 }
 
