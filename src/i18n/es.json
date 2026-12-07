@@ -122,7 +122,9 @@
     "rescheduleDisabledTooltip": "Solo puedes cambiar el horario hasta {{hours}}h antes del inicio.",
     "checkAgain": "Consultar de nuevo",
     "unlimitedCancelFree": "Cancelar no te cuesta nada: tu Ilimitado queda igual.",
-    "unlimitedKept": "Tu Ilimitado queda igual."
+    "unlimitedKept": "Tu Ilimitado queda igual.",
+    "cancelRetrying": "No recibimos respuesta. Reintentando la cancelación…",
+    "cancelRetry": "Reintentar"
   },
   "reschedule": {
     "title": "Cambiar horario",
@@ -201,13 +203,7 @@
     "appointmentAmountChanged": "Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «{{boton}}».",
     "generic": "Algo salió mal. Por favor intenta de nuevo.",
     "reservationQueryFailed": "No pudimos consultar la reserva",
-    "cancelNoAnswerChecking": "No recibimos respuesta al cancelar. Estamos revisando cómo quedó tu reservación…",
-    "cancelNoAnswerCancelled": "No recibimos respuesta, pero tu reservación sí quedó cancelada.",
-    "cancelNoAnswerNotCancelled": "No recibimos respuesta. Por ahora tu reservación aparece {{estado}}. Si quieres cancelarla, vuelve a intentarlo: no se cancela dos veces.",
-    "cancelNoAnswerNotCancelledFinal": "No recibimos respuesta. Por ahora tu reservación aparece {{estado}}.",
-    "cancelAlreadyCancelled": "Tu reservación ya estaba cancelada.",
-    "cancelNoAnswerUnknown": "No recibimos respuesta y no pudimos consultar cómo quedó tu reservación: puede que sí se haya cancelado. Revisa tu conexión y toca «Consultar de nuevo».",
-    "cancelChecking": "Estamos revisando cómo quedó tu reservación…"
+    "cancelUnconfirmed": "No pudimos confirmar tu cancelación. Revisa tu conexión y toca «Reintentar»: no se cancela dos veces."
   },
   "actions": {
     "goBack": "Atrás",

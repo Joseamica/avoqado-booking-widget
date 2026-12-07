@@ -122,7 +122,9 @@
     "rescheduleDisabledTooltip": "You can only change time up to {{hours}}h before the start.",
     "checkAgain": "Check again",
     "unlimitedCancelFree": "Cancelling costs you nothing: your unlimited pass stays the same.",
-    "unlimitedKept": "Your unlimited pass stays the same."
+    "unlimitedKept": "Your unlimited pass stays the same.",
+    "cancelRetrying": "We got no answer. Retrying the cancellation…",
+    "cancelRetry": "Retry"
   },
   "reschedule": {
     "title": "Change time",
@@ -201,13 +203,7 @@
     "appointmentAmountChanged": "The amount for this appointment changed. Review the summary and tap “{{boton}}” again.",
     "generic": "Something went wrong. Please try again.",
     "reservationQueryFailed": "We could not check the reservation",
-    "cancelNoAnswerChecking": "We got no answer when cancelling. We are checking how your reservation ended up…",
-    "cancelNoAnswerCancelled": "We got no answer, but your reservation was cancelled.",
-    "cancelNoAnswerNotCancelled": "We got no answer. For now your reservation shows as {{estado}}. If you want to cancel it, try again: it won't be cancelled twice.",
-    "cancelNoAnswerNotCancelledFinal": "We got no answer. For now your reservation shows as {{estado}}.",
-    "cancelAlreadyCancelled": "Your reservation was already cancelled.",
-    "cancelNoAnswerUnknown": "We got no answer and could not check how your reservation ended up: it may have been cancelled. Check your connection and tap \"Check again\".",
-    "cancelChecking": "We are checking how your reservation ended up…"
+    "cancelUnconfirmed": "We could not confirm your cancellation. Check your connection and tap \"Retry\": it won't be cancelled twice."
   },
   "actions": {
     "goBack": "Back",
