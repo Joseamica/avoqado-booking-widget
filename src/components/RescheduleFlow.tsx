@@ -9,6 +9,7 @@ import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { newAttemptKey } from '../order/attempt'
+import { conReenvioCorto, esRespuestaDudosa } from '../api/reenvioCorto'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -19,6 +20,8 @@ interface RescheduleFlowProps {
   onSuccess: () => void
   /** hz:ea4f509b:D2: la reserva ya había cambiado (409 RESERVATION_CHANGED, no se tocó nada): la gestión avisa y relee la vigente. */
   onChanged: (err: unknown) => void
+  /** Dirección A (7-dic): tras el reenvío corto sigue sin saberse si el cambio quedó: la gestión relee la reserva y lo dice. */
+  onDudosa: () => void
   onCancel: () => void
 }
 
@@ -112,7 +115,7 @@ function ErrorBanner({ message }: { message: string }) {
 // CLASS change (cancel + rebook in another session of the same class, hz:ea4f509b:D2)
 // ============================================================================
 
-function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onChanged, onCancel }: RescheduleFlowProps) {
+function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onChanged, onDudosa, onCancel }: RescheduleFlowProps) {
   const productId = reservation.product?.id ?? reservation.reschedule?.productId ?? null
   const product = venueInfo.products?.find(p => p.id === productId)
   const hasLayout = !!product?.layoutConfig
@@ -158,17 +161,21 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     setError(null)
     const firma = JSON.stringify([slot.classSessionId, slot.startsAt, [...(spotIds ?? [])].sort()])
     if (llaveDelCambio.current?.firma !== firma) llaveDelCambio.current = { firma, llave: newAttemptKey() }
+    const cuerpo = {
+      classSessionId: slot.classSessionId,
+      spotIds: spotIds && spotIds.length > 0 ? spotIds : undefined,
+      expectedConfirmationCode: folioAlAbrir.current,
+      // Codex r5 #6: la hora que la clienta vio; si el negocio la movió, 409 CLASS_TIME_CHANGED sin tocar nada.
+      expectedStartsAt: slot.startsAt,
+      changeKey: llaveDelCambio.current.llave,
+    }
     try {
-      await api.rescheduleReservation(venueSlug, cancelSecret, {
-        classSessionId: slot.classSessionId,
-        spotIds: spotIds && spotIds.length > 0 ? spotIds : undefined,
-        expectedConfirmationCode: folioAlAbrir.current,
-        // Codex r5 #6: la hora que la clienta vio; si el negocio la movió, 409 CLASS_TIME_CHANGED sin tocar nada.
-        expectedStartsAt: slot.startsAt,
-        changeKey: llaveDelCambio.current.llave,
-      })
+      // Dirección A del founder (7-dic): una respuesta dudosa se reenvía sola, igual (mismo cuerpo y llave), unos 10 s.
+      await conReenvioCorto(plazo => api.rescheduleReservation(venueSlug, cancelSecret, cuerpo, plazo))
       onSuccess()
     } catch (err: any) {
+      // Sigue sin saberse: sale de «Aplicando cambio…» y la gestión relee la reserva y lo dice. La página no deduce nada.
+      if (esRespuestaDudosa(err)) return onDudosa()
       // La reserva que se enseña ya cambió (otra pestaña, recepción u otro cambio): el servidor no tocó nada. Repetir ESTE mismo
       // cambio tras perder la respuesta es «listo» (200), no llega aquí.
       if (err.data?.code === 'RESERVATION_CHANGED') return onChanged(err)
@@ -180,17 +187,12 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
         setStep('time')
         setLectura(n => n + 1)
       }
-      // Codex r10 #1 (dirección B, como Stripe): sin respuesta (o un 5xx) el cambio pudo quedar o no. No se supone ni se relee nada:
-      // se dice, y el siguiente toque reenvía la MISMA petición con la MISMA llave; el SERVIDOR decide.
-      const sinRespuesta = !err.status || err.status >= 500
       // Codex r1 #4: el negocio prendió el mapa con la página abierta; esta página no tiene el mapa para elegir lugar.
       const sinMapaAqui = err.data?.code === 'SPOT_SELECTION_REQUIRED' && !hasLayout
       setError(
-        sinRespuesta
-          ? t('reschedule.noResponse', { defaultValue: 'No supimos si el cambio quedó. Vuelve a intentarlo: si ya quedó, no se repite.' })
-          : sinMapaAqui
-            ? t('reschedule.mapChanged', { defaultValue: 'Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.' })
-            : (err.data?.message ?? t('errors.generic')),
+        sinMapaAqui
+          ? t('reschedule.mapChanged', { defaultValue: 'Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.' })
+          : (err.data?.message ?? t('errors.generic')),
       )
     } finally {
       enviando.current = false

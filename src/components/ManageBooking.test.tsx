@@ -9,6 +9,7 @@ import type { PublicReservationDetail, PublicVenueInfo } from '../types'
 vi.mock('../api/booking', () => ({
   getReservation: vi.fn(), cancelReservation: vi.fn(), cancelHold: vi.fn(),
   getRescheduleAvailability: vi.fn(), createRescheduleHold: vi.fn(), rescheduleAppointment: vi.fn(),
+  getAvailability: vi.fn(), rescheduleReservation: vi.fn(),
 }))
 const venue: PublicVenueInfo = {
   slug: 'studio-a', name: 'Studio A', type: 'SALON', logo: null, address: null, phone: null,
@@ -529,6 +530,35 @@ describe('D1 · lo que falta pagar en la cita', () => {
 })
 
 // hz:ea4f509b:D2: la liga de una reserva cambiada de clase abre la vigente (el servidor la devuelve con changedFrom) y lo dice.
+// hz:ea4f509b:D2 (dirección A del founder, 7-dic): cambiar de clase sin respuesta tras el reenvío corto. La página sale de «Aplicando
+// cambio…», relee la reserva (esta liga abre la vigente: la nueva si el cambio sí quedó) y dice que no se supo. No deduce nada.
+describe('cambiar de clase sin respuesta', () => {
+  it('🔴 sigue sin respuesta → sale del cambio, relee y dice «No supimos si el cambio quedó. Así está tu reserva ahora.»', async () => {
+    const clase = { ...detail(null, 'CONFIRMED'), product: { id: 'p-yoga', name: 'Yoga', price: null }, classSessionId: 'cs-actual',
+      reschedule: { allowed: true, kind: 'class', minHoursBeforeStart: 2, productId: 'p-yoga' } } as unknown as PublicReservationDetail
+    vi.mocked(api.getReservation).mockResolvedValue(clase)
+    vi.mocked(api.getAvailability).mockResolvedValue({ date: '2026-10-08', slots: [
+      { startsAt: '2026-10-08T18:00:00Z', endsAt: '2026-10-08T19:00:00Z', available: true, classSessionId: 'cs-otra', capacity: 10, remaining: 5 },
+    ] } as any)
+    vi.mocked(api.rescheduleReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.setSystemTime(new Date('2026-10-06T18:00:00Z'))
+    const conYoga = { ...venue, products: [{ id: 'p-yoga', name: 'Yoga', type: 'CLASS', duration: 60, layoutConfig: null } as any] }
+    render(<ManageBooking {...props} venueInfo={conYoga} />); await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar horario' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: '8' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /12:00/ })); await flush()
+    expect(screen.getByText('Aplicando cambio…')).toBeTruthy()
+    for (let i = 0; i < 20; i++) { await advance(100); await flush() }
+
+    expect(api.rescheduleReservation).toHaveBeenCalledTimes(3)
+    expect(api.getReservation).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('No supimos si el cambio quedó. Así está tu reserva ahora.')).toBeTruthy()
+    expect(screen.queryByText('Aplicando cambio…')).toBeNull()
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+  })
+})
+
 describe('liga de una reserva cambiada de clase', () => {
   it('enseña la reserva vigente con el aviso de a qué clase pasó, y se puede gestionar', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({

@@ -167,9 +167,14 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   }, [venueSlug, cancelSecret])
 
   function avisarCambio(err: unknown) {
+    releerConAviso(avisoDeReservaCambiada(err, t, locale, timezone))
+  }
+
+  /** Cierra lo abierto, olvida la reserva de antes y relee la vigente con el aviso arriba. */
+  function releerConAviso(aviso: string) {
     setShowCancel(false)
     setShowReschedule(false)
-    setCambio(avisoDeReservaCambiada(err, t, locale, timezone))
+    setCambio(aviso)
     // Codex r6 #4: la de antes ya no vale: se olvida y se relee la vigente. Si releer falla, la pantalla dice que cambió (sin botones).
     setReservation(null)
     startRound(true)
@@ -522,6 +527,11 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
             onChanged={err => {
               if (renderSource !== sourceRef.current) return
               avisarCambio(err)
+            }}
+            onDudosa={() => {
+              if (renderSource !== sourceRef.current) return
+              // Dirección A (7-dic): no se supo si el cambio quedó; esta liga abre la reserva vigente (la nueva si sí quedó).
+              releerConAviso(t('manage.rescheduleUnknownOutcome'))
             }}
             onCancel={() => setShowReschedule(false)}
           />

@@ -127,6 +127,7 @@
     "reservationChangedNow": "Your reservation changed: it is now {{className}} ({{date}}, {{time}}). Review it and try again.",
     "reservationChangedCancelled": "Your reservation changed: it is already cancelled.",
     "reservationChangedGeneric": "Your reservation changed. Review it and try again.",
+    "rescheduleUnknownOutcome": "We couldn't tell if the change went through. This is your reservation now.",
     "cancelRetrying": "We got no answer. Retrying the cancellation…",
     "cancelRetry": "Retry"
   },
@@ -145,8 +146,7 @@
     "slotTakenError": "That time is no longer available, pick another.",
     "applying": "Applying change…",
     "success": "Done! Your reservation is at the new time.",
-    "mapChanged": "This class now has assigned spots. Reload the page to pick yours.",
-    "noResponse": "We couldn't tell if the change went through. Try again: if it already did, it won't repeat."
+    "mapChanged": "This class now has assigned spots. Reload the page to pick yours."
   },
   "account": {
     "requireTitle": "Sign in to book",

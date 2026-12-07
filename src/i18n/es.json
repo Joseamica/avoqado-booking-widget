@@ -127,6 +127,7 @@
     "reservationChangedNow": "Tu reserva cambió: ahora es {{className}} ({{date}}, {{time}}). Revisa y vuelve a intentarlo.",
     "reservationChangedCancelled": "Tu reserva cambió: ya está cancelada.",
     "reservationChangedGeneric": "Tu reserva cambió. Revisa y vuelve a intentarlo.",
+    "rescheduleUnknownOutcome": "No supimos si el cambio quedó. Así está tu reserva ahora.",
     "cancelRetrying": "No recibimos respuesta. Reintentando la cancelación…",
     "cancelRetry": "Reintentar"
   },
@@ -145,8 +146,7 @@
     "slotTakenError": "Ese horario ya no está disponible, elige otro.",
     "applying": "Aplicando cambio…",
     "success": "¡Listo! Tu reserva quedó en el nuevo horario.",
-    "mapChanged": "Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.",
-    "noResponse": "No supimos si el cambio quedó. Vuelve a intentarlo: si ya quedó, no se repite."
+    "mapChanged": "Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo."
   },
   "account": {
     "requireTitle": "Inicia sesión para reservar",
