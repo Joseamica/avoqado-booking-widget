@@ -151,6 +151,13 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       startRound()
     } catch (err) {
       if (source !== sourceRef.current) return
+      // hz:cf6cbc51:D1 r6 #8: sin respuesta del SERVIDOR (red caída o respuesta perdida) no sabemos si se canceló: se vuelve a
+      // consultar y la ficha enseña lo que diga el SERVIDOR (si la consulta también falla, lo dice). Un rechazo trae su motivo.
+      if ((err as { status?: number })?.status == null) {
+        setShowCancel(false)
+        startRound()
+        return
+      }
       const serverMsg = err instanceof Error && err.message ? err.message : ''
       setError(serverMsg || t('errors.generic'))
     } finally {

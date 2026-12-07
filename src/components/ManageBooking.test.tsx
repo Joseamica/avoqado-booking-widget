@@ -189,7 +189,8 @@ describe('financial source of truth and one bounded read round', () => {
     expect(screen.queryByText('OWN-A')).toBeNull(); expect(api.getReservation).toHaveBeenCalledTimes(2)
   })
   it('cancel preserves backend failure message and never retries the write', async () => {
-    vi.mocked(api.cancelReservation).mockRejectedValue(new Error('No se puede cancelar con menos de 2 horas. Contacta al negocio.'))
+    // Como lo lanza request(): un rechazo del SERVIDOR trae su `status`.
+    vi.mocked(api.cancelReservation).mockRejectedValue(Object.assign(new Error('No se puede cancelar con menos de 2 horas. Contacta al negocio.'), { status: 400 }))
     render(<ManageBooking {...props} />); await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
@@ -303,6 +304,19 @@ describe('D1 · lo que falta pagar en la cita', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
     expect(screen.getByText('Cancelada')).toBeTruthy()
     expect(screen.queryByText('Confirmada')).toBeNull()
+    expect(document.body.textContent).not.toContain('en la cita')
+  })
+  // r6 #8: el SERVIDOR canceló pero se perdió su respuesta: la ficha vuelve a consultar y manda lo que diga el SERVIDOR.
+  it('r6 #8: se pierde la respuesta de la cancelación → vuelve a consultar: «Cancelada», sin «Pagas $250 en la cita»', async () => {
+    vi.mocked(api.getReservation)
+      .mockResolvedValueOnce({ ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 250 })
+      .mockResolvedValue({ ...detail('REFUNDED', 'CANCELLED'), aPagarEnLaCita: null })
+    vi.mocked(api.cancelReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(api.getReservation).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Cancelada')).toBeTruthy()
     expect(document.body.textContent).not.toContain('en la cita')
   })
   // D1 + D3 juntos: sin depósito en línea no hay aviso de su estado, pero el saldo de la cita se sigue enseñando.

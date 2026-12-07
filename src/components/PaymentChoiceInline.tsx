@@ -146,8 +146,6 @@ export function PaymentChoiceInline({
   // (cash-only or credit-only) keep going through the post-submit selectors.
   if (!acceptsCredits || !acceptsCash) return null
 
-  // `Number`: la API puede mandar el precio como texto y `+` lo pegaba («$250,400», Codex D1 r3 #9).
-  const cashTotal = products.reduce((acc, p) => acc + Number(p.price ?? 0), 0) * seats
   const pagaHoy = cobro ? cobro.aPagarHoy > 0 : upfrontPolicy === 'required'
 
   // The picker stores the LEAD balance id in creditBalanceId for back-compat
@@ -166,7 +164,7 @@ export function PaymentChoiceInline({
     ? {
       title: 'How do you want to pay?',
       credits: 'Pay with credits',
-      cash: pagaHoy ? 'Pay now' : 'Pay at the appointment',
+      cash: !cobro ? 'Pay without credits' : pagaHoy ? 'Pay now' : 'Pay at the appointment',
       creditsHintSingle: (n: number, p: string) => `Use ${n} credit${n === 1 ? '' : 's'} from "${p}"`,
       creditsHintMulti: (n: number, p: string) => `Use ${n} credits across ${products.length} services from "${p}"`,
       creditsHintMixed: (n: number, services: number) => `Use ${n} credits across ${services} services`,
@@ -176,7 +174,7 @@ export function PaymentChoiceInline({
     : {
       title: '¿Cómo quieres pagar?',
       credits: 'Pagar con créditos',
-      cash: pagaHoy ? 'Pagar ahora' : 'Pagar al llegar',
+      cash: !cobro ? 'Pagar sin usar créditos' : pagaHoy ? 'Pagar ahora' : 'Pagar al llegar',
       creditsHintSingle: (n: number, p: string) => `Usa ${n} crédito${n === 1 ? '' : 's'} de "${p}"`,
       creditsHintMulti: (n: number, p: string) => `Usa ${n} créditos en ${products.length} servicios de "${p}"`,
       creditsHintMixed: (n: number, services: number) => `Usa ${n} créditos en ${services} servicios`,
@@ -226,8 +224,10 @@ export function PaymentChoiceInline({
           onClick={() => onChange({ kind: 'cash' })}
           icon="banco"
           title={tx.cash}
+          // hz:cf6cbc51:D1 r6 #7: sin la cotización del SERVIDOR no se suma nada aquí (Stripe podía pedir otro importe): el
+          // importe exacto sale antes de pagar, como en el otro selector (r5 #6).
           hint={
-            !cobro ? tx.cashHint(formatPriceMXN(cashTotal))
+            !cobro ? (locale === 'en' ? 'You see the exact amount before paying' : 'Ves el importe exacto antes de pagar')
               : cobro.aPagarHoy > 0 && cobro.aPagarEnLaCita > 0 ? tx.cashHintMixto(formatPriceMXN(cobro.aPagarHoy), formatPriceMXN(cobro.aPagarEnLaCita))
                 : tx.cashHint(formatPriceMXN(cobro.aPagarHoy > 0 ? cobro.aPagarHoy : cobro.aPagarEnLaCita))
           }

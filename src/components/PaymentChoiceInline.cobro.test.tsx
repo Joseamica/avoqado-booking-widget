@@ -37,9 +37,13 @@ describe('D1 · el selector de paquete usa el cobro del SERVIDOR', () => {
     expect(container.textContent).toContain('Pagas $650 en la cita')
   })
 
-  it('sin cobro del SERVIDOR (no llegó): suma los precios como número, nunca «$250,400»', () => {
+  // r6 #7: sin la cotización del SERVIDOR no se inventa un importe (decía «Pagar al llegar · Pagas $650 en la cita» y Stripe
+  // cobraba $400 ahora). Como el otro selector (r5 #6): texto neutro; el importe exacto sale antes de pagar.
+  it('r6 #7 · sin cobro del SERVIDOR (no llegó): «Pagar sin usar créditos · Ves el importe exacto antes de pagar», sin importe', () => {
     const { container } = pintar()
-    expect(container.textContent).toContain('$650')
-    expect(container.textContent).not.toContain('250400')
+    expect(container.textContent).toContain('Pagar sin usar créditos')
+    expect(container.textContent).toContain('Ves el importe exacto antes de pagar')
+    expect(container.textContent).not.toMatch(/\$\d/)
+    expect(container.textContent).not.toContain('Pagar al llegar')
   })
 })
