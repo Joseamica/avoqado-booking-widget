@@ -85,6 +85,44 @@ describe('Cambiar de horario una clase sin mapa', () => {
     expect(llaves[2]).not.toBe(llaves[0])
   })
 
+  // Codex r9 #5: tras perder la respuesta el negocio movió esa clase de hora; tocarla a la hora nueva es OTRO cambio: otra llave (el
+  // SERVIDOR contesta «La reserva cambió…» si el primero sí quedó, en vez de «listo» con la hora vieja).
+  it('🔴 la misma clase a otra hora es otro cambio: otra llave', async () => {
+    vi.mocked(api.rescheduleReservation)
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { data: { message: 'Sin conexión' } }))
+      .mockRejectedValue(
+        Object.assign(new Error('x'), { status: 409, data: { code: 'CLASS_TIME_CHANGED', message: 'La clase cambió de hora.' } }),
+      )
+    const [a] = await abrirHorarios()
+    fireEvent.click(a)
+    await flush()
+    vi.mocked(api.getAvailability).mockResolvedValue({ slots: [slot('cs-a', '2099-01-15T17:00:00Z')] } as any)
+    fireEvent.click(screen.getAllByRole('button').find(x => x.textContent === a.textContent) ?? a) // 409: relee los horarios
+    await flush()
+    const movida = screen.getAllByRole('button').filter(b => /\d{1,2}:\d{2}/.test(b.textContent ?? ''))[0]
+    fireEvent.click(movida)
+    await flush()
+    const envios = vi.mocked(api.rescheduleReservation).mock.calls.map(c => c[2])
+    expect(envios).toHaveLength(3)
+    expect(envios[2].expectedStartsAt).toBe('2099-01-15T17:00:00Z')
+    expect(envios[2].changeKey).not.toBe(envios[0].changeKey)
+  })
+
+  // Esa llave ya se usó con otros datos: el siguiente toque va con otra.
+  it('🔴 CHANGE_KEY_REUSED → el siguiente toque manda otra llave', async () => {
+    vi.mocked(api.rescheduleReservation).mockRejectedValue(
+      Object.assign(new Error('x'), { status: 409, data: { code: 'CHANGE_KEY_REUSED', message: 'Ese cambio ya se mandó con otros datos.' } }),
+    )
+    const [a] = await abrirHorarios()
+    fireEvent.click(a)
+    await flush()
+    fireEvent.click(screen.getAllByRole('button').find(x => x.textContent === a.textContent) ?? a)
+    await flush()
+    const llaves = vi.mocked(api.rescheduleReservation).mock.calls.map(c => c[2].changeKey)
+    expect(llaves).toHaveLength(2)
+    expect(llaves[1]).not.toBe(llaves[0])
+  })
+
   // hz:ea4f509b:D2: cambiar de clase cancela esta reserva y crea otra; la misma liga ya abre la nueva, así que sólo se vuelve a leer.
   it('al cambiar, avisa que terminó (la gestión se vuelve a leer con la misma liga)', async () => {
     vi.mocked(api.rescheduleReservation).mockResolvedValue({ confirmationCode: 'RES-B', cancelSecret: 'sec-nuevo' } as any)

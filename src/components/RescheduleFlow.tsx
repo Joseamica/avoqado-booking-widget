@@ -131,8 +131,8 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   const folioAlAbrir = useRef(reservation.confirmationCode)
   // Codex r5 #6: sube para volver a leer los horarios del día (la clase elegida cambió de hora).
   const [lectura, setLectura] = useState(0)
-  // hz:ea4f509b:D2 (dirección B): la llave de ESTE cambio (clase y lugares). Volver a tocar con lo mismo (la respuesta se perdió) manda la
-  // misma y el SERVIDOR contesta la nueva que ya hizo; otra clase u otros lugares, otra llave.
+  // hz:ea4f509b:D2 (dirección B; Codex r9 #5): la llave de ESTE cambio (clase, la hora que se vio y lugares). Volver a tocar con lo mismo
+  // (la respuesta se perdió) manda la misma y el SERVIDOR contesta la nueva que ya hizo; otra clase, otra hora u otros lugares, otra llave.
   const llaveDelCambio = useRef<{ firma: string; llave: string } | null>(null)
 
   useEffect(() => {
@@ -156,7 +156,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     enviando.current = true
     setSubmitting(true)
     setError(null)
-    const firma = JSON.stringify([slot.classSessionId, [...(spotIds ?? [])].sort()])
+    const firma = JSON.stringify([slot.classSessionId, slot.startsAt, [...(spotIds ?? [])].sort()])
     if (llaveDelCambio.current?.firma !== firma) llaveDelCambio.current = { firma, llave: newAttemptKey() }
     try {
       await api.rescheduleReservation(venueSlug, cancelSecret, {
@@ -172,6 +172,8 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
       // La reserva que se enseña ya cambió (otra pestaña, recepción u otro cambio): el servidor no tocó nada. Repetir ESTE mismo
       // cambio tras perder la respuesta es «listo» (200), no llega aquí.
       if (err.data?.code === 'RESERVATION_CHANGED') return onChanged(err)
+      // Esa llave ya se usó con otros datos: el siguiente toque es otro cambio, con otra llave.
+      if (err.data?.code === 'CHANGE_KEY_REUSED') llaveDelCambio.current = null
       // La clase elegida cambió de hora: se dice y se vuelven a leer los horarios para elegir viendo la hora de ahora.
       if (err.data?.code === 'CLASS_TIME_CHANGED') {
         setStep('time')
