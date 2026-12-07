@@ -62,6 +62,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
   const [querying, setQuerying] = useState(false)
   const [notFound, setNotFound] = useState(false)
+  // hz:cf6cbc51:D1 r9 #1: la cancelación no tuvo respuesta. «revisando» hasta que llega la primera lectura; luego, lo que ella diga.
+  const [sinRespuesta, setSinRespuesta] = useState<'revisando' | 'sabido' | null>(null)
   const sourceRef = useRef({ venueSlug, cancelSecret })
   if (sourceRef.current.venueSlug !== venueSlug || sourceRef.current.cancelSecret !== cancelSecret) {
     sourceRef.current = { venueSlug, cancelSecret }
@@ -87,6 +89,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     let attempts = 0
     stopRef.current = () => { controller?.abort(); clearTimeout(timeout); clearTimeout(next) }
     setError(null)
+    setSinRespuesta(null)
     setNotFound(false)
     setQuerying(true)
     setLoading(initial)
@@ -104,6 +107,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         ])
         if (!current()) return
         setReservation(fresh)
+        setSinRespuesta(s => (s ? 'sabido' : s))
         setLoading(false)
         if (fresh.depositStatus === 'PENDING' && attempts < 12) {
           next = setTimeout(read, 2500)
@@ -114,6 +118,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         if (!current()) return
         const missing = (err as { status?: number })?.status === 404
         setNotFound(missing)
+        setSinRespuesta(null)
         if (missing) setReservation(null)
         setError(t(missing ? 'errors.reservationNotFound' : 'errors.reservationQueryFailed'))
         setLoading(false)
@@ -156,9 +161,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       if ((err as { status?: number })?.status == null) {
         setShowCancel(false)
         startRound()
-        // r7 #5 + r8 #4: el aviso queda aunque la consulta diga que sigue confirmada, y es cierto mientras consulta y al terminar (si
-        // la consulta falla, dice que no pudo consultar).
-        setError(t('errors.cancelNoAnswer'))
+        // r7 #5 + r8 #4 + r9 #1: el aviso queda aunque la consulta diga que sigue confirmada, y sale del estado: «revisando» hasta la
+        // primera lectura y después cómo quedó (si la consulta falla, sólo dice que no pudo consultar).
+        setSinRespuesta('revisando')
         return
       }
       const serverMsg = err instanceof Error && err.message ? err.message : ''
@@ -245,6 +250,12 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
       {financialNotice}
       {error && <p role="alert">{error}</p>}
+      {sinRespuesta && (
+        <p role="alert">
+          {t(sinRespuesta === 'revisando' ? 'errors.cancelNoAnswerChecking'
+            : reservation.status === 'CANCELLED' ? 'errors.cancelNoAnswerCancelled' : 'errors.cancelNoAnswerNotCancelled')}
+        </p>
+      )}
 
       {/* Status */}
       <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>

@@ -201,7 +201,9 @@
     "appointmentAmountChanged": "The amount for this appointment changed. Review the summary and tap “{{boton}}” again.",
     "generic": "Something went wrong. Please try again.",
     "reservationQueryFailed": "We could not check the reservation",
-    "cancelNoAnswer": "We got no answer when cancelling. We are checking your reservation; if it is still confirmed when we finish, try again."
+    "cancelNoAnswerChecking": "We got no answer when cancelling. We are checking how your reservation ended up…",
+    "cancelNoAnswerCancelled": "We got no answer, but your reservation was cancelled.",
+    "cancelNoAnswerNotCancelled": "We got no answer and your reservation was not cancelled. Please try again."
   },
   "actions": {
     "goBack": "Back",

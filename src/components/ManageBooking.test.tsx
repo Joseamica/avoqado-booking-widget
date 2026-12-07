@@ -319,15 +319,47 @@ describe('D1 · lo que falta pagar en la cita', () => {
     expect(screen.getByText('Cancelada')).toBeTruthy()
     expect(document.body.textContent).not.toContain('en la cita')
   })
-  // r7 #5: la cancelación no llegó y la reserva sigue confirmada: la clienta ve un aviso, no un diálogo que desaparece sin decir nada.
-  it('r7 #5: sin respuesta al cancelar y la reserva sigue «Confirmada» → aviso «No recibimos respuesta…»', async () => {
+  // r7 #5 + r9 #1: la cancelación no llegó. El aviso dice lo que pasa en cada momento: mientras consulta, que está revisando;
+  // al llegar la consulta, cómo quedó (nunca «estamos revisando» con la ficha ya al día).
+  it('r9 #1: sin respuesta al cancelar, mientras consulta → «Estamos revisando cómo quedó tu reservación…»', async () => {
+    const lectura = deferred<PublicReservationDetail>()
+    vi.mocked(api.getReservation).mockResolvedValueOnce({ ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 250 })
+      .mockReturnValueOnce(lectura.promise)
+    vi.mocked(api.cancelReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getByRole('alert').textContent).toBe('No recibimos respuesta al cancelar. Estamos revisando cómo quedó tu reservación…')
+    lectura.resolve({ ...detail('PAID', 'CANCELLED'), aPagarEnLaCita: null }); await flush()
+    expect(screen.getByRole('alert').textContent).toBe('No recibimos respuesta, pero tu reservación sí quedó cancelada.')
+  })
+  it('r7 #5 + r9 #1: sin respuesta al cancelar y la consulta dice que sigue «Confirmada» → «no se canceló. Vuelve a intentarlo.»', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 250 })
     vi.mocked(api.cancelReservation).mockRejectedValue(new TypeError('Failed to fetch'))
     render(<ManageBooking {...props} />); await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
-    expect(screen.getByRole('alert').textContent).toBe('No recibimos respuesta al cancelar. Estamos revisando tu reservación; si al terminar sigue confirmada, vuelve a intentarlo.')
+    expect(screen.getByRole('alert').textContent).toBe('No recibimos respuesta y tu reservación no se canceló. Vuelve a intentarlo.')
     expect(screen.getByText('Confirmada')).toBeTruthy()
+  })
+  // El depósito sigue «pendiente» y la ficha se vuelve a consultar varias veces: el resultado de la cancelación ya se sabe con la
+  // primera lectura, así que el aviso no se queda en «revisando» mientras siguen las demás.
+  it('r9 #1: con el depósito pendiente (sigue consultando), la primera lectura ya dice cómo quedó', async () => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce(detail('PENDING', 'CONFIRMED'))
+      .mockResolvedValue(detail('PENDING', 'CANCELLED'))
+    vi.mocked(api.cancelReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getByText('No recibimos respuesta, pero tu reservación sí quedó cancelada.')).toBeTruthy()
+  })
+  it('r9 #1: sin respuesta al cancelar y la consulta también falla → sólo «No pudimos consultar la reserva»', async () => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce(detail('PAID', 'CONFIRMED')).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(api.cancelReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getAllByRole('alert').map(a => a.textContent)).toEqual(['No pudimos consultar la reserva'])
   })
   // D1 + D3 juntos: sin depósito en línea no hay aviso de su estado, pero el saldo de la cita se sigue enseñando.
   it('sin depósito (paga todo en el local) y $500 en la cita → «Pagas $500 en la cita», sin aviso del depósito', async () => {

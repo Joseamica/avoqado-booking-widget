@@ -201,7 +201,9 @@
     "appointmentAmountChanged": "Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «{{boton}}».",
     "generic": "Algo salió mal. Por favor intenta de nuevo.",
     "reservationQueryFailed": "No pudimos consultar la reserva",
-    "cancelNoAnswer": "No recibimos respuesta al cancelar. Estamos revisando tu reservación; si al terminar sigue confirmada, vuelve a intentarlo."
+    "cancelNoAnswerChecking": "No recibimos respuesta al cancelar. Estamos revisando cómo quedó tu reservación…",
+    "cancelNoAnswerCancelled": "No recibimos respuesta, pero tu reservación sí quedó cancelada.",
+    "cancelNoAnswerNotCancelled": "No recibimos respuesta y tu reservación no se canceló. Vuelve a intentarlo."
   },
   "actions": {
     "goBack": "Atrás",
