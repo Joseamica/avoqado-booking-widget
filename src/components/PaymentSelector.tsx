@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useMemo } from 'preact/hooks'
-import type { CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
+import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
 import { avisoDelIlimitado, cubreLugares, venceEl } from '../lib/credits'
@@ -30,6 +30,9 @@ interface PaymentSelectorProps {
   onBuyPack: () => void
   /** Zona del negocio, para «Ilimitado · vence el …». */
   timezone?: string
+  /** hz:cf6cbc51:D1 r4 #3: el cobro que calculó el SERVIDOR para TODA la cita. Si llega, la opción en dinero dice lo mismo que
+   *  cobra Stripe (antes leía sólo el primer servicio: «Pagar $250 al llegar» y Stripe pedía $400). */
+  cobro?: CobroDeLaCita | null
   /** Inicio del horario elegido: un Ilimitado que vence antes no lo paga. */
   startsAt?: string | null
   t: TFunction
@@ -56,6 +59,7 @@ export function PaymentSelector({
   onBuyPack,
   timezone,
   startsAt,
+  cobro,
   t,
 }: PaymentSelectorProps) {
   // When the venue can't charge online, hide anything that would move money
@@ -97,13 +101,22 @@ export function PaymentSelector({
   const insufficientBalance = !sufficientBalance ? creditBalances.find(b => !b.unlimited) ?? null : null
   const ilimitadoNoCubre = !sufficientBalance ? creditBalances.find(b => b.unlimited) : undefined
 
-  const cashLabel =
-    effectivePolicy === 'required'
+  const pagaHoy = cobro ? cobro.aPagarHoy > 0 : effectivePolicy === 'required'
+  const cashLabel = cobro
+    ? pagaHoy
+      ? t('payment.payNow', { amount: formatPrice(cobro.aPagarHoy) })
+      : t('payment.payAtVenue', { amount: formatPrice(cobro.aPagarEnLaCita) })
+    : effectivePolicy === 'required'
       ? t('payment.payNow', { amount: formatPrice(cashPrice * seats) })
       : t('payment.payAtVenue', { amount: formatPrice(cashPrice * seats) })
 
-  const cashHint =
-    effectivePolicy === 'required'
+  const cashHint = cobro
+    ? pagaHoy
+      ? cobro.aPagarEnLaCita > 0
+        ? `${t('payment.payNowHint')} · ${t('deposit.owedAtAppointment', { monto: formatPrice(cobro.aPagarEnLaCita) })}`
+        : t('payment.payNowHint')
+      : t('payment.payAtVenueHint')
+    : effectivePolicy === 'required'
       ? t('payment.payNowHint')
       : effectivePolicy === 'at_venue'
         ? t('payment.payAtVenueHint')
@@ -210,8 +223,8 @@ export function PaymentSelector({
             style={paymentOptionStyle(true)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={iconBadgeStyle(effectivePolicy === 'required' ? 'accent' : 'neutral')}>
-                <Icono nombre={effectivePolicy === 'required' ? 'tarjeta' : 'tienda'} />
+              <span style={iconBadgeStyle(pagaHoy ? 'accent' : 'neutral')}>
+                <Icono nombre={pagaHoy ? 'tarjeta' : 'tienda'} />
               </span>
               <div style={{ textAlign: 'left', flex: 1 }}>
                 <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>

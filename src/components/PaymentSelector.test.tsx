@@ -71,3 +71,38 @@ describe('D679 · PaymentSelector con un Ilimitado', () => {
     expect(screen.getByRole('status').textContent).toContain('Tu Ilimitado es personal: cubre 1 lugar a tu nombre')
   })
 })
+
+// hz:cf6cbc51:D1 r4 #3: con créditos sólo para el corte ($250) y un tratamiento obligatorio ($400), la opción en dinero decía
+// «Pagar $250 al llegar» y Stripe pedía $400. Ahora dice lo que calculó el SERVIDOR para TODA la cita.
+describe('D1 · la opción en dinero dice lo mismo que cobra Stripe', () => {
+  const corte = { id: 'corte', name: 'Corte', type: 'APPOINTMENTS_SERVICE', price: 250 } as unknown as Product
+  const paquete: CustomerCreditBalance = { customer: { id: 'c1' }, purchases: [{
+    id: 'p1', creditPack: { name: 'Paquete cortes' }, expiresAt: VENCE, status: 'ACTIVE',
+    itemBalances: [{ id: 'b1', productId: 'corte', product: { id: 'corte', name: 'Corte', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 5 }],
+  }] }
+  const base = {
+    product: corte, seats: 1, credits: paquete, upfrontPolicy: 'at_venue' as const,
+    onSelectCredits: vi.fn(), onSelectCash: vi.fn(), onBuyPack: vi.fn(), t: createT('es'),
+  }
+
+  it('cobro del SERVIDOR $400 hoy y $250 en la cita → «Pagar $400 con tarjeta» y avisa los $250', () => {
+    const { container } = render(
+      <PaymentSelector {...base} cobro={{ aPagarHoy: 400, aPagarEnLaCita: 250, total: 650, precioVariable: false, forma: 'EN_LINEA' }} />,
+    )
+    expect(container.textContent).toContain('Pagar $400 con tarjeta')
+    expect(container.textContent).toContain('Pagas $250 en la cita')
+    expect(container.textContent).not.toContain('Pagar $250 al llegar')
+  })
+
+  it('sin cobro en línea → «Pagar $650 al llegar» (toda la cita)', () => {
+    const { container } = render(
+      <PaymentSelector {...base} cobro={{ aPagarHoy: 0, aPagarEnLaCita: 650, total: 650, precioVariable: false, forma: 'EN_EL_LOCAL' }} />,
+    )
+    expect(container.textContent).toContain('Pagar $650 al llegar')
+  })
+
+  it('regresión: sin cobro del SERVIDOR (no llegó) sigue con el precio del servicio', () => {
+    const { container } = render(<PaymentSelector {...base} />)
+    expect(container.textContent).toContain('Pagar $250 al llegar')
+  })
+})

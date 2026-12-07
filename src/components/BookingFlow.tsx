@@ -428,6 +428,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // Sube cuando el SERVIDOR dice que el importe cambió: se vuelve a cotizar la selección de AHORA (no se cree el 409, que pudo
   // ser de una selección anterior; Codex D1 r3 #2).
   const [recotizar, setRecotizar] = useState(0)
+  // r4 #2: tras «Cambió lo que se paga», la clienta tiene que VER el importe nuevo antes de reservar. Si esa cotización falla
+  // (sin red, 10 s), el siguiente toque la vuelve a pedir en vez de reservar sin enseñarlo.
+  const [cobroPorVer, setCobroPorVer] = useState(false)
   const idsDeLaCita = flowType.value === 'classes'
     ? []
     : (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : [])
@@ -444,7 +447,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       partySize: creditSeats,
       ...(selectedModifiers.value.length > 0 ? { modifierSelections: selectedModifiers.value } : {}),
     })
-      .then(c => { if (vigente) setCobroCita(c) })
+      .then(c => { if (vigente) { setCobroCita(c); setCobroPorVer(false) } })
       .catch(() => { if (vigente) setCobroCita(null) })
       .finally(() => { if (vigente) setCargandoCobro(false) })
     return () => { vigente = false }
@@ -2078,6 +2081,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
       await expireSelectedSlot()
       return
     }
+    const conCreditos = typeof creditPayload === 'string' || (Array.isArray(creditPayload) && creditPayload.length > 0)
+    if (!clase && !conCreditos && cobroPorVer && !cobroCita) {
+      setRecotizar(n => n + 1)
+      return
+    }
     reservationSubmittingRef.current = true
     let expireAfterError = false
     setSubmissionError(null)
@@ -2203,8 +2211,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // hz:cf6cbc51:D1 y D2: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga (se vuelve a cotizar lo que
         // está elegido ahora) o hubo mucho movimiento: se dice en el idioma de la página (el aviso que se queda, D687) y la clienta
         // vuelve a tocar el botón. Nunca «horario ocupado». (El 503 de «mucho movimiento» también llega aquí por su código.)
-        const boton = t('summary.reserveAppointment')
+        const seats = bookingSeatCount(data)
+        const boton = showCreditSelector && typeof creditPayload === 'string'
+          ? (seats > 1 ? t('creditPacks.useN', { count: seats }) : t('creditPacks.useCredit'))
+          : t('summary.reserveAppointment')
         if (err.data.code === 'APPOINTMENT_AMOUNT_CHANGED') {
+          setCobroPorVer(true)
           setRecotizar(n => n + 1)
           setSubmissionError(t('errors.appointmentAmountChanged', { boton }))
         } else setSubmissionError(t('errors.appointmentBusyRetry', { boton }))
@@ -3537,6 +3549,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   credits={customerCredits.value}
                   upfrontPolicy={selectedProduct.value.upfrontPolicy ?? 'at_venue'}
                   canCharge={venueInfo.value?.canCharge}
+                  cobro={cobroCita}
                   onSelectCredits={(balanceId) => {
                     selectedCreditBalance.value = { balanceId, productId: selectedProduct.value?.id || '' }
                     setShowPaymentSelector(false)
