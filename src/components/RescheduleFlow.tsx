@@ -15,14 +15,16 @@ interface RescheduleFlowProps {
   reservation: PublicReservationDetail
   venueInfo: PublicVenueInfo
   t: TFunction
-  onSuccess: () => void
+  /** `nuevoSecreto`: al cambiar de clase la reserva es OTRA (hz:ea4f509b:D2); la página se va a ella. */
+  onSuccess: (nuevoSecreto?: string) => void
   onCancel: () => void
 }
 
 /**
  * Inline reschedule mini-flow inside ManageBooking. Branches on the reservation
  * kind the backend reports:
- *   - 'class':       swap to another session of the same class (existing v1).
+ *   - 'class':       another session of the same class: the server cancels this reservation and books the new one in one
+ *                    step (hz:ea4f509b:D2), so the page moves to the NEW reservation.
  *   - 'appointment': pick a new date/time slot of the same service, hold it for
  *                    ~10 min, then confirm. No seat step.
  *
@@ -105,7 +107,7 @@ function ErrorBanner({ message }: { message: string }) {
 }
 
 // ============================================================================
-// CLASS reschedule (existing behavior — swap to another session)
+// CLASS change (cancel + rebook in another session of the same class, hz:ea4f509b:D2)
 // ============================================================================
 
 function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onCancel }: RescheduleFlowProps) {
@@ -131,7 +133,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     api
       .getAvailability(venueSlug, { date: selectedDate, productId, duration: product?.duration ?? undefined, partySize: seatCount })
       .then(res => {
-        // Hide the session the customer is already in — moving to it is a no-op.
+        // Hide the session the customer is already in — changing to it is a no-op.
         const filtered = res.slots.filter(s => s.classSessionId !== (reservation as any).classSessionId)
         setSlots(filtered)
       })
@@ -146,13 +148,14 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     setSubmitting(true)
     setError(null)
     try {
-      await api.rescheduleReservation(venueSlug, cancelSecret, {
+      const nueva = await api.rescheduleReservation(venueSlug, cancelSecret, {
         classSessionId: slot.classSessionId,
         spotIds: spotIds && spotIds.length > 0 ? spotIds : undefined,
-        fromClassSessionId: (reservation as any).classSessionId ?? undefined,
       })
-      onSuccess()
+      onSuccess(nueva.cancelSecret)
     } catch (err: any) {
+      // Ya se había cambiado (otra pestaña, o la respuesta se perdió y fue a otra clase): la gestión se vuelve a leer y enseña la vigente.
+      if (err.data?.code === 'RESERVATION_CHANGED') return onSuccess()
       // Codex r1 #4: el negocio prendió el mapa con la página abierta; esta página no tiene el mapa para elegir lugar.
       const sinMapaAqui = err.data?.code === 'SPOT_SELECTION_REQUIRED' && !hasLayout
       setError(

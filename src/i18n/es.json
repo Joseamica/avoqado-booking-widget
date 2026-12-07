@@ -122,7 +122,9 @@
     "rescheduleDisabledTooltip": "Solo puedes cambiar el horario hasta {{hours}}h antes del inicio.",
     "checkAgain": "Consultar de nuevo",
     "unlimitedCancelFree": "Cancelar no te cuesta nada: tu Ilimitado queda igual.",
-    "unlimitedKept": "Tu Ilimitado queda igual."
+    "unlimitedKept": "Tu Ilimitado queda igual.",
+    "changedTo": "Tu reserva se cambió a la clase del {{date}} a las {{time}}",
+    "changedToOpen": "Ver tu reserva"
   },
   "reschedule": {
     "title": "Cambiar horario",

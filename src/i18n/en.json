@@ -122,7 +122,9 @@
     "rescheduleDisabledTooltip": "You can only change time up to {{hours}}h before the start.",
     "checkAgain": "Check again",
     "unlimitedCancelFree": "Cancelling costs you nothing: your unlimited pass stays the same.",
-    "unlimitedKept": "Your unlimited pass stays the same."
+    "unlimitedKept": "Your unlimited pass stays the same.",
+    "changedTo": "Your reservation was moved to the class on {{date}} at {{time}}.",
+    "changedToOpen": "View your reservation"
   },
   "reschedule": {
     "title": "Change time",

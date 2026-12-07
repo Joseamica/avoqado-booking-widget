@@ -21,8 +21,8 @@ const reserva = {
 const slot = (id: string, startsAt: string) => ({ startsAt, endsAt: startsAt, available: true, classSessionId: id, capacity: 10, remaining: 10 }) as unknown as PublicSlot
 
 async function flush() { for (let i = 0; i < 4; i++) await act(async () => { for (let j = 0; j < 8; j++) await Promise.resolve() }) }
-async function abrirHorarios() {
-  render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} venueInfo={venue} t={createT('es')} onSuccess={vi.fn()} onCancel={vi.fn()} />)
+async function abrirHorarios(onSuccess = vi.fn()) {
+  render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} venueInfo={venue} t={createT('es')} onSuccess={onSuccess} onCancel={vi.fn()} />)
   const dia = screen.getAllByRole('button').find(b => !(b as HTMLButtonElement).disabled && /^\d{1,2}$/.test((b.textContent ?? '').trim()))!
   fireEvent.click(dia)
   await flush()
@@ -44,7 +44,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(a)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, fromClassSessionId: 'cs-actual' })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined })
   })
 
   it('tocar otra hora mientras se manda la primera no manda una segunda', async () => {
@@ -54,7 +54,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(b)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, fromClassSessionId: 'cs-actual' })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined })
   })
 
   // Codex r1 #4: el negocio prendió el mapa con la página abierta; el servidor pide lugar y esta página no tiene el mapa.
@@ -66,5 +66,27 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(a)
     await flush()
     expect(screen.getByRole('alert').textContent).toBe('Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.')
+  })
+
+  // hz:ea4f509b:D2: cambiar de clase cancela esta reserva y crea otra; la página recibe la liga NUEVA para quedarse en ella.
+  it('al cambiar, entrega la liga de la reserva nueva', async () => {
+    vi.mocked(api.rescheduleReservation).mockResolvedValue({ confirmationCode: 'RES-B', cancelSecret: 'sec-nuevo' } as any)
+    const onSuccess = vi.fn()
+    const [a] = await abrirHorarios(onSuccess)
+    fireEvent.click(a)
+    await flush()
+    expect(onSuccess).toHaveBeenCalledWith('sec-nuevo')
+  })
+
+  it('si ya se había cambiado (RESERVATION_CHANGED), vuelve a leer la gestión en vez de enseñar el error', async () => {
+    vi.mocked(api.rescheduleReservation).mockRejectedValue(
+      Object.assign(new Error('x'), { status: 409, data: { code: 'RESERVATION_CHANGED', message: 'Esta reserva ya se cambió a otra clase: abre la reserva nueva.' } }),
+    )
+    const onSuccess = vi.fn()
+    const [a] = await abrirHorarios(onSuccess)
+    fireEvent.click(a)
+    await flush()
+    expect(onSuccess).toHaveBeenCalledWith()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

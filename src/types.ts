@@ -376,6 +376,8 @@ export interface CustomerCreditBalance {
 export interface PublicReservationDetail {
   confirmationCode: string
   status: string
+  /** hz:ea4f509b:D2: esta reserva se cambió a otra clase (quedó cancelada); la vigente, con su liga. Ausente = no se cambió. */
+  changedTo?: { confirmationCode: string; cancelSecret: string; startsAt: string; endsAt: string; status: string }
   startsAt: string
   endsAt: string
   duration: number
