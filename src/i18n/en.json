@@ -205,7 +205,9 @@
     "cancelNoAnswerCancelled": "We got no answer, but your reservation was cancelled.",
     "cancelNoAnswerNotCancelled": "We got no answer. For now your reservation shows as {{estado}}. If you want to cancel it, try again: it won't be cancelled twice.",
     "cancelNoAnswerNotCancelledFinal": "We got no answer. For now your reservation shows as {{estado}}.",
-    "cancelAlreadyCancelled": "Your reservation was already cancelled."
+    "cancelAlreadyCancelled": "Your reservation was already cancelled.",
+    "cancelNoAnswerUnknown": "We got no answer and could not check how your reservation ended up: it may have been cancelled. Check your connection and tap \"Check again\".",
+    "cancelChecking": "We are checking how your reservation ended up…"
   },
   "actions": {
     "goBack": "Back",

@@ -63,9 +63,11 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const [querying, setQuerying] = useState(false)
   const [notFound, setNotFound] = useState(false)
   // hz:cf6cbc51:D1 r9 #1: la cancelación no tuvo respuesta. «revisando» hasta que llega la primera lectura; luego, lo que ella diga.
-  const [sinRespuesta, setSinRespuesta] = useState<'revisando' | 'sabido' | null>(null)
-  // r13 #2: el motivo del rechazo de una cancelación; si al releer la ficha ya está cancelada, se dice eso en vez del motivo.
-  const [rechazo, setRechazo] = useState<string | null>(null)
+  // r14 #1: «sinConsulta» = la consulta también falló: no se sabe cómo quedó hasta consultar de nuevo.
+  const [sinRespuesta, setSinRespuesta] = useState<'revisando' | 'sabido' | 'sinConsulta' | null>(null)
+  // r13 #2 + r14 #2: el motivo del rechazo de una cancelación. Se enseña hasta releer la ficha (`revisado`); si ya está cancelada, se
+  // dice eso en vez del motivo.
+  const [rechazo, setRechazo] = useState<{ motivo: string; revisado: boolean } | null>(null)
   // r13 #1: el reloj de 15 s de la cancelación en camino; se limpia al salir de la ficha (sin cortar la petición).
   const relojDeCancelarRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const sourceRef = useRef({ venueSlug, cancelSecret })
@@ -93,7 +95,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     let attempts = 0
     stopRef.current = () => { controller?.abort(); clearTimeout(timeout); clearTimeout(next) }
     setError(null)
-    setSinRespuesta(null)
+    setSinRespuesta(s => (s === 'sinConsulta' ? 'revisando' : null))
     setNotFound(false)
     setQuerying(true)
     setLoading(initial)
@@ -112,6 +114,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         if (!current()) return
         setReservation(fresh)
         setSinRespuesta(s => (s ? 'sabido' : s))
+        setRechazo(r => r && { ...r, revisado: true })
         setLoading(false)
         if (fresh.depositStatus === 'PENDING' && attempts < 12) {
           next = setTimeout(read, 2500)
@@ -122,7 +125,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         if (!current()) return
         const missing = (err as { status?: number })?.status === 404
         setNotFound(missing)
-        setSinRespuesta(null)
+        setSinRespuesta(s => (s === 'revisando' ? 'sinConsulta' : null))
+        setRechazo(r => r && { ...r, revisado: true })
         if (missing) setReservation(null)
         setError(t(missing ? 'errors.reservationNotFound' : 'errors.reservationQueryFailed'))
         setLoading(false)
@@ -186,7 +190,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       // ya está cancelada, se dice eso en vez del motivo.
       setShowCancel(false)
       startRound()
-      setRechazo(serverMsg || t('errors.generic'))
+      setRechazo({ motivo: serverMsg || t('errors.generic'), revisado: false })
     } finally {
       if (source === sourceRef.current) setCancelling(false)
     }
@@ -261,8 +265,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
   const sc = statusConfig[reservation.status] ?? statusConfig.COMPLETED
 
-  // r10 #1: mientras revisamos si la cancelación sin respuesta sí entró, no se actúa sobre la ficha (cambiar horario detenía la consulta).
-  const revisando = sinRespuesta === 'revisando'
+  // r10 #1 + r14: mientras no sabemos cómo quedó la cancelación (revisando, la consulta falló o un rechazo sin releer), no se actúa
+  // sobre la ficha (cambiar horario detenía la consulta) ni se enseñan su estado y su saldo de antes, que podrían ya no valer.
+  const revisando = sinRespuesta === 'revisando' || sinRespuesta === 'sinConsulta' || (!!rechazo && !rechazo.revisado)
   const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
 
   return (
@@ -271,22 +276,27 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         {t('manage.title')}
       </h2>
 
-      {financialNotice}
-      {error && <p role="alert">{error}</p>}
-      {rechazo && <p role="alert">{isCancelled ? t('errors.cancelAlreadyCancelled') : rechazo}</p>}
+      {!revisando && financialNotice}
+      {error && sinRespuesta !== 'sinConsulta' && <p role="alert">{error}</p>}
+      {rechazo && (
+        <p role="alert">
+          {!rechazo.revisado ? t('errors.cancelChecking') : isCancelled ? t('errors.cancelAlreadyCancelled') : rechazo.motivo}
+        </p>
+      )}
       {sinRespuesta && (
         <p role="alert">
           {/* r13 #2 (founder, 7-dic: «Nunca afirmar»): la consulta puede adelantarse a una cancelación que sigue en camino, así que
               nunca se dice «no se canceló»: se dice cómo aparece ahora y, si todavía puede, que reintentar es seguro (r10 #3). */}
           {sinRespuesta === 'revisando' ? t('errors.cancelNoAnswerChecking')
+            : sinRespuesta === 'sinConsulta' ? t('errors.cancelNoAnswerUnknown')
             : reservation.status === 'CANCELLED' ? t('errors.cancelNoAnswerCancelled')
             : t(puedeCancelar ? 'errors.cancelNoAnswerNotCancelled' : 'errors.cancelNoAnswerNotCancelledFinal',
               { estado: t(`status.${reservation.status}`) })}
         </p>
       )}
 
-      {/* Status */}
-      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+      {/* Status (r14: oculto mientras no sabemos cómo quedó la cancelación) */}
+      {!revisando && <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
         <span style={{
           borderRadius: '8px', padding: '4px 12px',
           fontSize: '12px', fontWeight: '600',
@@ -295,7 +305,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         }}>
           {t(`status.${reservation.status}`)}
         </span>
-      </div>
+      </div>}
 
       {/* Code */}
       <div style={{

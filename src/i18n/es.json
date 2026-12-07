@@ -205,7 +205,9 @@
     "cancelNoAnswerCancelled": "No recibimos respuesta, pero tu reservación sí quedó cancelada.",
     "cancelNoAnswerNotCancelled": "No recibimos respuesta. Por ahora tu reservación aparece {{estado}}. Si quieres cancelarla, vuelve a intentarlo: no se cancela dos veces.",
     "cancelNoAnswerNotCancelledFinal": "No recibimos respuesta. Por ahora tu reservación aparece {{estado}}.",
-    "cancelAlreadyCancelled": "Tu reservación ya estaba cancelada."
+    "cancelAlreadyCancelled": "Tu reservación ya estaba cancelada.",
+    "cancelNoAnswerUnknown": "No recibimos respuesta y no pudimos consultar cómo quedó tu reservación: puede que sí se haya cancelado. Revisa tu conexión y toca «Consultar de nuevo».",
+    "cancelChecking": "Estamos revisando cómo quedó tu reservación…"
   },
   "actions": {
     "goBack": "Atrás",
