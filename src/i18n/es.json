@@ -200,7 +200,8 @@
     "appointmentBusyRetry": "Había mucho movimiento y tu cita no se guardó. Vuelve a tocar «{{boton}}».",
     "appointmentAmountChanged": "Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «{{boton}}».",
     "generic": "Algo salió mal. Por favor intenta de nuevo.",
-    "reservationQueryFailed": "No pudimos consultar la reserva"
+    "reservationQueryFailed": "No pudimos consultar la reserva",
+    "cancelNoAnswer": "No recibimos respuesta al cancelar. Revisa abajo cómo quedó tu reservación."
   },
   "actions": {
     "goBack": "Atrás",

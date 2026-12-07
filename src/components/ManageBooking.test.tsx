@@ -319,6 +319,16 @@ describe('D1 · lo que falta pagar en la cita', () => {
     expect(screen.getByText('Cancelada')).toBeTruthy()
     expect(document.body.textContent).not.toContain('en la cita')
   })
+  // r7 #5: la cancelación no llegó y la reserva sigue confirmada: la clienta ve un aviso, no un diálogo que desaparece sin decir nada.
+  it('r7 #5: sin respuesta al cancelar y la reserva sigue «Confirmada» → aviso «No recibimos respuesta…»', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 250 })
+    vi.mocked(api.cancelReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getByRole('alert').textContent).toBe('No recibimos respuesta al cancelar. Revisa abajo cómo quedó tu reservación.')
+    expect(screen.getByText('Confirmada')).toBeTruthy()
+  })
   // D1 + D3 juntos: sin depósito en línea no hay aviso de su estado, pero el saldo de la cita se sigue enseñando.
   it('sin depósito (paga todo en el local) y $500 en la cita → «Pagas $500 en la cita», sin aviso del depósito', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({ ...detail(null, 'CONFIRMED'), depositAmount: null, aPagarEnLaCita: 500 })

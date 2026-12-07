@@ -156,6 +156,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       if ((err as { status?: number })?.status == null) {
         setShowCancel(false)
         startRound()
+        // r7 #5: el aviso queda aunque la consulta diga que sigue confirmada (si la consulta falla, dice que no pudo consultar).
+        setError(t('errors.cancelNoAnswer'))
         return
       }
       const serverMsg = err instanceof Error && err.message ? err.message : ''

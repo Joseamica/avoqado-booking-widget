@@ -200,7 +200,8 @@
     "appointmentBusyRetry": "It got busy and your appointment was not saved. Tap “{{boton}}” again.",
     "appointmentAmountChanged": "The amount for this appointment changed. Review the summary and tap “{{boton}}” again.",
     "generic": "Something went wrong. Please try again.",
-    "reservationQueryFailed": "We could not check the reservation"
+    "reservationQueryFailed": "We could not check the reservation",
+    "cancelNoAnswer": "We got no answer when cancelling. Check below how your reservation stands."
   },
   "actions": {
     "goBack": "Back",
