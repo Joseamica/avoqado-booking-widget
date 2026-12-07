@@ -3550,6 +3550,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   upfrontPolicy={selectedProduct.value.upfrontPolicy ?? 'at_venue'}
                   canCharge={venueInfo.value?.canCharge}
                   cobro={cobroCita}
+                  esCita={idsDeLaCita.length > 0}
                   onSelectCredits={(balanceId) => {
                     selectedCreditBalance.value = { balanceId, productId: selectedProduct.value?.id || '' }
                     setShowPaymentSelector(false)

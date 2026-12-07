@@ -224,6 +224,8 @@
     "payAtVenue": "Pay {{amount}} at venue",
     "payAtVenueHint": "We confirm your booking now; you pay on arrival",
     "payOptionalHint": "Pay now or at the venue",
+    "payWithoutCredits": "Pay without credits",
+    "amountBeforePayingHint": "You see the exact amount before paying",
     "useOneCredit": "Use 1 credit ({{pack}})",
     "useNCredits": "Use {{count}} credits ({{pack}})",
     "useMyPass": "Use my pass ({{pack}})",

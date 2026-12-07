@@ -224,6 +224,8 @@
     "payAtVenue": "Pagar {{amount}} al llegar",
     "payAtVenueHint": "Confirmamos tu reservación ahora; pagas en el establecimiento",
     "payOptionalHint": "Puedes pagar ahora o al llegar",
+    "payWithoutCredits": "Pagar sin usar créditos",
+    "amountBeforePayingHint": "Ves el importe exacto antes de pagar",
     "useOneCredit": "Usar 1 crédito ({{pack}})",
     "useNCredits": "Usar {{count}} créditos ({{pack}})",
     "useMyPass": "Usar mi pase ({{pack}})",

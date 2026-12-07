@@ -33,6 +33,8 @@ interface PaymentSelectorProps {
   /** hz:cf6cbc51:D1 r4 #3: el cobro que calculó el SERVIDOR para TODA la cita. Si llega, la opción en dinero dice lo mismo que
    *  cobra Stripe (antes leía sólo el primer servicio: «Pagar $250 al llegar» y Stripe pedía $400). */
   cobro?: CobroDeLaCita | null
+  /** r5 #6: es una cita (el importe lo decide el SERVIDOR). Sin `cobro`, la opción en dinero no inventa un precio. */
+  esCita?: boolean
   /** Inicio del horario elegido: un Ilimitado que vence antes no lo paga. */
   startsAt?: string | null
   t: TFunction
@@ -60,6 +62,7 @@ export function PaymentSelector({
   timezone,
   startsAt,
   cobro,
+  esCita,
   t,
 }: PaymentSelectorProps) {
   // When the venue can't charge online, hide anything that would move money
@@ -102,7 +105,11 @@ export function PaymentSelector({
   const ilimitadoNoCubre = !sufficientBalance ? creditBalances.find(b => b.unlimited) : undefined
 
   const pagaHoy = cobro ? cobro.aPagarHoy > 0 : effectivePolicy === 'required'
-  const cashLabel = cobro
+  // hz:cf6cbc51:D1 r5 #6: una cita sin cotización (falló) no sabe qué cobra Stripe: el primer servicio no es la respuesta.
+  const sinImporte = esCita === true && !cobro
+  const cashLabel = sinImporte
+    ? t('payment.payWithoutCredits')
+    : cobro
     ? pagaHoy
       ? t('payment.payNow', { amount: formatPrice(cobro.aPagarHoy) })
       : t('payment.payAtVenue', { amount: formatPrice(cobro.aPagarEnLaCita) })
@@ -110,7 +117,9 @@ export function PaymentSelector({
       ? t('payment.payNow', { amount: formatPrice(cashPrice * seats) })
       : t('payment.payAtVenue', { amount: formatPrice(cashPrice * seats) })
 
-  const cashHint = cobro
+  const cashHint = sinImporte
+    ? t('payment.amountBeforePayingHint')
+    : cobro
     ? pagaHoy
       ? cobro.aPagarEnLaCita > 0
         ? `${t('payment.payNowHint')} · ${t('deposit.owedAtAppointment', { monto: formatPrice(cobro.aPagarEnLaCita) })}`

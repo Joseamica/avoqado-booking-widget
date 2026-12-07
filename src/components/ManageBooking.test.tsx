@@ -275,6 +275,17 @@ describe('D1 · lo que falta pagar en la cita', () => {
     expect(screen.getByRole('status').textContent).toContain('Pago recibido')
     expect(screen.getByRole('status').textContent).toContain('Pagas $250 en la cita')
   })
+  // r5 #5: la cancelación ya dijo «CANCELLED»; si la consulta siguiente falla, la ficha no puede seguir en «Confirmada» con saldo.
+  it('r5 #5: cancela y falla la consulta siguiente → «Cancelada», sin «Pagas $250 en la cita»', async () => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce({ ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 250 }).mockRejectedValue(new Error('sin red'))
+    vi.mocked(api.cancelReservation).mockResolvedValue({ confirmationCode: 'OWN-A', status: 'CANCELLED', cancelledAt: '2026-10-06T12:00:00Z' })
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getByText('Cancelada')).toBeTruthy()
+    expect(screen.queryByText('Confirmada')).toBeNull()
+    expect(document.body.textContent).not.toContain('en la cita')
+  })
   it('sin saldo (o servidor viejo que no lo manda) → no aparece', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 0 })
     render(<ManageBooking {...props} />); await flush()

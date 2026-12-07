@@ -101,8 +101,16 @@ describe('D1 · la opción en dinero dice lo mismo que cobra Stripe', () => {
     expect(container.textContent).toContain('Pagar $650 al llegar')
   })
 
-  it('regresión: sin cobro del SERVIDOR (no llegó) sigue con el precio del servicio', () => {
+  it('regresión: fuera de una cita (clase) y sin cobro del SERVIDOR sigue con el precio del servicio', () => {
     const { container } = render(<PaymentSelector {...base} />)
     expect(container.textContent).toContain('Pagar $250 al llegar')
+  })
+
+  // r5 #6: en una cita sin cotización (falló la primera), el precio del primer servicio no es lo que cobra Stripe: no se inventa.
+  it('r5 #6: cita sin cotización → no dice «Pagar $250 al llegar» ni ningún importe; avisa que el importe se ve al confirmar', () => {
+    const { container } = render(<PaymentSelector {...base} esCita />)
+    expect(container.textContent).not.toMatch(/\$\d/)
+    expect(container.textContent).toContain('Pagar sin usar créditos')
+    expect(container.textContent).toContain('Ves el importe exacto antes de pagar')
   })
 })

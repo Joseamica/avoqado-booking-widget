@@ -142,9 +142,11 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setCancelling(true)
     setError(null)
     try {
-      await api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined)
+      const cancelada = await api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined)
       if (source !== sourceRef.current) return
       setShowCancel(false)
+      // hz:cf6cbc51:D1 r5 #5: lo que dijo la cancelación ya vale, aunque la consulta siguiente falle: nada de «Confirmada» con saldo.
+      setReservation(r => (r ? { ...r, status: cancelada?.status ?? 'CANCELLED', aPagarEnLaCita: null } : r))
       startRound()
     } catch (err) {
       if (source !== sourceRef.current) return
