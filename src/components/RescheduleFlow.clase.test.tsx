@@ -21,8 +21,8 @@ const reserva = {
 const slot = (id: string, startsAt: string) => ({ startsAt, endsAt: startsAt, available: true, classSessionId: id, capacity: 10, remaining: 10 }) as unknown as PublicSlot
 
 async function flush() { for (let i = 0; i < 4; i++) await act(async () => { for (let j = 0; j < 8; j++) await Promise.resolve() }) }
-async function abrirHorarios(onSuccess = vi.fn()) {
-  render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} venueInfo={venue} t={createT('es')} onSuccess={onSuccess} onCancel={vi.fn()} />)
+async function abrirHorarios(onSuccess = vi.fn(), onChanged = vi.fn()) {
+  render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} venueInfo={venue} t={createT('es')} onSuccess={onSuccess} onChanged={onChanged} onCancel={vi.fn()} />)
   const dia = screen.getAllByRole('button').find(b => !(b as HTMLButtonElement).disabled && /^\d{1,2}$/.test((b.textContent ?? '').trim()))!
   fireEvent.click(dia)
   await flush()
@@ -44,7 +44,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(a)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A' })
   })
 
   it('tocar otra hora mientras se manda la primera no manda una segunda', async () => {
@@ -54,7 +54,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(b)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A' })
   })
 
   // Codex r1 #4: el negocio prendió el mapa con la página abierta; el servidor pide lugar y esta página no tiene el mapa.
@@ -78,15 +78,21 @@ describe('Cambiar de horario una clase sin mapa', () => {
     expect(onSuccess).toHaveBeenCalledWith()
   })
 
-  it('si ya se había cambiado (RESERVATION_CHANGED), vuelve a leer la gestión en vez de enseñar el error', async () => {
-    vi.mocked(api.rescheduleReservation).mockRejectedValue(
-      Object.assign(new Error('x'), { status: 409, data: { code: 'RESERVATION_CHANGED', message: 'Esta reserva ya se cambió a otra clase: abre la reserva nueva.' } }),
-    )
+  // hz:ea4f509b:D2 (dirección del founder, 7-dic): la página manda el código de la reserva que enseña; si ya cambió (otra pestaña,
+  // recepción, otro cambio), el SERVIDOR contesta 409 sin tocar nada y la gestión avisa y vuelve a leer la vigente.
+  it('si la reserva ya cambió (RESERVATION_CHANGED), se lo pasa a la gestión para avisar y releer, sin decir «listo»', async () => {
+    const err = Object.assign(new Error('x'), {
+      status: 409,
+      data: { code: 'RESERVATION_CHANGED', message: 'La reserva cambió…', details: { confirmationCode: 'RES-C', status: 'CONFIRMED' } },
+    })
+    vi.mocked(api.rescheduleReservation).mockRejectedValue(err)
     const onSuccess = vi.fn()
-    const [a] = await abrirHorarios(onSuccess)
+    const onChanged = vi.fn()
+    const [a] = await abrirHorarios(onSuccess, onChanged)
     fireEvent.click(a)
     await flush()
-    expect(onSuccess).toHaveBeenCalledWith()
+    expect(onChanged).toHaveBeenCalledWith(err)
+    expect(onSuccess).not.toHaveBeenCalled()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })
@@ -102,7 +108,7 @@ describe('Cambiar de horario una clase con mapa para 2 personas', () => {
   const reservaDeDos = { ...reserva, partySize: 2 } as PublicReservationDetail
 
   async function abrirMapa() {
-    render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reservaDeDos} venueInfo={venueConMapa} t={createT('es')} onSuccess={vi.fn()} onCancel={vi.fn()} />)
+    render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reservaDeDos} venueInfo={venueConMapa} t={createT('es')} onSuccess={vi.fn()} onChanged={vi.fn()} onCancel={vi.fn()} />)
     const dia = screen.getAllByRole('button').find(b => !(b as HTMLButtonElement).disabled && /^\d{1,2}$/.test((b.textContent ?? '').trim()))!
     fireEvent.click(dia)
     await flush()
@@ -136,6 +142,6 @@ describe('Cambiar de horario una clase con mapa para 2 personas', () => {
     expect(boton().disabled).toBe(false)
     fireEvent.click(boton())
     await flush()
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'] })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'], expectedConfirmationCode: 'RES-A' })
   })
 })

@@ -37,6 +37,21 @@ interface ManageBookingProps {
   onConfirmacionVista?: () => void
 }
 
+/** hz:ea4f509b:D2: el 409 RESERVATION_CHANGED trae la reserva vigente (no se tocó nada); el texto dice a qué cambió. */
+function avisoDeReservaCambiada(err: unknown, t: TFunction, locale: 'en' | 'es', timezone: string): string {
+  const d = (err as { data?: { details?: { status?: string; startsAt?: string; className?: string | null } } })?.data?.details ?? {}
+  if (d.status === 'CANCELLED') return t('manage.reservationChangedCancelled')
+  if (!d.className || !d.startsAt) return t('manage.reservationChangedGeneric')
+  const inicio = new Date(d.startsAt)
+  const loc = locale === 'en' ? 'en-US' : 'es-MX'
+  return t('manage.reservationChangedNow', {
+    className: d.className,
+    date: inicio.toLocaleDateString(loc, { weekday: 'short', day: 'numeric', month: 'short', timeZone: timezone }),
+    time: inicio.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit', timeZone: timezone }),
+  })
+}
+const esReservaCambiada = (err: unknown) => (err as { data?: { code?: string } })?.data?.code === 'RESERVATION_CHANGED'
+
 const statusConfig: Record<string, { bg: string; text: string }> = {
   PENDING: { bg: '#fef9c3', text: '#854d0e' },
   CONFIRMED: { bg: '#dcfce7', text: '#166534' },
@@ -58,6 +73,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const [showReschedule, setShowReschedule] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
   const [cancelling, setCancelling] = useState(false)
+  // hz:ea4f509b:D2: aviso de que la reserva cambió mientras la clienta tenía esta página abierta (se relee la vigente).
+  const [cambio, setCambio] = useState<string | null>(null)
 
   const [querying, setQuerying] = useState(false)
   const [notFound, setNotFound] = useState(false)
@@ -131,9 +148,17 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setShowReschedule(false)
     setCancelReason('')
     setCancelling(false)
+    setCambio(null)
     startRound(true)
     return () => { stopReads(); sourceRef.current = { ...sourceRef.current } }
   }, [venueSlug, cancelSecret])
+
+  function avisarCambio(err: unknown) {
+    setShowCancel(false)
+    setShowReschedule(false)
+    setCambio(avisoDeReservaCambiada(err, t, locale, timezone))
+    startRound()
+  }
 
   async function handleCancel() {
     const source = sourceRef.current
@@ -141,13 +166,15 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setQuerying(false)
     setCancelling(true)
     setError(null)
+    setCambio(null)
     try {
-      await api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined)
+      await api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined, reservation?.confirmationCode)
       if (source !== sourceRef.current) return
       setShowCancel(false)
       startRound()
     } catch (err) {
       if (source !== sourceRef.current) return
+      if (esReservaCambiada(err)) return avisarCambio(err)
       const serverMsg = err instanceof Error && err.message ? err.message : ''
       setError(serverMsg || t('errors.generic'))
     } finally {
@@ -226,6 +253,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
       {financialNotice}
       {error && <p role="alert">{error}</p>}
+      {cambio && <p role="alert">{cambio}</p>}
 
       {/* Status */}
       <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
@@ -404,6 +432,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
               // Cambio de clase: la reserva de ahora es otra, y esta misma liga ya la abre (con el aviso de a qué clase pasó).
               startRound()
             }}
+            onChanged={err => {
+              if (renderSource !== sourceRef.current) return
+              avisarCambio(err)
+            }}
             onCancel={() => setShowReschedule(false)}
           />
         </div>
@@ -418,7 +450,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
               <Button
                 variant="outline"
                 fullWidth
-                onClick={() => { stopReads(); setQuerying(false); setShowReschedule(true) }}
+                onClick={() => { stopReads(); setQuerying(false); setCambio(null); setShowReschedule(true) }}
                 disabled={!reservation.reschedule.allowed}
                 title={!reservation.reschedule.allowed && reservation.reschedule.minHoursBeforeStart != null
                   ? t('manage.rescheduleDisabledTooltip', {

@@ -123,7 +123,10 @@
     "checkAgain": "Check again",
     "unlimitedCancelFree": "Cancelling costs you nothing: your unlimited pass stays the same.",
     "unlimitedKept": "Your unlimited pass stays the same.",
-    "changedTo": "Your reservation was moved to the class on {{date}} at {{time}}."
+    "changedTo": "Your reservation was moved to the class on {{date}} at {{time}}.",
+    "reservationChangedNow": "Your reservation changed: it is now {{className}} ({{date}}, {{time}}). Review it and try again.",
+    "reservationChangedCancelled": "Your reservation changed: it is already cancelled.",
+    "reservationChangedGeneric": "Your reservation changed. Review it and try again."
   },
   "reschedule": {
     "title": "Change time",

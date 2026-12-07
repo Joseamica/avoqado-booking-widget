@@ -16,6 +16,8 @@ interface RescheduleFlowProps {
   venueInfo: PublicVenueInfo
   t: TFunction
   onSuccess: () => void
+  /** hz:ea4f509b:D2: la reserva ya había cambiado (409 RESERVATION_CHANGED, no se tocó nada): la gestión avisa y relee la vigente. */
+  onChanged: (err: unknown) => void
   onCancel: () => void
 }
 
@@ -109,7 +111,7 @@ function ErrorBanner({ message }: { message: string }) {
 // CLASS change (cancel + rebook in another session of the same class, hz:ea4f509b:D2)
 // ============================================================================
 
-function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onCancel }: RescheduleFlowProps) {
+function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onChanged, onCancel }: RescheduleFlowProps) {
   const productId = reservation.product?.id ?? reservation.reschedule?.productId ?? null
   const product = venueInfo.products?.find(p => p.id === productId)
   const hasLayout = !!product?.layoutConfig
@@ -150,11 +152,13 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
       await api.rescheduleReservation(venueSlug, cancelSecret, {
         classSessionId: slot.classSessionId,
         spotIds: spotIds && spotIds.length > 0 ? spotIds : undefined,
+        expectedConfirmationCode: reservation.confirmationCode,
       })
       onSuccess()
     } catch (err: any) {
-      // Ya se había cambiado (otra pestaña, o la respuesta se perdió y fue a otra clase): la gestión se vuelve a leer y enseña la vigente.
-      if (err.data?.code === 'RESERVATION_CHANGED') return onSuccess()
+      // La reserva que se enseña ya cambió (otra pestaña, recepción u otro cambio): el servidor no tocó nada. Repetir ESTE mismo
+      // cambio tras perder la respuesta es «listo» (200), no llega aquí.
+      if (err.data?.code === 'RESERVATION_CHANGED') return onChanged(err)
       // Codex r1 #4: el negocio prendió el mapa con la página abierta; esta página no tiene el mapa para elegir lugar.
       const sinMapaAqui = err.data?.code === 'SPOT_SELECTION_REQUIRED' && !hasLayout
       setError(
