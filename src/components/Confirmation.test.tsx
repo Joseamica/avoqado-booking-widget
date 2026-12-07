@@ -404,6 +404,24 @@ describe('D1 · confirmación de la cita con el cobro del SERVIDOR', () => {
     expect(container.textContent).not.toContain('$400 a pagar en la cita')
   })
 
+  // D1 + D7 juntos: con el cobro del SERVIDOR manda el cobro; el total que calculó la página (D7) sólo es para un SERVIDOR viejo.
+  it('con cobro de $650 y la página calculando $250: «$650 a pagar en la cita»; sin cobro, los $250 de la página', () => {
+    const extra = { onReschedule: vi.fn(), onCancel: vi.fn(), onBookAgain: vi.fn(), locale: 'es' as const, t }
+    const { container, unmount } = render(
+      <AppointmentConfirmation booking={{ ...base, owesAtVenue: true, depositAmount: 400,
+        cobro: { aPagarHoy: 0, aPagarEnLaCita: 650, total: 650, precioVariable: false, forma: 'EN_EL_LOCAL' } }}
+        venueInfo={venue} selectedProducts={[]} aPagarEnLaCita={250} {...extra} />,
+    )
+    expect(container.textContent).toContain('$650 a pagar en la cita')
+    unmount()
+    const viejo = render(
+      <AppointmentConfirmation booking={{ ...base, owesAtVenue: true, depositAmount: 400 }} venueInfo={venue} selectedProducts={[]}
+        aPagarEnLaCita={250} {...extra} />,
+    )
+    expect(viejo.container.textContent).toContain('$250 a pagar en la cita')
+    expect(viejo.container.textContent).not.toContain('$400')
+  })
+
   it('r2 #3 · cita que se paga en el local y espera la aprobación del negocio: lo dice', () => {
     const { container } = pinta({
       ...base, status: 'PENDING', owesAtVenue: true, depositAmount: 400, checkoutUrl: null,

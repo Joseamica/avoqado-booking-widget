@@ -34,6 +34,11 @@ interface AppointmentConfirmationProps {
   booking: PublicBookingResult
   venueInfo: PublicVenueInfo
   selectedProducts: Product[]
+  /**
+   * hz:cf6cbc51:D7 — el total del servicio que el resumen previo enseñó como «A pagar en la cita» (`totalPrice`). Sin nada
+   * cobrado en línea, eso es lo que la clienta paga al llegar; null si no se conoce (precio variable, sin productos).
+   */
+  aPagarEnLaCita?: number | null
   onReschedule: () => void
   onCancel: () => void
   onBookAgain: () => void
@@ -51,6 +56,7 @@ export function AppointmentConfirmation({
   booking,
   venueInfo,
   selectedProducts,
+  aPagarEnLaCita = null,
   onReschedule,
   onCancel,
   onBookAgain,
@@ -82,15 +88,13 @@ export function AppointmentConfirmation({
 
   const isPayAtVenue = booking.owesAtVenue || (!booking.creditRedeemed && booking.depositAmount == null)
   const hasVariablePrice = selectedProducts.some(p => p.price == null)
-  // When the venue requires upfront payment but lacks Stripe, the server
-  // confirms the booking and stamps depositAmount as "owed at the venue".
-  // Surface it so the customer knows the exact amount due on arrival.
-  // hz:cf6cbc51:D1: con el cobro del SERVIDOR, lo que se paga en la cita es TODO lo pendiente (servicios, personas y extras), no
-  // sólo el prepago que no se pudo cobrar. Un SERVIDOR viejo no lo manda y sigue lo de antes.
+  // hz:cf6cbc51:D1: con el cobro del SERVIDOR, lo que se paga en la cita es TODO lo pendiente (servicios, personas y extras),
+  // calculado allá. hz:cf6cbc51:D7: un SERVIDOR viejo no lo manda; entonces, sin nada cobrado en línea, es el total del servicio
+  // (el MISMO número del resumen previo), nunca el anticipo configurado. Sin total (precio variable), sin monto.
   const owedAmountLabel = booking.cobro
-    ? (booking.cobro.aPagarEnLaCita > 0 ? `$${booking.cobro.aPagarEnLaCita.toLocaleString('es-MX')}` : null)
-    : booking.owesAtVenue && booking.depositAmount != null
-      ? `$${Number(booking.depositAmount).toLocaleString('es-MX')}`
+    ? (booking.cobro.aPagarEnLaCita > 0 ? formatPriceMXN(booking.cobro.aPagarEnLaCita) : null)
+    : isPayAtVenue && !hasVariablePrice && aPagarEnLaCita != null && aPagarEnLaCita > 0
+      ? formatPriceMXN(aPagarEnLaCita)
       : null
 
   // autoConfirm=false venues land the booking in PENDING awaiting manual
@@ -137,8 +141,8 @@ export function AppointmentConfirmation({
       payment: 'Pago',
       payAtVenuePill: owedAmountLabel ? `${owedAmountLabel} a pagar en la cita` : 'A pagar en la cita',
       payAtVenueBody: owedAmountLabel
-        ? `Abonarás ${owedAmountLabel} en la cita.`
-        : 'Abonarás el pago en la cita.',
+        ? `Pagarás ${owedAmountLabel} en la cita.`
+        : 'Pagarás en la cita.',
       variableNote: 'Esta cita incluye un servicio con un precio variable. El importe se determinará en la cita.',
       policyTitle: 'Política de cancelación',
       policyBody: 'Puedes cancelar o reprogramar tu cita antes de que comience.',
