@@ -336,6 +336,19 @@ describe('D1 · lo que falta pagar en la cita', () => {
     expect(document.body.textContent).not.toContain('en la cita')
     for (const nombre of ['Cambiar horario', 'Cancelar Reservación', 'Consultar de nuevo']) expect(screen.queryByRole('button', { name: nombre })).toBeNull()
   })
+  // r17 #1: desde el PRIMER intento la cancelación pudo haber entrado: mientras espera, ni «Confirmada» ni saldo.
+  it('r17 #1: primer intento en camino → sin «Confirmada» ni «Pagas … en la cita»', async () => {
+    const enCamino = deferred<typeof cancelada>()
+    vi.mocked(api.getReservation).mockResolvedValueOnce(conCambio()).mockResolvedValue({ ...detail('REFUNDED', 'CANCELLED'), aPagarEnLaCita: null })
+    vi.mocked(api.cancelReservation).mockReturnValueOnce(enCamino.promise)
+    render(<ManageBooking {...props} />); await flush()
+    expect(screen.getByText('Confirmada')).toBeTruthy()
+    await confirmarCancelacion()
+    expect(screen.queryByText('Confirmada')).toBeNull()
+    expect(document.body.textContent).not.toContain('en la cita')
+    enCamino.resolve(cancelada); await flush()
+    expect(screen.getByText('Cancelada')).toBeTruthy()
+  })
   // r16 #1: «Reintentar» no vuelve a enseñar la ficha de antes mientras espera: la primera pudo haber cancelado ya.
   it('r16 #1: «Reintentar» mientras espera → «Reintentando…», sin «Confirmada», saldo ni «Cambiar horario»', async () => {
     const enCamino = deferred<typeof cancelada>()

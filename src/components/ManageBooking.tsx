@@ -285,7 +285,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const sc = statusConfig[reservation.status] ?? statusConfig.COMPLETED
 
   // Mientras no sabemos cómo quedó la cancelación no se enseñan el estado y el saldo de antes, que podrían ya no valer.
-  const revisando = reintentando || sinConfirmar
+  // r17 #1: mientras se cancela (también el primer intento) no se sabe cómo quedó: ni estado ni saldo de antes.
+  const revisando = cancelling || reintentando || sinConfirmar
   const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
 
   return (
