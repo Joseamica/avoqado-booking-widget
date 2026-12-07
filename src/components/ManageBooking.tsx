@@ -95,7 +95,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     let attempts = 0
     stopRef.current = () => { controller?.abort(); clearTimeout(timeout); clearTimeout(next) }
     setError(null)
-    setSinRespuesta(s => (s === 'sinConsulta' ? 'revisando' : null))
+    // r15 #1: una consulta nueva no borra la duda de una cancelación sin respuesta: vuelve a «revisando» hasta que llegue.
+    setSinRespuesta(s => (s ? 'revisando' : null))
     setNotFound(false)
     setQuerying(true)
     setLoading(initial)
@@ -146,6 +147,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setCancelReason('')
     setCancelling(false)
     setRechazo(null)
+    setSinRespuesta(null)
     startRound(true)
     return () => { stopReads(); clearTimeout(relojDeCancelarRef.current); sourceRef.current = { ...sourceRef.current } }
   }, [venueSlug, cancelSecret])
@@ -177,7 +179,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       if (source !== sourceRef.current) return
       // hz:cf6cbc51:D1 r6 #8: sin respuesta del SERVIDOR (red caída o respuesta perdida) no sabemos si se canceló: se vuelve a
       // consultar y la ficha enseña lo que diga el SERVIDOR (si la consulta también falla, lo dice). Un rechazo trae su motivo.
-      if ((err as { status?: number })?.status == null) {
+      // r15 #2: un 5xx (p. ej. un 502 de un intermediario) tampoco es un rechazo: la cancelación pudo guardarse.
+      const status = (err as { status?: number })?.status
+      if (status == null || status >= 500) {
         setShowCancel(false)
         startRound()
         // r7 #5 + r8 #4 + r9 #1: el aviso queda aunque la consulta diga que sigue confirmada, y sale del estado: «revisando» hasta la

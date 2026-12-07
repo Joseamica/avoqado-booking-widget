@@ -513,6 +513,36 @@ describe('D1 · lo que falta pagar en la cita', () => {
     expect(screen.getAllByRole('alert').map(a => a.textContent)).toEqual(['Esta reservación ya no se puede cancelar en línea. Contacta al negocio directamente.'])
     expect(screen.getByText('Confirmada')).toBeTruthy()
   })
+  // r15 #1: tras «Por ahora… aparece Confirmada», «Consultar de nuevo» no borra la duda: si esa consulta falla, sigue sin enseñar
+  // el estado y el saldo de antes, y sin dejar actuar.
+  it('r15 #1: tras «Por ahora…», «Consultar de nuevo» y esa consulta falla → «no pudimos consultar», sin «Confirmada» ni saldo', async () => {
+    const conCambio = { ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 250, reschedule: { allowed: true, kind: 'appointment' as const, minHoursBeforeStart: 2, productId: 'p1' } }
+    vi.mocked(api.getReservation).mockResolvedValueOnce(conCambio).mockResolvedValueOnce(conCambio).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(api.cancelReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getByRole('alert').textContent).toContain('Por ahora tu reservación aparece Confirmada')
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar de nuevo' })); await flush()
+    expect(screen.getAllByRole('alert').map(a => a.textContent)).toEqual([
+      'No recibimos respuesta y no pudimos consultar cómo quedó tu reservación: puede que sí se haya cancelado. Revisa tu conexión y toca «Consultar de nuevo».'])
+    expect(screen.queryByText('Confirmada')).toBeNull()
+    expect(document.body.textContent).not.toContain('en la cita')
+    expect((screen.getByRole('button', { name: 'Cambiar horario' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+  // r15 #2: un 5xx (p. ej. 502 de un intermediario) no es un rechazo del SERVIDOR: la cancelación pudo guardarse. Cuenta como «sin
+  // respuesta» y se revisa cómo quedó.
+  it('r15 #2: la cancelación contesta 502 → se trata como sin respuesta y se revisa cómo quedó', async () => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce({ ...detail('PAID', 'CONFIRMED'), aPagarEnLaCita: 250 })
+      .mockResolvedValue({ ...detail('PAID', 'CANCELLED'), aPagarEnLaCita: null })
+    vi.mocked(api.cancelReservation).mockRejectedValue(Object.assign(new Error('HTTP 502'), { status: 502 }))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getAllByRole('alert').map(a => a.textContent)).toEqual(['No recibimos respuesta, pero tu reservación sí quedó cancelada.'])
+    expect(document.body.textContent).not.toContain('HTTP 502')
+    expect(screen.getByText('Cancelada')).toBeTruthy()
+  })
   // D1 + D3 juntos: sin depósito en línea no hay aviso de su estado, pero el saldo de la cita se sigue enseñando.
   it('sin depósito (paga todo en el local) y $500 en la cita → «Pagas $500 en la cita», sin aviso del depósito', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({ ...detail(null, 'CONFIRMED'), depositAmount: null, aPagarEnLaCita: 500 })
