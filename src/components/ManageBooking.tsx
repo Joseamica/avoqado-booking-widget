@@ -149,7 +149,14 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setError(null)
     setSinRespuesta(null) // r10 #2: el intento nuevo trae su propia respuesta; el aviso del anterior ya no aplica
     try {
-      const cancelada = await api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined)
+      // hz:cf6cbc51:D1 r12 #1: la espera tiene tope, como la consulta: a los 15 s cuenta como «sin respuesta» (no trae `status`) y
+      // se revisa cómo quedó. Sin tope, una respuesta que se queda a medias dejaba la pantalla girando para siempre.
+      const tope = new AbortController()
+      let reloj: ReturnType<typeof setTimeout> | undefined
+      const cancelada = await Promise.race([
+        api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined, tope.signal),
+        new Promise<never>((_, reject) => { reloj = setTimeout(() => { tope.abort(); reject(new Error('Cancel timed out')) }, 15000) }),
+      ]).finally(() => clearTimeout(reloj))
       if (source !== sourceRef.current) return
       setShowCancel(false)
       // hz:cf6cbc51:D1 r5 #5: lo que dijo la cancelación ya vale, aunque la consulta siguiente falle: nada de «Confirmada» con saldo.

@@ -424,6 +424,19 @@ describe('D1 · lo que falta pagar en la cita', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
     expect((screen.getByRole('button', { name: 'Atrás' }) as HTMLButtonElement).disabled).toBe(true)
   })
+  // r12 #1: la respuesta de la cancelación se queda a medias para siempre: a los 15 s cuenta como «sin respuesta» y se revisa.
+  it('r12 #1: la cancelación no termina nunca → a los 15 s «Estamos revisando…» y consulta; «Atrás» no se queda apagado', async () => {
+    vi.mocked(api.cancelReservation).mockReturnValue(new Promise(() => {}))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    await advance(14_000)
+    expect((screen.getByRole('button', { name: 'Atrás' }) as HTMLButtonElement).disabled).toBe(true)
+    await advance(1_000); await flush()
+    expect(screen.queryByRole('button', { name: 'Atrás' })).toBeNull()
+    expect(api.getReservation).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert').textContent).toContain('No recibimos respuesta')
+  })
   // D1 + D3 juntos: sin depósito en línea no hay aviso de su estado, pero el saldo de la cita se sigue enseñando.
   it('sin depósito (paga todo en el local) y $500 en la cita → «Pagas $500 en la cita», sin aviso del depósito', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({ ...detail(null, 'CONFIRMED'), depositAmount: null, aPagarEnLaCita: 500 })

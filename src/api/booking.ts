@@ -220,10 +220,11 @@ export function getReservation(slug: string, cancelSecret: string, signal?: Abor
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}`, { signal })
 }
 
-export function cancelReservation(slug: string, cancelSecret: string, reason?: string): Promise<{ confirmationCode: string; status: string; cancelledAt: string }> {
+export function cancelReservation(slug: string, cancelSecret: string, reason?: string, signal?: AbortSignal): Promise<{ confirmationCode: string; status: string; cancelledAt: string }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/cancel`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
+    signal,
   })
 }
 
