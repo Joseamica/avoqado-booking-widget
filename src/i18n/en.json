@@ -167,6 +167,8 @@
     "pending": "The deposit is not confirmed yet",
     "paid": "Payment received",
     "refunded": "Deposit refunded",
+    "refunding": "Deposit refund in progress",
+    "refundFailed": "We could not refund your deposit; please contact the business",
     "cardHold": "Card hold; payment is not confirmed",
     "forfeited": "Deposit retained",
     "expired": "The deposit deadline expired",

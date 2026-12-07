@@ -8,6 +8,7 @@ import { TimeSlotPicker } from './TimeSlotPicker'
 import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
+import { newAttemptKey } from '../order/attempt'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -130,6 +131,9 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   const folioAlAbrir = useRef(reservation.confirmationCode)
   // Codex r5 #6: sube para volver a leer los horarios del día (la clase elegida cambió de hora).
   const [lectura, setLectura] = useState(0)
+  // hz:ea4f509b:D2 (dirección B): la llave de ESTE cambio (clase y lugares). Volver a tocar con lo mismo (la respuesta se perdió) manda la
+  // misma y el SERVIDOR contesta la nueva que ya hizo; otra clase u otros lugares, otra llave.
+  const llaveDelCambio = useRef<{ firma: string; llave: string } | null>(null)
 
   useEffect(() => {
     if (!selectedDate || !productId) return
@@ -152,6 +156,8 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     enviando.current = true
     setSubmitting(true)
     setError(null)
+    const firma = JSON.stringify([slot.classSessionId, [...(spotIds ?? [])].sort()])
+    if (llaveDelCambio.current?.firma !== firma) llaveDelCambio.current = { firma, llave: newAttemptKey() }
     try {
       await api.rescheduleReservation(venueSlug, cancelSecret, {
         classSessionId: slot.classSessionId,
@@ -159,6 +165,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
         expectedConfirmationCode: folioAlAbrir.current,
         // Codex r5 #6: la hora que la clienta vio; si el negocio la movió, 409 CLASS_TIME_CHANGED sin tocar nada.
         expectedStartsAt: slot.startsAt,
+        changeKey: llaveDelCambio.current.llave,
       })
       onSuccess()
     } catch (err: any) {

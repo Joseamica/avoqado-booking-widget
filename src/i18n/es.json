@@ -167,6 +167,8 @@
     "pending": "Aún no se confirma",
     "paid": "Pago recibido",
     "refunded": "Depósito reembolsado",
+    "refunding": "Devolución del depósito en proceso",
+    "refundFailed": "No pudimos devolver tu depósito; contacta al negocio",
     "cardHold": "Retención de tarjeta; el pago no está confirmado",
     "forfeited": "Depósito retenido",
     "expired": "El plazo del depósito expiró",

@@ -230,7 +230,9 @@ export function cancelReservation(
   reason?: string,
   expectedConfirmationCode?: string,
   signal?: AbortSignal,
-): Promise<{ confirmationCode: string; status: string; cancelledAt: string; depositStatus?: string | null; creditsRefunded?: number }> {
+): Promise<{
+  confirmationCode: string; status: string; cancelledAt: string; depositStatus?: string | null; refundStatus?: string | null; creditsRefunded?: number
+}> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/cancel`, {
     method: 'POST',
     body: JSON.stringify({ reason, expectedConfirmationCode }),
@@ -244,7 +246,8 @@ export function rescheduleReservation(
   // Clase: cancela esta reserva y reserva la nueva en un paso (hz:ea4f509b:D2); responde la NUEVA. La liga de siempre ya la abre.
   // `expectedConfirmationCode`: la reserva que la clienta VE; si ya cambió, 409 RESERVATION_CHANGED sin tocar nada.
   // `expectedStartsAt`: la hora de la clase nueva que la clienta vio; si el negocio la movió, 409 CLASS_TIME_CHANGED.
-  body: { classSessionId: string; spotIds?: string[]; expectedConfirmationCode?: string; expectedStartsAt?: string },
+  // `changeKey`: la llave de ESTE cambio; repetirlo con la misma tras perder la respuesta contesta la nueva que ya se hizo.
+  body: { classSessionId: string; spotIds?: string[]; expectedConfirmationCode?: string; expectedStartsAt?: string; changeKey?: string },
 ): Promise<{ confirmationCode: string; cancelSecret?: string; status: string; startsAt: string; endsAt: string; partySize: number; spotIds: string[] }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule`, {
     method: 'POST',

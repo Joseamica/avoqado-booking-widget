@@ -409,6 +409,8 @@ export interface PublicReservationDetail {
   specialRequests: string | null
   depositAmount: number | null
   depositStatus: string | null
+  /** hz:ea4f509b:D2: la devolución del depósito al cancelar (`PENDING` = en proceso). Opcional: un SERVIDOR previo no la manda. */
+  refundStatus?: string | null
   /** hz:cf6cbc51:D1 r3 #6: con anticipo en línea, lo que queda para pagar en la cita (servicios + extras − anticipo). */
   aPagarEnLaCita?: number | null
   cancellation?: {

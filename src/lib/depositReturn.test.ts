@@ -34,4 +34,11 @@ describe('depositNotice (hz:cf6cbc51:D3)', () => {
     expect(depositNotice('PENDING', true, true)).toBe('deposit.confirming')
     expect(depositNotice('PENDING', false, false)).toBe('deposit.pending')
   })
+  // hz:ea4f509b:D2: cancelada con la devolución pedida: nunca «Pago recibido» mientras el dinero va de regreso.
+  it('pagado con la devolución en proceso o fallida lo dice; sin devolución pedida, «pagado»', () => {
+    expect(depositNotice('PAID', false, false, 'PENDING')).toBe('deposit.refunding')
+    expect(depositNotice('PAID', false, false, 'FAILED')).toBe('deposit.refundFailed')
+    expect(depositNotice('PAID', false, false, null)).toBe('deposit.paid')
+    expect(depositNotice('REFUNDED', false, false, 'SUCCEEDED')).toBe('deposit.refunded')
+  })
 })

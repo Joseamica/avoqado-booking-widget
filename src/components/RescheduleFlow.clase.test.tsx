@@ -44,7 +44,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(a)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z' })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.stringMatching(/^[A-Za-z0-9_-]{8,100}$/) })
   })
 
   it('tocar otra hora mientras se manda la primera no manda una segunda', async () => {
@@ -54,7 +54,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(b)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z' })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.stringMatching(/^[A-Za-z0-9_-]{8,100}$/) })
   })
 
   // Codex r1 #4: el negocio prendió el mapa con la página abierta; el servidor pide lugar y esta página no tiene el mapa.
@@ -66,6 +66,23 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(a)
     await flush()
     expect(screen.getByRole('alert').textContent).toBe('Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.')
+  })
+
+  // hz:ea4f509b:D2 (dirección B): la respuesta se perdió y la clienta toca otra vez la MISMA hora: misma llave (el SERVIDOR contesta la
+  // nueva que ya hizo). Otra hora es otro cambio: otra llave.
+  it('🔴 tocar otra vez la misma hora tras un error manda la MISMA llave; otra hora, otra', async () => {
+    vi.mocked(api.rescheduleReservation).mockRejectedValue(Object.assign(new Error('x'), { data: { message: 'Sin conexión' } }))
+    const [a, b] = await abrirHorarios()
+    fireEvent.click(a)
+    await flush()
+    fireEvent.click(screen.getAllByRole('button').find(x => x.textContent === a.textContent) ?? a)
+    await flush()
+    fireEvent.click(screen.getAllByRole('button').find(x => x.textContent === b.textContent) ?? b)
+    await flush()
+    const llaves = vi.mocked(api.rescheduleReservation).mock.calls.map(c => c[2].changeKey)
+    expect(llaves).toHaveLength(3)
+    expect(llaves[1]).toBe(llaves[0])
+    expect(llaves[2]).not.toBe(llaves[0])
   })
 
   // hz:ea4f509b:D2: cambiar de clase cancela esta reserva y crea otra; la misma liga ya abre la nueva, así que sólo se vuelve a leer.
@@ -170,6 +187,6 @@ describe('Cambiar de horario una clase con mapa para 2 personas', () => {
     expect(boton().disabled).toBe(false)
     fireEvent.click(boton())
     await flush()
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'], expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z' })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'], expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.any(String) })
   })
 })

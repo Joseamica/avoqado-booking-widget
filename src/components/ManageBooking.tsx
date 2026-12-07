@@ -212,6 +212,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
             status: cancelada?.status ?? 'CANCELLED',
             aPagarEnLaCita: null,
             ...(cancelada && 'depositStatus' in cancelada ? { depositStatus: cancelada.depositStatus ?? null } : {}),
+            ...(cancelada && 'refundStatus' in cancelada ? { refundStatus: cancelada.refundStatus ?? null } : {}),
             ...(r.cancellation ? { cancellation: { ...r.cancellation, creditsRefundable: cancelada?.creditsRefunded ?? 0 } } : {}),
           } : r))
           startRound()
@@ -269,7 +270,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
   const noticeKey = awaitingPayment
     ? (paymentCancelled ? 'deposit.notCompleted' : 'deposit.waiting')
-    : depositNotice(reservation?.depositStatus ?? null, querying && returnedPaid, depositReturn)
+    : depositNotice(reservation?.depositStatus ?? null, querying && returnedPaid, depositReturn, reservation?.refundStatus)
   // hz:cf6cbc51:D1 + D3: sin depósito no hay aviso de su estado, pero «Pagas $X en la cita» se sigue enseñando.
   const aPagarEnLaCitaDeLaFicha = reservation?.aPagarEnLaCita ?? 0
   const financialNotice = (noticeKey || aPagarEnLaCitaDeLaFicha > 0) && (

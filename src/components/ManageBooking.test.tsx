@@ -406,6 +406,16 @@ describe('D1 · lo que falta pagar en la cita', () => {
     await confirmarCancelacion()
     expect(screen.getByText('Te devolvimos 2 crédito(s) a tu cuenta.')).toBeTruthy()
   })
+  // hz:ea4f509b:D2 (dirección A): cancelada con la devolución pedida: «en proceso» aunque la consulta siguiente falle; nunca «Pago recibido».
+  it('🔴 la cancelación deja la devolución en proceso y la consulta falla → «Devolución del depósito en proceso», sin «Pago recibido»', async () => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce(conCambio()).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(api.cancelReservation).mockResolvedValue({ ...cancelada, depositStatus: 'PAID', refundStatus: 'PENDING', creditsRefunded: 0 } as never)
+    render(<ManageBooking {...props} />); await flush()
+    await confirmarCancelacion()
+    expect(screen.getByText('Cancelada')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toContain('Devolución del depósito en proceso')
+    expect(document.body.textContent).not.toContain('Pago recibido')
+  })
   it('la red sigue caída → tras 3 intentos «No pudimos confirmar tu cancelación…», sin estado ni saldo; «Reintentar» la termina', async () => {
     vi.mocked(api.getReservation).mockResolvedValueOnce(conCambio()).mockResolvedValue({ ...detail('REFUNDED', 'CANCELLED'), aPagarEnLaCita: null })
     vi.mocked(api.cancelReservation).mockRejectedValue(new TypeError('Failed to fetch'))
