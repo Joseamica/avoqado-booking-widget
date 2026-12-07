@@ -168,6 +168,33 @@ describe('Cambiar de horario una clase sin mapa', () => {
   })
 
   // Codex r6 #1 (misma familia): el folio que se manda es el que la página enseñaba al ABRIR «Cambiar horario».
+  // Codex r10 #1 (dirección B, como Stripe): sin respuesta no se supone nada ni se relee: se dice y el siguiente toque reenvía lo mismo.
+  it('🔴 sin respuesta: lo dice, no relee los horarios y tocar otra vez reenvía la MISMA petición', async () => {
+    vi.mocked(api.rescheduleReservation).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({} as any)
+    const onSuccess = vi.fn()
+    const [a] = await abrirHorarios(onSuccess)
+    fireEvent.click(a)
+    await flush()
+    expect(screen.getByRole('alert').textContent).toBe('No supimos si el cambio quedó. Vuelve a intentarlo: si ya quedó, no se repite.')
+    expect(api.getAvailability).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getAllByRole('button').find(x => x.textContent === a.textContent) ?? a)
+    await flush()
+    const [primero, segundo] = vi.mocked(api.rescheduleReservation).mock.calls
+    expect(segundo).toEqual(primero)
+    expect(onSuccess).toHaveBeenCalled()
+  })
+
+  it('🔴 el SERVIDOR contesta 409 (se llenó): lo dice y relee los horarios', async () => {
+    vi.mocked(api.rescheduleReservation).mockRejectedValue(
+      Object.assign(new Error('x'), { status: 409, data: { code: 'CLASS_FULL', message: 'La clase ya está llena.' } }),
+    )
+    const [a] = await abrirHorarios()
+    fireEvent.click(a)
+    await flush()
+    expect(screen.getByRole('alert').textContent).toBe('La clase ya está llena.')
+    expect(api.getAvailability).toHaveBeenCalledTimes(2)
+  })
+
   it('🔴 manda el folio que veía al abrir aunque la ficha cambie mientras', async () => {
     vi.mocked(api.rescheduleReservation).mockResolvedValue({} as any)
     const view = render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} venueInfo={venue} t={createT('es')} onSuccess={vi.fn()} onChanged={vi.fn()} onCancel={vi.fn()} />)

@@ -145,7 +145,8 @@
     "slotTakenError": "Ese horario ya no está disponible, elige otro.",
     "applying": "Aplicando cambio…",
     "success": "¡Listo! Tu reserva quedó en el nuevo horario.",
-    "mapChanged": "Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo."
+    "mapChanged": "Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.",
+    "noResponse": "No supimos si el cambio quedó. Vuelve a intentarlo: si ya quedó, no se repite."
   },
   "account": {
     "requireTitle": "Inicia sesión para reservar",

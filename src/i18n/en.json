@@ -145,7 +145,8 @@
     "slotTakenError": "That time is no longer available, pick another.",
     "applying": "Applying change…",
     "success": "Done! Your reservation is at the new time.",
-    "mapChanged": "This class now has assigned spots. Reload the page to pick yours."
+    "mapChanged": "This class now has assigned spots. Reload the page to pick yours.",
+    "noResponse": "We couldn't tell if the change went through. Try again: if it already did, it won't repeat."
   },
   "account": {
     "requireTitle": "Sign in to book",

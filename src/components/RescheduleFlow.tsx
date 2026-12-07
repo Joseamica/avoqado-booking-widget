@@ -174,17 +174,23 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
       if (err.data?.code === 'RESERVATION_CHANGED') return onChanged(err)
       // Esa llave ya se usó con otros datos: el siguiente toque es otro cambio, con otra llave.
       if (err.data?.code === 'CHANGE_KEY_REUSED') llaveDelCambio.current = null
-      // La clase elegida cambió de hora: se dice y se vuelven a leer los horarios para elegir viendo la hora de ahora.
-      if (err.data?.code === 'CLASS_TIME_CHANGED') {
+      // El SERVIDOR dijo que algo cambió (la hora de la clase, el cupo, un lugar): se dice y se vuelven a leer los horarios para elegir
+      // viendo lo de ahora.
+      if (err.status === 409) {
         setStep('time')
         setLectura(n => n + 1)
       }
+      // Codex r10 #1 (dirección B, como Stripe): sin respuesta (o un 5xx) el cambio pudo quedar o no. No se supone ni se relee nada:
+      // se dice, y el siguiente toque reenvía la MISMA petición con la MISMA llave; el SERVIDOR decide.
+      const sinRespuesta = !err.status || err.status >= 500
       // Codex r1 #4: el negocio prendió el mapa con la página abierta; esta página no tiene el mapa para elegir lugar.
       const sinMapaAqui = err.data?.code === 'SPOT_SELECTION_REQUIRED' && !hasLayout
       setError(
-        sinMapaAqui
-          ? t('reschedule.mapChanged', { defaultValue: 'Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.' })
-          : (err.data?.message ?? t('errors.generic')),
+        sinRespuesta
+          ? t('reschedule.noResponse', { defaultValue: 'No supimos si el cambio quedó. Vuelve a intentarlo: si ya quedó, no se repite.' })
+          : sinMapaAqui
+            ? t('reschedule.mapChanged', { defaultValue: 'Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.' })
+            : (err.data?.message ?? t('errors.generic')),
       )
     } finally {
       enviando.current = false
