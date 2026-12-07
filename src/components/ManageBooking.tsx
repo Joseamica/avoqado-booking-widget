@@ -76,6 +76,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const [cancelling, setCancelling] = useState(false)
   // hz:ea4f509b:D2: aviso de que la reserva cambió mientras la clienta tenía esta página abierta (se relee la vigente).
   const [cambio, setCambio] = useState<string | null>(null)
+  // Codex r6 #1: el folio que la clienta veía AL ABRIR «Cancelar Reservación». Si la ficha se relee con el cuadro abierto y la liga ya
+  // abre otra clase, se sigue mandando éste y el SERVIDOR contesta «Tu reserva cambió» en vez de cancelar la nueva.
+  const folioAlAbrirRef = useRef<string | undefined>(undefined)
 
   const [querying, setQuerying] = useState(false)
   const [notFound, setNotFound] = useState(false)
@@ -167,7 +170,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setShowCancel(false)
     setShowReschedule(false)
     setCambio(avisoDeReservaCambiada(err, t, locale, timezone))
-    startRound()
+    // Codex r6 #4: la de antes ya no vale: se olvida y se relee la vigente. Si releer falla, la pantalla dice que cambió (sin botones).
+    setReservation(null)
+    startRound(true)
   }
 
   async function handleCancel() {
@@ -182,7 +187,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setCambio(null)
     setReintentando(huboSinRespuesta)
     // hz:ea4f509b:D2: la reserva que la clienta VE al tocar; los reintentos repiten la MISMA cancelación, con el mismo código.
-    const codigoVisto = reservation?.confirmationCode
+    const codigoVisto = folioAlAbrirRef.current ?? reservation?.confirmationCode
     // Espera de cada intento y pausas antes de repetir: con la red caída del todo, ~4.5 s hasta «No pudimos confirmar…»; con un
     // SERVIDOR que no contesta, ~35 s como mucho (r12 #1: nunca gira para siempre).
     const PAUSAS = [1_500, 3_000]
@@ -292,7 +297,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'var(--avq-muted, #f8f9fb)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--avq-muted-fg, #9ca3af)" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
         </div>
-        <p style={{ fontWeight: '600', color: 'var(--avq-fg, #111827)', marginBottom: '4px' }}>{error ?? t('errors.reservationQueryFailed')}</p>
+        {cambio && <p role="alert" style={{ fontWeight: '600', color: 'var(--avq-fg, #111827)', marginBottom: '4px' }}>{cambio}</p>}
+        <p style={{ fontWeight: cambio ? '400' : '600', color: 'var(--avq-fg, #111827)', marginBottom: '4px' }}>{error ?? t('errors.reservationQueryFailed')}</p>
         {notFound && <p style={{ fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)', marginBottom: '20px' }}>{t('errors.reservationNotFoundDescription')}</p>}
         {depositReturn && financialNotice}
         {!notFound && <Button variant="outline" disabled={querying} onClick={() => startRound()}>{t('manage.checkAgain')}</Button>}
@@ -550,7 +556,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
               <Button
                 variant="destructive"
                 fullWidth
-                onClick={() => setShowCancel(true)}
+                onClick={() => {
+                  folioAlAbrirRef.current = reservation.confirmationCode
+                  setShowCancel(true)
+                }}
                 disabled={!reservation.cancellation.allowed}
                 title={!reservation.cancellation.allowed && reservation.cancellation.minHoursBeforeStart != null
                   ? t('manage.cancelDisabledTooltip', {

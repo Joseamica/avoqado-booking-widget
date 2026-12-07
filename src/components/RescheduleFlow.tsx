@@ -126,6 +126,10 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const enviando = useRef(false)
+  // Codex r6 #1: el folio que la clienta veía al ABRIR «Cambiar horario»; aunque la ficha se relea, se manda éste.
+  const folioAlAbrir = useRef(reservation.confirmationCode)
+  // Codex r5 #6: sube para volver a leer los horarios del día (la clase elegida cambió de hora).
+  const [lectura, setLectura] = useState(0)
 
   useEffect(() => {
     if (!selectedDate || !productId) return
@@ -140,7 +144,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
       })
       .catch(() => setSlots([]))
       .finally(() => setSlotsLoading(false))
-  }, [selectedDate, productId])
+  }, [selectedDate, productId, lectura])
 
   // hz:ea4f509b:D2: la clase llega como argumento (leer `selectedSlot` aquí daba la de ANTES del toque) y una sola petición a la vez.
   async function handleSubmit(slot: PublicSlot, spotIds?: string[]) {
@@ -152,13 +156,20 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
       await api.rescheduleReservation(venueSlug, cancelSecret, {
         classSessionId: slot.classSessionId,
         spotIds: spotIds && spotIds.length > 0 ? spotIds : undefined,
-        expectedConfirmationCode: reservation.confirmationCode,
+        expectedConfirmationCode: folioAlAbrir.current,
+        // Codex r5 #6: la hora que la clienta vio; si el negocio la movió, 409 CLASS_TIME_CHANGED sin tocar nada.
+        expectedStartsAt: slot.startsAt,
       })
       onSuccess()
     } catch (err: any) {
       // La reserva que se enseña ya cambió (otra pestaña, recepción u otro cambio): el servidor no tocó nada. Repetir ESTE mismo
       // cambio tras perder la respuesta es «listo» (200), no llega aquí.
       if (err.data?.code === 'RESERVATION_CHANGED') return onChanged(err)
+      // La clase elegida cambió de hora: se dice y se vuelven a leer los horarios para elegir viendo la hora de ahora.
+      if (err.data?.code === 'CLASS_TIME_CHANGED') {
+        setStep('time')
+        setLectura(n => n + 1)
+      }
       // Codex r1 #4: el negocio prendió el mapa con la página abierta; esta página no tiene el mapa para elegir lugar.
       const sinMapaAqui = err.data?.code === 'SPOT_SELECTION_REQUIRED' && !hasLayout
       setError(

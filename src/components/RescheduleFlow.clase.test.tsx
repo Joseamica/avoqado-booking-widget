@@ -44,7 +44,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(a)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A' })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z' })
   })
 
   it('tocar otra hora mientras se manda la primera no manda una segunda', async () => {
@@ -54,7 +54,7 @@ describe('Cambiar de horario una clase sin mapa', () => {
     fireEvent.click(b)
     await flush()
     expect(api.rescheduleReservation).toHaveBeenCalledTimes(1)
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A' })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: undefined, expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z' })
   })
 
   // Codex r1 #4: el negocio prendió el mapa con la página abierta; el servidor pide lugar y esta página no tiene el mapa.
@@ -94,6 +94,34 @@ describe('Cambiar de horario una clase sin mapa', () => {
     expect(onChanged).toHaveBeenCalledWith(err)
     expect(onSuccess).not.toHaveBeenCalled()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  // Codex r5 #6: el negocio movió la clase elegida mientras la página estaba abierta. El SERVIDOR no cambia nada y contesta
+  // CLASS_TIME_CHANGED; la página lo dice y vuelve a leer los horarios para que la clienta elija viendo la hora de ahora.
+  it('🔴 la clase elegida cambió de hora → lo dice, relee los horarios y deja elegir de nuevo', async () => {
+    vi.mocked(api.rescheduleReservation).mockRejectedValue(
+      Object.assign(new Error('x'), { status: 409, data: { code: 'CLASS_TIME_CHANGED', message: 'La clase cambió de hora: revisa el horario y vuelve a intentarlo.' } }),
+    )
+    const [a] = await abrirHorarios()
+    expect(api.getAvailability).toHaveBeenCalledTimes(1)
+    vi.mocked(api.getAvailability).mockResolvedValue({ slots: [slot('cs-a', '2099-01-15T17:00:00Z'), slot('cs-b', '2099-01-15T19:00:00Z')] } as any)
+    fireEvent.click(a)
+    await flush()
+    expect(screen.getByRole('alert').textContent).toBe('La clase cambió de hora: revisa el horario y vuelve a intentarlo.')
+    expect(api.getAvailability).toHaveBeenCalledTimes(2)
+    expect(screen.getAllByRole('button').filter(b => /\d{1,2}:\d{2}/.test(b.textContent ?? '')).length).toBe(2)
+  })
+
+  // Codex r6 #1 (misma familia): el folio que se manda es el que la página enseñaba al ABRIR «Cambiar horario».
+  it('🔴 manda el folio que veía al abrir aunque la ficha cambie mientras', async () => {
+    vi.mocked(api.rescheduleReservation).mockResolvedValue({} as any)
+    const view = render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} venueInfo={venue} t={createT('es')} onSuccess={vi.fn()} onChanged={vi.fn()} onCancel={vi.fn()} />)
+    view.rerender(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={{ ...reserva, confirmationCode: 'RES-NUEVA' }} venueInfo={venue} t={createT('es')} onSuccess={vi.fn()} onChanged={vi.fn()} onCancel={vi.fn()} />)
+    fireEvent.click(screen.getAllByRole('button').find(b => !(b as HTMLButtonElement).disabled && /^\d{1,2}$/.test((b.textContent ?? '').trim()))!)
+    await flush()
+    fireEvent.click(screen.getAllByRole('button').filter(b => /\d{1,2}:\d{2}/.test(b.textContent ?? ''))[0])
+    await flush()
+    expect(vi.mocked(api.rescheduleReservation).mock.calls[0][2]).toMatchObject({ expectedConfirmationCode: 'RES-A' })
   })
 })
 
@@ -142,6 +170,6 @@ describe('Cambiar de horario una clase con mapa para 2 personas', () => {
     expect(boton().disabled).toBe(false)
     fireEvent.click(boton())
     await flush()
-    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'], expectedConfirmationCode: 'RES-A' })
+    expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'], expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z' })
   })
 })

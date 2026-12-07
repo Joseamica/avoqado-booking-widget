@@ -591,6 +591,36 @@ describe('liga de una reserva cambiada de clase', () => {
     expect(screen.getByText('Tu reserva cambió: ya está cancelada.')).toBeTruthy()
   })
 
+  // Codex r6 #4: tras «Tu reserva cambió», si releer falla, la página no se queda con la reserva de antes y sus botones.
+  it('🔴 «la reserva cambió» y releer falla → no enseña la de antes ni sus botones; dice que cambió y deja revisar', async () => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce(detail('PAID', 'CONFIRMED')).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(api.cancelReservation).mockRejectedValue(Object.assign(new Error('x'), {
+      status: 409, data: { code: 'RESERVATION_CHANGED', details: { confirmationCode: 'NEW-C', status: 'CANCELLED', startsAt: '2026-10-10T16:00:00Z', className: 'Yoga' } },
+    }))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getByText('Tu reserva cambió: ya está cancelada.')).toBeTruthy()
+    expect(screen.queryByText('OWN-A')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cancelar Reservación' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cambiar horario' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Consultar de nuevo' })).toBeTruthy()
+  })
+
+  // Codex r6 #1 (la misma familia en el WIDGET): con el cuadro de cancelar abierto, «Revisar otra vez» relee y la liga ya abre la clase
+  // nueva. Se manda el folio que la clienta tenía al ABRIR el cuadro: el SERVIDOR contesta 409 y nunca cancela la nueva.
+  it('🔴 manda el folio que tenía al abrir el cuadro aunque la ficha se relea mientras', async () => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce(detail(null, 'CONFIRMED'))
+      .mockResolvedValue({ ...detail(null, 'CONFIRMED'), confirmationCode: 'NEW-C' })
+    vi.mocked(api.cancelReservation).mockResolvedValue({ confirmationCode: 'OWN-A', status: 'CANCELLED', cancelledAt: '2026-10-06T12:00:00Z' })
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar de nuevo' })); await flush()
+    expect(screen.getByText('NEW-C')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(vi.mocked(api.cancelReservation).mock.calls[0][3]).toBe('OWN-A')
+  })
+
   it('la liga de la reserva misma no lleva el aviso', async () => {
     vi.mocked(api.getReservation).mockResolvedValue(detail(null, 'CONFIRMED') as PublicReservationDetail)
     render(<ManageBooking {...props} />); await flush()
