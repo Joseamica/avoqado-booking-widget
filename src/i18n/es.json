@@ -203,7 +203,8 @@
     "reservationQueryFailed": "No pudimos consultar la reserva",
     "cancelNoAnswerChecking": "No recibimos respuesta al cancelar. Estamos revisando cómo quedó tu reservación…",
     "cancelNoAnswerCancelled": "No recibimos respuesta, pero tu reservación sí quedó cancelada.",
-    "cancelNoAnswerNotCancelled": "No recibimos respuesta y tu reservación no se canceló. Vuelve a intentarlo."
+    "cancelNoAnswerNotCancelled": "No recibimos respuesta y tu reservación no se canceló. Vuelve a intentarlo.",
+    "cancelNoAnswerNotCancelledFinal": "No recibimos respuesta y tu reservación no se canceló."
   },
   "actions": {
     "goBack": "Atrás",

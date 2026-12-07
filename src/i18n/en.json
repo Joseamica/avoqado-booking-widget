@@ -203,7 +203,8 @@
     "reservationQueryFailed": "We could not check the reservation",
     "cancelNoAnswerChecking": "We got no answer when cancelling. We are checking how your reservation ended up…",
     "cancelNoAnswerCancelled": "We got no answer, but your reservation was cancelled.",
-    "cancelNoAnswerNotCancelled": "We got no answer and your reservation was not cancelled. Please try again."
+    "cancelNoAnswerNotCancelled": "We got no answer and your reservation was not cancelled. Please try again.",
+    "cancelNoAnswerNotCancelledFinal": "We got no answer and your reservation was not cancelled."
   },
   "actions": {
     "goBack": "Back",

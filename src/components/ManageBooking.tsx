@@ -147,6 +147,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setQuerying(false)
     setCancelling(true)
     setError(null)
+    setSinRespuesta(null) // r10 #2: el intento nuevo trae su propia respuesta; el aviso del anterior ya no aplica
     try {
       const cancelada = await api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined)
       if (source !== sourceRef.current) return
@@ -242,6 +243,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
   const sc = statusConfig[reservation.status] ?? statusConfig.COMPLETED
 
+  // r10 #1: mientras revisamos si la cancelación sin respuesta sí entró, no se actúa sobre la ficha (cambiar horario detenía la consulta).
+  const revisando = sinRespuesta === 'revisando'
+  const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
+
   return (
     <div class="avq-animate-in">
       <h2 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--avq-fg, #111827)', marginBottom: '20px' }}>
@@ -253,7 +258,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       {sinRespuesta && (
         <p role="alert">
           {t(sinRespuesta === 'revisando' ? 'errors.cancelNoAnswerChecking'
-            : reservation.status === 'CANCELLED' ? 'errors.cancelNoAnswerCancelled' : 'errors.cancelNoAnswerNotCancelled')}
+            : reservation.status === 'CANCELLED' ? 'errors.cancelNoAnswerCancelled'
+            // r10 #3: «Vuelve a intentarlo» sólo si el botón de cancelar sigue disponible
+            : puedeCancelar ? 'errors.cancelNoAnswerNotCancelled' : 'errors.cancelNoAnswerNotCancelledFinal')}
         </p>
       )}
 
@@ -431,7 +438,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                 variant="outline"
                 fullWidth
                 onClick={() => { stopReads(); setQuerying(false); setShowReschedule(true) }}
-                disabled={!reservation.reschedule.allowed}
+                disabled={!reservation.reschedule.allowed || revisando}
                 title={!reservation.reschedule.allowed && reservation.reschedule.minHoursBeforeStart != null
                   ? t('manage.rescheduleDisabledTooltip', {
                       defaultValue: 'Solo puedes cambiar el horario hasta {{hours}}h antes del inicio.',
@@ -447,7 +454,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                 variant="destructive"
                 fullWidth
                 onClick={() => setShowCancel(true)}
-                disabled={!reservation.cancellation.allowed}
+                disabled={!reservation.cancellation.allowed || revisando}
                 title={!reservation.cancellation.allowed && reservation.cancellation.minHoursBeforeStart != null
                   ? t('manage.cancelDisabledTooltip', {
                       defaultValue: 'Solo puedes cancelar hasta {{hours}}h antes del inicio.',
