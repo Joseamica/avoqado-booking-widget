@@ -147,11 +147,14 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
   async function handleCancel() {
     const source = sourceRef.current
+    // r16 #1: tocó «Reintentar» (no sabíamos cómo quedó): seguimos sin saberlo hasta que conteste, así que la ficha no vuelve a enseñar
+    // lo de antes y se dice que se está reintentando.
+    let huboSinRespuesta = sinConfirmar
     stopReads()
     setQuerying(false)
     setCancelling(true)
     setError(null)
-    setSinConfirmar(false)
+    setReintentando(huboSinRespuesta)
     // Espera de cada intento y pausas antes de repetir: con la red caída del todo, ~4.5 s hasta «No pudimos confirmar…»; con un
     // SERVIDOR que no contesta, ~35 s como mucho (r12 #1: nunca gira para siempre).
     const PAUSAS = [1_500, 3_000]
@@ -168,23 +171,34 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           ]).finally(() => clearTimeout(relojDeCancelarRef.current))
           if (source !== sourceRef.current) return
           setShowCancel(false)
-          // r5 #5: lo que dijo la cancelación ya vale, aunque la consulta siguiente falle: nada de «Confirmada» con saldo.
-          setReservation(r => (r ? { ...r, status: cancelada?.status ?? 'CANCELLED', aPagarEnLaCita: null } : r))
+          setSinConfirmar(false)
+          // r5 #5 + r16 #3: lo que contestó la cancelación manda sobre la ficha de antes aunque la consulta siguiente falle: nada de
+          // «Confirmada» con saldo, y las clases devueltas y el depósito son los que dice el SERVIDOR, no la vista previa del diálogo.
+          setReservation(r => (r ? {
+            ...r,
+            status: cancelada?.status ?? 'CANCELLED',
+            aPagarEnLaCita: null,
+            ...(cancelada && 'depositStatus' in cancelada ? { depositStatus: cancelada.depositStatus ?? null } : {}),
+            ...(r.cancellation ? { cancellation: { ...r.cancellation, creditsRefundable: cancelada?.creditsRefunded ?? 0 } } : {}),
+          } : r))
           startRound()
           return
         } catch (err) {
           if (source !== sourceRef.current) return
           const status = (err as { status?: number })?.status
-          // Un rechazo de verdad (4xx) trae su motivo y no se repite. Ya no puede venir de una cancelación anterior que sí entró: el
-          // SERVIDOR contesta «Cancelada» si lo estaba. Sin `status` (red, tope) o un 5xx: no sabemos, se repite la MISMA petición.
-          if (status != null && status < 500) {
-            setReintentando(false)
+          // Sin `status` (red, tope), 408, 429 o 5xx: no sabemos si entró; se repite la MISMA petición (el SERVIDOR contesta
+          // «Cancelada» si ya lo estaba).
+          const sinSaber = status == null || status >= 500 || status === 408 || status === 429
+          // Un rechazo (4xx) es de verdad si llega antes de cualquier duda, o si sigue llegando en el último intento. r16 #2: después
+          // de una respuesta perdida puede venir de que la primera todavía está entrando (y se cruzó el plazo), así que se repite.
+          if (!sinSaber && (!huboSinRespuesta || intento >= PAUSAS.length)) {
+            setSinConfirmar(false)
             setError((err instanceof Error && err.message) || t('errors.generic'))
             return
           }
+          huboSinRespuesta = true
+          setShowCancel(false)
           if (intento >= PAUSAS.length) {
-            setShowCancel(false)
-            setReintentando(false)
             setSinConfirmar(true)
             return
           }
@@ -282,7 +296,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
       {!revisando && financialNotice}
       {error && <p role="alert">{error}</p>}
-      {sinConfirmar && <p role="alert">{t('errors.cancelUnconfirmed')}</p>}
+      {reintentando ? <p role="status">{t('manage.cancelRetrying')}</p> : sinConfirmar && <p role="alert">{t('errors.cancelUnconfirmed')}</p>}
 
       {/* Status (r14: oculto mientras no sabemos cómo quedó la cancelación) */}
       {!revisando && <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
@@ -416,7 +430,6 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
               rows={2}
             />
           </div>
-          {reintentando && <p role="status" style={{ margin: '0 0 10px', fontSize: '13px', color: 'var(--avq-danger-fg)' }}>{t('manage.cancelRetrying')}</p>}
           <div style={{ display: 'flex', gap: '8px' }}>
             {/* r11 #2: con la cancelación en camino no se sale del diálogo (no se abre «Cambiar horario» a media cancelación) */}
             <Button variant="outline" onClick={() => setShowCancel(false)} disabled={cancelling} class="flex-1">{t('actions.goBack')}</Button>
@@ -453,9 +466,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       {/* Actions */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {sinConfirmar && (
-          <Button variant="destructive" fullWidth onClick={handleCancel}>{t('manage.cancelRetry')}</Button>
+          <Button variant="destructive" fullWidth onClick={handleCancel} disabled={cancelling}>{t('manage.cancelRetry')}</Button>
         )}
-        {!sinConfirmar && !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !showCancel && !showReschedule && (
+        {!revisando && !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !showCancel && !showReschedule && (
           <>
             {/* Reschedule — primary outline. Disabled when out of window. */}
             {reservation.reschedule && (
@@ -493,7 +506,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
             )}
           </>
         )}
-        {!sinConfirmar && (
+        {!revisando && (
           <Button variant="outline" fullWidth disabled={querying || cancelling || showReschedule} onClick={() => startRound()}>
             {t('manage.checkAgain')}
           </Button>

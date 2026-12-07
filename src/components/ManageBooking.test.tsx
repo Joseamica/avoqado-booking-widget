@@ -325,7 +325,7 @@ describe('D1 · lo que falta pagar en la cita', () => {
     expect(screen.queryAllByRole('alert')).toEqual([])
     expect(document.body.textContent).not.toContain('en la cita')
   })
-  it('mientras repite: «No recibimos respuesta. Reintentando la cancelación…», sin «Confirmada» ni saldo', async () => {
+  it('mientras repite: «No recibimos respuesta. Reintentando la cancelación…», sin «Confirmada», saldo ni botones', async () => {
     const enCamino = deferred<typeof cancelada>()
     vi.mocked(api.getReservation).mockResolvedValue(conCambio())
     vi.mocked(api.cancelReservation).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockReturnValueOnce(enCamino.promise)
@@ -334,7 +334,64 @@ describe('D1 · lo que falta pagar en la cita', () => {
     expect(document.body.textContent).toContain('No recibimos respuesta. Reintentando la cancelación…')
     expect(screen.queryByText('Confirmada')).toBeNull()
     expect(document.body.textContent).not.toContain('en la cita')
-    expect((screen.getByRole('button', { name: 'Atrás' }) as HTMLButtonElement).disabled).toBe(true)
+    for (const nombre of ['Cambiar horario', 'Cancelar Reservación', 'Consultar de nuevo']) expect(screen.queryByRole('button', { name: nombre })).toBeNull()
+  })
+  // r16 #1: «Reintentar» no vuelve a enseñar la ficha de antes mientras espera: la primera pudo haber cancelado ya.
+  it('r16 #1: «Reintentar» mientras espera → «Reintentando…», sin «Confirmada», saldo ni «Cambiar horario»', async () => {
+    const enCamino = deferred<typeof cancelada>()
+    vi.mocked(api.getReservation).mockResolvedValueOnce(conCambio()).mockResolvedValue({ ...detail('REFUNDED', 'CANCELLED'), aPagarEnLaCita: null })
+    vi.mocked(api.cancelReservation).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch')).mockReturnValueOnce(enCamino.promise)
+    render(<ManageBooking {...props} />); await flush()
+    await confirmarCancelacion()
+    await advance(1_500); await flush(); await advance(3_000); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' })); await flush()
+    expect(api.cancelReservation).toHaveBeenCalledTimes(4)
+    expect(document.body.textContent).toContain('No recibimos respuesta. Reintentando la cancelación…')
+    expect(document.body.textContent).not.toContain('No pudimos confirmar')
+    expect(screen.queryByText('Confirmada')).toBeNull()
+    expect(document.body.textContent).not.toContain('en la cita')
+    for (const nombre of ['Cambiar horario', 'Cancelar Reservación', 'Consultar de nuevo']) expect(screen.queryByRole('button', { name: nombre })).toBeNull()
+    expect((screen.getByRole('button', { name: 'Reintentar' }) as HTMLButtonElement).disabled).toBe(true)
+    enCamino.resolve(cancelada); await flush()
+    expect(screen.getByText('Cancelada')).toBeTruthy()
+  })
+  // r16 #2: tras una respuesta perdida, un 429 (límite de peticiones) o un «fuera de plazo» de la repetición no prueba que la primera
+  // no entró: se sigue repitiendo, y si la primera ya entró el SERVIDOR contesta «Cancelada».
+  it.each([
+    ['429', Object.assign(new Error('Demasiadas solicitudes'), { status: 429 })],
+    ['fuera de plazo (la primera seguía entrando)', Object.assign(new Error('No se puede cancelar con menos de 2 horas de anticipación. Contacta al negocio directamente.'), { status: 400 })],
+  ])('r16 #2: sin respuesta y la repetición contesta %s → sigue repitiendo; la siguiente «Cancelada»', async (_caso, rechazo) => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce(conCambio()).mockResolvedValue({ ...detail('REFUNDED', 'CANCELLED'), aPagarEnLaCita: null })
+    vi.mocked(api.cancelReservation).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(rechazo).mockResolvedValue(cancelada)
+    render(<ManageBooking {...props} />); await flush()
+    await confirmarCancelacion()
+    await advance(1_500); await flush(); await advance(3_000); await flush()
+    expect(api.cancelReservation).toHaveBeenCalledTimes(3)
+    expect(screen.getByText('Cancelada')).toBeTruthy()
+    expect(screen.queryAllByRole('alert')).toEqual([])
+  })
+  // r16 #3: lo que contestó la cancelación manda sobre la ficha de antes aunque la consulta siguiente falle: nunca «Te devolvimos 1
+  // crédito» si el SERVIDOR dice que devolvió 0.
+  it('r16 #3: la vista previa decía 1 crédito, la cancelación devolvió 0 y la consulta falla → sin «Te devolvimos»', async () => {
+    const conPaquete = { ...conCambio(), cancellation: { allowed: true, minHoursBeforeStart: 2, creditsUsed: 1, creditsRefundable: 1, refundPercent: 100, policyLabel: '' } }
+    vi.mocked(api.getReservation).mockResolvedValueOnce(conPaquete).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(api.cancelReservation).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue({ ...cancelada, depositStatus: 'REFUNDED', creditsRefunded: 0 } as never)
+    render(<ManageBooking {...props} />); await flush()
+    await confirmarCancelacion()
+    await advance(1_500); await flush()
+    expect(screen.getByText('Cancelada')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Te devolvimos')
+    expect(document.body.textContent).not.toContain('Pago recibido')
+  })
+  it('r16 #3: la cancelación sí devolvió 2 créditos y la consulta falla → «Te devolvimos 2 crédito(s)»', async () => {
+    const conPaquete = { ...conCambio(), cancellation: { allowed: true, minHoursBeforeStart: 2, creditsUsed: 2, creditsRefundable: 2, refundPercent: 100, policyLabel: '' } }
+    vi.mocked(api.getReservation).mockResolvedValueOnce(conPaquete).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(api.cancelReservation).mockResolvedValue({ ...cancelada, depositStatus: 'PAID', creditsRefunded: 2 } as never)
+    render(<ManageBooking {...props} />); await flush()
+    await confirmarCancelacion()
+    expect(screen.getByText('Te devolvimos 2 crédito(s) a tu cuenta.')).toBeTruthy()
   })
   it('la red sigue caída → tras 3 intentos «No pudimos confirmar tu cancelación…», sin estado ni saldo; «Reintentar» la termina', async () => {
     vi.mocked(api.getReservation).mockResolvedValueOnce(conCambio()).mockResolvedValue({ ...detail('REFUNDED', 'CANCELLED'), aPagarEnLaCita: null })
@@ -381,15 +438,16 @@ describe('D1 · lo que falta pagar en la cita', () => {
   })
   // Un rechazo de verdad (4xx) ya no puede venir de una cancelación anterior que sí entró: el SERVIDOR contesta «Cancelada» si lo
   // estaba. Se enseña su motivo y no se repite.
-  it('sin respuesta y la repetición la rechaza de verdad (fuera de plazo) → su motivo, sin repetir más', async () => {
+  it('sin respuesta y el SERVIDOR la sigue rechazando hasta el último intento (fuera de plazo) → su motivo, sin repetir más', async () => {
     vi.mocked(api.getReservation).mockResolvedValue(conCambio())
     vi.mocked(api.cancelReservation).mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockRejectedValueOnce(Object.assign(new Error('No se puede cancelar con menos de 2 horas. Contacta al negocio.'), { status: 400 }))
+      .mockRejectedValue(Object.assign(new Error('No se puede cancelar con menos de 2 horas. Contacta al negocio.'), { status: 400 }))
     render(<ManageBooking {...props} />); await flush()
     await confirmarCancelacion()
-    await advance(1_500); await flush(); await advance(60_000)
-    expect(api.cancelReservation).toHaveBeenCalledTimes(2)
+    await advance(1_500); await flush(); await advance(3_000); await flush(); await advance(60_000)
+    expect(api.cancelReservation).toHaveBeenCalledTimes(3)
     expect(screen.getAllByRole('alert').map(a => a.textContent)).toEqual(['No se puede cancelar con menos de 2 horas. Contacta al negocio.'])
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull()
   })
   // r11 #2: mientras la cancelación espera respuesta no se sale del diálogo: así no se abre «Cambiar horario» a media cancelación.
   it('r11 #2: con la cancelación en camino, «Atrás» del diálogo está apagado', async () => {
