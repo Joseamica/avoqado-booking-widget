@@ -3765,6 +3765,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             booking={bookingResult.value}
             venueInfo={info}
             selectedProducts={selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : [])}
+            aPagarEnLaCita={totalPrice.value}
             onReschedule={() => {
               openManage(bookingResult.value!.cancelSecret)
             }}
