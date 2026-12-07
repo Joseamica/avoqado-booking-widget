@@ -534,7 +534,7 @@ describe('D1 · lo que falta pagar en la cita', () => {
 // relee la reserva sin enseñar la de antes mientras llega (esta liga abre la vigente: la nueva si el cambio sí quedó) y dice que no se
 // supo. No deduce nada ni lo reenvía sola.
 describe('cambiar de clase sin respuesta', () => {
-  it('🔴 sin respuesta → un envío, sale del cambio, relee sin lo de antes y dice «No supimos si el cambio quedó. Revisa cómo quedó tu reserva.»', async () => {
+  it('🔴 sin respuesta → un envío, sale del cambio, relee sin lo de antes y dice «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.»', async () => {
     const clase = { ...detail(null, 'CONFIRMED'), product: { id: 'p-yoga', name: 'Yoga', price: null }, classSessionId: 'cs-actual',
       reschedule: { allowed: true, kind: 'class', minHoursBeforeStart: 2, productId: 'p-yoga' } } as unknown as PublicReservationDetail
     vi.mocked(api.getReservation).mockResolvedValue(clase)
@@ -560,7 +560,7 @@ describe('cambiar de clase sin respuesta', () => {
     expect(screen.queryByText('OWN-A')).toBeNull()
 
     await act(async () => releer(clase)); await flush()
-    expect(screen.getByText('No supimos si el cambio quedó. Revisa cómo quedó tu reserva.')).toBeTruthy()
+    expect(screen.getByText('No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.')).toBeTruthy()
     expect(screen.getByText('OWN-A')).toBeTruthy()
   })
 })
