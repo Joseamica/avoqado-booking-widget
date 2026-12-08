@@ -140,6 +140,7 @@
       "couponBad": "Ese cupón no se puede usar en este pedido.",
       "pointsBad": "Tus puntos no se pueden usar en este pedido.",
       "premioBad": "Tu premio ya no está disponible.",
+      "premioPorCompletar": "{{faltante}}",
       "premioRow": "{{premio}} (tu premio)",
       "subtotal": "Subtotal",
       "later": "Tus beneficios se calculan al pedir.",
