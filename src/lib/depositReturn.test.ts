@@ -29,6 +29,14 @@ describe('depositNotice (hz:cf6cbc51:D3)', () => {
   it('volvió de Stripe sin estado todavía: «deposit.returnUnverified»', () => {
     expect(depositNotice(null, false, true)).toBe('deposit.returnUnverified')
   })
+  // hz:fa9494ad:D8: la clienta volvió de Stripe sin pagar y canceló: la reserva cancelada sin depósito no dice «expiró» ni «aún no
+  // pudimos consultar», aunque haya vuelto de Stripe. El vencido de verdad (EXPIRED) sigue diciendo «expiró».
+  it('cancelada sin depósito: sin aviso, aunque haya vuelto de Stripe', () => {
+    expect(depositNotice(null, false, true, 'CANCELLED')).toBeNull()
+    expect(depositNotice(null, false, false, 'CANCELLED')).toBeNull()
+    expect(depositNotice('EXPIRED', false, true, 'CANCELLED')).toBe('deposit.expired')
+    expect(depositNotice(null, false, true, 'PENDING')).toBe('deposit.returnUnverified')
+  })
   it('los estados conocidos no cambian', () => {
     expect(depositNotice('PAID', false, false)).toBe('deposit.paid')
     expect(depositNotice('PENDING', true, true)).toBe('deposit.confirming')

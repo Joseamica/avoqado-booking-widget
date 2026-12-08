@@ -170,7 +170,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
 
   const noticeKey = awaitingPayment
     ? (paymentCancelled ? 'deposit.notCompleted' : 'deposit.waiting')
-    : depositNotice(reservation?.depositStatus ?? null, querying && returnedPaid, depositReturn)
+    : depositNotice(reservation?.depositStatus ?? null, querying && returnedPaid, depositReturn, reservation?.status)
   const financialNotice = noticeKey && (
     <div role="status" aria-live="polite" style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '12px', background: 'var(--avq-muted, #f8f9fb)', fontSize: '13px' }}>
       {t(noticeKey)}
