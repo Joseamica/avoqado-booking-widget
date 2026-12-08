@@ -20,7 +20,7 @@ import {
 } from '../state/booking'
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
-import { avisoDelIlimitado, cubreLugares } from '../lib/credits'
+import { avisoDelPaquete, cubreLugares, venceAntes } from '../lib/credits'
 import { lineaDePolitica } from '../lib/politica'
 import { pagoDeLaClase, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { decidirConflicto } from '../lib/conflictoDeClase'
@@ -2418,7 +2418,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // spend them — the server answers 401 CUSTOMER_AUTH_REQUIRED otherwise, and
     // a guest booking with a balanceId is rejected BEFORE anything is created.
     const sessionToken = customerToken.value
-    if (productId && sessionToken) {
+    // hz:cc60a312:D1 (Codex r3 #1): una cita de VARIOS servicios se paga con paquete sólo si cada servicio tiene su saldo (lo decide
+    // el selector de la propia hoja). Este selector es de UN servicio: con él se canjeaba sólo el primero y el resto quedaba sin pagar.
+    if (productId && sessionToken && selectedProducts.value.length <= 1) {
       try {
         const credits = await api.getCustomerCredits(props.venue, { seats, productId }, sessionToken)
         customerCredits.value = credits
@@ -2604,8 +2606,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (usaPaquetes && !cargando && opciones.length === 0) {
       for (const compra of misClases.creditos?.purchases ?? []) {
         if (compra.status !== 'ACTIVE') continue
-        const b = compra.itemBalances.find(x => x.productId === slot.productId && x.unlimited && x.remainingQuantity > 0)
-        if (b) { avisoIlimitado = avisoDelIlimitado(t, { ...b, expiresAt: compra.expiresAt ?? null }, slot.startsAt, info.timezone); break }
+        // hz:cc60a312:D1: también un paquete normal que vence antes de esta clase dice por qué (no «Compra un paquete»).
+        const b = compra.itemBalances.find(x => x.productId === slot.productId && (x.unlimited || venceAntes({ ...x, expiresAt: compra.expiresAt ?? null }, slot.startsAt)) && x.remainingQuantity > 0)
+        if (b) { avisoIlimitado = avisoDelPaquete(t, { ...b, expiresAt: compra.expiresAt ?? null }, slot.startsAt, info.timezone); break }
       }
     }
     const pagaCon = opcion ? (opcion.ilimitado ? 'ilimitado' : 'paquete') : (sinPaquete ?? 'paquete')

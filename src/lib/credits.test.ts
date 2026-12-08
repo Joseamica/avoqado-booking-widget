@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createT } from '../i18n'
-import { cubreLugares, hayIlimitado, saldoRestante, totalDeSesiones, venceEl } from './credits'
+import { avisoDelPaquete, cubreLugares, hayIlimitado, noLoPaga, saldoRestante, totalDeSesiones, venceAntes, venceEl } from './credits'
 
 const ILIMITADO = { unlimited: true, remainingQuantity: 99999 }
 
@@ -35,5 +35,39 @@ describe('D679 · nunca 99,999 en lo que se enseña', () => {
     expect(venceEl(createT('es'), '2026-12-23T05:00:00Z', 'America/Mexico_City')).toBe('Ilimitado · vence el 22 de diciembre')
     expect(venceEl(createT('en'), '2026-12-23T05:00:00Z', 'America/Mexico_City')).toBe('Unlimited · expires December 22')
     expect(venceEl(createT('es'), null)).toBe('Ilimitado')
+  })
+})
+
+// hz:cc60a312:D1 (founder, «2»): un paquete normal tampoco paga un horario que empieza cuando ya venció (el SERVIDOR lo rechaza).
+describe('D1 · paquete normal que vence antes del horario', () => {
+  const VENCE = '2027-01-03T06:00:00Z' // 3 de enero, 00:00 en CDMX
+  const normal = { remainingQuantity: 5, expiresAt: VENCE }
+  it('no cubre un horario que empieza cuando ya venció (ni justo al vencer); sí uno antes', () => {
+    expect(cubreLugares(normal, 1, 1, '2027-01-04T15:00:00Z')).toBe(false)
+    expect(cubreLugares(normal, 1, 1, VENCE)).toBe(false)
+    expect(cubreLugares(normal, 1, 1, '2027-01-03T05:59:59Z')).toBe(true)
+    expect(venceAntes(normal, '2027-01-04T15:00:00Z')).toBe(true)
+  })
+  it('sin horario o sin vencimiento, como hoy', () => {
+    expect(cubreLugares(normal, 1)).toBe(true)
+    expect(cubreLugares({ remainingQuantity: 5, expiresAt: null }, 1, 1, '2030-01-01T00:00:00Z')).toBe(true)
+  })
+  it('avisoDelPaquete dice «Tu paquete vence el …» o «Tu Ilimitado vence el …», con la fecha del negocio', () => {
+    const t = createT('es')
+    expect(avisoDelPaquete(t, normal, '2027-01-04T15:00:00Z', 'America/Mexico_City')).toBe(
+      'Tu paquete vence el 3 de enero, antes de este horario.',
+    )
+    expect(avisoDelPaquete(t, { ...ILIMITADO, expiresAt: VENCE }, '2027-01-04T15:00:00Z', 'America/Mexico_City')).toBe(
+      'Tu Ilimitado vence el 3 de enero, antes de este horario.',
+    )
+    expect(avisoDelPaquete(createT('en'), normal, '2027-01-04T15:00:00Z', 'America/Mexico_City')).toBe(
+      'Your pack expires January 3, before this time slot.',
+    )
+  })
+  it('noLoPaga: el saldo con clase que no paga ESTE horario por vencimiento (o el Ilimitado por ser personal)', () => {
+    expect(noLoPaga(normal, 1, '2027-01-04T15:00:00Z')).toBe(true)
+    expect(noLoPaga(normal, 1, '2027-01-02T15:00:00Z')).toBe(false)
+    expect(noLoPaga({ remainingQuantity: 0, expiresAt: VENCE }, 1, '2027-01-04T15:00:00Z')).toBe(false) // sin saldo no se explica
+    expect(noLoPaga({ ...ILIMITADO }, 2, '2027-01-02T15:00:00Z')).toBe(true)
   })
 })

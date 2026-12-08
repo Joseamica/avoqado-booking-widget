@@ -117,6 +117,11 @@
     "backToBooking": "Hacer una Nueva Reservación",
     "refundPreview": "Si cancelas ahora, te devolvemos {{refunded}} de {{total}} créditos.",
     "noRefund": "Si cancelas ahora pierdes los {{count}} créditos de esta reserva.",
+    "expiredNoRefund": "Tu paquete ya venció: si cancelas, no se te regresa la clase.",
+    "expiredChangeIt": "Cámbiala a otra fecha.",
+    "expiredAskStudio": "Para cambiarla, escríbele al estudio.",
+    "expiredAskStudioPhone": "Para cambiarla, escríbele al estudio al {{phone}}.",
+    "expiredLostSome": "De esos, {{count}} no regresan porque su paquete ya venció.",
     "refundedSuccess": "Te devolvimos {{count}} crédito(s) a tu cuenta.",
     "rescheduleButton": "Cambiar horario",
     "rescheduleDisabledTooltip": "Solo puedes cambiar el horario hasta {{hours}}h antes del inicio.",
@@ -333,6 +338,7 @@
     "inYourName": "a tu nombre",
     "unlimitedPersonal": "Personal: sólo a tu nombre",
     "unlimitedExpiresBefore": "Tu Ilimitado vence el {{date}}, antes de este horario.",
+    "packExpiresBefore": "Tu paquete vence el {{date}}, antes de este horario.",
     "expiresBefore": "Vence antes"
   },
   "portal": {

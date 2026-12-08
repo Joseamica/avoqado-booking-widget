@@ -697,3 +697,59 @@ describe('liga de una reserva cambiada de clase', () => {
   })
 })
 
+
+// hz:cc60a312:D1 (founder, «2»): con el paquete vencido, cancelar le hace perder la clase; la liga se lo dice antes y le ofrece cambiarla.
+describe('D1 · cancelar con el paquete ya vencido', () => {
+  async function abrir(
+    cancellation: Partial<NonNullable<PublicReservationDetail['cancellation']>>,
+    reschedule: PublicReservationDetail['reschedule'] | undefined,
+  ) {
+    const reservation = detail(null)
+    reservation.cancellation = { ...reservation.cancellation!, ...cancellation }
+    reservation.reschedule = reschedule
+    vi.mocked(api.getReservation).mockResolvedValue(reservation)
+    const view = render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
+    return view
+  }
+  const PUEDE_CAMBIAR = { allowed: true, kind: 'class' as const, minHoursBeforeStart: null, productId: 'p1' }
+
+  it('todo se pierde por vencimiento y puede cambiar → el aviso y «Cambiar horario» dentro del diálogo, que abre el cambio', async () => {
+    await abrir({ creditsUsed: 1, creditsRefundable: 0, refundPercent: 100, creditsLostToExpiry: 1 }, PUEDE_CAMBIAR)
+    expect(screen.getByText('Tu paquete ya venció: si cancelas, no se te regresa la clase. Cámbiala a otra fecha.')).toBeTruthy()
+    expect(screen.queryByText(/pierdes los/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar horario' })); await flush()
+    expect(screen.queryByRole('button', { name: 'Sí, cancelar' })).toBeNull()
+  })
+
+  it('el estudio no deja cambiar → «Para cambiarla, escríbele al estudio.», sin botón de cambiar', async () => {
+    await abrir({ creditsUsed: 1, creditsRefundable: 0, refundPercent: 100, creditsLostToExpiry: 1 }, { ...PUEDE_CAMBIAR, allowed: false })
+    expect(screen.getByText('Tu paquete ya venció: si cancelas, no se te regresa la clase. Para cambiarla, escríbele al estudio.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Cambiar horario' })).toBeNull()
+  })
+
+  it('el estudio no deja cambiar y tiene teléfono → lo dice con el teléfono', async () => {
+    const reservation = detail(null)
+    reservation.cancellation = { ...reservation.cancellation!, creditsUsed: 1, creditsRefundable: 0, refundPercent: 100, creditsLostToExpiry: 1 }
+    reservation.reschedule = { ...PUEDE_CAMBIAR, allowed: false }
+    vi.mocked(api.getReservation).mockResolvedValue(reservation)
+    render(<ManageBooking {...props} venueInfo={{ ...venue, phone: '55 1234 5678' }} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
+    expect(
+      screen.getByText('Tu paquete ya venció: si cancelas, no se te regresa la clase. Para cambiarla, escríbele al estudio al 55 1234 5678.'),
+    ).toBeTruthy()
+  })
+
+  it('parcial: conserva lo que sí regresa y dice cuántas no regresan', async () => {
+    await abrir({ creditsUsed: 2, creditsRefundable: 1, refundPercent: 100, creditsLostToExpiry: 1 }, PUEDE_CAMBIAR)
+    expect(
+      screen.getByText('Si cancelas ahora, te devolvemos 1 de 2 créditos. De esos, 1 no regresan porque su paquete ya venció.'),
+    ).toBeTruthy()
+  })
+
+  it('regresión: política 0 % (o un SERVIDOR que no manda el campo) → el aviso de hoy, sin culpar al vencimiento', async () => {
+    await abrir({ creditsUsed: 1, creditsRefundable: 0, refundPercent: 0 }, PUEDE_CAMBIAR)
+    expect(screen.getByText('Si cancelas ahora pierdes los 1 créditos de esta reserva.')).toBeTruthy()
+    expect(screen.queryByText(/venció/)).toBeNull()
+  })
+})

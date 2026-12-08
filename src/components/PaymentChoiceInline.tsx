@@ -2,7 +2,7 @@ import { h } from 'preact'
 import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
-import { avisoDelIlimitado, cubreLugares } from '../lib/credits'
+import { avisoDelPaquete, cubreLugares, noLoPaga } from '../lib/credits'
 import { Icono, type NombreIcono } from './ui/Icono'
 
 /** What the customer picked. The widget reads this on submit:
@@ -133,11 +133,11 @@ export function PaymentChoiceInline({
   const ilimitado = acceptsCredits || !credits ? undefined : credits.purchases
     .filter(p => p.status === 'ACTIVE')
     .flatMap(p => p.itemBalances.map(b => ({ ...b, expiresAt: p.expiresAt })))
-    .find(b => b.unlimited && products.some(p => p.id === b.productId) && !cubreLugares(b, creditSeats, 1, startsAt))
+    .find(b => products.some(p => p.id === b.productId) && noLoPaga(b, creditSeats, startsAt))
   if (acceptsCash && ilimitado) {
     return (
       <p role="status" style={{ margin: '0 0 20px', fontSize: '13px', fontWeight: '500', color: 'var(--avq-warning-fg)' }}>
-        {avisoDelIlimitado(t, ilimitado, startsAt, timezone)}
+        {avisoDelPaquete(t, ilimitado, startsAt, timezone)}
       </p>
     )
   }

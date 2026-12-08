@@ -486,10 +486,38 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                 // D679: todos sus canjes son de un Ilimitado: cancelar no le quita nada (ni en la ventana tardía).
                 <span>{t('manage.unlimitedCancelFree')}</span>
               ) : reservation.cancellation.creditsRefundable > 0 ? (
-                <span>{t('manage.refundPreview', {
-                  refunded: reservation.cancellation.creditsRefundable,
-                  total: reservation.cancellation.creditsUsed,
-                })}</span>
+                <span>
+                  {t('manage.refundPreview', {
+                    refunded: reservation.cancellation.creditsRefundable,
+                    total: reservation.cancellation.creditsUsed,
+                  })}
+                  {(reservation.cancellation.creditsLostToExpiry ?? 0) > 0 &&
+                    ` ${t('manage.expiredLostSome', { count: reservation.cancellation.creditsLostToExpiry ?? 0 })}`}
+                </span>
+              ) : (reservation.cancellation.creditsLostToExpiry ?? 0) > 0 ? (
+                // hz:cc60a312:D1 (founder, «2»): con el paquete vencido, cancelar le hace perder la clase: se le ofrece cambiarla.
+                <div>
+                  <span>
+                    {t('manage.expiredNoRefund')}{' '}
+                    {reservation.reschedule?.allowed
+                      ? t('manage.expiredChangeIt')
+                      : venueInfo.phone
+                        ? t('manage.expiredAskStudioPhone', { phone: venueInfo.phone })
+                        : t('manage.expiredAskStudio')}
+                  </span>
+                  {reservation.reschedule?.allowed && (
+                    <div style={{ marginTop: '10px' }}>
+                      <Button
+                        variant="outline"
+                        fullWidth
+                        disabled={cancelling}
+                        onClick={() => { setShowCancel(false); stopReads(); setQuerying(false); setCambio(null); setShowReschedule(true) }}
+                      >
+                        {t('manage.rescheduleButton', { defaultValue: 'Cambiar horario' })}
+                      </Button>
+                    </div>
+                  )}
+                </div>
               ) : (
                 <span>{t('manage.noRefund', { count: reservation.cancellation.creditsUsed })}</span>
               )}

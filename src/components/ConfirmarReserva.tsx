@@ -80,7 +80,7 @@ interface ConfirmarReservaProps {
   aceptaEstudio?: boolean
   /** Se llegó desde «Reservar otro lugar para alguien» (Task 11). */
   otroLugar?: boolean
-  /** Por qué su Ilimitado no paga esta reserva (`avisoDelIlimitado`), cuando no se ofrece. */
+  /** Por qué su Ilimitado no paga esta reserva (`avisoDelPaquete`), cuando no se ofrece. */
   avisoIlimitado?: string | null
   /** Todavía se lee su paquete: no se deja confirmar (se cobraría con tarjeta a quien tiene paquete). */
   cargando?: boolean

@@ -117,6 +117,11 @@
     "backToBooking": "Book a New Reservation",
     "refundPreview": "If you cancel now, we'll refund {{refunded}} of {{total}} credits.",
     "noRefund": "If you cancel now you lose the {{count}} credits from this booking.",
+    "expiredNoRefund": "Your pack has expired: if you cancel, the class is not returned.",
+    "expiredChangeIt": "Move it to another date instead.",
+    "expiredAskStudio": "To move it, contact the studio.",
+    "expiredAskStudioPhone": "To move it, contact the studio at {{phone}}.",
+    "expiredLostSome": "Of those, {{count}} are not returned because their pack has expired.",
     "refundedSuccess": "We refunded {{count}} credit(s) to your account.",
     "rescheduleButton": "Change time",
     "rescheduleDisabledTooltip": "You can only change time up to {{hours}}h before the start.",
@@ -333,6 +338,7 @@
     "inYourName": "in your name",
     "unlimitedPersonal": "Personal: in your name only",
     "unlimitedExpiresBefore": "Your unlimited pass expires {{date}}, before this time slot.",
+    "packExpiresBefore": "Your pack expires {{date}}, before this time slot.",
     "expiresBefore": "Expires first"
   },
   "portal": {

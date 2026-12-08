@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import type { CustomerCreditBalance } from '../types'
 import type { TFunction } from '../i18n'
-import { avisoDelIlimitado, cubreLugares, venceAntes, venceEl } from '../lib/credits'
+import { avisoDelPaquete, cubreLugares, noLoPaga, venceAntes, venceEl } from '../lib/credits'
 
 interface CreditSelectorProps {
   credits: CustomerCreditBalance
@@ -46,7 +46,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
   }, [credits, productId, seats, startsAt])
 
   if (ordered.length === 0) return null
-  const ilimitadoNoCubre = insufficient.find(b => b.unlimited)
+  const ilimitadoNoCubre = insufficient.find(b => noLoPaga(b, seats, startsAt))
 
   return (
     <div class="avq-animate-in" style={{ padding: '4px 0' }}>
@@ -79,7 +79,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
         }}>
           {allInsufficient
             ? ilimitadoNoCubre
-              ? avisoDelIlimitado(t, ilimitadoNoCubre, startsAt, timezone)
+              ? avisoDelPaquete(t, ilimitadoNoCubre, startsAt, timezone)
               : t('creditPacks.insufficient', { needed: seats, available: ordered[0].remainingQuantity })
             : seats > 1
               ? t('creditPacks.willUseN', { count: seats })
@@ -95,9 +95,9 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
           const canUse = cubreLugares(balance, seats, 1, startsAt)
           const isHov = canUse && hoveredId === balance.id
           const remainingAfter = balance.remainingQuantity - seats
-          const noAlcanza = !balance.unlimited
-            ? t('creditPacks.notEnough')
-            : venceAntes(balance, startsAt) ? t('creditPacks.expiresBefore') : t('creditPacks.oneSpotOnly')
+          const noAlcanza = venceAntes(balance, startsAt)
+            ? t('creditPacks.expiresBefore')
+            : !balance.unlimited ? t('creditPacks.notEnough') : t('creditPacks.oneSpotOnly')
 
           return (
             <button
@@ -137,7 +137,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                   {balance.unlimited ? (
                     canUse
                       ? `${venceEl(t, balance.expiresAt, timezone)} · ${t('creditPacks.inYourName')}`
-                      : avisoDelIlimitado(t, balance, startsAt, timezone)
+                      : avisoDelPaquete(t, balance, startsAt, timezone)
                   ) : (
                     <>
                       {t('creditPacks.remaining', {

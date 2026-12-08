@@ -6,9 +6,12 @@ import type { TFunction } from '../i18n'
 
 type Saldo = { unlimited?: boolean; remainingQuantity: number; expiresAt?: string | null }
 
-/** Un Ilimitado que vence antes de que empiece el horario elegido (el SERVIDOR lo rechaza: `startsAt >= expiresAt`). */
+/**
+ * Un paquete que vence antes de que empiece el horario elegido (el SERVIDOR lo rechaza: `startsAt >= expiresAt`). Antes sólo el
+ * Ilimitado; desde hz:cc60a312:D1 también un paquete normal.
+ */
 export function venceAntes(b: Saldo, startsAt?: string | null): boolean {
-  return !!(b.unlimited && b.expiresAt && startsAt && new Date(startsAt) >= new Date(b.expiresAt))
+  return !!(b.expiresAt && startsAt && new Date(startsAt) >= new Date(b.expiresAt))
 }
 
 /**
@@ -16,7 +19,16 @@ export function venceAntes(b: Saldo, startsAt?: string | null): boolean {
  * antes de que venza; uno normal, si le alcanzan `seats × porLugar` créditos. El mismo orden que el SERVIDOR.
  */
 export function cubreLugares(b: Saldo, seats: number, porLugar = 1, startsAt?: string | null): boolean {
-  return b.unlimited ? seats <= 1 && !venceAntes(b, startsAt) : b.remainingQuantity >= seats * porLugar
+  if (venceAntes(b, startsAt)) return false
+  return b.unlimited ? seats <= 1 : b.remainingQuantity >= seats * porLugar
+}
+
+/**
+ * ¿Este saldo, con clases, no paga este horario por una razón que hay que decir? (vence antes, o es un Ilimitado y son 2+ lugares).
+ * Un normal al que no le alcanza no cuenta: ése tiene su propio «te faltan».
+ */
+export function noLoPaga(b: Saldo, seats: number, startsAt?: string | null): boolean {
+  return b.remainingQuantity > 0 && (venceAntes(b, startsAt) || (!!b.unlimited && seats > 1))
 }
 
 /** Sesiones que trae un paquete en venta; con un renglón Ilimitado, `'ilimitado'` (nunca 99,999). */
@@ -41,9 +53,9 @@ export function venceEl(t: TFunction, expiresAt?: string | null, timeZone?: stri
   return expiresAt ? t('creditPacks.unlimitedUntil', { date: fecha(t, expiresAt, timeZone) }) : t('creditPacks.unlimited')
 }
 
-/** Por qué un Ilimitado no paga esta reserva: vence antes del horario, o es personal (1 lugar). */
-export function avisoDelIlimitado(t: TFunction, b: Saldo, startsAt?: string | null, timeZone?: string): string {
-  return venceAntes(b, startsAt)
-    ? t('creditPacks.unlimitedExpiresBefore', { date: fecha(t, b.expiresAt!, timeZone) })
-    : t('creditPacks.unlimitedOneSeat')
+/** Por qué un paquete no paga esta reserva: vence antes del horario (normal o Ilimitado), o es un Ilimitado personal (1 lugar). */
+export function avisoDelPaquete(t: TFunction, b: Saldo, startsAt?: string | null, timeZone?: string): string {
+  if (!venceAntes(b, startsAt)) return t('creditPacks.unlimitedOneSeat')
+  const date = fecha(t, b.expiresAt!, timeZone)
+  return b.unlimited ? t('creditPacks.unlimitedExpiresBefore', { date }) : t('creditPacks.packExpiresBefore', { date })
 }
