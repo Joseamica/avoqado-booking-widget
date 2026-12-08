@@ -15,6 +15,11 @@ interface SeatPickerProps {
    * quitar uno (también tras un 409 `CLASS_FULL`). `null`/sin dato: sin tope.
    */
   libres?: number | null
+  /**
+   * Cuántos lugares exige la reserva (al cambiar de horario, sus personas). Mientras falten, «Continuar» no se deja tocar y dice
+   * cuántos faltan («Elige 1 lugar más»), en vez de mandar y que el servidor conteste SPOT_COUNT_MISMATCH. Sin dato: sin mínimo.
+   */
+  lugares?: number
   /** El nombre de la coach, para la franja del frente («Frente · Fer (coach)»). */
   coach?: string | null
   /** De qué clase es el mapa («Lagree · jueves 26 · 18:15»). */
@@ -101,7 +106,7 @@ function medidas(cols: number) {
  * sus huecos), la leyenda «Libre · Ocupado · Tu lugar» y «Continuar con el lugar 3».
  */
 export function SeatPicker({
-  layout, takenSpotIds, selectedSpotIds, onToggleSpot, onConfirm, libres, coach, contexto, accionFija, t,
+  layout, takenSpotIds, selectedSpotIds, onToggleSpot, onConfirm, libres, lugares, coach, contexto, accionFija, t,
 }: SeatPickerProps) {
   const raiz = useRef<HTMLDivElement>(null)
   const takenSet = useMemo(() => new Set(takenSpotIds), [takenSpotIds])
@@ -130,8 +135,13 @@ export function SeatPicker({
     : libres! <= 0
       ? t('reservaClases.detalle.llena')
       : t(libres === 1 ? `${K}.soloQueda` : `${K}.soloQuedan`, { n: libres! })
-  const puedeSeguir = selectedSpotIds.length > 0 && !sobran
-  const textoDelBoton = etiquetas.length === 0
+  const faltan = (lugares ?? 0) - selectedSpotIds.length
+  const puedeSeguir = selectedSpotIds.length > 0 && !sobran && faltan <= 0
+  const textoDelBoton = faltan > 0 && lugares! > 1
+    ? selectedSpotIds.length === 0
+      ? t(`${K}.eligeLugares`, { n: lugares! })
+      : t(faltan === 1 ? `${K}.faltaLugar` : `${K}.faltanLugares`, { n: faltan })
+    : etiquetas.length === 0
     ? t('seats.confirm')
     : etiquetas.length === 1
       ? t(`${K}.continuarLugar`, { lugar: etiquetas[0] })

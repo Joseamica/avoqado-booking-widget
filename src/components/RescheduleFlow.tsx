@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { PublicReservationDetail, PublicSlot, PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import * as api from '../api/booking'
@@ -8,6 +8,8 @@ import { TimeSlotPicker } from './TimeSlotPicker'
 import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
+import { newAttemptKey } from '../order/attempt'
+import { esRespuestaDudosa } from '../api/respuestaDudosa'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -16,13 +18,18 @@ interface RescheduleFlowProps {
   venueInfo: PublicVenueInfo
   t: TFunction
   onSuccess: () => void
+  /** hz:ea4f509b:D2: la reserva ya había cambiado (409 RESERVATION_CHANGED, no se tocó nada): la gestión avisa y relee la vigente. */
+  onChanged: (err: unknown) => void
+  /** Dirección A (7-dic): tras el reenvío corto sigue sin saberse si el cambio quedó: la gestión relee la reserva y lo dice. */
+  onDudosa: () => void
   onCancel: () => void
 }
 
 /**
  * Inline reschedule mini-flow inside ManageBooking. Branches on the reservation
  * kind the backend reports:
- *   - 'class':       swap to another session of the same class (existing v1).
+ *   - 'class':       another session of the same class: the server cancels this reservation and books the new one in one
+ *                    step (hz:ea4f509b:D2); this same link then opens the NEW one.
  *   - 'appointment': pick a new date/time slot of the same service, hold it for
  *                    ~10 min, then confirm. No seat step.
  *
@@ -105,10 +112,10 @@ function ErrorBanner({ message }: { message: string }) {
 }
 
 // ============================================================================
-// CLASS reschedule (existing behavior — swap to another session)
+// CLASS change (cancel + rebook in another session of the same class, hz:ea4f509b:D2)
 // ============================================================================
 
-function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onCancel }: RescheduleFlowProps) {
+function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onChanged, onDudosa, onCancel }: RescheduleFlowProps) {
   const productId = reservation.product?.id ?? reservation.reschedule?.productId ?? null
   const product = venueInfo.products?.find(p => p.id === productId)
   const hasLayout = !!product?.layoutConfig
@@ -122,6 +129,14 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   const [selectedSpotIds, setSelectedSpotIds] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const enviando = useRef(false)
+  // Codex r6 #1: el folio que la clienta veía al ABRIR «Cambiar horario»; aunque la ficha se relea, se manda éste.
+  const folioAlAbrir = useRef(reservation.confirmationCode)
+  // Codex r5 #6: sube para volver a leer los horarios del día (la clase elegida cambió de hora).
+  const [lectura, setLectura] = useState(0)
+  // hz:ea4f509b:D2 (dirección B; Codex r9 #5): la llave de ESTE cambio (clase, la hora que se vio y lugares). Volver a tocar con lo mismo
+  // (la respuesta se perdió) manda la misma y el SERVIDOR contesta la nueva que ya hizo; otra clase, otra hora u otros lugares, otra llave.
+  const llaveDelCambio = useRef<{ firma: string; llave: string } | null>(null)
 
   useEffect(() => {
     if (!selectedDate || !productId) return
@@ -130,27 +145,57 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     api
       .getAvailability(venueSlug, { date: selectedDate, productId, duration: product?.duration ?? undefined, partySize: seatCount })
       .then(res => {
-        // Hide the session the customer is already in — moving to it is a no-op.
+        // Hide the session the customer is already in — changing to it is a no-op.
         const filtered = res.slots.filter(s => s.classSessionId !== (reservation as any).classSessionId)
         setSlots(filtered)
       })
       .catch(() => setSlots([]))
       .finally(() => setSlotsLoading(false))
-  }, [selectedDate, productId])
+  }, [selectedDate, productId, lectura])
 
-  async function handleSubmit(spotIds?: string[]) {
-    if (!selectedSlot?.classSessionId) return
+  // hz:ea4f509b:D2: la clase llega como argumento (leer `selectedSlot` aquí daba la de ANTES del toque) y una sola petición a la vez.
+  async function handleSubmit(slot: PublicSlot, spotIds?: string[]) {
+    if (!slot.classSessionId || enviando.current) return
+    enviando.current = true
     setSubmitting(true)
     setError(null)
+    const firma = JSON.stringify([slot.classSessionId, slot.startsAt, [...(spotIds ?? [])].sort()])
+    if (llaveDelCambio.current?.firma !== firma) llaveDelCambio.current = { firma, llave: newAttemptKey() }
+    const cuerpo = {
+      classSessionId: slot.classSessionId,
+      spotIds: spotIds && spotIds.length > 0 ? spotIds : undefined,
+      expectedConfirmationCode: folioAlAbrir.current,
+      // Codex r5 #6: la hora que la clienta vio; si el negocio la movió, 409 CLASS_TIME_CHANGED sin tocar nada.
+      expectedStartsAt: slot.startsAt,
+      changeKey: llaveDelCambio.current.llave,
+    }
     try {
-      await api.rescheduleReservation(venueSlug, cancelSecret, {
-        classSessionId: selectedSlot.classSessionId,
-        spotIds: spotIds && spotIds.length > 0 ? spotIds : undefined,
-      })
+      // r13: un solo envío, con plazo. Si la clienta lo repite tras perder la respuesta, la misma llave contesta la nueva que ya se hizo.
+      await api.rescheduleReservation(venueSlug, cancelSecret, cuerpo)
       onSuccess()
     } catch (err: any) {
-      setError(err.data?.message ?? t('errors.generic'))
+      // No se sabe (sin respuesta, plazo vencido, 5xx o 429): sale de «Aplicando cambio…» y la gestión relee la reserva y lo dice.
+      if (esRespuestaDudosa(err)) return onDudosa()
+      // La reserva que se enseña ya cambió (otra pestaña, recepción u otro cambio): el servidor no tocó nada. Repetir ESTE mismo
+      // cambio tras perder la respuesta es «listo» (200), no llega aquí.
+      if (err.data?.code === 'RESERVATION_CHANGED') return onChanged(err)
+      // Esa llave ya se usó con otros datos: el siguiente toque es otro cambio, con otra llave.
+      if (err.data?.code === 'CHANGE_KEY_REUSED') llaveDelCambio.current = null
+      // El SERVIDOR dijo que algo cambió (la hora de la clase, el cupo, un lugar): se dice y se vuelven a leer los horarios para elegir
+      // viendo lo de ahora.
+      if (err.status === 409) {
+        setStep('time')
+        setLectura(n => n + 1)
+      }
+      // Codex r1 #4: el negocio prendió el mapa con la página abierta; esta página no tiene el mapa para elegir lugar.
+      const sinMapaAqui = err.data?.code === 'SPOT_SELECTION_REQUIRED' && !hasLayout
+      setError(
+        sinMapaAqui
+          ? t('reschedule.mapChanged', { defaultValue: 'Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo.' })
+          : (err.data?.message ?? t('errors.generic')),
+      )
     } finally {
+      enviando.current = false
       setSubmitting(false)
     }
   }
@@ -192,7 +237,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
               setSelectedSpotIds([])
               setStep('seat')
             } else {
-              handleSubmit()
+              handleSubmit(slot)
             }
           }}
           timezone={venueInfo.timezone}
@@ -215,7 +260,8 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
               setSelectedSpotIds([...current, spotId])
             }
           }}
-          onConfirm={() => handleSubmit(selectedSpotIds)}
+          onConfirm={() => handleSubmit(selectedSlot, selectedSpotIds)}
+          lugares={seatCount}
           t={t}
         />
       )}

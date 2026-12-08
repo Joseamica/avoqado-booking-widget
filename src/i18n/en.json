@@ -122,7 +122,14 @@
     "rescheduleDisabledTooltip": "You can only change time up to {{hours}}h before the start.",
     "checkAgain": "Check again",
     "unlimitedCancelFree": "Cancelling costs you nothing: your unlimited pass stays the same.",
-    "unlimitedKept": "Your unlimited pass stays the same."
+    "unlimitedKept": "Your unlimited pass stays the same.",
+    "changedTo": "Your reservation was moved to the class on {{date}} at {{time}}.",
+    "reservationChangedNow": "Your reservation changed: it is now {{className}} ({{date}}, {{time}}). Review it and try again.",
+    "reservationChangedCancelled": "Your reservation changed: it is already cancelled.",
+    "reservationChangedGeneric": "Your reservation changed. Review it and try again.",
+    "rescheduleUnknownOutcome": "We couldn't tell if the change went through; it may take a few seconds to show. Check your reservation before trying again.",
+    "cancelRetrying": "We got no answer. Retrying the cancellation…",
+    "cancelRetry": "Retry"
   },
   "reschedule": {
     "title": "Change time",
@@ -138,7 +145,8 @@
     "holdExpired": "Time to confirm ran out. Please pick the slot again.",
     "slotTakenError": "That time is no longer available, pick another.",
     "applying": "Applying change…",
-    "success": "Done! Your reservation is at the new time."
+    "success": "Done! Your reservation is at the new time.",
+    "mapChanged": "This class now has assigned spots. Reload the page to pick yours."
   },
   "account": {
     "requireTitle": "Sign in to book",
@@ -160,12 +168,15 @@
     "pending": "The deposit is not confirmed yet",
     "paid": "Payment received",
     "refunded": "Deposit refunded",
+    "refunding": "Deposit refund in progress",
+    "refundFailed": "We could not refund your deposit; please contact the business",
     "cardHold": "Card hold; payment is not confirmed",
     "forfeited": "Deposit retained",
     "expired": "The deposit deadline expired",
     "disputed": "Deposit disputed",
     "returnUnverified": "You returned from payment; we could not check its result yet",
     "unknown": "We could not confirm the deposit status yet",
+    "owedAtAppointment": "You pay {{monto}} at the appointment",
     "missingReference": "We could not recover this reservation in this browser. Check your confirmation or contact the business",
     "close": "Close notice",
     "waiting": "Waiting for your payment. If you don't finish it, your spot is released automatically when the payment link expires",
@@ -196,8 +207,11 @@
     "slotExpired": "Your temporary reservation expired. Please pick your time again.",
     "holdReleaseFailed": "We couldn't release the held time. Retry before continuing.",
     "appointmentWindowChanged": "The duration changed. Review your services and pick a new time.",
+    "appointmentBusyRetry": "It got busy and your appointment was not saved. Tap “{{boton}}” again.",
+    "appointmentAmountChanged": "The amount for this appointment changed. Review the summary and tap “{{boton}}” again.",
     "generic": "Something went wrong. Please try again.",
-    "reservationQueryFailed": "We could not check the reservation"
+    "reservationQueryFailed": "We could not check the reservation",
+    "cancelUnconfirmed": "We could not confirm your cancellation. Check your connection and tap \"Retry\": it won't be cancelled twice."
   },
   "actions": {
     "goBack": "Back",
@@ -221,6 +235,8 @@
     "payAtVenue": "Pay {{amount}} at venue",
     "payAtVenueHint": "We confirm your booking now; you pay on arrival",
     "payOptionalHint": "Pay now or at the venue",
+    "payWithoutCredits": "Pay without credits",
+    "amountBeforePayingHint": "You see the exact amount before paying",
     "useOneCredit": "Use 1 credit ({{pack}})",
     "useNCredits": "Use {{count}} credits ({{pack}})",
     "useMyPass": "Use my pass ({{pack}})",
@@ -657,6 +673,9 @@
       "continuarLugares": "Continue with spots {{lugares}}",
       "soloQueda": "Only {{n}} spot left",
       "soloQuedan": "Only {{n}} spots left",
+      "eligeLugares": "Choose {{n}} spots",
+      "faltaLugar": "Choose 1 more spot",
+      "faltanLugares": "Choose {{n}} more spots",
       "y": "and"
     },
     "conflicto": {
