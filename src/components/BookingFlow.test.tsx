@@ -11,6 +11,8 @@ import type { CustomerCreditBalance, MiReservaDeClase, PublicVenueInfo, PublicRe
 vi.mock('../api/booking', () => ({
   getVenueInfo: vi.fn(), getCreditPacks: vi.fn(), getReservation: vi.fn(),
   getAvailability: vi.fn(), getClassSessionsRange: vi.fn(), createReservation: vi.fn(), createHold: vi.fn(), cancelHold: vi.fn(),
+  // hz:cf6cbc51:D1: sin cotización (como sin red): el resumen dice «—» y se puede reservar igual.
+  cotizarCita: vi.fn(() => Promise.reject(new Error('sin cotizar'))),
   getCustomerCredits: vi.fn(), getCustomerPortal: vi.fn(), createPackCheckout: vi.fn(), getMisReservasDeClase: vi.fn(),
   esAndroid: () => false, // D656: «Mi cuenta» lo lee al pintarse
 }))
@@ -3526,5 +3528,128 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
         expect(texto()).not.toContain('apartado')
       })
     })
+  })
+})
+
+// hz:cf6cbc51:D1 (dirección A, founder 6-dic): «A pagar hoy / en la cita» los calcula el SERVIDOR; la página sólo los enseña, y
+// al reservar manda lo que vio. Si el SERVIDOR ya calcula otro importe, o hubo mucho movimiento (D2 r5), la cita no se guardó y
+// el horario sigue apartado: nunca «Este horario ya no está disponible».
+describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
+  const cobro = (aPagarHoy: number, aPagarEnLaCita: number) =>
+    ({ aPagarHoy, aPagarEnLaCita, total: aPagarHoy + aPagarEnLaCita, precioVariable: false, forma: aPagarHoy > 0 ? 'EN_LINEA' : 'EN_EL_LOCAL' } as const)
+  const fila = (texto: string) => screen.getByText(texto).parentElement!.textContent!
+  async function llenar() {
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+  }
+  async function reservar() { fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush() }
+  const enviado = (n: number) => JSON.parse(JSON.stringify(vi.mocked(api.createReservation).mock.calls[n][1]))
+
+  it('el resumen enseña lo que dijo el SERVIDOR y la reserva manda ese mismo «A pagar hoy»', async () => {
+    vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(0, 500))
+    await openAppointmentForm()
+    expect((api as any).cotizarCita).toHaveBeenCalledWith('studio-a', { productIds: ['service-a'], partySize: 1 })
+    expect(fila('A pagar hoy')).toMatch(/\$0/)
+    expect(fila('A pagar en la cita')).toMatch(/500/)
+    await llenar(); await reservar()
+    expect(enviado(0).aPagarHoyEsperado).toBe(0)
+    expect(enviado(0).aPagarEnLaCitaEsperado).toBe(500)
+  })
+
+  it('409 «el importe cambió»: se queda en el formulario con el horario apartado, vuelve a cotizar lo elegido AHORA y manda el nuevo', async () => {
+    vi.mocked((api as any).cotizarCita).mockResolvedValueOnce(cobro(0, 500)).mockResolvedValue(cobro(500, 0))
+    vi.mocked(api.createReservation).mockRejectedValueOnce({
+      status: 409,
+      // `details.cobro` viejo a propósito: la página no se lo cree (pudo ser de otra selección, Codex r3 #2); vuelve a cotizar.
+      data: { code: 'APPOINTMENT_AMOUNT_CHANGED', message: 'Lo que pagas hoy cambió: ahora son $500.00.', details: { cobro: cobro(1, 1) } },
+    })
+    await openAppointmentForm()
+    await llenar(); await reservar()
+    expect(screen.getByRole('alert').textContent).toContain('Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «Reserva cita».')
+    expect((api as any).cotizarCita).toHaveBeenCalledTimes(2)
+    expect(state.toastMessage.value).toBeNull()
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    expect(state.selectedSlot.value).not.toBeNull()
+    expect(fila('A pagar hoy')).toMatch(/500/)
+    await reservar()
+    expect(enviado(1).aPagarHoyEsperado).toBe(500)
+    expect(enviado(1).aPagarEnLaCitaEsperado).toBe(0)
+  })
+
+  it('503 «mucho movimiento» (D2 r6): se queda en el formulario con el horario apartado, sin «horario ocupado» y en el idioma de la página', async () => {
+    vi.mocked(api.createReservation).mockRejectedValueOnce({
+      status: 503,
+      data: { code: 'APPOINTMENT_BUSY_RETRY', message: 'texto del servidor que no se enseña' },
+    })
+    await openAppointmentForm()
+    await llenar(); await reservar()
+    expect(screen.getByRole('alert').textContent).toContain('Había mucho movimiento y tu cita no se guardó. Vuelve a tocar «Reserva cita».')
+    expect(state.toastMessage.value).toBeNull()
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    expect(state.selectedSlot.value).not.toBeNull()
+    expect(screen.getByLabelText(/Nombre/)).toBeTruthy()
+  })
+
+  // r4 #2: tras «Cambió lo que se paga», si la nueva cotización falla (sin red), el siguiente toque NO reserva sin haber enseñado
+  // el importe nuevo: vuelve a cotizar. En cuanto llega, se reserva con ese importe.
+  it('r4 #2: 409 y la nueva cotización falla → el siguiente toque vuelve a cotizar en vez de reservar a ciegas', async () => {
+    vi.mocked((api as any).cotizarCita)
+      .mockResolvedValueOnce(cobro(0, 500))
+      .mockRejectedValueOnce(new Error('sin red'))
+      .mockResolvedValue(cobro(500, 0))
+    vi.mocked(api.createReservation).mockRejectedValueOnce({
+      status: 409, data: { code: 'APPOINTMENT_AMOUNT_CHANGED', message: 'x' },
+    })
+    await openAppointmentForm()
+    await llenar(); await reservar()
+    expect((api as any).cotizarCita).toHaveBeenCalledTimes(2) // la nueva falló: el resumen dice «—»
+    await reservar()
+    expect(api.createReservation).toHaveBeenCalledTimes(1) // no se mandó sin enseñar el importe
+    expect((api as any).cotizarCita).toHaveBeenCalledTimes(3)
+    expect(fila('A pagar hoy')).toMatch(/500/)
+    await reservar()
+    expect(enviado(1).aPagarHoyEsperado).toBe(500)
+  })
+
+  it('regresión: sin 409 previo y sin cotización (sin red), «Reserva cita» reserva igual', async () => {
+    await openAppointmentForm()
+    await llenar(); await reservar()
+    expect(api.createReservation).toHaveBeenCalledTimes(1)
+    expect(enviado(0)).not.toHaveProperty('aPagarHoyEsperado')
+    // Compatibilidad r1 #1: aun sin cotización, la página nueva dice que cobra por servicio; el SERVIDOR no la confunde con la
+    // página publicada (que no manda importes) y no le aplica la regla vieja del primer servicio.
+    expect(enviado(0).cobroPorServicio).toBe(true)
+  })
+
+  // hz:cf6cbc51:D2 r7 #3: pagando con el selector de créditos, el botón que se vuelve a tocar es «Usar crédito», no «Reserva cita».
+  it('D2 r7 #3: «mucho movimiento» pagando con créditos → el aviso nombra «Usar crédito»', async () => {
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({
+      ...venue, slug, name: 'Studio A', products: [{ ...venue.products[0], requireCreditForBooking: true }],
+    }))
+    guardarSesion('studio-a', {
+      token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
+      contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
+    } as any)
+    state.bindCustomerSessionToVenue('studio-a')
+    state.entroAqui('studio-a', leerSesion('studio-a')!)
+    vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({ customer: { id: 'c1' }, purchases: [{
+      id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE',
+      itemBalances: [{ id: 'b-5', productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }],
+    }] } as any)
+    vi.mocked(api.createReservation).mockRejectedValueOnce({ status: 503, data: { code: 'APPOINTMENT_BUSY_RETRY', message: 'x' } })
+    try {
+      await openAppointmentForm()
+      await reservar() // con sesión, el formulario ya trae su nombre y teléfono
+      fireEvent.click(screen.getByText('Usar crédito').closest('button')!); await flush()
+      expect(screen.getByRole('alert').textContent).toContain('Vuelve a tocar «Usar crédito».')
+    } finally { state.clearCustomerSession('studio-a') }
+  })
+
+  it('un 409 sin código (horario ocupado de verdad) sigue como antes', async () => {
+    vi.mocked(api.createReservation).mockRejectedValueOnce({ status: 409, data: { message: 'Este horario ya no está disponible.' } })
+    await openAppointmentForm()
+    await llenar(); await reservar()
+    expect(state.selectedSlot.value).toBeNull()
   })
 })

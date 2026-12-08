@@ -252,6 +252,12 @@ export interface PublicClassSessionRangeResponse {
 }
 
 export interface PublicCreateReservationRequest {
+  /** hz:cf6cbc51:D1: el «A pagar hoy» que vio la clienta; si cambió, el SERVIDOR contesta 409 APPOINTMENT_AMOUNT_CHANGED. */
+  aPagarHoyEsperado?: number
+  /** hz:cf6cbc51:D1 r3 #2: lo que la página enseñó como «A pagar en la cita»; el SERVIDOR lo compara igual que el de hoy. */
+  aPagarEnLaCitaEsperado?: number
+  /** hz:cf6cbc51:D1: esta página cobra por servicio (la publicada antes no lo manda y el SERVIDOR le aplica la regla vieja). */
+  cobroPorServicio?: true
   startsAt: string
   endsAt: string
   duration: number
@@ -294,6 +300,15 @@ export interface PublicBookingStaff {
   photoUrl: string | null
 }
 
+/** hz:cf6cbc51:D1: lo que la cita paga hoy y en la cita, en pesos, calculado por el SERVIDOR. La página sólo lo enseña. */
+export interface CobroDeLaCita {
+  aPagarHoy: number
+  aPagarEnLaCita: number
+  total: number
+  precioVariable: boolean
+  forma: 'EN_LINEA' | 'EN_EL_LOCAL' | 'SIN_COBRO'
+}
+
 export interface PublicBookingResult {
   confirmationCode: string
   cancelSecret: string
@@ -317,6 +332,8 @@ export interface PublicBookingResult {
    * what the customer owes when they arrive. Show a "pay at venue" banner.
    */
   owesAtVenue?: boolean
+  /** hz:cf6cbc51:D1: el cobro con el que se guardó la cita (servidores viejos no lo mandan). */
+  cobro?: CobroDeLaCita
   /**
    * Task 1b: sólo con canje, el saldo del paquete canjeado DESPUÉS de canjear (leído en la misma transacción; `remaining: 0` si usó
    * la última). Un SERVIDOR viejo no lo manda. En un Ilimitado `remaining`/`original` son internos (≈99,998/99,999): nunca se enseñan.
@@ -376,6 +393,11 @@ export interface CustomerCreditBalance {
 export interface PublicReservationDetail {
   confirmationCode: string
   status: string
+  /**
+   * hz:ea4f509b:D2: se abrió la liga de una reserva que se cambió de clase (quedó cancelada); el servidor devuelve la VIGENTE (ésta) y
+   * aquí el código de la de la liga. Ausente = es la liga de esta misma reserva.
+   */
+  changedFrom?: { confirmationCode: string }
   startsAt: string
   endsAt: string
   duration: number
@@ -387,6 +409,10 @@ export interface PublicReservationDetail {
   specialRequests: string | null
   depositAmount: number | null
   depositStatus: string | null
+  /** hz:ea4f509b:D2: la devolución del depósito al cancelar (`PENDING` = en proceso). Opcional: un SERVIDOR previo no la manda. */
+  refundStatus?: string | null
+  /** hz:cf6cbc51:D1 r3 #6: con anticipo en línea, lo que queda para pagar en la cita (servicios + extras − anticipo). */
+  aPagarEnLaCita?: number | null
   cancellation?: {
     /** Full decision (venue toggle + status + time window). Disable the cancel
      *  control when false — never re-derive this client-side. */

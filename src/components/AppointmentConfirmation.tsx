@@ -88,18 +88,22 @@ export function AppointmentConfirmation({
 
   const isPayAtVenue = booking.owesAtVenue || (!booking.creditRedeemed && booking.depositAmount == null)
   const hasVariablePrice = selectedProducts.some(p => p.price == null)
-  // hz:cf6cbc51:D7 — sin nada cobrado en línea, la clienta paga en la cita el total del servicio: el MISMO número que el
-  // resumen previo («A pagar en la cita»). Antes se pintaba `depositAmount`, que sin Stripe puede ser el anticipo configurado
-  // ($200 de una cita de $500) y no cuadraba con el resumen. Sin el total (precio variable), sin monto: nunca uno inventado.
-  const owedAmountLabel = isPayAtVenue && !hasVariablePrice && aPagarEnLaCita != null && aPagarEnLaCita > 0
-    ? formatPriceMXN(aPagarEnLaCita)
-    : null
+  // hz:cf6cbc51:D1: con el cobro del SERVIDOR, lo que se paga en la cita es TODO lo pendiente (servicios, personas y extras),
+  // calculado allá. hz:cf6cbc51:D7: un SERVIDOR viejo no lo manda; entonces, sin nada cobrado en línea, es el total del servicio
+  // (el MISMO número del resumen previo), nunca el anticipo configurado. Sin total (precio variable), sin monto.
+  const owedAmountLabel = booking.cobro
+    ? (booking.cobro.aPagarEnLaCita > 0 ? formatPriceMXN(booking.cobro.aPagarEnLaCita) : null)
+    : isPayAtVenue && !hasVariablePrice && aPagarEnLaCita != null && aPagarEnLaCita > 0
+      ? formatPriceMXN(aPagarEnLaCita)
+      : null
 
   // autoConfirm=false venues land the booking in PENDING awaiting manual
   // approval (NOT a deposit/checkout-pending PENDING). Reflect that in the
   // heading so the customer doesn't think they're confirmed and show up.
+  // hz:cf6cbc51:D1 (r2 #3): una cita que se paga en el local también puede esperar la aprobación del negocio.
   const awaitingApproval =
-    booking.status === 'PENDING' && !booking.checkoutUrl && booking.depositAmount == null && !booking.owesAtVenue
+    booking.status === 'PENDING' && !booking.checkoutUrl &&
+    (booking.cobro ? booking.cobro.forma !== 'EN_LINEA' : booking.depositAmount == null && !booking.owesAtVenue)
 
   const tx = locale === 'en'
     ? {

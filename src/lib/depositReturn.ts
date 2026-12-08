@@ -83,10 +83,14 @@ export function depositNotice(
   status: PublicReservationDetail['depositStatus'],
   querying: boolean,
   returned: boolean,
+  refundStatus?: string | null,
   reservationStatus?: PublicReservationDetail['status'] | null,
 ): string | null {
   // hz:fa9494ad:D8: cancelada sin depósito (la clienta volvió de Stripe sin pagar y canceló): nada que decir del depósito.
   if (status == null && (!returned || reservationStatus === 'CANCELLED')) return null
+  // hz:ea4f509b:D2: cancelada con la devolución pedida: nunca «Pago recibido» mientras el dinero va de regreso.
+  if (status === 'PAID' && refundStatus === 'PENDING') return 'deposit.refunding'
+  if (status === 'PAID' && refundStatus === 'FAILED') return 'deposit.refundFailed'
   if (status === 'PENDING') return querying ? 'deposit.confirming' : 'deposit.pending'
   const known: Record<string, string> = {
     PAID: 'deposit.paid', REFUNDED: 'deposit.refunded', CARD_HOLD: 'deposit.cardHold',

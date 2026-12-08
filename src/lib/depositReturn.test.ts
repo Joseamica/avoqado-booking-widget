@@ -32,14 +32,21 @@ describe('depositNotice (hz:cf6cbc51:D3)', () => {
   // hz:fa9494ad:D8: la clienta volvió de Stripe sin pagar y canceló: la reserva cancelada sin depósito no dice «expiró» ni «aún no
   // pudimos consultar», aunque haya vuelto de Stripe. El vencido de verdad (EXPIRED) sigue diciendo «expiró».
   it('cancelada sin depósito: sin aviso, aunque haya vuelto de Stripe', () => {
-    expect(depositNotice(null, false, true, 'CANCELLED')).toBeNull()
-    expect(depositNotice(null, false, false, 'CANCELLED')).toBeNull()
-    expect(depositNotice('EXPIRED', false, true, 'CANCELLED')).toBe('deposit.expired')
-    expect(depositNotice(null, false, true, 'PENDING')).toBe('deposit.returnUnverified')
+    expect(depositNotice(null, false, true, undefined, 'CANCELLED')).toBeNull()
+    expect(depositNotice(null, false, false, undefined, 'CANCELLED')).toBeNull()
+    expect(depositNotice('EXPIRED', false, true, undefined, 'CANCELLED')).toBe('deposit.expired')
+    expect(depositNotice(null, false, true, undefined, 'PENDING')).toBe('deposit.returnUnverified')
   })
   it('los estados conocidos no cambian', () => {
     expect(depositNotice('PAID', false, false)).toBe('deposit.paid')
     expect(depositNotice('PENDING', true, true)).toBe('deposit.confirming')
     expect(depositNotice('PENDING', false, false)).toBe('deposit.pending')
+  })
+  // hz:ea4f509b:D2: cancelada con la devolución pedida: nunca «Pago recibido» mientras el dinero va de regreso.
+  it('pagado con la devolución en proceso o fallida lo dice; sin devolución pedida, «pagado»', () => {
+    expect(depositNotice('PAID', false, false, 'PENDING')).toBe('deposit.refunding')
+    expect(depositNotice('PAID', false, false, 'FAILED')).toBe('deposit.refundFailed')
+    expect(depositNotice('PAID', false, false, null)).toBe('deposit.paid')
+    expect(depositNotice('REFUNDED', false, false, 'SUCCEEDED')).toBe('deposit.refunded')
   })
 })

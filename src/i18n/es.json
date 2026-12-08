@@ -122,7 +122,14 @@
     "rescheduleDisabledTooltip": "Solo puedes cambiar el horario hasta {{hours}}h antes del inicio.",
     "checkAgain": "Consultar de nuevo",
     "unlimitedCancelFree": "Cancelar no te cuesta nada: tu Ilimitado queda igual.",
-    "unlimitedKept": "Tu Ilimitado queda igual."
+    "unlimitedKept": "Tu Ilimitado queda igual.",
+    "changedTo": "Tu reserva se cambió a la clase del {{date}} a las {{time}}",
+    "reservationChangedNow": "Tu reserva cambió: ahora es {{className}} ({{date}}, {{time}}). Revisa y vuelve a intentarlo.",
+    "reservationChangedCancelled": "Tu reserva cambió: ya está cancelada.",
+    "reservationChangedGeneric": "Tu reserva cambió. Revisa y vuelve a intentarlo.",
+    "rescheduleUnknownOutcome": "No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.",
+    "cancelRetrying": "No recibimos respuesta. Reintentando la cancelación…",
+    "cancelRetry": "Reintentar"
   },
   "reschedule": {
     "title": "Cambiar horario",
@@ -138,7 +145,8 @@
     "holdExpired": "Se agotó el tiempo para confirmar. Elige el horario de nuevo.",
     "slotTakenError": "Ese horario ya no está disponible, elige otro.",
     "applying": "Aplicando cambio…",
-    "success": "¡Listo! Tu reserva quedó en el nuevo horario."
+    "success": "¡Listo! Tu reserva quedó en el nuevo horario.",
+    "mapChanged": "Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo."
   },
   "account": {
     "requireTitle": "Inicia sesión para reservar",
@@ -160,12 +168,15 @@
     "pending": "Aún no se confirma",
     "paid": "Pago recibido",
     "refunded": "Depósito reembolsado",
+    "refunding": "Devolución del depósito en proceso",
+    "refundFailed": "No pudimos devolver tu depósito; contacta al negocio",
     "cardHold": "Retención de tarjeta; el pago no está confirmado",
     "forfeited": "Depósito retenido",
     "expired": "El plazo del depósito expiró",
     "disputed": "Depósito en disputa",
     "returnUnverified": "Volviste del pago; aún no pudimos consultar su resultado",
     "unknown": "Aún no pudimos confirmar el estado del depósito",
+    "owedAtAppointment": "Pagas {{monto}} en la cita",
     "missingReference": "No pudimos recuperar esta reserva en este navegador. Consulta tu confirmación o contacta al negocio",
     "close": "Cerrar aviso",
     "waiting": "Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago",
@@ -196,8 +207,11 @@
     "slotExpired": "Tu reservación temporal expiró. Por favor elige tu horario de nuevo.",
     "holdReleaseFailed": "No pudimos liberar el horario reservado. Reintenta antes de continuar.",
     "appointmentWindowChanged": "La duración cambió. Revisa los servicios y elige un horario nuevo.",
+    "appointmentBusyRetry": "Había mucho movimiento y tu cita no se guardó. Vuelve a tocar «{{boton}}».",
+    "appointmentAmountChanged": "Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «{{boton}}».",
     "generic": "Algo salió mal. Por favor intenta de nuevo.",
-    "reservationQueryFailed": "No pudimos consultar la reserva"
+    "reservationQueryFailed": "No pudimos consultar la reserva",
+    "cancelUnconfirmed": "No pudimos confirmar tu cancelación. Revisa tu conexión y toca «Reintentar»: no se cancela dos veces."
   },
   "actions": {
     "goBack": "Atrás",
@@ -221,6 +235,8 @@
     "payAtVenue": "Pagar {{amount}} al llegar",
     "payAtVenueHint": "Confirmamos tu reservación ahora; pagas en el establecimiento",
     "payOptionalHint": "Puedes pagar ahora o al llegar",
+    "payWithoutCredits": "Pagar sin usar créditos",
+    "amountBeforePayingHint": "Ves el importe exacto antes de pagar",
     "useOneCredit": "Usar 1 crédito ({{pack}})",
     "useNCredits": "Usar {{count}} créditos ({{pack}})",
     "useMyPass": "Usar mi pase ({{pack}})",
@@ -657,6 +673,9 @@
       "continuarLugares": "Continuar con los lugares {{lugares}}",
       "soloQueda": "Sólo queda {{n}} lugar",
       "soloQuedan": "Sólo quedan {{n}} lugares",
+      "eligeLugares": "Elige {{n}} lugares",
+      "faltaLugar": "Elige 1 lugar más",
+      "faltanLugares": "Elige {{n}} lugares más",
       "y": "y"
     },
     "conflicto": {
