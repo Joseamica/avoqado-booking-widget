@@ -52,6 +52,8 @@ function avisoDeReservaCambiada(err: unknown, t: TFunction, locale: 'en' | 'es',
   })
 }
 const esReservaCambiada = (err: unknown) => (err as { data?: { code?: string } })?.data?.code === 'RESERVATION_CHANGED'
+// hz:6ecaa6e1:D2 (Codex r5 #1): mientras el diálogo estaba abierto empezó la clase o cruzó un plazo y ya se devolverían menos clases.
+const esDevolucionCambiada = (err: unknown) => (err as { data?: { code?: string } })?.data?.code === 'REFUND_CHANGED'
 
 const statusConfig: Record<string, { bg: string; text: string }> = {
   PENDING: { bg: '#fef9c3', text: '#854d0e' },
@@ -193,6 +195,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setReintentando(huboSinRespuesta)
     // hz:ea4f509b:D2: la reserva que la clienta VE al tocar; los reintentos repiten la MISMA cancelación, con el mismo código.
     const codigoVisto = folioAlAbrirRef.current ?? reservation?.confirmationCode
+    // Lo que el diálogo le prometió devolver (sólo si se lo enseñó): el SERVIDOR no cancela con menos.
+    const prometidas = reservation?.cancellation && reservation.cancellation.creditsUsed > 0 ? reservation.cancellation.creditsRefundable : undefined
     // Espera de cada intento y pausas antes de repetir: con la red caída del todo, ~4.5 s hasta «No pudimos confirmar…»; con un
     // SERVIDOR que no contesta, ~35 s como mucho (r12 #1: nunca gira para siempre).
     const PAUSAS = [1_500, 3_000]
@@ -202,7 +206,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         try {
           const tope = new AbortController()
           const cancelada = await Promise.race([
-            api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined, codigoVisto, tope.signal),
+            prometidas === undefined
+              ? api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined, codigoVisto, tope.signal)
+              : api.cancelReservation(source.venueSlug, source.cancelSecret, cancelReason || undefined, codigoVisto, tope.signal, prometidas),
             new Promise<never>((_, reject) => {
               relojDeCancelarRef.current = setTimeout(() => { tope.abort(); reject(new Error('Cancel timed out')) }, 10_000)
             }),
@@ -229,6 +235,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           if (esReservaCambiada(err)) {
             setSinConfirmar(false)
             return avisarCambio(err)
+          }
+          if (esDevolucionCambiada(err)) {
+            setSinConfirmar(false)
+            return releerConAviso(t('manage.refundChanged'))
           }
           const status = (err as { status?: number })?.status
           // Sin `status` (red, tope), 408, 429 o 5xx: no sabemos si entró; se repite la MISMA petición (el SERVIDOR contesta

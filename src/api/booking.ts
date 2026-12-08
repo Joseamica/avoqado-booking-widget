@@ -230,12 +230,14 @@ export function cancelReservation(
   reason?: string,
   expectedConfirmationCode?: string,
   signal?: AbortSignal,
+  /** hz:6ecaa6e1:D2: las clases que el diálogo prometió devolver; si ya se devolverían menos, 409 REFUND_CHANGED y no se cancela. */
+  expectedCreditsRefunded?: number,
 ): Promise<{
   confirmationCode: string; status: string; cancelledAt: string; depositStatus?: string | null; refundStatus?: string | null; creditsRefunded?: number
 }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/cancel`, {
     method: 'POST',
-    body: JSON.stringify({ reason, expectedConfirmationCode }),
+    body: JSON.stringify({ reason, expectedConfirmationCode, expectedCreditsRefunded }),
     signal,
   })
 }

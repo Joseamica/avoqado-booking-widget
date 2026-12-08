@@ -126,6 +126,7 @@
     "changedTo": "Your reservation was moved to the class on {{date}} at {{time}}.",
     "reservationChangedNow": "Your reservation changed: it is now {{className}} ({{date}}, {{time}}). Review it and try again.",
     "reservationChangedCancelled": "Your reservation changed: it is already cancelled.",
+    "refundChanged": "What we refund if you cancel now has changed (the class started or a deadline passed). Review it and try again.",
     "reservationChangedGeneric": "Your reservation changed. Review it and try again.",
     "rescheduleUnknownOutcome": "We couldn't tell if the change went through; it may take a few seconds to show. Check your reservation before trying again.",
     "cancelRetrying": "We got no answer. Retrying the cancellation…",

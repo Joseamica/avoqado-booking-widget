@@ -126,6 +126,7 @@
     "changedTo": "Tu reserva se cambió a la clase del {{date}} a las {{time}}",
     "reservationChangedNow": "Tu reserva cambió: ahora es {{className}} ({{date}}, {{time}}). Revisa y vuelve a intentarlo.",
     "reservationChangedCancelled": "Tu reserva cambió: ya está cancelada.",
+    "refundChanged": "Cambió lo que te devolvemos si cancelas ahora (ya empezó la clase o pasó el plazo). Revisa y vuelve a intentarlo.",
     "reservationChangedGeneric": "Tu reserva cambió. Revisa y vuelve a intentarlo.",
     "rescheduleUnknownOutcome": "No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.",
     "cancelRetrying": "No recibimos respuesta. Reintentando la cancelación…",
