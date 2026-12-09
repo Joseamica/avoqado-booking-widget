@@ -716,7 +716,7 @@ describe('D1 · cancelar con el paquete ya vencido', () => {
 
   it('todo se pierde por vencimiento y puede cambiar → el aviso y «Cambiar horario» dentro del diálogo, que abre el cambio', async () => {
     await abrir({ creditsUsed: 1, creditsRefundable: 0, refundPercent: 100, creditsLostToExpiry: 1 }, PUEDE_CAMBIAR)
-    expect(screen.getByText('Tu paquete ya venció: si cancelas, no se te regresa la clase. Cámbiala a otra fecha.')).toBeTruthy()
+    expect(screen.getByText('Tu paquete ya venció: si cancelas, pierdes el crédito de esta reserva. Cámbiala a otra fecha.')).toBeTruthy()
     expect(screen.queryByText(/pierdes los/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Cambiar horario' })); await flush()
     expect(screen.queryByRole('button', { name: 'Sí, cancelar' })).toBeNull()
@@ -724,7 +724,7 @@ describe('D1 · cancelar con el paquete ya vencido', () => {
 
   it('el estudio no deja cambiar → «Para cambiarla, escríbele al estudio.», sin botón de cambiar', async () => {
     await abrir({ creditsUsed: 1, creditsRefundable: 0, refundPercent: 100, creditsLostToExpiry: 1 }, { ...PUEDE_CAMBIAR, allowed: false })
-    expect(screen.getByText('Tu paquete ya venció: si cancelas, no se te regresa la clase. Para cambiarla, escríbele al estudio.')).toBeTruthy()
+    expect(screen.getByText('Tu paquete ya venció: si cancelas, pierdes el crédito de esta reserva. Para cambiarla, escríbele al estudio.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Cambiar horario' })).toBeNull()
   })
 
@@ -736,15 +736,20 @@ describe('D1 · cancelar con el paquete ya vencido', () => {
     render(<ManageBooking {...props} venueInfo={{ ...venue, phone: '55 1234 5678' }} />); await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
     expect(
-      screen.getByText('Tu paquete ya venció: si cancelas, no se te regresa la clase. Para cambiarla, escríbele al estudio al 55 1234 5678.'),
+      screen.getByText('Tu paquete ya venció: si cancelas, pierdes el crédito de esta reserva. Para cambiarla, escríbele al estudio al 55 1234 5678.'),
     ).toBeTruthy()
   })
 
   it('parcial: conserva lo que sí regresa y dice cuántas no regresan', async () => {
     await abrir({ creditsUsed: 2, creditsRefundable: 1, refundPercent: 100, creditsLostToExpiry: 1 }, PUEDE_CAMBIAR)
     expect(
-      screen.getByText('Si cancelas ahora, te devolvemos 1 de 2 créditos. De esos, 1 no regresan porque su paquete ya venció.'),
+      screen.getByText('Si cancelas ahora, te devolvemos 1 de 2 créditos. No regresa 1 crédito porque su paquete ya venció.'),
     ).toBeTruthy()
+  })
+
+  it('cita con 2 créditos que se pierden → dice los 2 créditos, no «la clase»', async () => {
+    await abrir({ creditsUsed: 2, creditsRefundable: 0, refundPercent: 100, creditsLostToExpiry: 2 }, PUEDE_CAMBIAR)
+    expect(screen.getByText('Tu paquete ya venció: si cancelas, pierdes los 2 créditos de esta reserva. Cámbiala a otra fecha.')).toBeTruthy()
   })
 
   it('regresión: política 0 % (o un SERVIDOR que no manda el campo) → el aviso de hoy, sin culpar al vencimiento', async () => {

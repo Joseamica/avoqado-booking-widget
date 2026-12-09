@@ -492,13 +492,17 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                     total: reservation.cancellation.creditsUsed,
                   })}
                   {(reservation.cancellation.creditsLostToExpiry ?? 0) > 0 &&
-                    ` ${t('manage.expiredLostSome', { count: reservation.cancellation.creditsLostToExpiry ?? 0 })}`}
+                    ` ${(reservation.cancellation.creditsLostToExpiry ?? 0) === 1
+                      ? t('manage.expiredLostOne')
+                      : t('manage.expiredLostSome', { count: reservation.cancellation.creditsLostToExpiry ?? 0 })}`}
                 </span>
               ) : (reservation.cancellation.creditsLostToExpiry ?? 0) > 0 ? (
                 // hz:cc60a312:D1 (founder, «2»): con el paquete vencido, cancelar le hace perder la clase: se le ofrece cambiarla.
                 <div>
                   <span>
-                    {t('manage.expiredNoRefund')}{' '}
+                    {reservation.cancellation.creditsLostToExpiry === 1
+                      ? t('manage.expiredNoRefundOne')
+                      : t('manage.expiredNoRefund', { count: reservation.cancellation.creditsLostToExpiry ?? 0 })}{' '}
                     {reservation.reschedule?.allowed
                       ? t('manage.expiredChangeIt')
                       : venueInfo.phone

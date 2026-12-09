@@ -64,7 +64,7 @@ import { ServiceDetailView } from './ServiceDetailView'
 import { StaffSelector } from './StaffSelector'
 import { DateTimePickerSquare } from './DateTimePickerSquare'
 import { PaymentStepHeader } from './PaymentStepHeader'
-import { PaymentChoiceInline, type InlineChoice } from './PaymentChoiceInline'
+import { PaymentChoiceInline, pickBalancesForAllProducts, type InlineChoice } from './PaymentChoiceInline'
 import { CreditPacksModal } from './CreditPacksModal'
 import { AppointmentConfirmation } from './AppointmentConfirmation'
 import type { GuestFormData } from './GuestInfoForm'
@@ -371,6 +371,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
     })
   }, [props.showIdentity, props.hostElement])
   const [pendingFormData, setPendingFormData] = useState<GuestFormData | null>(null)
+  /** hz:cc60a312:D1: los saldos de los demás servicios de la cita, que viajan junto con el que elige en el selector. */
+  const saldosDeLosOtrosServicios = useRef<string[]>([])
+  /** El saldo elegido en el selector y los de los demás servicios: una cita de varios servicios manda la lista completa. */
+  const conLosOtros = (balanceId: string): string | string[] =>
+    selectedProducts.value.length > 1 ? [balanceId, ...saldosDeLosOtrosServicios.current] : balanceId
   const [showCreditSelector, setShowCreditSelector] = useState(false)
   const [showNoCreditsBuyPrompt, setShowNoCreditsBuyPrompt] = useState(false)
   const [showPaymentSelector, setShowPaymentSelector] = useState(false)
@@ -2260,6 +2265,22 @@ export function BookingFlow({ props }: BookingFlowProps) {
         }
         if (!(await releaseHoldBefore(continueAfterSlotConflict))) return
         continueAfterSlotConflict()
+      } else if (
+        flowType.value === 'classes' &&
+        (err?.data?.code === 'CREDIT_PACK_AFTER_EXPIRY' || err?.data?.code === 'CREDIT_UNLIMITED_AFTER_EXPIRY')
+      ) {
+        // hz:cc60a312:D1 (Codex código r1 #4): el estudio movió la clase a después de que vence su paquete. La pantalla traía la hora
+        // vieja: se vuelve al horario (la clase sale con su hora nueva) con el porqué, en vez de repetir el mismo canje.
+        setShowCreditSelector(false)
+        setShowPaymentSelector(false)
+        setPendingFormData(null)
+        setClassDetailActive(false)
+        selectedSlot.value = null
+        selectedSpotIds.value = []
+        selectedProduct.value = null
+        setSeatPickerActive(false)
+        step.value = config.timeStep
+        showToast(err.data.message ?? t('errors.generic'), 'error')
       } else if (clase && esResultadoIncierto(err)) {
         // Task 13: sin red, tope o 5xx al confirmar: la reserva (y el canje) pudo quedar. Primero se revisa; mientras, el candado
         // sigue puesto y no hay botones.
@@ -2418,12 +2439,19 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // spend them — the server answers 401 CUSTOMER_AUTH_REQUIRED otherwise, and
     // a guest booking with a balanceId is rejected BEFORE anything is created.
     const sessionToken = customerToken.value
-    // hz:cc60a312:D1 (Codex r3 #1): una cita de VARIOS servicios se paga con paquete sólo si cada servicio tiene su saldo (lo decide
-    // el selector de la propia hoja). Este selector es de UN servicio: con él se canjeaba sólo el primero y el resto quedaba sin pagar.
-    if (productId && sessionToken && selectedProducts.value.length <= 1) {
+    if (productId && sessionToken) {
       try {
-        const credits = await api.getCustomerCredits(props.venue, { seats, productId }, sessionToken)
+        // hz:cc60a312:D1 (Codex r3 #1 y código r1 #2/#3): en una cita de varios servicios, el selector elige el saldo del primero y
+        // los demás servicios que se cobran llevan el suyo; si alguno no tiene, no se ofrece el paquete (el SERVIDOR también lo exige).
+        const otros = selectedProducts.value.slice(1).filter(p => (p.price ?? 0) > 0)
+        const credits = await api.getCustomerCredits(
+          props.venue,
+          selectedProducts.value.length > 1 ? { seats, productIds: selectedProducts.value.map(p => p.id) } : { seats, productId },
+          sessionToken,
+        )
         customerCredits.value = credits
+        const deLosOtros = otros.length === 0 ? { balances: [] } : pickBalancesForAllProducts(otros, credits, seats, slotStartsAt)
+        saldosDeLosOtrosServicios.current = deLosOtros ? deLosOtros.balances.map(b => b.id) : []
 
         // Any matching balance with the right product?
         const matching = credits.purchases
@@ -2431,7 +2459,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           .flatMap(p => p.itemBalances)
           .filter(b => b.productId === productId && b.remainingQuantity > 0)
 
-        const hasAnyCredits = matching.length > 0
+        const hasAnyCredits = matching.length > 0 && deLosOtros !== null
 
         if (hasAnyCredits) {
           // Phase 3 hybrid path: when product accepts BOTH cash and credits AND
@@ -3560,7 +3588,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   onSelectCredits={(balanceId) => {
                     selectedCreditBalance.value = { balanceId, productId: selectedProduct.value?.id || '' }
                     setShowPaymentSelector(false)
-                    submitReservation(pendingFormData!, balanceId)
+                    submitReservation(pendingFormData!, conLosOtros(balanceId))
                   }}
                   onSelectCash={() => {
                     setShowPaymentSelector(false)
@@ -3584,7 +3612,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   required={selectedProduct.value?.requireCreditForBooking === true}
                   onSelect={(balanceId) => {
                     selectedCreditBalance.value = { balanceId, productId: selectedProduct.value?.id || '' }
-                    submitReservation(pendingFormData!, balanceId)
+                    submitReservation(pendingFormData!, conLosOtros(balanceId))
                   }}
                   onSkip={() => {
                     setShowCreditSelector(false)
