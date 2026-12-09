@@ -80,9 +80,14 @@ export function newReturnRef() {
 /** `null` = sin aviso: la reserva no tiene depósito en línea (pagada con paquete, o «pagas en el estudio»: el SERVIDOR deja
  *  `depositStatus` en null) y no volvió de Stripe. Antes caía en «deposit.unknown» y parecía un pago mal hecho (hz:cf6cbc51:D3). */
 export function depositNotice(
-  status: PublicReservationDetail['depositStatus'], querying: boolean, returned: boolean, refundStatus?: string | null,
+  status: PublicReservationDetail['depositStatus'],
+  querying: boolean,
+  returned: boolean,
+  refundStatus?: string | null,
+  reservationStatus?: PublicReservationDetail['status'] | null,
 ): string | null {
-  if (status == null && !returned) return null
+  // hz:fa9494ad:D8: cancelada sin depósito (la clienta volvió de Stripe sin pagar y canceló): nada que decir del depósito.
+  if (status == null && (!returned || reservationStatus === 'CANCELLED')) return null
   // hz:ea4f509b:D2: cancelada con la devolución pedida: nunca «Pago recibido» mientras el dinero va de regreso.
   if (status === 'PAID' && refundStatus === 'PENDING') return 'deposit.refunding'
   if (status === 'PAID' && refundStatus === 'FAILED') return 'deposit.refundFailed'
