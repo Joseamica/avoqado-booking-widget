@@ -55,7 +55,7 @@ interface MatchingBalance {
  * remaining, sufficient quantity). Returns null when ANY product lacks coverage
  * — the credits option is only viable when every service is covered.
  */
-export function pickBalancesForAllProducts(
+function pickBalancesForAllProducts(
   products: Product[],
   credits: CustomerCreditBalance | null,
   seats: number,

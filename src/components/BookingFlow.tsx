@@ -64,7 +64,7 @@ import { ServiceDetailView } from './ServiceDetailView'
 import { StaffSelector } from './StaffSelector'
 import { DateTimePickerSquare } from './DateTimePickerSquare'
 import { PaymentStepHeader } from './PaymentStepHeader'
-import { PaymentChoiceInline, pickBalancesForAllProducts, type InlineChoice } from './PaymentChoiceInline'
+import { PaymentChoiceInline, type InlineChoice } from './PaymentChoiceInline'
 import { CreditPacksModal } from './CreditPacksModal'
 import { AppointmentConfirmation } from './AppointmentConfirmation'
 import type { GuestFormData } from './GuestInfoForm'
@@ -371,11 +371,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
     })
   }, [props.showIdentity, props.hostElement])
   const [pendingFormData, setPendingFormData] = useState<GuestFormData | null>(null)
-  /** hz:cc60a312:D1: los saldos de los demás servicios de la cita, que viajan junto con el que elige en el selector. */
-  const saldosDeLosOtrosServicios = useRef<string[]>([])
-  /** El saldo elegido en el selector y los de los demás servicios: una cita de varios servicios manda la lista completa. */
-  const conLosOtros = (balanceId: string): string | string[] =>
-    selectedProducts.value.length > 1 ? [balanceId, ...saldosDeLosOtrosServicios.current] : balanceId
   const [showCreditSelector, setShowCreditSelector] = useState(false)
   const [showNoCreditsBuyPrompt, setShowNoCreditsBuyPrompt] = useState(false)
   const [showPaymentSelector, setShowPaymentSelector] = useState(false)
@@ -2441,17 +2436,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const sessionToken = customerToken.value
     if (productId && sessionToken) {
       try {
-        // hz:cc60a312:D1 (Codex r3 #1 y código r1 #2/#3): en una cita de varios servicios, el selector elige el saldo del primero y
-        // los demás servicios que se cobran llevan el suyo; si alguno no tiene, no se ofrece el paquete (el SERVIDOR también lo exige).
-        const otros = selectedProducts.value.slice(1).filter(p => (p.price ?? 0) > 0)
-        const credits = await api.getCustomerCredits(
-          props.venue,
-          selectedProducts.value.length > 1 ? { seats, productIds: selectedProducts.value.map(p => p.id) } : { seats, productId },
-          sessionToken,
-        )
+        const credits = await api.getCustomerCredits(props.venue, { seats, productId }, sessionToken)
         customerCredits.value = credits
-        const deLosOtros = otros.length === 0 ? { balances: [] } : pickBalancesForAllProducts(otros, credits, seats, slotStartsAt)
-        saldosDeLosOtrosServicios.current = deLosOtros ? deLosOtros.balances.map(b => b.id) : []
 
         // Any matching balance with the right product?
         const matching = credits.purchases
@@ -2459,7 +2445,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           .flatMap(p => p.itemBalances)
           .filter(b => b.productId === productId && b.remainingQuantity > 0)
 
-        const hasAnyCredits = matching.length > 0 && deLosOtros !== null
+        const hasAnyCredits = matching.length > 0
 
         if (hasAnyCredits) {
           // Phase 3 hybrid path: when product accepts BOTH cash and credits AND
@@ -3588,7 +3574,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   onSelectCredits={(balanceId) => {
                     selectedCreditBalance.value = { balanceId, productId: selectedProduct.value?.id || '' }
                     setShowPaymentSelector(false)
-                    submitReservation(pendingFormData!, conLosOtros(balanceId))
+                    submitReservation(pendingFormData!, balanceId)
                   }}
                   onSelectCash={() => {
                     setShowPaymentSelector(false)
@@ -3612,7 +3598,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   required={selectedProduct.value?.requireCreditForBooking === true}
                   onSelect={(balanceId) => {
                     selectedCreditBalance.value = { balanceId, productId: selectedProduct.value?.id || '' }
-                    submitReservation(pendingFormData!, conLosOtros(balanceId))
+                    submitReservation(pendingFormData!, balanceId)
                   }}
                   onSkip={() => {
                     setShowCreditSelector(false)
