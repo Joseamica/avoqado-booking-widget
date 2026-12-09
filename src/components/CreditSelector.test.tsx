@@ -25,6 +25,20 @@ const props = (seats: number, credits = conIlimitado()) => ({
 
 afterEach(() => cleanup())
 
+describe('hz:cc60a312:D1 (Codex código r3 #1) · «No usar crédito esta vez» con todos los paquetes sin servir', () => {
+  const tarde = '2026-12-24T16:00:00Z' // después de que vence el Ilimitado
+  it('sin exigir paquete se puede seguir sin él', () => {
+    const p = props(1)
+    render(<CreditSelector {...p} startsAt={tarde} />)
+    fireEvent.click(screen.getByRole('button', { name: 'No usar crédito esta vez' }))
+    expect(p.onSkip).toHaveBeenCalled()
+  })
+  it('si el servicio exige paquete, no aparece', () => {
+    render(<CreditSelector {...props(1)} startsAt={tarde} required />)
+    expect(screen.queryByRole('button', { name: 'No usar crédito esta vez' })).toBeNull()
+  })
+})
+
 describe('D679 · CreditSelector con un Ilimitado', () => {
   it('sólo un Ilimitado y 2 lugares: encabezado y renglón sin 99999, deshabilitado con «Tu Ilimitado es personal…»', () => {
     const { container } = render(<CreditSelector {...props(2)} />)

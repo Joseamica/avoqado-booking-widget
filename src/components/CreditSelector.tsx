@@ -187,8 +187,9 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
         </button>
       )}
 
-      {/* Skip — hidden when credit is required or all insufficient */}
-      {!required && !allInsufficient && (
+      {/* Skip — sólo se esconde si el servicio exige paquete (hz:cc60a312:D1, Codex código r3 #1: con todos sin servir, era la
+          única salida de una cita que no lo exige) */}
+      {!required && (
         <button
           type="button"
           onClick={onSkip}

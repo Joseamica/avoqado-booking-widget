@@ -20,7 +20,7 @@ import {
 } from '../state/booking'
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
-import { avisoDelPaquete, cubreLugares, venceAntes } from '../lib/credits'
+import { avisoDelPaquete, cubreLugares, noLoPaga } from '../lib/credits'
 import { lineaDePolitica } from '../lib/politica'
 import { pagoDeLaClase, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { decidirConflicto } from '../lib/conflictoDeClase'
@@ -2621,7 +2621,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       for (const compra of misClases.creditos?.purchases ?? []) {
         if (compra.status !== 'ACTIVE') continue
         // hz:cc60a312:D1: también un paquete normal que vence antes de esta clase dice por qué (no «Compra un paquete»).
-        const b = compra.itemBalances.find(x => x.productId === slot.productId && (x.unlimited || venceAntes({ ...x, expiresAt: compra.expiresAt ?? null }, slot.startsAt)) && x.remainingQuantity > 0)
+        const b = compra.itemBalances.find(x => x.productId === slot.productId && (x.unlimited || noLoPaga({ ...x, expiresAt: compra.expiresAt ?? null }, n, slot.startsAt)) && x.remainingQuantity > 0)
         if (b) { avisoIlimitado = avisoDelPaquete(t, { ...b, expiresAt: compra.expiresAt ?? null }, slot.startsAt, info.timezone); break }
       }
     }

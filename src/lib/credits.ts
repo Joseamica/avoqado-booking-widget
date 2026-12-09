@@ -25,10 +25,12 @@ export function cubreLugares(b: Saldo, seats: number, porLugar = 1, startsAt?: s
 
 /**
  * ¿Este saldo, con clases, no paga este horario por una razón que hay que decir? (vence antes, o es un Ilimitado y son 2+ lugares).
- * Un normal al que no le alcanza no cuenta: ése tiene su propio «te faltan».
+ * Un normal al que no le alcanza no cuenta, aunque además venza antes: ése tiene su propio «te faltan» (Codex código r3 #4).
  */
-export function noLoPaga(b: Saldo, seats: number, startsAt?: string | null): boolean {
-  return b.remainingQuantity > 0 && (venceAntes(b, startsAt) || (!!b.unlimited && seats > 1))
+export function noLoPaga(b: Saldo, seats: number, startsAt?: string | null, porLugar = 1): boolean {
+  if (b.remainingQuantity <= 0) return false
+  if (b.unlimited) return venceAntes(b, startsAt) || seats > 1
+  return venceAntes(b, startsAt) && b.remainingQuantity >= seats * porLugar
 }
 
 /** Sesiones que trae un paquete en venta; con un renglón Ilimitado, `'ilimitado'` (nunca 99,999). */

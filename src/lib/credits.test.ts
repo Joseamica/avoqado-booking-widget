@@ -70,4 +70,10 @@ describe('D1 · paquete normal que vence antes del horario', () => {
     expect(noLoPaga({ remainingQuantity: 0, expiresAt: VENCE }, 1, '2027-01-04T15:00:00Z')).toBe(false) // sin saldo no se explica
     expect(noLoPaga({ ...ILIMITADO }, 2, '2027-01-02T15:00:00Z')).toBe(true)
   })
+  it('noLoPaga (Codex código r3 #4): a un normal que vence antes y tampoco le alcanza no se le culpa al vencimiento', () => {
+    const uno = { ...normal, remainingQuantity: 1 }
+    expect(noLoPaga(uno, 2, '2027-01-04T15:00:00Z')).toBe(false) // 2 lugares con 1 crédito: adelantar la clase no basta
+    expect(noLoPaga(uno, 1, '2027-01-04T15:00:00Z')).toBe(true)
+    expect(noLoPaga({ ...normal, remainingQuantity: 3 }, 2, '2027-01-04T15:00:00Z', 2)).toBe(false) // 2 × 2 créditos = 4
+  })
 })

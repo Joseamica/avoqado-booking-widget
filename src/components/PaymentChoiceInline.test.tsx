@@ -51,4 +51,9 @@ describe('PaymentChoiceInline · aviso de vencimiento (hz:cc60a312:D1)', () => {
     )
     expect(screen.queryByText(/vence el/)).toBeNull()
   })
+
+  it('Codex código r3 #3: el primero sólo tiene uno que vence antes y al segundo le falta → el aviso del primero, como antes', () => {
+    pintar([servicio('masaje'), servicio('facial')], [compra('b2', 'masaje', VENCE_ANTES)])
+    expect(screen.getByText('Tu paquete vence el 3 de enero, antes de este horario.')).toBeTruthy()
+  })
 })
