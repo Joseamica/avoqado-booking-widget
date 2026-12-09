@@ -1976,7 +1976,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
       const successUrl = url.toString()
 
       // Fase 0.B / D655: la compra se liga a la clienta de la sesión (metadata.customerId del SERVIDOR), sin teléfono ni correo.
-      const result = await api.createPackCheckout(venue, packId, { successUrl, cancelUrl }, token)
+      // hz:cc60a312:D1 (Codex código r6 #1): desde la confirmación de una clase, el SERVIDOR coteja la hora ACTUAL de esa clase.
+      const paraLaClase = flowType.value === 'classes' && step.value === config.formStep ? selectedSlot.value?.classSessionId ?? undefined : undefined
+      const result = await api.createPackCheckout(venue, packId, { successUrl, cancelUrl, ...(paraLaClase ? { paraLaClase } : {}) }, token)
       // Sólo si sigue siendo la misma clienta en el mismo negocio: ni otra sesión en esta pestaña (época), ni otra en otra pestaña
       // del mismo negocio (lo guardado; la renovación sí cuenta como la misma), ni el widget ya cambiado a otro negocio (codex r1 #2, #3).
       // Ni un widget ya retirado de la página (r2 #3), ni uno que se fue a otro negocio aunque ya haya vuelto (r3 #3).

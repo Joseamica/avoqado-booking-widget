@@ -339,6 +339,8 @@ export function getCustomerCredits(slug: string, params: {
  */
 export function createPackCheckout(slug: string, packId: string, data: {
   email?: string; phone?: string; successUrl: string; cancelUrl: string
+  /** hz:cc60a312:D1: la clase que se está confirmando; el SERVIDOR coteja su hora actual con la vigencia del paquete. */
+  paraLaClase?: string
 }, token?: string | null): Promise<{ checkoutUrl: string }> {
   // D656 (codex-r2): también la invitada (sin token) corta a los 20 s, cuerpo incluido: mientras responde, el candado de compra de la
   // página está tomado y una petición colgada no puede dejar muertos los «Comprar» del negocio.

@@ -3051,6 +3051,17 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(api.createReservation).not.toHaveBeenCalled()
     })
 
+    it('Codex código r6 #1: comprar desde la confirmación de la clase manda esa clase para que el SERVIDOR coteje su hora', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
+      vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQ_LAGREE, validityDays: 3 }] as any)
+      vi.mocked(api.createPackCheckout).mockRejectedValue({ status: 409, data: { message: 'Este paquete vence antes de la clase: cambió de horario. Elige otra clase u otro paquete.' } })
+      await aConfirmar(soloPaquete)
+      fireEvent.click(screen.getAllByRole('button', { name: /Comprar/ })[0]); await flush()
+      expect(vi.mocked(api.createPackCheckout).mock.calls[0][2]).toEqual(expect.objectContaining({ paraLaClase: expect.any(String) }))
+      expect(state.toastMessage.value?.text).toContain('Este paquete vence antes de la clase')
+    })
+
     it('Codex código r4 #1: sin paquete, en una clase que lo exige, no ofrece uno en venta que vencería antes de la clase', async () => {
       entrar()
       vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
