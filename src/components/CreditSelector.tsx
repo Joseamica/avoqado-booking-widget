@@ -26,7 +26,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [skipHover, setSkipHover] = useState(false)
 
-  const { sufficient, insufficient, allInsufficient, ordered } = useMemo(() => {
+  const { sufficient, insufficient, allInsufficient, faltaCantidad, ordered } = useMemo(() => {
     const matching = credits.purchases
       .filter(p => p.status === 'ACTIVE')
       .flatMap(p =>
@@ -41,6 +41,9 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
       sufficient: suff,
       insufficient: insuff,
       allInsufficient: suff.length === 0 && matching.length > 0,
+      // «No usar crédito» se esconde como en main: si a ninguno le alcanza la CANTIDAD. Uno que sólo vence antes no la esconde
+      // (hz:cc60a312:D1, Codex código r3 #1 y r4 #2).
+      faltaCantidad: matching.length > 0 && !matching.some(b => (b.unlimited ? seats <= 1 : b.remainingQuantity >= seats)),
       ordered: [...suff, ...insuff],
     }
   }, [credits, productId, seats, startsAt])
@@ -189,7 +192,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
 
       {/* Skip — sólo se esconde si el servicio exige paquete (hz:cc60a312:D1, Codex código r3 #1: con todos sin servir, era la
           única salida de una cita que no lo exige) */}
-      {!required && (
+      {!required && !faltaCantidad && (
         <button
           type="button"
           onClick={onSkip}

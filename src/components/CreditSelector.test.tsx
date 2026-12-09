@@ -33,6 +33,17 @@ describe('hz:cc60a312:D1 (Codex código r3 #1) · «No usar crédito esta vez» 
     fireEvent.click(screen.getByRole('button', { name: 'No usar crédito esta vez' }))
     expect(p.onSkip).toHaveBeenCalled()
   })
+  it('Codex código r4 #2: 2 lugares con 1 crédito vigente (le falta cantidad, no fecha): no aparece, como en main', () => {
+    const corto = {
+      customer: { id: 'c1', firstName: 'Ana' },
+      purchases: [{
+        id: 'p2', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE',
+        itemBalances: [{ id: 'b2', productId: 'yoga', product: { id: 'yoga', name: 'Yoga', type: 'CLASS' }, originalQuantity: 5, remainingQuantity: 1 }],
+      }],
+    } as CustomerCreditBalance
+    render(<CreditSelector {...props(2, corto)} />)
+    expect(screen.queryByRole('button', { name: 'No usar crédito esta vez' })).toBeNull()
+  })
   it('si el servicio exige paquete, no aparece', () => {
     render(<CreditSelector {...props(1)} startsAt={tarde} required />)
     expect(screen.queryByRole('button', { name: 'No usar crédito esta vez' })).toBeNull()

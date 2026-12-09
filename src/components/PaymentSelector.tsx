@@ -3,7 +3,7 @@ import { useMemo } from 'preact/hooks'
 import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
-import { avisoDelPaquete, cubreLugares, noLoPaga, venceAntes, venceEl } from '../lib/credits'
+import { avisoDelPaquete, cubreLugares, noLoPaga, venceEl } from '../lib/credits'
 import { Icono } from './ui/Icono'
 
 interface PaymentSelectorProps {
@@ -102,8 +102,9 @@ export function PaymentSelector({
   const sufficientBalance = creditBalances.find(b => b.sufficient) ?? null
   // D679: el Ilimitado que no cubre (2+ lugares) no es «te faltan créditos»: se dice aparte que es personal.
   // hz:cc60a312:D1: un paquete normal que vence antes del horario tampoco es «te faltan»: se dice que vence antes.
-  const ilimitadoNoCubre = !sufficientBalance ? creditBalances.find(b => noLoPaga(b, seats, startsAt)) : undefined
-  const insufficientBalance = !sufficientBalance ? creditBalances.find(b => !b.unlimited && !venceAntes(b, startsAt)) ?? null : null
+  const ilimitadoNoCubre = !sufficientBalance ? creditBalances.find(b => noLoPaga(b, seats, startsAt, creditCost)) : undefined
+  // Al que le falta cantidad se le dice «te faltan», aunque además venza antes (Codex código r4 #3).
+  const insufficientBalance = !sufficientBalance ? creditBalances.find(b => !b.unlimited && !noLoPaga(b, seats, startsAt, creditCost)) ?? null : null
 
   const pagaHoy = cobro ? cobro.aPagarHoy > 0 : effectivePolicy === 'required'
   // hz:cf6cbc51:D1 r5 #6: una cita sin cotización (falló) no sabe qué cobra Stripe: el primer servicio no es la respuesta.

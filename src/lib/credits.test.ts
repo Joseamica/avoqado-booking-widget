@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createT } from '../i18n'
-import { avisoDelPaquete, cubreLugares, hayIlimitado, noLoPaga, saldoRestante, totalDeSesiones, venceAntes, venceEl } from './credits'
+import { alcanzaLaClase, avisoDelPaquete, cubreLugares, hayIlimitado, noLoPaga, saldoRestante, totalDeSesiones, venceAntes, venceEl } from './credits'
 
 const ILIMITADO = { unlimited: true, remainingQuantity: 99999 }
 
@@ -69,6 +69,13 @@ describe('D1 · paquete normal que vence antes del horario', () => {
     expect(noLoPaga(normal, 1, '2027-01-02T15:00:00Z')).toBe(false)
     expect(noLoPaga({ remainingQuantity: 0, expiresAt: VENCE }, 1, '2027-01-04T15:00:00Z')).toBe(false) // sin saldo no se explica
     expect(noLoPaga({ ...ILIMITADO }, 2, '2027-01-02T15:00:00Z')).toBe(true)
+  })
+  it('alcanzaLaClase (Codex código r4 #1): un paquete en venta sólo se ofrece si su vigencia llega al horario', () => {
+    const ahora = Date.parse('2027-01-01T15:00:00Z')
+    expect(alcanzaLaClase({ validityDays: 1 }, '2027-01-03T15:00:00Z', ahora)).toBe(false)
+    expect(alcanzaLaClase({ validityDays: 2 }, '2027-01-03T15:00:00Z', ahora)).toBe(false) // vence justo al empezar: >= como el SERVIDOR
+    expect(alcanzaLaClase({ validityDays: 3 }, '2027-01-03T15:00:00Z', ahora)).toBe(true)
+    expect(alcanzaLaClase({ validityDays: null }, '2027-01-03T15:00:00Z', ahora)).toBe(true) // sin vigencia
   })
   it('noLoPaga (Codex código r3 #4): a un normal que vence antes y tampoco le alcanza no se le culpa al vencimiento', () => {
     const uno = { ...normal, remainingQuantity: 1 }

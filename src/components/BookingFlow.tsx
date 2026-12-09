@@ -20,7 +20,7 @@ import {
 } from '../state/booking'
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
-import { avisoDelPaquete, cubreLugares, noLoPaga } from '../lib/credits'
+import { alcanzaLaClase, avisoDelPaquete, cubreLugares, noLoPaga } from '../lib/credits'
 import { lineaDePolitica } from '../lib/politica'
 import { pagoDeLaClase, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { decidirConflicto } from '../lib/conflictoDeClase'
@@ -2587,6 +2587,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const claseAConfirmar = enConfirmacionDeClase && selectedSlot.value?.classSessionId && selectedProduct.value
     ? { slot: selectedSlot.value as PublicClassSessionSlot, producto: selectedProduct.value }
     : null
+  // hz:cc60a312:D1 (Codex código r4 #1): sólo se ofrecen los paquetes en venta que siguen vigentes cuando empieza esta clase.
+  const paquetesQueAlcanzan = claseAConfirmar ? creditPacks.value.filter(p => alcanzaLaClase(p, claseAConfirmar.slot.startsAt)) : creditPacks.value
   const planDeLaClase = (slot: PublicClassSessionSlot, producto: Product): PlanDeLaConfirmacion => {
     const tz = resolveDisplayTz(info.timezone)
     const n = Math.max(selectedSpotIds.value.length, 1)
@@ -3349,11 +3351,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 >
                   <Icono nombre="alerta" size={18} />
                   <span style={{ fontSize: '15px', fontWeight: '500', color: 'var(--avq-warning-fg)' }}>
-                    {plan.avisoIlimitado ?? t('creditPacks.requiredNoCredits')}
+                    {plan.avisoIlimitado ?? (creditPacks.value.length > 0 && paquetesQueAlcanzan.length === 0 ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits'))}
                   </span>
                 </div>
-                {creditPacks.value.length > 0 && (
-                  <CreditPackBanner packs={creditPacks.value} onBuy={handleBuyPack} buyingPackId={buyingPackId} t={t} />
+                {paquetesQueAlcanzan.length > 0 && (
+                  <CreditPackBanner packs={paquetesQueAlcanzan} onBuy={handleBuyPack} buyingPackId={buyingPackId} t={t} />
                 )}
               </div>
             ) : (

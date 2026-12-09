@@ -3051,6 +3051,20 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(api.createReservation).not.toHaveBeenCalled()
     })
 
+    it('Codex código r4 #1: sin paquete, en una clase que lo exige, no ofrece uno en venta que vencería antes de la clase', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
+      vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQ_LAGREE, validityDays: 1 }] as any) // la clase es en 2 días
+      await aConfirmar(soloPaquete)
+      expect(screen.getByText('Los paquetes a la venta vencen antes de esta clase. Elige una más cercana.')).toBeTruthy()
+      expect(texto()).not.toContain('Paquete Lagree')
+      cleanup()
+      entrar()
+      vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQ_LAGREE, validityDays: 3 }] as any)
+      await aConfirmar(soloPaquete)
+      expect(texto()).toContain('Paquete Lagree')
+    })
+
     it('sin ninguno, en una clase que se paga en el estudio: el aviso y se confirma sin paquete', async () => {
       entrar()
       vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo(VENCIDO))

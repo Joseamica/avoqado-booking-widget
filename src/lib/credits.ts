@@ -24,6 +24,14 @@ export function cubreLugares(b: Saldo, seats: number, porLugar = 1, startsAt?: s
 }
 
 /**
+ * ¿Un paquete EN VENTA, comprado ahora, seguiría vigente al empezar este horario? El SERVIDOR le pone de vencimiento la entrega +
+ * `validityDays × 24 h` y no lo canjea si el horario empieza en o después (hz:cc60a312:D1, Codex código r4 #1).
+ */
+export function alcanzaLaClase(pack: { validityDays?: number | null }, startsAt: string, ahora = Date.now()): boolean {
+  return !pack.validityDays || ahora + pack.validityDays * 24 * 60 * 60 * 1000 > Date.parse(startsAt)
+}
+
+/**
  * ¿Este saldo, con clases, no paga este horario por una razón que hay que decir? (vence antes, o es un Ilimitado y son 2+ lugares).
  * Un normal al que no le alcanza no cuenta, aunque además venza antes: ése tiene su propio «te faltan» (Codex código r3 #4).
  */

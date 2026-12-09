@@ -321,6 +321,7 @@
     "noCreditNeeded": "Sin depósito adicional",
     "skipCredit": "No usar crédito esta vez",
     "requiredNoCredits": "Esta clase se paga con créditos. Compra un paquete para reservar.",
+    "packsEndBefore": "Los paquetes a la venta vencen antes de esta clase. Elige una más cercana.",
     "purchaseSuccess": "¡Listo! Tus créditos ya están en tu cuenta.",
     "checkoutCancelled": "Cancelaste la compra",
     "checkoutTitle": "Antes de pagar",
