@@ -3062,6 +3062,18 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(state.toastMessage.value?.text).toContain('Este paquete vence antes de la clase')
     })
 
+    it('Codex código r7 #2: con la confirmación abierta, comprar desde la cabecera NO manda la clase', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
+      vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQ_LAGREE, validityDays: 3 }] as any)
+      vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+      await aConfirmar(soloPaquete)
+      await act(async () => { anfitrion.dispatchEvent(new CustomEvent('_avq_show_credit_packs')) }); await flush()
+      const lista = screen.getByRole('dialog', { name: 'Comprar créditos' })
+      fireEvent.click(within(lista).getAllByRole('button', { name: /Comprar/ })[0]); await flush()
+      expect(vi.mocked(api.createPackCheckout).mock.calls[0][2]).not.toHaveProperty('paraLaClase')
+    })
+
     it('Codex código r4 #1: sin paquete, en una clase que lo exige, no ofrece uno en venta que vencería antes de la clase', async () => {
       entrar()
       vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())

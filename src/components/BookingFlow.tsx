@@ -318,6 +318,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // El paquete que espera a que la clienta entre a su cuenta (sin sesión, «Comprar» abre «Entra a tu cuenta»), y su número de intento.
   const [checkoutPackId, setCheckoutPackId] = useState<string | null>(null)
   const intentoDeCompra = useRef(0)
+  /** hz:cc60a312:D1 (Codex código r7 #2): la clase de la confirmación desde la que se compra; otra entrada (la cabecera) la borra. */
+  const claseDeLaCompra = useRef<string | null>(null)
   // De qué intento es la ventana abierta: sólo se pinta si sigue siendo el vigente, así no reaparece una vieja al volver de «Mi cuenta»
   // antes de que corra la limpieza (codex r7 #2).
   const ventanaDelIntento = useRef(-1)
@@ -1866,7 +1868,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // Founder 18-nov («A», con WhatsApp, correo o Google): un paquete se compra CON la cuenta, nunca con un teléfono escrito a mano.
   // Con sesión va directo al pago (el SERVIDOR liga la compra a la sesión, D655); sin sesión, primero «Entra a tu cuenta».
   // La sesión se mira por NEGOCIO (en una página con dos negocios la «activa» puede ser la del otro; codex r1 #4, r2 #5).
-  function handleBuyPack(packId: string) {
+  function handleBuyPack(packId: string, paraLaClase: string | null = null) {
+    claseDeLaCompra.current = paraLaClase
     const token = tokenParaMandar(props.venue)
     if (!token) return pedirCuentaPara(packId)
     // Eligió otro paquete por otro lado (p. ej. la cabecera de un sitio externo): la confirmación del anterior se cierra (codex r3 #1).
@@ -1977,7 +1980,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
       // Fase 0.B / D655: la compra se liga a la clienta de la sesión (metadata.customerId del SERVIDOR), sin teléfono ni correo.
       // hz:cc60a312:D1 (Codex código r6 #1): desde la confirmación de una clase, el SERVIDOR coteja la hora ACTUAL de esa clase.
-      const paraLaClase = flowType.value === 'classes' && step.value === config.formStep ? selectedSlot.value?.classSessionId ?? undefined : undefined
+      const paraLaClase = claseDeLaCompra.current ?? undefined
       const result = await api.createPackCheckout(venue, packId, { successUrl, cancelUrl, ...(paraLaClase ? { paraLaClase } : {}) }, token)
       // Sólo si sigue siendo la misma clienta en el mismo negocio: ni otra sesión en esta pestaña (época), ni otra en otra pestaña
       // del mismo negocio (lo guardado; la renovación sí cuenta como la misma), ni el widget ya cambiado a otro negocio (codex r1 #2, #3).
@@ -3357,7 +3360,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   </span>
                 </div>
                 {paquetesQueAlcanzan.length > 0 && (
-                  <CreditPackBanner packs={paquetesQueAlcanzan} onBuy={handleBuyPack} buyingPackId={buyingPackId} t={t} />
+                  <CreditPackBanner packs={paquetesQueAlcanzan} onBuy={id => handleBuyPack(id, claseAConfirmar?.slot.classSessionId ?? null)} buyingPackId={buyingPackId} t={t} />
                 )}
               </div>
             ) : (
