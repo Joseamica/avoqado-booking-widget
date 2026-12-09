@@ -500,9 +500,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                 // hz:cc60a312:D1 (founder, «2»): con el paquete vencido, cancelar le hace perder la clase: se le ofrece cambiarla.
                 <div>
                   <span>
-                    {reservation.cancellation.creditsLostToExpiry === 1
+                    {/* Codex código r2 #6: aquí no se devuelve nada, así que pierde TODO lo que usó (la política pudo devolver menos). */}
+                    {reservation.cancellation.creditsUsed === 1
                       ? t('manage.expiredNoRefundOne')
-                      : t('manage.expiredNoRefund', { count: reservation.cancellation.creditsLostToExpiry ?? 0 })}{' '}
+                      : t('manage.expiredNoRefund', { count: reservation.cancellation.creditsUsed })}{' '}
                     {reservation.reschedule?.allowed
                       ? t('manage.expiredChangeIt')
                       : venueInfo.phone

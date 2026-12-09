@@ -752,6 +752,11 @@ describe('D1 · cancelar con el paquete ya vencido', () => {
     expect(screen.getByText('Tu paquete ya venció: si cancelas, pierdes los 2 créditos de esta reserva. Cámbiala a otra fecha.')).toBeTruthy()
   })
 
+  it('Codex r2 #6: 3 créditos, la política tardía devolvería 1 pero el paquete venció → «pierdes los 3 créditos»', async () => {
+    await abrir({ creditsUsed: 3, creditsRefundable: 0, refundPercent: 50, creditsLostToExpiry: 1 }, PUEDE_CAMBIAR)
+    expect(screen.getByText('Tu paquete ya venció: si cancelas, pierdes los 3 créditos de esta reserva. Cámbiala a otra fecha.')).toBeTruthy()
+  })
+
   it('regresión: política 0 % (o un SERVIDOR que no manda el campo) → el aviso de hoy, sin culpar al vencimiento', async () => {
     await abrir({ creditsUsed: 1, creditsRefundable: 0, refundPercent: 0 }, PUEDE_CAMBIAR)
     expect(screen.getByText('Si cancelas ahora pierdes los 1 créditos de esta reserva.')).toBeTruthy()
