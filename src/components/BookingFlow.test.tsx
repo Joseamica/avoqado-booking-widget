@@ -3056,7 +3056,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
       vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQ_LAGREE, validityDays: 1 }] as any) // la clase es en 2 días
       await aConfirmar(soloPaquete)
-      expect(screen.getByText('Los paquetes a la venta vencen antes de esta clase. Elige una más cercana.')).toBeTruthy()
+      expect(screen.getByText('Los paquetes a la venta vencen antes de este horario. Elige uno más cercano.')).toBeTruthy()
       expect(texto()).not.toContain('Paquete Lagree')
       cleanup()
       entrar()

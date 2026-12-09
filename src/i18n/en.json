@@ -321,7 +321,7 @@
     "noCreditNeeded": "No extra deposit",
     "skipCredit": "Don't use credit this time",
     "requiredNoCredits": "This class is credit-only. Buy a pack to book.",
-    "packsEndBefore": "The packs on sale expire before this class. Pick an earlier one.",
+    "packsEndBefore": "The packs on sale expire before this time slot. Pick an earlier one.",
     "purchaseSuccess": "Done! Your credits are in your account.",
     "checkoutCancelled": "Purchase cancelled",
     "checkoutTitle": "Before you pay",

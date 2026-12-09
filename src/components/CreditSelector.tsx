@@ -98,7 +98,8 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
           const canUse = cubreLugares(balance, seats, 1, startsAt)
           const isHov = canUse && hoveredId === balance.id
           const remainingAfter = balance.remainingQuantity - seats
-          const noAlcanza = venceAntes(balance, startsAt)
+          // Al que además le falta cantidad se le dice «Insuficientes», como el encabezado (Codex código r5 #3).
+          const noAlcanza = noLoPaga(balance, seats, startsAt) && venceAntes(balance, startsAt)
             ? t('creditPacks.expiresBefore')
             : !balance.unlimited ? t('creditPacks.notEnough') : t('creditPacks.oneSpotOnly')
 

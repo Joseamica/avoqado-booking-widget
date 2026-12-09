@@ -3597,7 +3597,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   credits={customerCredits.value}
                   productId={selectedProduct.value?.id || ''}
                   seats={bookingSeatCount(pendingFormData)}
-                  required={selectedProduct.value?.requireCreditForBooking === true}
+                  // Si CUALQUIER servicio de la cita exige paquete, no se ofrece seguir sin él (Codex código r4 #2 y r5 #2).
+                  required={selectedProducts.value.some(p => p.requireCreditForBooking === true) || selectedProduct.value?.requireCreditForBooking === true}
                   onSelect={(balanceId) => {
                     selectedCreditBalance.value = { balanceId, productId: selectedProduct.value?.id || '' }
                     submitReservation(pendingFormData!, balanceId)
@@ -3634,13 +3635,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
                       <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
                     </svg>
                     <span style={{ fontSize: '14px', fontWeight: '500', color: 'var(--avq-warning-fg)' }}>
-                      {t('creditPacks.requiredNoCredits')}
+                      {creditPacks.value.length > 0 && !creditPacks.value.some(p => (!slotStartsAt || alcanzaLaClase(p, slotStartsAt))) ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits')}
                     </span>
                   </div>
 
-                  {creditPacks.value.length > 0 && (
+                  {creditPacks.value.some(p => (!slotStartsAt || alcanzaLaClase(p, slotStartsAt))) && (
                     <CreditPackBanner
-                      packs={creditPacks.value}
+                      packs={creditPacks.value.filter(p => (!slotStartsAt || alcanzaLaClase(p, slotStartsAt)))}
                       onBuy={handleBuyPack}
                       buyingPackId={buyingPackId}
                       t={t}

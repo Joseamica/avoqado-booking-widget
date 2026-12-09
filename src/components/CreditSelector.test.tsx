@@ -44,6 +44,18 @@ describe('hz:cc60a312:D1 (Codex código r3 #1) · «No usar crédito esta vez» 
     render(<CreditSelector {...props(2, corto)} />)
     expect(screen.queryByRole('button', { name: 'No usar crédito esta vez' })).toBeNull()
   })
+  it('Codex código r5 #3: 2 lugares con 1 crédito que además vence antes: la fila dice «Insuficientes», como el encabezado', () => {
+    const corto = {
+      customer: { id: 'c1', firstName: 'Ana' },
+      purchases: [{
+        id: 'p2', creditPack: { name: 'Paquete 5' }, expiresAt: VENCE, status: 'ACTIVE',
+        itemBalances: [{ id: 'b2', productId: 'yoga', product: { id: 'yoga', name: 'Yoga', type: 'CLASS' }, originalQuantity: 5, remainingQuantity: 1 }],
+      }],
+    } as CustomerCreditBalance
+    const { container } = render(<CreditSelector {...props(2, corto)} startsAt={tarde} />)
+    expect(container.textContent).toContain('Insuficientes')
+    expect(container.textContent).not.toContain('Vence antes')
+  })
   it('si el servicio exige paquete, no aparece', () => {
     render(<CreditSelector {...props(1)} startsAt={tarde} required />)
     expect(screen.queryByRole('button', { name: 'No usar crédito esta vez' })).toBeNull()
