@@ -4,7 +4,29 @@
  */
 import type { TFunction } from '../i18n'
 
-type Saldo = { unlimited?: boolean; remainingQuantity: number; expiresAt?: string | null }
+/** hz:58b8415a:D2: por qué el SERVIDOR dice que un saldo no paga la reserva. */
+export type MotivoDelSaldo = 'VENCE_ANTES' | 'FALTAN' | 'PERSONAL' | 'YA_EN_LA_CLASE'
+
+type Saldo = {
+  unlimited?: boolean
+  remainingQuantity: number
+  expiresAt?: string | null
+  /** hz:58b8415a:D2: el veredicto del SERVIDOR y la selección de la que es (lo estampa `getCustomerCredits`). */
+  sirve?: boolean
+  motivo?: MotivoDelSaldo
+  paraHorario?: string | null
+  paraLugares?: number
+}
+
+/**
+ * hz:58b8415a:D2: el veredicto del SERVIDOR, sólo si es de ESTA selección (mismo horario y mismos lugares). Si no (servidor viejo,
+ * respuesta de otro horario o de otras personas), `null` y se calcula aquí como antes. El servidor cobra 1 crédito por lugar.
+ */
+function delServidor(b: Saldo, seats: number, startsAt?: string | null, porLugar = 1): Saldo | null {
+  // Con un «costo en créditos» distinto de 1 (hz:nube0000:nae68dc6) la página cuenta otra cosa: calcula aquí, como el resto (Codex r2 #1).
+  if (porLugar !== 1) return null
+  return typeof b.sirve === 'boolean' && !!startsAt && b.paraHorario === startsAt && b.paraLugares === seats ? b : null
+}
 
 /**
  * Un paquete que vence antes de que empiece el horario elegido (el SERVIDOR lo rechaza: `startsAt >= expiresAt`). Antes sólo el
@@ -19,6 +41,8 @@ export function venceAntes(b: Saldo, startsAt?: string | null): boolean {
  * antes de que venza; uno normal, si le alcanzan `seats × porLugar` créditos. El mismo orden que el SERVIDOR.
  */
 export function cubreLugares(b: Saldo, seats: number, porLugar = 1, startsAt?: string | null): boolean {
+  const v = delServidor(b, seats, startsAt, porLugar)
+  if (v) return v.sirve === true
   if (venceAntes(b, startsAt)) return false
   return b.unlimited ? seats <= 1 : b.remainingQuantity >= seats * porLugar
 }
@@ -27,7 +51,13 @@ export function cubreLugares(b: Saldo, seats: number, porLugar = 1, startsAt?: s
  * ¿Un paquete EN VENTA, comprado ahora, seguiría vigente al empezar este horario? El SERVIDOR le pone de vencimiento la entrega +
  * `validityDays × 24 h` y no lo canjea si el horario empieza en o después (hz:cc60a312:D1, Codex código r4 #1).
  */
-export function alcanzaLaClase(pack: { validityDays?: number | null }, startsAt: string, ahora = Date.now()): boolean {
+export function alcanzaLaClase(
+  pack: { validityDays?: number | null; llegaAlHorario?: boolean; paraHorario?: string | null },
+  startsAt: string,
+  ahora = Date.now(),
+): boolean {
+  // hz:58b8415a:D2: lo que dijo el SERVIDOR para este mismo horario manda.
+  if (typeof pack.llegaAlHorario === 'boolean' && pack.paraHorario === startsAt) return pack.llegaAlHorario
   return !pack.validityDays || ahora + pack.validityDays * 24 * 60 * 60 * 1000 > Date.parse(startsAt)
 }
 
@@ -37,6 +67,8 @@ export function alcanzaLaClase(pack: { validityDays?: number | null }, startsAt:
  */
 export function noLoPaga(b: Saldo, seats: number, startsAt?: string | null, porLugar = 1): boolean {
   if (b.remainingQuantity <= 0) return false
+  const v = delServidor(b, seats, startsAt, porLugar)
+  if (v) return v.sirve === false && v.motivo !== 'FALTAN'
   if (b.unlimited) return venceAntes(b, startsAt) || seats > 1
   return venceAntes(b, startsAt) && b.remainingQuantity >= seats * porLugar
 }
@@ -65,7 +97,36 @@ export function venceEl(t: TFunction, expiresAt?: string | null, timeZone?: stri
 
 /** Por qué un paquete no paga esta reserva: vence antes del horario (normal o Ilimitado), o es un Ilimitado personal (1 lugar). */
 export function avisoDelPaquete(t: TFunction, b: Saldo, startsAt?: string | null, timeZone?: string): string {
-  if (!venceAntes(b, startsAt)) return t('creditPacks.unlimitedOneSeat')
+  // hz:58b8415a:D2: si el SERVIDOR ya dijo por qué (para este horario), se dice eso.
+  const motivo = b.sirve === false && b.paraHorario === startsAt ? b.motivo : undefined
+  if (motivo === 'YA_EN_LA_CLASE') return t('creditPacks.unlimitedAlreadyInClass')
+  if (motivo === 'PERSONAL') return t('creditPacks.unlimitedOneSeat')
+  if (motivo !== 'VENCE_ANTES' && !venceAntes(b, startsAt)) return t('creditPacks.unlimitedOneSeat')
   const date = fecha(t, b.expiresAt!, timeZone)
   return b.unlimited ? t('creditPacks.unlimitedExpiresBefore', { date }) : t('creditPacks.packExpiresBefore', { date })
+}
+
+/**
+ * hz:58b8415a:D2 (Codex r1 #6): ¿comprar este paquete deja reservar ESTE servicio, estas personas, este horario? Trae el servicio,
+ * le alcanzan los lugares (un Ilimitado, 1) y sigue vigente al empezar. Lo del SERVIDOR para la misma selección manda.
+ */
+export function paqueteSirveParaLaReserva(
+  pack: {
+    validityDays?: number | null
+    items: { productId: string; quantity: number; unlimited?: boolean }[]
+    llegaAlHorario?: boolean
+    sirveParaLaReserva?: boolean
+    paraHorario?: string | null
+    paraLugares?: number
+    paraProducto?: string
+  },
+  r: { productId: string; seats: number; startsAt?: string | null },
+): boolean {
+  if (typeof pack.sirveParaLaReserva === 'boolean' && pack.paraHorario === r.startsAt && pack.paraLugares === r.seats && pack.paraProducto === r.productId) {
+    return pack.sirveParaLaReserva
+  }
+  const renglon = pack.items.find(i => i.productId === r.productId)
+  if (!renglon) return false
+  if (renglon.unlimited ? r.seats > 1 : renglon.quantity < r.seats) return false
+  return !r.startsAt || alcanzaLaClase(pack, r.startsAt)
 }

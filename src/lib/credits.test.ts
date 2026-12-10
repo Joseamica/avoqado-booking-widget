@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createT } from '../i18n'
-import { alcanzaLaClase, avisoDelPaquete, cubreLugares, hayIlimitado, noLoPaga, saldoRestante, totalDeSesiones, venceAntes, venceEl } from './credits'
+import { alcanzaLaClase, avisoDelPaquete, cubreLugares, hayIlimitado, noLoPaga, paqueteSirveParaLaReserva, saldoRestante, totalDeSesiones, venceAntes, venceEl } from './credits'
 
 const ILIMITADO = { unlimited: true, remainingQuantity: 99999 }
 
@@ -82,5 +82,63 @@ describe('D1 · paquete normal que vence antes del horario', () => {
     expect(noLoPaga(uno, 2, '2027-01-04T15:00:00Z')).toBe(false) // 2 lugares con 1 crédito: adelantar la clase no basta
     expect(noLoPaga(uno, 1, '2027-01-04T15:00:00Z')).toBe(true)
     expect(noLoPaga({ ...normal, remainingQuantity: 3 }, 2, '2027-01-04T15:00:00Z', 2)).toBe(false) // 2 × 2 créditos = 4
+  })
+})
+
+describe('hz:58b8415a:D2 · el veredicto del SERVIDOR manda, sólo para la misma selección', () => {
+  const H = '2030-01-02T15:00:00.000Z'
+  const OTRA = '2030-01-09T15:00:00.000Z'
+  const VENCE = '2030-01-05T06:00:00.000Z'
+  const t = createT('es')
+
+  it('con su horario y lugares, cubreLugares es lo que dijo el servidor (aunque aquí se calcule otra cosa)', () => {
+    const dice = { remainingQuantity: 5, expiresAt: VENCE, sirve: false, motivo: 'YA_EN_LA_CLASE' as const, paraHorario: H, paraLugares: 1 }
+    expect(cubreLugares(dice, 1, 1, H)).toBe(false)
+    expect(noLoPaga(dice, 1, H)).toBe(true) // es un porqué que se dice
+    expect(avisoDelPaquete(t, { ...dice, unlimited: true }, H)).toBe(t('creditPacks.unlimitedAlreadyInClass'))
+  })
+
+  it('otro horario u otras personas: se ignora y se calcula aquí como antes', () => {
+    const dice = { remainingQuantity: 5, expiresAt: VENCE, sirve: false, motivo: 'FALTAN' as const, paraHorario: H, paraLugares: 9 }
+    expect(cubreLugares(dice, 2, 1, H)).toBe(true) // eran 9 lugares, ahora 2
+    expect(cubreLugares({ ...dice, paraLugares: 2 }, 2, 1, OTRA)).toBe(false) // otro horario: vence antes, calculado aquí
+  })
+
+  it('FALTAN no es un porqué para noLoPaga (tiene su «te faltan»)', () => {
+    const dice = { remainingQuantity: 1, sirve: false, motivo: 'FALTAN' as const, paraHorario: H, paraLugares: 2 }
+    expect(noLoPaga(dice, 2, H)).toBe(false)
+  })
+
+  it('un servidor viejo (sin sirve) deja el cálculo de siempre', () => {
+    expect(cubreLugares({ remainingQuantity: 5, expiresAt: VENCE, paraHorario: H, paraLugares: 1 }, 1, 1, H)).toBe(true)
+  })
+
+  it('paqueteSirveParaLaReserva: su servicio, sus lugares y su horario; lo del servidor manda para la misma selección', () => {
+    const ahora = Date.now()
+    const enDiez = new Date(ahora + 10 * 86400000).toISOString()
+    const pack = { validityDays: 30, items: [{ productId: 'trat', quantity: 1 }] }
+    expect(paqueteSirveParaLaReserva(pack, { productId: 'trat', seats: 1, startsAt: enDiez })).toBe(true)
+    expect(paqueteSirveParaLaReserva(pack, { productId: 'otro', seats: 1, startsAt: enDiez })).toBe(false) // otro servicio
+    expect(paqueteSirveParaLaReserva(pack, { productId: 'trat', seats: 2, startsAt: enDiez })).toBe(false) // no alcanza
+    expect(paqueteSirveParaLaReserva({ ...pack, validityDays: 3 }, { productId: 'trat', seats: 1, startsAt: enDiez })).toBe(false) // vence antes
+    const dice = { ...pack, sirveParaLaReserva: false, paraHorario: enDiez, paraLugares: 1, paraProducto: 'trat' }
+    expect(paqueteSirveParaLaReserva(dice, { productId: 'trat', seats: 1, startsAt: enDiez })).toBe(false)
+  })
+})
+
+describe('hz:58b8415a:D2 · regresiones de Codex r2', () => {
+  it('con «costo en créditos» ≠ 1 el veredicto del servidor no se usa (todas las pantallas cuentan igual)', () => {
+    const H = '2030-01-02T15:00:00.000Z'
+    const dice = { remainingQuantity: 1, sirve: true, paraHorario: H, paraLugares: 1 }
+    expect(cubreLugares(dice, 1, 2, H)).toBe(false) // 1 lugar × 2 créditos, calculado aquí
+  })
+})
+
+describe('hz:58b8415a:D2 · paquetes para 2 lugares (Codex r3 #3, r4 #1)', () => {
+  const H = '2030-01-02T15:00:00.000Z'
+  it('ni un Ilimitado ni uno de 1 crédito pagan 2 lugares (el canje no junta saldos); uno de 2 sí', () => {
+    expect(paqueteSirveParaLaReserva({ validityDays: null, items: [{ productId: 'yoga', quantity: 1, unlimited: true }] }, { productId: 'yoga', seats: 2, startsAt: H })).toBe(false)
+    expect(paqueteSirveParaLaReserva({ validityDays: null, items: [{ productId: 'yoga', quantity: 1 }] }, { productId: 'yoga', seats: 2, startsAt: H })).toBe(false)
+    expect(paqueteSirveParaLaReserva({ validityDays: null, items: [{ productId: 'yoga', quantity: 2 }] }, { productId: 'yoga', seats: 2, startsAt: H })).toBe(true)
   })
 })

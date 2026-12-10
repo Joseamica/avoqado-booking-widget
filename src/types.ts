@@ -367,6 +367,13 @@ export interface CreditPackPublic {
     /** D679: renglón «Ilimitado» (su `quantity` es 99,999 y nunca se enseña). */
     unlimited?: boolean
   }[]
+  /** hz:58b8415a:D2 (con horario): su vigencia llega al horario, y además paga esa reserva (servicio y lugares). */
+  llegaAlHorario?: boolean
+  sirveParaLaReserva?: boolean
+  /** La selección de la que es ese veredicto (lo estampa `getCreditPacks`). */
+  paraHorario?: string | null
+  paraLugares?: number
+  paraProducto?: string
 }
 
 export interface CustomerCreditBalance {
@@ -385,9 +392,18 @@ export interface CustomerCreditBalance {
       sufficient?: boolean
       /** D679: saldo de un Ilimitado (personal: cubre 1 lugar; su 99,999 nunca se enseña). */
       unlimited?: boolean
+      /** hz:58b8415a:D2 (con horario): si paga esta reserva y, si no, por qué (y cuántos faltan). */
+      sirve?: boolean
+      motivo?: 'VENCE_ANTES' | 'FALTAN' | 'PERSONAL' | 'YA_EN_LA_CLASE'
+      faltan?: number
+      /** La selección de la que es ese veredicto (lo estampa `getCustomerCredits`). */
+      paraHorario?: string | null
+      paraLugares?: number
     }[]
   }[]
   requestedSeats?: number | null
+  requestedStartsAt?: string | null
+  requestedClassSessionId?: string | null
 }
 
 export interface PublicReservationDetail {

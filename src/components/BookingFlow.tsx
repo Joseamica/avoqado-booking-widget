@@ -20,7 +20,7 @@ import {
 } from '../state/booking'
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
-import { alcanzaLaClase, avisoDelPaquete, cubreLugares, noLoPaga } from '../lib/credits'
+import { alcanzaLaClase, avisoDelPaquete, cubreLugares, noLoPaga, paqueteSirveParaLaReserva } from '../lib/credits'
 import { lineaDePolitica } from '../lib/politica'
 import { pagoDeLaClase, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { decidirConflicto } from '../lib/conflictoDeClase'
@@ -68,7 +68,7 @@ import { PaymentChoiceInline, type InlineChoice } from './PaymentChoiceInline'
 import { CreditPacksModal } from './CreditPacksModal'
 import { AppointmentConfirmation } from './AppointmentConfirmation'
 import type { GuestFormData } from './GuestInfoForm'
-import type { CobroDeLaCita, Product, PublicReservationDetail } from '../types'
+import type { CobroDeLaCita, CreditPackPublic, Product, PublicReservationDetail } from '../types'
 import {
   baseWindowForSlot,
   intersectEligibleStaff,
@@ -421,6 +421,22 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const [formPartySize, setFormPartySize] = useState(1)
   const creditSeats = selectedSpotIds.value.length || formPartySize
   const slotStartsAt = selectedSlot.value?.startsAt ?? null
+  // hz:58b8415a:D2 (Codex r1 #6): «Comprar más créditos» de una cita sólo ofrece paquetes que pagan ESTA reserva (su servicio, sus
+  // personas y su horario). Al abrirse, el SERVIDOR lo dice por paquete; mientras tanto (o si es viejo), se calcula aquí igual.
+  const [paquetesDelServidor, setPaquetesDelServidor] = useState<CreditPackPublic[] | null>(null)
+  useEffect(() => {
+    setPaquetesDelServidor(null)
+    const producto = showNoCreditsBuyPrompt ? servicioUnicoDeLaCita() : null
+    // Sin paquetes a la venta (p. ej. el negocio no cobra en línea) no se piden: no se ofrece comprar (Codex r2 #3).
+    if (!producto || !slotStartsAt || creditPacks.value.length === 0) return
+    let vivo = true
+    const seats = pendingFormData ? bookingSeatCount(pendingFormData) : Math.max(selectedSpotIds.value.length, 1)
+    api.getCreditPacks(props.venue, producto.id, { startsAt: slotStartsAt, seats })
+      .then(packs => { if (vivo) setPaquetesDelServidor(packs) })
+      .catch(() => { /* sin respuesta: se calcula aquí */ })
+    return () => { vivo = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showNoCreditsBuyPrompt, slotStartsAt])
   useEffect(() => { setInlinePayment(prev => (prev?.kind === 'credits' ? null : prev)) }, [creditSeats, slotStartsAt])
   // hz:cf6cbc51:D1 (dirección A): «A pagar hoy / en la cita» los calcula el SERVIDOR con lo mismo que cobra; aquí sólo se enseña.
   // Se vuelve a pedir cuando cambian los servicios, los extras o las personas. Mientras llega, el resumen dice «—» y «Reservar
@@ -1075,11 +1091,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const productIds = selectedProducts.value.length > 0
       ? selectedProducts.value.map(p => p.id)
       : [product.id]
-    api.getCustomerCredits(props.venue, { seats, productIds }, token)
+    // hz:58b8415a:D2: con el horario, el SERVIDOR dice por saldo si sirve; se vuelve a pedir al cambiar horario o lugares.
+    const startsAt = productIds.length > 1 ? undefined : selectedSlot.value?.startsAt // varios servicios: como antes (Codex r3 #1)
+    api.getCustomerCredits(props.venue, { seats, productIds, startsAt }, token)
       .then(credits => { customerCredits.value = credits })
       .catch(() => { /* silent — picker just won't render */ })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step.value, customerToken.value, selectedProduct.value?.id, selectedProducts.value.length, flowType.value, props.venue])
+  }, [step.value, customerToken.value, selectedProduct.value?.id, selectedProducts.value.length, flowType.value, props.venue, selectedSlot.value?.startsAt, selectedSpotIds.value.length])
 
   // Slot hold: when the Square /appointments wizard reaches the payment step
   // with a slot picked, ask the server to hold that window for 10 min and
@@ -1288,7 +1306,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           const productIds = selectedProducts.value.length > 0
             ? selectedProducts.value.map(p => p.id)
             : [product.id]
-          api.getCustomerCredits(props.venue, { seats, productIds }, token)
+          api.getCustomerCredits(props.venue, { seats, productIds } /* el horario se acaba de borrar arriba */, token)
             .then(c => { customerCredits.value = c })
             .catch(() => { /* silent — picker just won't update */ })
         }
@@ -2398,6 +2416,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
     }
   }
 
+  /**
+   * hz:58b8415a:D2: el servicio de una cita de UN servicio (el SERVIDOR le exige su crédito). Una cita de varios servicios se queda como
+   * antes (`null`): es de hz:58b8415a:D1 (founder, 9-dic: «que después no sea un backfire»).
+   */
+  function servicioUnicoDeLaCita(): Product | null {
+    if (flowType.value !== 'appointments' || selectedProducts.value.length > 1) return null
+    return selectedProduct.value ?? null
+  }
+
   /** Number of credits this booking will consume (1 per seat, fallback partySize, default 1). */
   function bookingSeatCount(data: GuestFormData): number {
     const spots = selectedSpotIds.value
@@ -2434,6 +2461,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const cashPrice = selectedProduct.value?.price ?? 0
     const upfrontPolicy = selectedProduct.value?.upfrontPolicy
     const seats = bookingSeatCount(data)
+    const slotPedido = selectedSlot.value
 
     // Fase 0.B: credits are account data. Only a logged-in customer can see or
     // spend them — the server answers 401 CUSTOMER_AUTH_REQUIRED otherwise, and
@@ -2441,8 +2469,20 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const sessionToken = customerToken.value
     if (productId && sessionToken) {
       try {
-        const credits = await api.getCustomerCredits(props.venue, { seats, productId }, sessionToken)
+        const credits = await api.getCustomerCredits(
+          props.venue,
+          {
+            seats,
+            productId,
+            // hz:58b8415a:D2: con el horario (o la clase), cada saldo trae el veredicto del SERVIDOR para esta reserva.
+            // La cita de varios servicios sigue como antes, sin veredicto (Codex r3 #1; es de hz:58b8415a:D1).
+            startsAt: selectedProducts.value.length > 1 ? undefined : slotPedido?.startsAt,
+            classSessionId: slotPedido?.classSessionId || undefined,
+          },
+          sessionToken,
+        )
         customerCredits.value = credits
+
 
         // Any matching balance with the right product?
         const matching = credits.purchases
@@ -2592,8 +2632,25 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const claseAConfirmar = enConfirmacionDeClase && selectedSlot.value?.classSessionId && selectedProduct.value
     ? { slot: selectedSlot.value as PublicClassSessionSlot, producto: selectedProduct.value }
     : null
+  // hz:58b8415a:D2: en una cita de un servicio, los paquetes en venta que la pagan (su servicio, sus personas, su horario); en la de
+  // varios servicios, como antes (sólo por fecha).
+  const productoCita = servicioUnicoDeLaCita()
+  const lugaresCita = pendingFormData ? bookingSeatCount(pendingFormData) : Math.max(selectedSpotIds.value.length, 1)
+  const paquetesParaLaCita = !productoCita
+    ? creditPacks.value.filter(p => !slotStartsAt || alcanzaLaClase(p, slotStartsAt))
+    : (paquetesDelServidor ?? creditPacks.value).filter(p =>
+      paqueteSirveParaLaReserva(p, { productId: productoCita.id, seats: lugaresCita, startsAt: slotStartsAt }))
   // hz:cc60a312:D1 (Codex código r4 #1): sólo se ofrecen los paquetes en venta que siguen vigentes cuando empieza esta clase.
-  const paquetesQueAlcanzan = claseAConfirmar ? creditPacks.value.filter(p => alcanzaLaClase(p, claseAConfirmar.slot.startsAt)) : creditPacks.value
+  // hz:58b8415a:D2 (Codex r2 #5, r3 #3, r4 #1): y que traigan ESTA clase y alcancen sus lugares en un solo paquete (el canje no junta
+  // dos saldos; un Ilimitado no paga 2).
+  const lugaresClase = Math.max(selectedSpotIds.value.length, 1)
+  const paquetesQueAlcanzan = claseAConfirmar
+    ? creditPacks.value.filter(p =>
+      paqueteSirveParaLaReserva(p, { productId: claseAConfirmar.slot.productId, seats: lugaresClase, startsAt: claseAConfirmar.slot.startsAt }))
+    : creditPacks.value
+  // hz:58b8415a:D2 (Codex r3 #2): «vencen antes de este horario» sólo si hay paquetes de ESE servicio que pagarían otro horario.
+  const hayDeEseServicio = (productId: string, seats: number, lista = creditPacks.value) =>
+    lista.some(p => paqueteSirveParaLaReserva(p, { productId, seats, startsAt: null }))
   const planDeLaClase = (slot: PublicClassSessionSlot, producto: Product): PlanDeLaConfirmacion => {
     const tz = resolveDisplayTz(info.timezone)
     const n = Math.max(selectedSpotIds.value.length, 1)
@@ -3356,7 +3413,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 >
                   <Icono nombre="alerta" size={18} />
                   <span style={{ fontSize: '15px', fontWeight: '500', color: 'var(--avq-warning-fg)' }}>
-                    {plan.avisoIlimitado ?? (creditPacks.value.length > 0 && paquetesQueAlcanzan.length === 0 ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits'))}
+                    {plan.avisoIlimitado ?? (paquetesQueAlcanzan.length === 0 && claseAConfirmar && hayDeEseServicio(claseAConfirmar.slot.productId, lugaresClase) ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits'))}
                   </span>
                 </div>
                 {paquetesQueAlcanzan.length > 0 && (
@@ -3640,13 +3697,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
                       <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
                     </svg>
                     <span style={{ fontSize: '14px', fontWeight: '500', color: 'var(--avq-warning-fg)' }}>
-                      {creditPacks.value.length > 0 && !creditPacks.value.some(p => (!slotStartsAt || alcanzaLaClase(p, slotStartsAt))) ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits')}
+                      {paquetesParaLaCita.length === 0 && (productoCita ? (paquetesDelServidor !== null && hayDeEseServicio(productoCita.id, lugaresCita, paquetesDelServidor)) : creditPacks.value.length > 0) ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits')}
                     </span>
                   </div>
 
-                  {creditPacks.value.some(p => (!slotStartsAt || alcanzaLaClase(p, slotStartsAt))) && (
+                  {paquetesParaLaCita.length > 0 && (
                     <CreditPackBanner
-                      packs={creditPacks.value.filter(p => (!slotStartsAt || alcanzaLaClase(p, slotStartsAt)))}
+                      packs={paquetesParaLaCita}
                       onBuy={handleBuyPack}
                       buyingPackId={buyingPackId}
                       t={t}
