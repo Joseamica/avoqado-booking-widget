@@ -187,13 +187,14 @@ describe("opcionesQueCubren", () => {
     });
   });
 
-  it("un paquete normal cuya compra vence antes del horario sigue apareciendo (el SERVIDOR sólo revisa que no haya vencido hoy)", () => {
+  // hz:cc60a312:D1 (founder, «2»): el SERVIDOR ya rechaza un paquete normal que vence antes de que empiece la clase.
+  it("un paquete normal cuya compra vence antes del horario ya no aparece (antes sí: el SERVIDOR sólo revisaba que no hubiera vencido hoy)", () => {
     const c = cuenta(
       compra("cinco", "5 Sesiones", [saldo("b-cinco", 4)], {
         expiresAt: "2026-11-26T18:00:00.000Z",
       }),
     );
-    expect(ids(c)).toEqual(["b-cinco"]);
+    expect(ids(c)).toEqual([]);
   });
 });
 

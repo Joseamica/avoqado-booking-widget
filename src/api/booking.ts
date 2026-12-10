@@ -230,12 +230,14 @@ export function cancelReservation(
   reason?: string,
   expectedConfirmationCode?: string,
   signal?: AbortSignal,
+  /** hz:6ecaa6e1:D2: las clases que el diálogo prometió devolver; si ya se devolverían menos, 409 REFUND_CHANGED y no se cancela. */
+  expectedCreditsRefunded?: number,
 ): Promise<{
   confirmationCode: string; status: string; cancelledAt: string; depositStatus?: string | null; refundStatus?: string | null; creditsRefunded?: number
 }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/cancel`, {
     method: 'POST',
-    body: JSON.stringify({ reason, expectedConfirmationCode }),
+    body: JSON.stringify({ reason, expectedConfirmationCode, expectedCreditsRefunded }),
     signal,
   })
 }
@@ -337,6 +339,8 @@ export function getCustomerCredits(slug: string, params: {
  */
 export function createPackCheckout(slug: string, packId: string, data: {
   email?: string; phone?: string; successUrl: string; cancelUrl: string
+  /** hz:cc60a312:D1: la clase que se está confirmando; el SERVIDOR coteja su hora actual con la vigencia del paquete. */
+  paraLaClase?: string
 }, token?: string | null): Promise<{ checkoutUrl: string }> {
   // D656 (codex-r2): también la invitada (sin token) corta a los 20 s, cuerpo incluido: mientras responde, el candado de compra de la
   // página está tomado y una petición colgada no puede dejar muertos los «Comprar» del negocio.

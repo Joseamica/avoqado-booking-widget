@@ -2,7 +2,7 @@ import { h } from 'preact'
 import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
-import { avisoDelIlimitado, cubreLugares } from '../lib/credits'
+import { avisoDelPaquete, cubreLugares, noLoPaga } from '../lib/credits'
 import { Icono, type NombreIcono } from './ui/Icono'
 
 /** What the customer picked. The widget reads this on submit:
@@ -130,14 +130,17 @@ export function PaymentChoiceInline({
   const acceptsCredits = coverage !== null
 
   // D679: si un Ilimitado de estos servicios no paga ESTA cita (2+ personas, o vence antes del horario), se dice por qué.
-  const ilimitado = acceptsCredits || !credits ? undefined : credits.purchases
+  // hz:cc60a312:D1: también un paquete normal. Se dice el porqué del primer servicio que lo tiene, como antes (Codex código r3 #3).
+  const saldos = !credits ? [] : credits.purchases
     .filter(p => p.status === 'ACTIVE')
     .flatMap(p => p.itemBalances.map(b => ({ ...b, expiresAt: p.expiresAt })))
-    .find(b => b.unlimited && products.some(p => p.id === b.productId) && !cubreLugares(b, creditSeats, 1, startsAt))
+  const sinCubrir = products.filter(p => !saldos.some(b => b.productId === p.id && cubreLugares(b, creditSeats, p.creditCost ?? 1, startsAt)))
+  const porQue = sinCubrir.map(p => saldos.find(b => b.productId === p.id && noLoPaga(b, creditSeats, startsAt, p.creditCost ?? 1)))
+  const ilimitado = acceptsCredits ? undefined : porQue.find(b => !!b)
   if (acceptsCash && ilimitado) {
     return (
       <p role="status" style={{ margin: '0 0 20px', fontSize: '13px', fontWeight: '500', color: 'var(--avq-warning-fg)' }}>
-        {avisoDelIlimitado(t, ilimitado, startsAt, timezone)}
+        {avisoDelPaquete(t, ilimitado, startsAt, timezone)}
       </p>
     )
   }

@@ -425,6 +425,11 @@ export interface PublicReservationDetail {
     minHoursBeforeStart: number | null
     creditsUsed: number
     creditsRefundable: number
+    /**
+     * hz:cc60a312:D1: de lo que la política SÍ devolvería, cuántas clases no regresan porque su paquete ya venció. Un SERVIDOR
+     * anterior no lo manda (se lee como 0).
+     */
+    creditsLostToExpiry?: number
     /** D679: todos sus canjes son de un Ilimitado (cancelar no le quita nada). */
     unlimited?: boolean
     refundPercent: number

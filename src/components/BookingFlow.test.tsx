@@ -3051,6 +3051,43 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(api.createReservation).not.toHaveBeenCalled()
     })
 
+    it('Codex código r6 #1: comprar desde la confirmación de la clase manda esa clase para que el SERVIDOR coteje su hora', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
+      vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQ_LAGREE, validityDays: 3 }] as any)
+      vi.mocked(api.createPackCheckout).mockRejectedValue({ status: 409, data: { message: 'Este paquete vence antes de la clase: cambió de horario. Elige otra clase u otro paquete.' } })
+      await aConfirmar(soloPaquete)
+      fireEvent.click(screen.getAllByRole('button', { name: /Comprar/ })[0]); await flush()
+      expect(vi.mocked(api.createPackCheckout).mock.calls[0][2]).toEqual(expect.objectContaining({ paraLaClase: expect.any(String) }))
+      expect(state.toastMessage.value?.text).toContain('Este paquete vence antes de la clase')
+    })
+
+    it('Codex código r7 #2: con la confirmación abierta, comprar desde la cabecera NO manda la clase', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
+      vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQ_LAGREE, validityDays: 3 }] as any)
+      vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+      await aConfirmar(soloPaquete)
+      await act(async () => { anfitrion.dispatchEvent(new CustomEvent('_avq_show_credit_packs')) }); await flush()
+      const lista = screen.getByRole('dialog', { name: 'Comprar créditos' })
+      fireEvent.click(within(lista).getAllByRole('button', { name: /Comprar/ })[0]); await flush()
+      expect(vi.mocked(api.createPackCheckout).mock.calls[0][2]).not.toHaveProperty('paraLaClase')
+    })
+
+    it('Codex código r4 #1: sin paquete, en una clase que lo exige, no ofrece uno en venta que vencería antes de la clase', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
+      vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQ_LAGREE, validityDays: 1 }] as any) // la clase es en 2 días
+      await aConfirmar(soloPaquete)
+      expect(screen.getByText('Los paquetes a la venta vencen antes de este horario. Elige uno más cercano.')).toBeTruthy()
+      expect(texto()).not.toContain('Paquete Lagree')
+      cleanup()
+      entrar()
+      vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQ_LAGREE, validityDays: 3 }] as any)
+      await aConfirmar(soloPaquete)
+      expect(texto()).toContain('Paquete Lagree')
+    })
+
     it('sin ninguno, en una clase que se paga en el estudio: el aviso y se confirma sin paquete', async () => {
       entrar()
       vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo(VENCIDO))

@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import type { CustomerCreditBalance } from '../types'
 import type { TFunction } from '../i18n'
-import { avisoDelIlimitado, cubreLugares, venceAntes, venceEl } from '../lib/credits'
+import { avisoDelPaquete, cubreLugares, noLoPaga, venceAntes, venceEl } from '../lib/credits'
 
 interface CreditSelectorProps {
   credits: CustomerCreditBalance
@@ -26,7 +26,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [skipHover, setSkipHover] = useState(false)
 
-  const { sufficient, insufficient, allInsufficient, ordered } = useMemo(() => {
+  const { sufficient, insufficient, allInsufficient, faltaCantidad, ordered } = useMemo(() => {
     const matching = credits.purchases
       .filter(p => p.status === 'ACTIVE')
       .flatMap(p =>
@@ -41,12 +41,15 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
       sufficient: suff,
       insufficient: insuff,
       allInsufficient: suff.length === 0 && matching.length > 0,
+      // «No usar crédito» se esconde como en main: si a ninguno le alcanza la CANTIDAD. Uno que sólo vence antes no la esconde
+      // (hz:cc60a312:D1, Codex código r3 #1 y r4 #2).
+      faltaCantidad: matching.length > 0 && !matching.some(b => (b.unlimited ? seats <= 1 : b.remainingQuantity >= seats)),
       ordered: [...suff, ...insuff],
     }
   }, [credits, productId, seats, startsAt])
 
   if (ordered.length === 0) return null
-  const ilimitadoNoCubre = insufficient.find(b => b.unlimited)
+  const ilimitadoNoCubre = insufficient.find(b => noLoPaga(b, seats, startsAt))
 
   return (
     <div class="avq-animate-in" style={{ padding: '4px 0' }}>
@@ -79,7 +82,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
         }}>
           {allInsufficient
             ? ilimitadoNoCubre
-              ? avisoDelIlimitado(t, ilimitadoNoCubre, startsAt, timezone)
+              ? avisoDelPaquete(t, ilimitadoNoCubre, startsAt, timezone)
               : t('creditPacks.insufficient', { needed: seats, available: ordered[0].remainingQuantity })
             : seats > 1
               ? t('creditPacks.willUseN', { count: seats })
@@ -95,9 +98,10 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
           const canUse = cubreLugares(balance, seats, 1, startsAt)
           const isHov = canUse && hoveredId === balance.id
           const remainingAfter = balance.remainingQuantity - seats
-          const noAlcanza = !balance.unlimited
-            ? t('creditPacks.notEnough')
-            : venceAntes(balance, startsAt) ? t('creditPacks.expiresBefore') : t('creditPacks.oneSpotOnly')
+          // Al que además le falta cantidad se le dice «Insuficientes», como el encabezado (Codex código r5 #3).
+          const noAlcanza = noLoPaga(balance, seats, startsAt) && venceAntes(balance, startsAt)
+            ? t('creditPacks.expiresBefore')
+            : !balance.unlimited ? t('creditPacks.notEnough') : t('creditPacks.oneSpotOnly')
 
           return (
             <button
@@ -137,7 +141,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                   {balance.unlimited ? (
                     canUse
                       ? `${venceEl(t, balance.expiresAt, timezone)} · ${t('creditPacks.inYourName')}`
-                      : avisoDelIlimitado(t, balance, startsAt, timezone)
+                      : avisoDelPaquete(t, balance, startsAt, timezone)
                   ) : (
                     <>
                       {t('creditPacks.remaining', {
@@ -187,8 +191,9 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
         </button>
       )}
 
-      {/* Skip — hidden when credit is required or all insufficient */}
-      {!required && !allInsufficient && (
+      {/* Skip — sólo se esconde si el servicio exige paquete (hz:cc60a312:D1, Codex código r3 #1: con todos sin servir, era la
+          única salida de una cita que no lo exige) */}
+      {!required && !faltaCantidad && (
         <button
           type="button"
           onClick={onSkip}

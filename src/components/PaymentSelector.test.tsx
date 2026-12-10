@@ -114,3 +114,18 @@ describe('D1 · la opción en dinero dice lo mismo que cobra Stripe', () => {
     expect(container.textContent).toContain('Ves el importe exacto antes de pagar')
   })
 })
+
+describe('hz:cc60a312:D1 · Codex código r4 #3', () => {
+  it('2 lugares con 1 crédito que además vence antes: dice que le falta un crédito (como main), no el vencimiento', () => {
+    const corto: CustomerCreditBalance = {
+      customer: { id: 'c1', firstName: 'Ana' },
+      purchases: [{
+        id: 'p2', creditPack: { name: 'Paquete 5' }, expiresAt: VENCE, status: 'ACTIVE',
+        itemBalances: [{ id: 'b2', productId: 'yoga', product: { id: 'yoga', name: 'Yoga', type: 'CLASS' }, originalQuantity: 5, remainingQuantity: 1 }],
+      }],
+    }
+    const { container } = render(<PaymentSelector {...props('2026-12-23T16:00:00Z', 2)} credits={corto} />)
+    expect(container.textContent).toContain('Necesitas 2 y solo tienes 1')
+    expect(container.textContent).not.toContain('antes de este horario')
+  })
+})
