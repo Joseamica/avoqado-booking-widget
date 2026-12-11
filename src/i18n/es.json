@@ -219,6 +219,7 @@
     "appointmentAmountChanged": "Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «{{boton}}».",
     "generic": "Algo salió mal. Por favor intenta de nuevo.",
     "reservationQueryFailed": "No pudimos consultar la reserva",
+    "muchaGente": "Hay mucha gente entrando en este momento. Espera unos segundos y vuelve a intentar.",
     "cancelUnconfirmed": "No pudimos confirmar tu cancelación. Revisa tu conexión y toca «Reintentar»: no se cancela dos veces."
   },
   "actions": {

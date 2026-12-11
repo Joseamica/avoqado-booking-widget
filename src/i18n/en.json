@@ -219,6 +219,7 @@
     "appointmentAmountChanged": "The amount for this appointment changed. Review the summary and tap “{{boton}}” again.",
     "generic": "Something went wrong. Please try again.",
     "reservationQueryFailed": "We could not check the reservation",
+    "muchaGente": "Lots of people are signing in right now. Wait a few seconds and try again.",
     "cancelUnconfirmed": "We could not confirm your cancellation. Check your connection and tap \"Retry\": it won't be cancelled twice."
   },
   "actions": {
