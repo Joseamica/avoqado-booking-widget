@@ -337,6 +337,7 @@
     "unlimited": "Ilimitado",
     "unlimitedUntil": "Ilimitado · vence el {{date}}",
     "unlimitedOneSeat": "Tu Ilimitado es personal: cubre 1 lugar a tu nombre",
+    "unlimitedAlreadyInClass": "Ya tienes un lugar en esta clase con tu Ilimitado",
     "oneSpotOnly": "Sólo 1 lugar",
     "inYourName": "a tu nombre",
     "unlimitedPersonal": "Personal: sólo a tu nombre",

@@ -1710,7 +1710,8 @@ describe('Portada: identidad del negocio, horario directo y «Clases | Citas»',
     fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
     expect(api.createHold).toHaveBeenCalledTimes(1)
     expect(vi.mocked(api.createHold).mock.calls[0][1]).toMatchObject({ productIds: ['service-a'] })
-    expect(api.getCustomerCredits).toHaveBeenCalledWith('studio-a', { seats: 1, productIds: ['service-a'] }, 'tok-ana')
+    // hz:58b8415a:D2: con el horario elegido, la precarga pide el veredicto del SERVIDOR para ESA hora.
+    expect(api.getCustomerCredits).toHaveBeenCalledWith('studio-a', { seats: 1, productIds: ['service-a'], startsAt: '2026-10-08T16:00:00Z' }, 'tok-ana')
   })
 
   it('r2 B9: la página propia cambia `flow-type` (atrás, adelante o su liga) ⇒ el flujo nuevo empieza limpio', async () => {

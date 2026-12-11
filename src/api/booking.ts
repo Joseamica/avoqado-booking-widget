@@ -299,11 +299,24 @@ export function rescheduleAppointment(
 
 // ==================== Credit Packs ====================
 
-export function getCreditPacks(slug: string, productId?: string): Promise<CreditPackPublic[]> {
+export async function getCreditPacks(
+  slug: string,
+  productId?: string,
+  /** hz:58b8415a:D2: la reserva que se arma; con ella cada paquete dice si llega al horario y si la paga. */
+  reserva?: { startsAt: string; seats: number },
+): Promise<CreditPackPublic[]> {
   const q = new URLSearchParams()
   if (productId) q.append('productId', productId)
+  if (reserva) {
+    q.append('startsAt', reserva.startsAt)
+    q.append('seats', String(reserva.seats))
+  }
   const qs = q.toString()
-  return request(`${BASE}/venues/${slug}/credit-packs${qs ? `?${qs}` : ''}`)
+  const packs: CreditPackPublic[] = await request(`${BASE}/venues/${slug}/credit-packs${qs ? `?${qs}` : ''}`)
+  // Se marca de qué selección es el veredicto: la página sólo lo usa para esa misma (un servidor viejo no lo manda).
+  return reserva
+    ? packs.map(p => ({ ...p, paraHorario: reserva.startsAt, paraLugares: reserva.seats, paraProducto: productId }))
+    : packs
 }
 
 /**
@@ -321,6 +334,10 @@ export function getCustomerCredits(slug: string, params: {
    *  returns balances for any of them in a single round trip. Wins over
    *  `productId` when both are present. */
   productIds?: string[]
+  /** hz:58b8415a:D2: el horario que se reserva; con él cada saldo trae `sirve`/`motivo` del SERVIDOR. */
+  startsAt?: string
+  /** En una clase: su id (el SERVIDOR usa su hora vigente y sabe si ya tiene lugar con su Ilimitado). */
+  classSessionId?: string
 }, token: string): Promise<CustomerCreditBalance> {
   const q = new URLSearchParams()
   if (params.seats != null) q.append('seats', String(params.seats))
@@ -329,7 +346,20 @@ export function getCustomerCredits(slug: string, params: {
   } else if (params.productId) {
     q.append('productId', params.productId)
   }
-  return request(`${BASE}/venues/${slug}/credit-packs/balance?${q}`, undefined, { slug, token })
+  if (params.classSessionId) q.append('classSessionId', params.classSessionId)
+  else if (params.startsAt) q.append('startsAt', params.startsAt)
+  return request<CustomerCreditBalance>(`${BASE}/venues/${slug}/credit-packs/balance?${q}`, undefined, { slug, token }).then(r =>
+    // Se marca de qué selección es el veredicto (horario y lugares que pidió ESTA página): `cubreLugares` sólo lo usa para la misma.
+    params.startsAt && params.seats != null
+      ? {
+          ...r,
+          purchases: r.purchases.map(p => ({
+            ...p,
+            itemBalances: p.itemBalances.map(b => ({ ...b, paraHorario: params.startsAt, paraLugares: params.seats })),
+          })),
+        }
+      : r,
+  )
 }
 
 /**
