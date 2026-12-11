@@ -1,4 +1,4 @@
-import type {
+import type { CobroDeLaCita,
   PublicVenueInfo,
   PublicAvailabilityResponse,
   PublicClassSessionRangeResponse,
@@ -13,6 +13,8 @@ import type {
   MiPedido,
   MiTarjeta,
   PaginaDeMiCuenta,
+  PaginaDeMisReservasDeClase,
+  CompraDelKiosco,
 } from '../types'
 import {
   aplicarRenovacion, epocaDe, renovarLaPagina, soltarLaPagina, tokenDeLaPagina, type FichaNueva, type SesionEmitida, type Superficie,
@@ -147,8 +149,16 @@ export function createReservation(
   }, { slug, token })
 }
 
-// ==================== Slot Hold (Square countdown UX) ====================
+/** hz:cf6cbc51:D1: lo que la cita paga hoy y en la cita. Sólo lee: no aparta ni guarda nada. */
+export function cotizarCita(
+  slug: string,
+  data: { productIds: string[]; partySize?: number; modifierSelections?: ModifierSelection[] },
+): Promise<CobroDeLaCita> {
+  // Tope de 10 s (Codex D1 r3 #8): sin respuesta, «Reserva cita» deja de esperar y el SERVIDOR calcula al guardar.
+  return request(`${BASE}/venues/${slug}/reservations/quote`, { method: 'POST', body: JSON.stringify(data), signal: conTope(10_000) })
+}
 
+// ==================== Slot Hold (Square countdown UX) ====================
 export interface CreateHoldRequest {
   startsAt: string  // ISO 8601
   endsAt: string    // ISO 8601
@@ -201,25 +211,52 @@ export function holdReleaseUrl(slug: string, holdId: string): string {
   return `${BASE}/venues/${encodeURIComponent(slug)}/reservations/hold/${encodeURIComponent(holdId)}`
 }
 
+/** Kiosco: la compra de un paquete por el id de su sesión de Stripe. Sin sesión de clienta: el id es la llave (contrato §3). */
+export function getPackPurchase(slug: string, sessionId: string): Promise<CompraDelKiosco> {
+  return request(`${BASE}/venues/${encodeURIComponent(slug)}/pack-purchase/${encodeURIComponent(sessionId)}`)
+}
+
 export function getReservation(slug: string, cancelSecret: string, signal?: AbortSignal): Promise<PublicReservationDetail> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}`, { signal })
 }
 
-export function cancelReservation(slug: string, cancelSecret: string, reason?: string): Promise<{ confirmationCode: string; status: string; cancelledAt: string }> {
+/**
+ * `expectedConfirmationCode`: la reserva que la clienta VE (hz:ea4f509b:D2). Si ya cambió, el servidor contesta 409 RESERVATION_CHANGED y
+ * no cancela. Repetir la misma cancelación (hz:cf6cbc51:D1) contesta «Cancelada» con lo que ya quedó.
+ */
+export function cancelReservation(
+  slug: string,
+  cancelSecret: string,
+  reason?: string,
+  expectedConfirmationCode?: string,
+  signal?: AbortSignal,
+  /** hz:6ecaa6e1:D2: las clases que el diálogo prometió devolver; si ya se devolverían menos, 409 REFUND_CHANGED y no se cancela. */
+  expectedCreditsRefunded?: number,
+): Promise<{
+  confirmationCode: string; status: string; cancelledAt: string; depositStatus?: string | null; refundStatus?: string | null; creditsRefunded?: number
+}> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/cancel`, {
     method: 'POST',
-    body: JSON.stringify({ reason }),
+    body: JSON.stringify({ reason, expectedConfirmationCode, expectedCreditsRefunded }),
+    signal,
   })
 }
 
 export function rescheduleReservation(
   slug: string,
   cancelSecret: string,
-  body: { classSessionId: string; spotIds?: string[] },
-): Promise<{ confirmationCode: string; status: string; startsAt: string; endsAt: string; partySize: number; spotIds: string[] }> {
+  // Clase: cancela esta reserva y reserva la nueva en un paso (hz:ea4f509b:D2); responde la NUEVA. La liga de siempre ya la abre.
+  // `expectedConfirmationCode`: la reserva que la clienta VE; si ya cambió, 409 RESERVATION_CHANGED sin tocar nada.
+  // `expectedStartsAt`: la hora de la clase nueva que la clienta vio; si el negocio la movió, 409 CLASS_TIME_CHANGED.
+  // `changeKey`: la llave de ESTE cambio; repetirlo con la misma tras perder la respuesta contesta la nueva que ya se hizo.
+  body: { classSessionId: string; spotIds?: string[]; expectedConfirmationCode?: string; expectedStartsAt?: string; changeKey?: string },
+): Promise<{ confirmationCode: string; cancelSecret?: string; status: string; startsAt: string; endsAt: string; partySize: number; spotIds: string[] }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule`, {
     method: 'POST',
     body: JSON.stringify(body),
+    // r13: siempre con plazo; al vencer, la respuesta es dudosa y la gestión lo dice (sin reenvío). `conTope` (AbortController + reloj) y
+    // no `AbortSignal.timeout`: éste no existe en Safari < 16, donde cada envío fallaría.
+    signal: conTope(15_000),
   })
 }
 
@@ -302,6 +339,8 @@ export function getCustomerCredits(slug: string, params: {
  */
 export function createPackCheckout(slug: string, packId: string, data: {
   email?: string; phone?: string; successUrl: string; cancelUrl: string
+  /** hz:cc60a312:D1: la clase que se está confirmando; el SERVIDOR coteja su hora actual con la vigencia del paquete. */
+  paraLaClase?: string
 }, token?: string | null): Promise<{ checkoutUrl: string }> {
   // D656 (codex-r2): también la invitada (sin token) corta a los 20 s, cuerpo incluido: mientras responde, el candado de compra de la
   // página está tomado y una petición colgada no puede dejar muertos los «Comprar» del negocio.
@@ -350,9 +389,9 @@ export function customerLogin(slug: string, data: { email: string; password: str
  * Entrar nunca gira para siempre: sin respuesta en 20 s se corta y la pantalla dice «Sin conexión». Repetir no duplica nada: un
  * código ya usado se rechaza y una ficha nueva repetida encuentra la que ya se creó (S7).
  */
-function conTope(): AbortSignal {
+function conTope(ms = 20_000): AbortSignal {
   const c = new AbortController()
-  setTimeout(() => c.abort(), 20_000)
+  setTimeout(() => c.abort(), ms)
   return c.signal
 }
 
@@ -394,6 +433,20 @@ export function getCustomerPortal(slug: string, token: string, superficie: Super
   return request(`${BASE}/venues/${slug}/customer/portal`, {
     signal: conTope(), // codex-r1 #5: recién entrada, «Mi cuenta» no gira para siempre
   }, { slug, token, superficie })
+}
+
+/**
+ * Task 10: las reservas de clase de la clienta en la MISMA ventana que el horario (`dateFrom`/`dateTo` iguales a los del rango): una
+ * página de 100; para todas, se sigue `nextCursor`. Un SERVIDOR viejo responde 404: el horario sólo se queda sin marcas.
+ */
+export function getMisReservasDeClase(
+  slug: string,
+  params: { dateFrom: string; dateTo: string; cursor?: string },
+  token: string,
+): Promise<PaginaDeMisReservasDeClase> {
+  const q = new URLSearchParams({ dateFrom: params.dateFrom, dateTo: params.dateTo })
+  if (params.cursor) q.append('cursor', params.cursor)
+  return request(`${BASE}/venues/${slug}/customer/class-reservations?${q}`, undefined, { slug, token })
 }
 
 // W4 (S13): las páginas siguientes de «Mi cuenta» (el portal trae la primera de cada una) y «Guardar en mi cuenta».

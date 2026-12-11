@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { effect, signal } from '@preact/signals'
 import { useState, useEffect, useLayoutEffect, useRef, useId } from 'preact/hooks'
 import type { TFunction } from '../i18n'
-import type { CreditPackPublic, CustomerPortalData, MiTarjeta } from '../types'
+import type { CreditPackPublic, CustomerPortalData, MiPedido, MiTarjeta } from '../types'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { Input } from './ui/Input'
@@ -15,6 +15,11 @@ import {
 import { cuentaDe, leerCuenta } from '../state/miCuenta'
 import { alCambiarLaPagina, epocaDe, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
 import { FOLIO_CAMBIO, trackingUrl, type FolioCambioDetail } from '../order/events'
+import { formatTime } from '../order/hours'
+import { precio } from '../lib/precio'
+import { ordenarPaquetes } from '../lib/paquetes'
+import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
+import { hayIlimitado, saldoRestante, venceEl } from '../lib/credits'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -88,6 +93,12 @@ effect(() => {
   if (v && cobroPorNegocio.peek()[v.slug] !== v.canCharge) cobroPorNegocio.value = { ...cobroPorNegocio.peek(), [v.slug]: v.canCharge }
 })
 const FINALES = new Set(['COMPLETED', 'REJECTED', 'EXPIRED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF', 'PAYMENT_NOT_COMPLETED'])
+/** Ruling 85: una devolución a la vista se relee cada 10 min, hasta 24 h (los del seguimiento, Ruling 56). */
+const DEVOLUCION_RELEE_MS = 10 * 60_000
+const DEVOLUCION_VIGILA_MS = 24 * 60 * 60_000
+// ponytail: la relectura sola vuelve a traer a lo más 10 páginas de «Ver más» por lista (200 filas); más allá, esa lista regresa a lo que
+// alcance a cubrir. Subirlo si alguien de verdad abre más.
+const RELEER_MAS_PAGINAS = 10
 type Lista = 'pedidos' | 'tarjetas' | 'descuentos'
 /** «$1,234.50»: siempre con centavos, como la caja y los mockups (es y en escriben igual el dinero de México). */
 const dinero = (n: number) => '$' + new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
@@ -121,9 +132,11 @@ export function CustomerPortal({
   const [showEmailLogin, setShowEmailLogin] = useState(false)
   // W4: las páginas siguientes que ya trajo «Ver más», pegadas a la primera página DE LA QUE SALIERON (`base`): si «Mi cuenta» se relee
   // (aquí, en otra apertura o en otro elemento), los datos son otros y esas páginas ya no cuentan (codex-w4-r1 #3, r2 #1).
-  const [mas, setMas] = useState<{ base: CustomerPortalData | null; listas: Partial<Record<Lista, { items: any[]; nextCursor: string | null }>> }>(
-    { base: null, listas: {} },
-  )
+  // Ajuste final (Ruling 112): `leidaEn`, de cuándo son esas páginas si son de una lectura anterior a `base` (la relectura sola las deja a la
+  // vista mientras trae las nuevas); sin él, de la misma lectura que `base`.
+  const [mas, setMas] = useState<{
+    base: CustomerPortalData | null; listas: Partial<Record<Lista, { items: any[]; nextCursor: string | null }>>; leidaEn?: number
+  }>({ base: null, listas: {} })
   const [trayendo, setTrayendo] = useState<Lista | null>(null)
   const [fallaMas, setFallaMas] = useState<Lista | null>(null)
   // W4: «Guardar en mi cuenta».
@@ -209,6 +222,23 @@ export function CustomerPortal({
   // Una página que no se pudo traer era de la lectura anterior: con datos nuevos, el aviso se va (sus páginas también).
   useEffect(() => { setFallaMas(null) }, [data])
 
+  // Pasada por familias (Ruling 85): con una devolución a la vista (un pedido con tarjeta en línea), «Mi cuenta» se relee sola cada 10 min
+  // con la pestaña a la vista, hasta 24 h desde que esta vista vio cada una, como el seguimiento (Ruling 56): el banco puede regresarla.
+  // Oculta, espera a que vuelva (la relectura de siempre al volver retoma la cuenta). Limpieza final (2): las 24 h son de cada pedido
+  // (su `trackingToken`), así un pintado de paso sin la fila (la relectura sola, mientras trae otra vez «Ver más») no las reinicia.
+  const devoluciones = [...(data?.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
+    .filter(p => p.pagoEnLinea === true && !!(p.refundedAt || p.refund || p.refundRequestedAt))
+    .map(p => p.trackingToken)
+  const conDevolucion = devoluciones.length > 0
+  const vistasDesde = useRef(new Map<string, number>())
+  useEffect(() => {
+    const ahora = Date.now()
+    for (const tt of devoluciones) if (!vistasDesde.current.has(tt)) vistasDesde.current.set(tt, ahora)
+    if (!devoluciones.some(tt => ahora < vistasDesde.current.get(tt)! + DEVOLUCION_VIGILA_MS)) return
+    const id = setTimeout(() => { if (document.visibilityState === 'visible') void releerSola.current() }, DEVOLUCION_RELEE_MS)
+    return () => clearTimeout(id)
+  }, [cuenta, devoluciones.join()])
+
   // D657: sin cobro en línea no se ofrecen paquetes (como BookingFlow y PaymentSelector: sólo `false` apaga; sin el dato, servidor
   // viejo, como antes). Sólo el de ESTE negocio (`cobroPorNegocio`, arriba). Se lee al pintar: si la página relee ESTE negocio,
   // «Comprar» se va o se trae la lista.
@@ -248,6 +278,53 @@ export function CustomerPortal({
   }
   releer.current = loadPortal
 
+  /**
+   * Limpieza final (2): la relectura sola (Ruling 85) no encoge «Ver más». Trae la primera página y, si ya había páginas siguientes, las vuelve
+   * a traer desde el cursor nuevo hasta cubrir las filas que había (más las que la primera empujó; a lo más 10 páginas por lista), así nada
+   * se queda viejo bajo «Actualizado a las…». Mientras llegan se ven las de antes; si una lista falla, regresa a su primera página.
+   */
+  async function releerConMas() {
+    const tkn = tokenActual()
+    const { data: antes, leidaEn: leidaAntes } = cuentaDe(venueSlug, sup).peek()
+    const paginas = mas.base === antes ? mas.listas : {}
+    const deCuando = mas.leidaEn ?? leidaAntes
+    if (!tkn) return
+    const nueva = await leerCuenta(venueSlug, sup, tkn)
+    const listas = (Object.keys(paginas) as Lista[]).filter(l => paginas[l]?.items.length)
+    if (!nueva || !listas.length) return
+    const epoca = epocaDe(venueSlug, sup)
+    const vigente = () => cuentaDe(venueSlug, sup).peek().data === nueva && epocaDe(venueSlug, sup) === epoca
+    setMas({ base: nueva, listas: paginas, leidaEn: deCuando })
+    enVuelo.current.mas = true
+    try {
+      const frescas: typeof paginas = {}
+      for (const lista of listas) {
+        const listar = lista === 'pedidos' ? api.listarMisPedidos : lista === 'tarjetas' ? api.listarMisTarjetas : api.listarMisDescuentos
+        const empujadas = lista === 'pedidos'
+          ? (nueva.pedidos?.items ?? []).filter(p => !antes?.pedidos?.items.some(v => v.trackingToken === p.trackingToken)).length : 0
+        const cubrir = paginas[lista]!.items.length + empujadas
+        let cursor = nueva[lista]?.nextCursor ?? null
+        const items: any[] = []
+        try {
+          for (let i = 0; cursor && items.length < cubrir && i < RELEER_MAS_PAGINAS; i++) {
+            const r = await listar(venueSlug, tkn, cursor, sup)
+            if (!vigente()) return
+            items.push(...r.items)
+            cursor = r.nextCursor
+          }
+          frescas[lista] = { items, nextCursor: cursor }
+        } catch {
+          /* esa lista regresa a su primera página (lo de antes ya no sería de esta lectura) */
+        }
+      }
+      if (vigente()) setMas({ base: nueva, listas: frescas })
+    } finally {
+      enVuelo.current.mas = false
+    }
+  }
+  const releerSola = useRef(releerConMas)
+  releerSola.current = releerConMas
+
   /** W4: «Ver más pedidos / tarjetas / descuentos» trae la página siguiente con la sesión de la superficie. */
   async function verMas(lista: Lista) {
     const tkn = tokenActual()
@@ -266,7 +343,10 @@ export function CustomerPortal({
       if (vigentes() !== base || epocaDe(venueSlug, sup) !== epoca) return
       setMas(m => {
         const listas = m.base === base ? m.listas : {}
-        return { base, listas: { ...listas, [lista]: { items: [...(listas[lista]?.items ?? []), ...r.items], nextCursor: r.nextCursor } } }
+        return {
+          base, listas: { ...listas, [lista]: { items: [...(listas[lista]?.items ?? []), ...r.items], nextCursor: r.nextCursor } },
+          leidaEn: m.base === base ? m.leidaEn : undefined,
+        }
       })
     } catch (err: any) {
       if (vigentes() !== base || epocaDe(venueSlug, sup) !== epoca || err?.data?.code === 'CUSTOMER_SESSION_CHANGED') return
@@ -635,10 +715,10 @@ export function CustomerPortal({
 
   // Portal dashboard (authenticated)
   const customer = data.customer
-  const totalCredits = data.credits.purchases.reduce((sum, p) =>
-    sum + p.itemBalances.reduce((s, b) => s + b.remainingQuantity, 0), 0,
-  )
-  const hasCredits = data.credits.purchases.length > 0 && totalCredits > 0
+  // D679: el total sólo cuenta saldos normales; un Ilimitado también hace visible la sección (y nunca suma 99,999).
+  const totalCredits = saldoRestante(data.credits.purchases.flatMap(p => p.itemBalances))
+  const tieneIlimitado = hayIlimitado(data.credits.purchases)
+  const hasCredits = data.credits.purchases.length > 0 && (totalCredits > 0 || tieneIlimitado)
   const hasUpcoming = data.reservations.upcoming.length > 0
   const hasPast = data.reservations.past.length > 0
   // 🔴 Ante la duda gana iPhone: es el camino que ya funciona en producción. La liga
@@ -652,8 +732,22 @@ export function CustomerPortal({
     new Intl.DateTimeFormat(intl, { day: 'numeric', month: 'short', ...(conAno ? { year: 'numeric' } : {}), timeZone: timezone }).format(new Date(iso))
   /** `yyyy-MM-dd` (ya en la zona del negocio) sin moverlo de día. */
   const dia = (ymd: string) => new Intl.DateTimeFormat(intl, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
-  const estadoDe = (estado: string, pagado: boolean) =>
-    t(`cuenta.estados.${estado === 'PENDING_ACCEPTANCE' && pagado ? 'ACCEPTED' : estado}`).replace(/^cuenta\.estados\..*$/, t('cuenta.estados.OTRO'))
+  // D661 ronda 2 #2 (Ruling 55): un pedido pagado con tarjeta en línea (`pagoEnLinea`, sólo lo manda un servidor nuevo) nunca dice «por
+  // pagar» ni «paga en caja», y su dinero sólo se dice cuando es cierto: sus marcas primero, luego la tarjeta cobrada o apartada; si no,
+  // su estado sin dinero (su seguimiento dice el resto).
+  const estadoDe = (estado: string, pagado: boolean, enLinea = false) =>
+    t(`cuenta.estados.${estado !== 'PENDING_ACCEPTANCE' ? estado : pagado ? 'ACCEPTED' : enLinea ? 'OTRO' : estado}`)
+      .replace(/^cuenta\.estados\..*$/, t('cuenta.estados.OTRO'))
+  // Ronda 3: una devolución sin las marcas de «Nadie» (la de «Mi equipo») también manda sobre «Pagado con tarjeta» (su cobro sigue
+  // CAPTURED): en camino, «Devolviendo…»; hecha o registrada, «Te hicieron una devolución» (ronda 4: puede ser parcial y la lista no trae el
+  // monto; el «Devuelto» de «Nadie», siempre total, sale de `refundedAt`). Y manda sobre «No lo recogiste», como el seguimiento.
+  const marcaDe = (p: MiPedido) =>
+    p.refund?.status === 'REVERSED' ? t('cuenta.devolucionRegresada', { negocio: negocio || t('cuenta.elNegocio') })
+    : p.refundedAt ? t('cuenta.devuelto')
+    : p.refundRequestedAt || p.refund?.status === 'PENDING' ? t('cuenta.devolviendo')
+    : p.refund ? t('cuenta.teDevolvieron')
+    : p.notPickedUpAt ? t('cuenta.noLoRecogiste')
+    : null
   const pedidos = [...(data.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
   const tarjetas: MiTarjeta[] = [...(data.tarjetas?.items ?? []), ...(extra.tarjetas?.items ?? [])]
   const descuentos = [...(data.descuentos?.items ?? []), ...(extra.descuentos?.items ?? [])]
@@ -663,17 +757,23 @@ export function CustomerPortal({
   // caja antes de las 10:42.») sólo si es SU folio y dice lo mismo que la cuenta.
   const suyoDelAparato = pedidoDeHoy && pedidos.find(p => p.trackingToken === pedidoDeHoy.trackingToken)
   const deHoy = suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
-    ? pedidoDeHoy
+    ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true }
     : (() => {
         const p = suyoDelAparato && !FINALES.has(suyoDelAparato.estado) ? suyoDelAparato
           : pedidos.find(x => !FINALES.has(x.estado) && new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(x.creadoEl)) === hoy)
         if (!p) return null
-        const linea = p.estado === 'READY' ? t('cuenta.lineaListo')
+        const enLinea = p.pagoEnLinea === true
+        const linea = enLinea
+          ? marcaDe(p) ?? (p.estado === 'READY' ? t('cuenta.lineaListo')
+            : p.tarjeta === 'COBRADA' ? t('cuenta.pagadoConTarjeta')
+            : p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada')
+            : null)
+          : p.estado === 'READY' ? t('cuenta.lineaListo')
           : p.pagado ? t('cuenta.lineaPagado')
           : p.estado === 'PENDING_ACCEPTANCE' ? t('cuenta.pagaEnCaja')
           : p.estado === 'AWAITING_PAYMENT' ? t('cuenta.estados.AWAITING_PAYMENT')
           : t('cuenta.lineaPreparando')
-        return { folio: p.folio, estado: p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken }
+        return { folio: p.folio, estado: p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken, enLinea }
       })()
   const verPedido = (tt: string) => (onVerPedido ? onVerPedido(tt) : window.location.assign(trackingUrl(venueSlug, tt)))
   const sellos = data.stampCard?.enabled && customer ? data.stampCard : null
@@ -773,24 +873,37 @@ export function CustomerPortal({
             {t('portal.editProfile')}
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div>
-              <label style={labelStyle}>{t('portal.firstName')}</label>
-              <Input
-                type="text"
-                value={editFirstName}
-                placeholder={t('portal.firstName')}
-                onInput={(e) => setEditFirstName((e.target as HTMLInputElement).value)}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>{t('portal.lastName')}</label>
-              <Input
-                type="text"
-                value={editLastName}
-                placeholder={t('portal.lastName')}
-                onInput={(e) => setEditLastName((e.target as HTMLInputElement).value)}
-              />
-            </div>
+            {/* D679 (C7): con un Ilimitado vigente el pase es personal: su nombre lo corrige el estudio, no ella. */}
+            {tieneIlimitado ? (
+              <div>
+                <label style={labelStyle}>{t('portal.firstName')}</label>
+                <p style={{ fontSize: '14px', color: 'var(--avq-fg, #111827)', margin: '0 0 4px' }}>
+                  {[customer?.firstName, customer?.lastName].filter(Boolean).join(' ')}
+                </p>
+                <p style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', margin: 0 }}>{t('portal.nameLockedUnlimited')}</p>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label style={labelStyle}>{t('portal.firstName')}</label>
+                  <Input
+                    type="text"
+                    value={editFirstName}
+                    placeholder={t('portal.firstName')}
+                    onInput={(e) => setEditFirstName((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>{t('portal.lastName')}</label>
+                  <Input
+                    type="text"
+                    value={editLastName}
+                    placeholder={t('portal.lastName')}
+                    onInput={(e) => setEditLastName((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+              </>
+            )}
             {/* El teléfono no se edita aquí (seguridad, 1-oct): lo cambia el negocio, para no perder el historial. */}
             <div>
               <label style={labelStyle}>{t('portal.phone')}</label>
@@ -806,9 +919,12 @@ export function CustomerPortal({
               <Button variant="ghost" onClick={() => { setEditingProfile(false); setError(null) }}>
                 {t('portal.cancel')}
               </Button>
-              <Button onClick={handleSaveProfile} disabled={profileSaving}>
-                {profileSaving ? <Spinner size={18} /> : t('portal.save')}
-              </Button>
+              {/* D687: con un Ilimitado no queda nada editable (nombre bloqueado, teléfono por «Cambiar mi número»): sin «Guardar». */}
+              {!tieneIlimitado && (
+                <Button onClick={handleSaveProfile} disabled={profileSaving}>
+                  {profileSaving ? <Spinner size={18} /> : t('portal.save')}
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -838,8 +954,8 @@ export function CustomerPortal({
         <div style={{ ...bloque, display: 'flex', alignItems: 'center', gap: '12px', background: '#EAF6EE' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ ...tituloBloque, color: '#0B6B36' }}>{t('cuenta.pedidoDeHoy')}</p>
-            <b style={{ color: '#000', letterSpacing: '0.04em' }}>{`${deHoy.folio} · ${estadoDe(deHoy.estado, deHoy.pagado).toLocaleLowerCase(intl)}`}</b>
-            <small style={{ ...chico, color: '#3A4A3F' }}>{deHoy.linea}</small>
+            <b style={{ color: '#000', letterSpacing: '0.04em' }}>{`${deHoy.folio} · ${estadoDe(deHoy.estado, deHoy.pagado, deHoy.enLinea).toLocaleLowerCase(intl)}`}</b>
+            {deHoy.linea && <small style={{ ...chico, color: '#3A4A3F' }}>{deHoy.linea}</small>}
           </div>
           <button type="button" style={{ ...botonBlanco, marginTop: 0, background: '#FFF', color: '#000' }} onClick={() => verPedido(deHoy.trackingToken)}>{t('cuenta.ver')}</button>
         </div>
@@ -965,23 +1081,42 @@ export function CustomerPortal({
       {pedidos.length > 0 && (
         <div style={bloque}>
           <p style={tituloBloque}>{t('cuenta.pedidos')}</p>
-          {pedidos.map(p => (
-            <button
-              key={p.trackingToken}
-              type="button"
-              onClick={() => verPedido(p.trackingToken)}
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%', minHeight: '44px', padding: '6px 0', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: 'var(--avq-fg, #000)' }}
-            >
-              <span style={{ minWidth: 0 }}>
-                <b style={{ fontSize: '14px', letterSpacing: '0.04em' }}>{`${p.folio} · ${dinero(p.total)}`}</b>
-                <small style={chico}>{fecha(p.creadoEl)}</small>
-              </span>
-              <span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '4px' }}>
-                <span style={pildora(false)}>{estadoDe(p.estado, p.pagado)}</span>
-                {p.pagado && <span style={pildora(true)}>{t('cuenta.pagado')}</span>}
-              </span>
-            </button>
-          ))}
+          {pedidos.map(p => {
+            // Con tarjeta en línea (Ruling 55): una marca se dice sola (su estado la contradiría: «Entregado» de uno que no recogió);
+            // si no, su estado, «Pagado con tarjeta» sólo si se cobró y la tarjeta apartada en su línea. Sin `pagoEnLinea`, como hoy.
+            const enLinea = p.pagoEnLinea === true
+            const marca = enLinea ? marcaDe(p) : null
+            const linea = marca ?? (enLinea && p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada') : null)
+            const pagado = enLinea ? p.tarjeta === 'COBRADA' : p.pagado
+            return (
+              <button
+                key={p.trackingToken}
+                type="button"
+                onClick={() => verPedido(p.trackingToken)}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%', minHeight: '44px', padding: '6px 0', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: 'var(--avq-fg, #000)' }}
+              >
+                <span style={{ minWidth: 0 }}>
+                  <b style={{ fontSize: '14px', letterSpacing: '0.04em' }}>{`${p.folio} · ${dinero(p.total)}`}</b>
+                  <small style={chico}>{fecha(p.creadoEl)}</small>
+                  {linea && <small style={chico}>{linea}</small>}
+                </span>
+                {!marca && (
+                  <span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '4px' }}>
+                    <span style={pildora(false)}>{estadoDe(p.estado, p.pagado, enLinea)}</span>
+                    {pagado && <span style={pildora(true)}>{t(enLinea ? 'cuenta.pagadoConTarjeta' : 'cuenta.pagado')}</span>}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+          {/* Ruling 85: el dinero de una devolución todavía puede cambiar; se dice de cuándo es lo que se ve. Ruling 112: la hora más vieja de lo
+              que se ve (filas de «Ver más» de antes, mientras llegan las nuevas). */}
+          {conDevolucion && cuenta.leidaEn && (
+            <small style={chico}>{t('cuenta.actualizadoA', {
+              hora: formatTime(new Date(Math.min(cuenta.leidaEn, (extra.pedidos?.items.length && mas.leidaEn) || Infinity)).toISOString(), timezone,
+                intl === 'en-US' ? 'en' : 'es'),
+            })}</small>
+          )}
           {verMasBoton('pedidos', t('cuenta.verMasPedidos'), pedidos.length, data.pedidos?.total)}
         </div>
       )}
@@ -1003,7 +1138,8 @@ export function CustomerPortal({
                   <span style={{ fontSize: '14px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>{purchase.creditPack.name}</span>
                   {purchase.expiresAt && (
                     <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>
-                      {t('portal.expires', { date: new Date(purchase.expiresAt).toLocaleDateString() })}
+                      {/* D679 (Codex pantallas r1 #3): en la zona del negocio, la misma que «Ilimitado · vence el …» del renglón. */}
+                      {t('portal.expires', { date: new Intl.DateTimeFormat(intl, { timeZone: timezone }).format(new Date(purchase.expiresAt)) })}
                     </span>
                   )}
                 </div>
@@ -1011,14 +1147,21 @@ export function CustomerPortal({
                   {purchase.itemBalances.map(balance => (
                     <div key={balance.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span style={{ fontSize: '13px', color: 'var(--avq-fg, #111827)' }}>{balance.product.name}</span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <div style={{ width: '48px', height: '6px', borderRadius: '3px', background: 'var(--avq-muted, #f8f9fb)', overflow: 'hidden' }}>
-                          <div style={{ height: '100%', borderRadius: '3px', background: 'var(--avq-accent, #6366f1)', width: `${(balance.remainingQuantity / balance.originalQuantity) * 100}%` }} />
-                        </div>
+                      {balance.unlimited ? (
+                        // D679: sin barra ni número: «Ilimitado · vence el …».
                         <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-accent, #6366f1)' }}>
-                          {balance.remainingQuantity}/{balance.originalQuantity}
+                          {venceEl(t, purchase.expiresAt, timezone)}
                         </span>
-                      </div>
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <div style={{ width: '48px', height: '6px', borderRadius: '3px', background: 'var(--avq-muted, #f8f9fb)', overflow: 'hidden' }}>
+                            <div style={{ height: '100%', borderRadius: '3px', background: 'var(--avq-accent, #6366f1)', width: `${(balance.remainingQuantity / balance.originalQuantity) * 100}%` }} />
+                          </div>
+                          <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-accent, #6366f1)' }}>
+                            {balance.remainingQuantity}/{balance.originalQuantity}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1115,12 +1258,15 @@ export function CustomerPortal({
             border: '1px solid var(--avq-border, #e8eaed)',
             borderRadius: '14px', overflow: 'hidden',
           }}>
-            {packs.map((pack, idx) => (
-              <div key={pack.id} style={{
+            {ordenarPaquetes(packs).map((pack, idx) => (
+              <div key={pack.id} {...atributosDePaquete(pack)} style={{
                 padding: '16px',
+                boxShadow: esDestacado(pack) ? 'inset 0 0 0 2px var(--avq-accent, #6366f1)' : 'none',
+                display: 'flex', flexDirection: 'column', gap: '10px',
                 borderTop: idx > 0 ? '1px solid var(--avq-border, #e8eaed)' : 'none',
               }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '10px', gap: '12px' }}>
+                <EtiquetaDestacada pack={pack} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '15px', fontWeight: '600', color: 'var(--avq-fg, #111827)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pack.name}</div>
                     {pack.description && (
@@ -1133,10 +1279,12 @@ export function CustomerPortal({
                     whiteSpace: 'nowrap', flexShrink: 0,
                     fontVariantNumeric: 'tabular-nums',
                   }}>
-                    ${Number(pack.price).toFixed(0)}
+                    {precio(Number(pack.price), pack.currency)}
                     <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)', fontWeight: '500', marginLeft: '4px' }}>{pack.currency}</span>
                   </span>
                 </div>
+
+                <LineaDePrecio pack={pack} packs={packs} t={t} />
 
                 {/* Pack items as inline chips */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '14px' }}>
@@ -1147,17 +1295,21 @@ export function CustomerPortal({
                       background: 'var(--avq-muted, #f8f9fb)',
                       fontSize: '12px', color: 'var(--avq-fg, #111827)',
                     }}>
-                      <strong style={{ fontWeight: '700', color: 'var(--avq-accent, #6366f1)' }}>{item.quantity}×</strong>
+                      <strong style={{ fontWeight: '700', color: 'var(--avq-accent, #6366f1)' }}>{item.unlimited ? t('creditPacks.unlimited') : `${item.quantity}×`}</strong>
                       <span>{item.product.name}</span>
                     </span>
                   ))}
+                  {/* D687: el Ilimitado es personal. */}
+                  {pack.items.some(i => i.unlimited) && (
+                    <span style={{ alignSelf: 'center', fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)' }}>{t('creditPacks.unlimitedPersonal')}</span>
+                  )}
                 </div>
 
                 {/* Validity + Buy */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>
                     {pack.validityDays
-                      ? t('portal.packValidity', { days: String(pack.validityDays) })
+                      ? t(pack.validityDays === 1 ? 'portal.packValidityOne' : 'portal.packValidity', { days: String(pack.validityDays) })
                       : t('portal.packNoExpiry')}
                   </span>
                   <button
@@ -1166,7 +1318,7 @@ export function CustomerPortal({
                     disabled={!!checkoutLoading}
                     style={{
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                      padding: '7px 18px', borderRadius: '999px', fontSize: '13px', fontWeight: '600',
+                      padding: '14px 24px', minHeight: '52px', borderRadius: '999px', fontSize: '16px', fontWeight: '600',
                       background: 'var(--avq-accent, #6366f1)', color: '#fff',
                       border: 'none', cursor: checkoutLoading ? 'not-allowed' : 'pointer',
                       opacity: checkoutLoading ? 0.6 : 1,

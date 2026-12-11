@@ -2,6 +2,7 @@ import { h } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import type { CustomerCreditBalance } from '../types'
 import type { TFunction } from '../i18n'
+import { avisoDelPaquete, cubreLugares, noLoPaga, venceAntes, venceEl } from '../lib/credits'
 
 interface CreditSelectorProps {
   credits: CustomerCreditBalance
@@ -12,16 +13,20 @@ interface CreditSelectorProps {
   onSkip: () => void
   onBuyMore?: () => void
   required?: boolean
+  /** Zona del negocio, para «Ilimitado · vence el …». */
+  timezone?: string
+  /** Inicio del horario elegido: un Ilimitado que vence antes no lo paga. */
+  startsAt?: string | null
   t: TFunction
 }
 
 const TX = 'background 0.15s var(--avq-ease), border-color 0.15s var(--avq-ease), box-shadow 0.15s var(--avq-ease), color 0.15s var(--avq-ease)'
 
-export function CreditSelector({ credits, productId, seats, onSelect, onSkip, onBuyMore, required, t }: CreditSelectorProps) {
+export function CreditSelector({ credits, productId, seats, onSelect, onSkip, onBuyMore, required, timezone, startsAt, t }: CreditSelectorProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [skipHover, setSkipHover] = useState(false)
 
-  const { sufficient, insufficient, allInsufficient, ordered } = useMemo(() => {
+  const { sufficient, insufficient, allInsufficient, faltaCantidad, ordered } = useMemo(() => {
     const matching = credits.purchases
       .filter(p => p.status === 'ACTIVE')
       .flatMap(p =>
@@ -29,17 +34,22 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
           .filter(b => b.productId === productId && b.remainingQuantity > 0)
           .map(b => ({ ...b, packName: p.creditPack.name, expiresAt: p.expiresAt }))
       )
-    const suff = matching.filter(b => b.remainingQuantity >= seats)
-    const insuff = matching.filter(b => b.remainingQuantity < seats)
+    // D679: un Ilimitado cubre 1 lugar (es personal) y sólo horarios antes de que venza; su 99,999 no cuenta.
+    const suff = matching.filter(b => cubreLugares(b, seats, 1, startsAt))
+    const insuff = matching.filter(b => !cubreLugares(b, seats, 1, startsAt))
     return {
       sufficient: suff,
       insufficient: insuff,
       allInsufficient: suff.length === 0 && matching.length > 0,
+      // «No usar crédito» se esconde como en main: si a ninguno le alcanza la CANTIDAD. Uno que sólo vence antes no la esconde
+      // (hz:cc60a312:D1, Codex código r3 #1 y r4 #2).
+      faltaCantidad: matching.length > 0 && !matching.some(b => (b.unlimited ? seats <= 1 : b.remainingQuantity >= seats)),
       ordered: [...suff, ...insuff],
     }
-  }, [credits, productId, seats])
+  }, [credits, productId, seats, startsAt])
 
   if (ordered.length === 0) return null
+  const ilimitadoNoCubre = insufficient.find(b => noLoPaga(b, seats, startsAt))
 
   return (
     <div class="avq-animate-in" style={{ padding: '4px 0' }}>
@@ -71,19 +81,27 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
           color: allInsufficient ? 'var(--avq-warning-fg)' : 'var(--avq-success-fg)',
         }}>
           {allInsufficient
-            ? t('creditPacks.insufficient', { needed: seats, available: ordered[0].remainingQuantity })
+            ? ilimitadoNoCubre
+              ? avisoDelPaquete(t, ilimitadoNoCubre, startsAt, timezone)
+              : t('creditPacks.insufficient', { needed: seats, available: ordered[0].remainingQuantity })
             : seats > 1
               ? t('creditPacks.willUseN', { count: seats })
-              : t('creditPacks.hasCredits')}
+              : sufficient.every(b => b.unlimited)
+                ? venceEl(t, sufficient[0].expiresAt, timezone)
+                : t('creditPacks.hasCredits')}
         </span>
       </div>
 
       {/* Balance options */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' }}>
         {ordered.map(balance => {
-          const canUse = balance.remainingQuantity >= seats
+          const canUse = cubreLugares(balance, seats, 1, startsAt)
           const isHov = canUse && hoveredId === balance.id
           const remainingAfter = balance.remainingQuantity - seats
+          // Al que además le falta cantidad se le dice «Insuficientes», como el encabezado (Codex código r5 #3).
+          const noAlcanza = noLoPaga(balance, seats, startsAt) && venceAntes(balance, startsAt)
+            ? t('creditPacks.expiresBefore')
+            : !balance.unlimited ? t('creditPacks.notEnough') : t('creditPacks.oneSpotOnly')
 
           return (
             <button
@@ -95,7 +113,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
               onMouseLeave={() => canUse && setHoveredId(null)}
               aria-label={canUse
                 ? t('creditPacks.useN', { count: seats }) + ' — ' + balance.packName
-                : t('creditPacks.notEnough') + ' — ' + balance.packName}
+                : noAlcanza + ' — ' + balance.packName}
               style={{
                 display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between',
                 padding: '14px 16px', borderRadius: '14px', textAlign: 'left',
@@ -120,12 +138,20 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                   {balance.packName}
                 </span>
                 <span style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)' }}>
-                  {t('creditPacks.remaining', {
-                    remaining: balance.remainingQuantity,
-                    total: balance.originalQuantity,
-                  })}
-                  {canUse && seats > 0 && (
-                    <> · {t('creditPacks.afterUse', { remaining: remainingAfter })}</>
+                  {balance.unlimited ? (
+                    canUse
+                      ? `${venceEl(t, balance.expiresAt, timezone)} · ${t('creditPacks.inYourName')}`
+                      : avisoDelPaquete(t, balance, startsAt, timezone)
+                  ) : (
+                    <>
+                      {t('creditPacks.remaining', {
+                        remaining: balance.remainingQuantity,
+                        total: balance.originalQuantity,
+                      })}
+                      {canUse && seats > 0 && (
+                        <> · {t('creditPacks.afterUse', { remaining: remainingAfter })}</>
+                      )}
+                    </>
                   )}
                 </span>
               </div>
@@ -139,7 +165,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
               }}>
                 {canUse
                   ? (seats > 1 ? t('creditPacks.useN', { count: seats }) : t('creditPacks.useCredit'))
-                  : t('creditPacks.notEnough')}
+                  : noAlcanza}
               </div>
             </button>
           )
@@ -165,8 +191,9 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
         </button>
       )}
 
-      {/* Skip — hidden when credit is required or all insufficient */}
-      {!required && !allInsufficient && (
+      {/* Skip — sólo se esconde si el servicio exige paquete (hz:cc60a312:D1, Codex código r3 #1: con todos sin servir, era la
+          única salida de una cita que no lo exige) */}
+      {!required && !faltaCantidad && (
         <button
           type="button"
           onClick={onSkip}

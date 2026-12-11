@@ -1,8 +1,12 @@
 import { h } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import type { Product, CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
+import { totalDeSesiones } from '../lib/credits'
 import { Spinner } from './ui/Spinner'
+import { precio } from '../lib/precio'
+import { ordenarPaquetes } from '../lib/paquetes'
+import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, bordeDePaquete } from './ui/PaqueteExtras'
 
 interface UnifiedLandingProps {
   /** Product list from venueInfo — used to decide which CTAs to surface. */
@@ -21,6 +25,8 @@ interface UnifiedLandingProps {
    *  just returned from a successful Stripe checkout so they immediately see
    *  the credits they just bought. */
   initialTab?: Tab
+  /** Avisa la pestaña que se ve (la página marca «Paquetes» en su barra). */
+  onTabChange?: (tab: Tab) => void
   /** Phase 7: hero photo URL — when present, renders a full-bleed banner
    *  above the title. Falls back to a subtle gradient when null. */
   heroImageUrl?: string | null
@@ -50,9 +56,13 @@ export function UnifiedLanding({
   initialTab,
   heroImageUrl,
   venueName,
+  onTabChange,
   t,
 }: UnifiedLandingProps) {
   const [tab, setTab] = useState<Tab>(initialTab ?? 'book')
+  // La página marca «Paquetes» en su barra mientras se ve esta pestaña (codex r3 #3); al salir de la portada, ya no.
+  useEffect(() => { onTabChange?.(tab) }, [tab])
+  useEffect(() => () => onTabChange?.('book'), [])
   const hasClasses = products.some(p => p.type === 'CLASS')
   const hasAppointments = products.some(p => p.type !== 'CLASS')
   const hasPacks = creditPacks.length > 0
@@ -212,8 +222,8 @@ function PacksTab({
       <p style={subtitleStyle()}>{t('landing.packsSubtitle')}</p>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        {packs.map(pack => (
-          <PackCard key={pack.id} pack={pack} onBuy={onBuyPack} loading={buyingPackId === pack.id} t={t} />
+        {ordenarPaquetes(packs).map(pack => (
+          <PackCard key={pack.id} pack={pack} packs={packs} onBuy={onBuyPack} loading={buyingPackId === pack.id} t={t} />
         ))}
       </div>
     </div>
@@ -222,55 +232,69 @@ function PacksTab({
 
 function PackCard({
   pack,
+  packs,
   onBuy,
   loading,
   t,
 }: {
   pack: CreditPackPublic
+  packs: CreditPackPublic[]
   onBuy: (id: string) => void
   loading: boolean
   t: TFunction
 }) {
-  const totalSessions = pack.items.reduce((sum, i) => sum + i.quantity, 0)
+  const totalSessions = totalDeSesiones(pack.items)
   const productNames = Array.from(new Set(pack.items.map(i => i.product.name)))
+  // D679: un paquete con renglón Ilimitado dice «Ilimitado», nunca 99,999. D687: un renglón por clase («Ilimitado · Yoga»).
   const summary =
-    productNames.length === 1
-      ? `${totalSessions} × ${productNames[0]}`
-      : t('landing.packSummary', { count: totalSessions })
+    totalSessions === 'ilimitado'
+      ? pack.items.map(i => i.unlimited ? `${t('creditPacks.unlimited')} · ${i.product.name}` : `${i.quantity} × ${i.product.name}`)
+      : [productNames.length === 1
+          ? `${totalSessions} × ${productNames[0]}`
+          : t('landing.packSummary', { count: totalSessions })]
 
   return (
     <div
+      {...atributosDePaquete(pack)}
       style={{
         padding: '16px',
         borderRadius: '14px',
-        border: '1px solid var(--avq-border, #e8eaed)',
+        border: bordeDePaquete(pack),
         background: 'var(--avq-bg, #ffffff)',
         display: 'flex',
         flexDirection: 'column',
         gap: '12px',
       }}
     >
+      <EtiquetaDestacada pack={pack} />
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: '15px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>{pack.name}</div>
+          <div style={{ fontSize: '17px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>{pack.name}</div>
           {pack.description && (
             <div style={{ fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '2px', lineHeight: '1.4' }}>
               {pack.description}
             </div>
           )}
-          <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '6px' }}>{summary}</div>
+          <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '6px' }}>
+            {summary.map((line, i) => <div key={i}>{line}</div>)}
+          </div>
+          {totalSessions === 'ilimitado' && (
+            <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '2px' }}>{t('creditPacks.unlimitedPersonal')}</div>
+          )}
           {pack.validityDays != null && pack.validityDays > 0 && (
             <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #9ca3af)', marginTop: '2px' }}>
-              {t('landing.validity', { days: pack.validityDays })}
+              {t(pack.validityDays === 1 ? 'landing.validityOne' : 'landing.validity', { days: pack.validityDays })}
             </div>
           )}
         </div>
         <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: '17px', fontWeight: '700', color: 'var(--avq-fg, #111827)', whiteSpace: 'nowrap' }}>
+          <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--avq-fg, #111827)', whiteSpace: 'nowrap' }}>
             {formatPrice(pack.price, pack.currency)}
           </div>
         </div>
       </div>
+
+      <LineaDePrecio pack={pack} packs={packs} t={t} />
 
       <button
         type="button"
@@ -278,12 +302,13 @@ function PackCard({
         disabled={loading}
         style={{
           width: '100%',
-          padding: '11px 16px',
+          padding: '14px 16px',
+          minHeight: '52px',
           borderRadius: '10px',
           border: 'none',
           background: loading ? 'var(--avq-muted-fg, #9ca3af)' : 'var(--avq-accent, #6366f1)',
           color: '#ffffff',
-          fontSize: '14px',
+          fontSize: '16px',
           fontWeight: '600',
           cursor: loading ? 'not-allowed' : 'pointer',
           display: 'flex',
@@ -328,11 +353,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 }
 
 function formatPrice(amount: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat('es-MX', { style: 'currency', currency: currency || 'MXN' }).format(amount)
-  } catch {
-    return `$${amount.toFixed(2)}`
-  }
+  return precio(amount, currency) // diseño 18-nov: un solo formato (src/lib/precio.ts)
 }
 
 function titleStyle(): h.JSX.CSSProperties {

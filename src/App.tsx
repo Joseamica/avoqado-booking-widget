@@ -3,10 +3,11 @@ import { useEffect, useState } from 'preact/hooks'
 import type { WidgetProps } from './types'
 import { BookingFlow } from './components/BookingFlow'
 import { Toast } from './components/ui/Toast'
-import { VenueChatModal } from './components/VenueChatModal'
+import { VenueChatModal, abreWhatsApp } from './components/VenueChatModal'
 import { getVenueInfo } from './api/booking'
 import { branding, flowType } from './state/booking'
 import { loadBrandingFont } from './lib/brandingFont'
+import { acentoLegible } from './order/components/theme'
 
 export default function App(props: WidgetProps) {
   // The default container max-width keeps the booking flow narrow + focused.
@@ -35,7 +36,9 @@ export default function App(props: WidgetProps) {
 
   // Lightweight venue fetch for the wa.me fallback + chat availability. Doesn't
   // block BookingFlow — that component also fetches venue info on its own.
-  const [venuePhone, setVenuePhone] = useState<string | null>(null)
+  // El teléfono va con su negocio: si la página cambia el atributo `venue`, el del anterior no se usa ni un toque (codex r2 #7).
+  const [telefonoDe, setTelefonoDe] = useState<{ venue: string; phone: string | null } | null>(null)
+  const venuePhone = telefonoDe?.venue === props.venue ? telefonoDe.phone : null
   // Whether a "message us" affordance can actually reach the venue (server-
   // resolved: RELAY, or WA_ME_FALLBACK with a phone). Defaults to true so we
   // fail-open when the fetch errors or an older server omits `chat` — the FAB
@@ -46,7 +49,7 @@ export default function App(props: WidgetProps) {
     getVenueInfo(props.venue)
       .then(v => {
         if (!active) return
-        setVenuePhone(v?.phone ?? null)
+        setTelefonoDe({ venue: props.venue, phone: v?.phone ?? null })
         const canMessage = v?.chat?.canMessage ?? true
         setChatCanMessage(canMessage)
         // Mirror the verdict to the host page: book.avoqado.io renders its own
@@ -55,7 +58,8 @@ export default function App(props: WidgetProps) {
         // for this on window and hides its pill + drawer row when canMessage is
         // false. Absent listener (third-party embeds) → harmless no-op.
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('avoqado:chat-availability', { detail: { canMessage } }))
+          // porWhatsApp: con teléfono, «Escríbenos» abre WhatsApp y la página lo dice así (founder, 28-nov).
+          window.dispatchEvent(new CustomEvent('avoqado:chat-availability', { detail: { canMessage, porWhatsApp: abreWhatsApp(props.venue, v?.phone) } }))
         }
       })
       .catch(() => {})
@@ -79,7 +83,9 @@ export default function App(props: WidgetProps) {
   const accent = b.accentColor ?? props.accentColor
   const shapeRadius = b.buttonShape === 'square' ? '0px' : b.buttonShape === 'pill' ? '9999px' : '0.5rem'
   const rootStyle: Record<string, string> = { '--avq-btn-radius': shapeRadius }
-  if (accent) rootStyle['--avq-accent'] = accent
+  // El mismo tono, oscurecido si hace falta: los botones llevan texto blanco y un color de marca claro los dejaba ilegibles y con
+  // cara de apagados (rosa de Mindform 2.3:1; diseño 18-nov).
+  if (accent) rootStyle['--avq-accent'] = acentoLegible(accent)
   if (b.fontFamily) rootStyle['--avq-font'] = `"${b.fontFamily}", system-ui, sans-serif`
 
   useEffect(() => {

@@ -46,13 +46,25 @@ interface GuestInfoFormProps {
   /** Restores customer-entered data after a recoverable scheduling conflict
    *  sends the wizard back to availability. */
   initialData?: GuestFormData | null
+  /** D679: avisa las personas que lleva el formulario (el pago con créditos de una cita sin mapa cuenta personas). */
+  onPartySizeChange?: (n: number) => void
+  /**
+   * Task 13: en clases la nota no va aquí sino en «Confirma tu reserva» («Agregar una nota para tu coach» → «Algo que tu coach deba
+   * saber (lesión, embarazo…)»), que la manda en `specialRequests`. Con esto el formulario no pinta su «Peticiones especiales».
+   */
+  sinPeticiones?: boolean
 }
+
+/** Sólo números y un «+» al principio (lada): las letras no entran (founder, 28-nov). */
+export const soloTelefono = (v: string) => v.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '')
+// Vacío no es «corto»: eso lo dice «requerido».
+const DIEZ_DIGITOS = (v: string) => v === '' || v.replace(/\D/g, '').length >= 10
 
 function createSchema(requireEmail: boolean, requirePhone: boolean) {
   return z.object({
     guestPhone: requirePhone
-      ? z.string().min(1)
-      : z.string().optional().or(z.literal('')),
+      ? z.string().min(1).refine(DIEZ_DIGITOS, { params: { corto: true } })
+      : z.string().refine(DIEZ_DIGITOS, { params: { corto: true } }).optional(),
     guestName: z.string().min(1),
     guestEmail: requireEmail
       ? z.string().min(1).email()
@@ -62,7 +74,7 @@ function createSchema(requireEmail: boolean, requirePhone: boolean) {
   })
 }
 
-export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSubmit, isSubmitting, t, loggedInCustomer, hideSubmitButton, registerSubmit, registerDraft, hidePartySize, initialData }: GuestInfoFormProps) {
+export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSubmit, isSubmitting, t, loggedInCustomer, hideSubmitButton, registerSubmit, registerDraft, hidePartySize, initialData, onPartySizeChange, sinPeticiones }: GuestInfoFormProps) {
   const [phone, setPhone] = useState(initialData?.guestPhone ?? '')
   const [name, setName] = useState(initialData?.guestName ?? '')
   const [email, setEmail] = useState(initialData?.guestEmail ?? '')
@@ -74,6 +86,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
   // from her Iyashi pack for one session.
   const [partySize, setPartySize] = useState(String(initialData?.partySize ?? 1))
   const [requests, setRequests] = useState(initialData?.specialRequests ?? '')
+  useEffect(() => { onPartySizeChange?.(Number(partySize) || 1) }, [partySize])
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   // Stable submit fn the parent (sidebar Reserva-cita button) can call. We
@@ -114,7 +127,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
       const errs: Record<string, string> = {}
       for (const issue of result.error.issues) {
         const field = issue.path[0] as string
-        if (field === 'guestPhone') errs.guestPhone = t('validation.phoneRequired')
+        if (field === 'guestPhone') errs.guestPhone = issue.code === 'custom' ? t('validation.phoneShort') : t('validation.phoneRequired')
         else if (field === 'guestName') errs.guestName = t('validation.nameRequired')
         else if (field === 'guestEmail') errs.guestEmail = venueInfo.publicBooking.requireEmail ? t('validation.emailRequired') : t('validation.emailInvalid')
       }
@@ -199,9 +212,17 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
             <Input
               id="avq-phone"
               type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={16}
               value={phone}
               placeholder={t('form.phonePlaceholder')}
-              onInput={(e) => setPhone((e.target as HTMLInputElement).value)}
+              onInput={(e) => {
+                const campo = e.target as HTMLInputElement
+                const limpio = soloTelefono(campo.value)
+                campo.value = limpio // si sólo tecleó una letra, el estado no cambia y el campo la seguiría enseñando
+                setPhone(limpio)
+              }}
               error={errors.guestPhone}
             />
             {errors.guestPhone && <p style={{ margin: 0, fontSize: '12px', color: '#ef4444' }}>{errors.guestPhone}</p>}
@@ -274,8 +295,8 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
           </div>
         )}
 
-        {/* Special requests */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        {/* Special requests (en clases la nota vive en «Confirma tu reserva») */}
+        {!sinPeticiones && <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <label for="avq-requests" style={{ fontSize: '13px', fontWeight: '500', color: 'var(--avq-fg, #111827)' }}>
             {t('form.specialRequests')}
           </label>
@@ -286,7 +307,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
             onInput={(e) => setRequests((e.target as HTMLTextAreaElement).value)}
             rows={3}
           />
-        </div>
+        </div>}
 
         {!hideSubmitButton && (
           <Button type="submit" fullWidth disabled={isSubmitting}>

@@ -1,7 +1,10 @@
 import { h } from 'preact'
 import { useMemo } from 'preact/hooks'
-import type { CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
+import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
+import { precio } from '../lib/precio'
+import { avisoDelPaquete, cubreLugares, noLoPaga, venceEl } from '../lib/credits'
+import { Icono } from './ui/Icono'
 
 interface PaymentSelectorProps {
   product: Product
@@ -25,6 +28,15 @@ interface PaymentSelectorProps {
   onSelectCash: () => void
   /** No matching credits found and user wants to buy a pack first. */
   onBuyPack: () => void
+  /** Zona del negocio, para «Ilimitado · vence el …». */
+  timezone?: string
+  /** hz:cf6cbc51:D1 r4 #3: el cobro que calculó el SERVIDOR para TODA la cita. Si llega, la opción en dinero dice lo mismo que
+   *  cobra Stripe (antes leía sólo el primer servicio: «Pagar $250 al llegar» y Stripe pedía $400). */
+  cobro?: CobroDeLaCita | null
+  /** r5 #6: es una cita (el importe lo decide el SERVIDOR). Sin `cobro`, la opción en dinero no inventa un precio. */
+  esCita?: boolean
+  /** Inicio del horario elegido: un Ilimitado que vence antes no lo paga. */
+  startsAt?: string | null
   t: TFunction
 }
 
@@ -47,6 +59,10 @@ export function PaymentSelector({
   onSelectCredits,
   onSelectCash,
   onBuyPack,
+  timezone,
+  startsAt,
+  cobro,
+  esCita,
   t,
 }: PaymentSelectorProps) {
   // When the venue can't charge online, hide anything that would move money
@@ -72,24 +88,46 @@ export function PaymentSelector({
         p.itemBalances.map(b => ({
           ...b,
           packName: p.creditPack.name,
-          sufficient: b.remainingQuantity >= totalNeeded,
+          expiresAt: p.expiresAt,
+          // D679: un Ilimitado cubre 1 lugar (es personal) y sólo horarios antes de que venza. La fecha vive en la compra, no en
+          // el saldo: sin pasársela, un horario posterior al vencimiento se ofrecía y lo rechazaba el SERVIDOR.
+          sufficient: cubreLugares({ ...b, expiresAt: p.expiresAt }, seats, creditCost, startsAt),
           totalNeeded,
         })),
       )
       .filter(b => b.productId === product.id && b.remainingQuantity > 0)
       .sort((a, b) => b.remainingQuantity - a.remainingQuantity)
-  }, [credits, product.id, seats, creditCost])
+  }, [credits, product.id, seats, creditCost, startsAt])
 
   const sufficientBalance = creditBalances.find(b => b.sufficient) ?? null
-  const insufficientBalance = !sufficientBalance && creditBalances.length > 0 ? creditBalances[0] : null
+  // D679: el Ilimitado que no cubre (2+ lugares) no es «te faltan créditos»: se dice aparte que es personal.
+  // hz:cc60a312:D1: un paquete normal que vence antes del horario tampoco es «te faltan»: se dice que vence antes.
+  const ilimitadoNoCubre = !sufficientBalance ? creditBalances.find(b => noLoPaga(b, seats, startsAt, creditCost)) : undefined
+  // Al que le falta cantidad se le dice «te faltan», aunque además venza antes (Codex código r4 #3).
+  const insufficientBalance = !sufficientBalance ? creditBalances.find(b => !b.unlimited && !noLoPaga(b, seats, startsAt, creditCost)) ?? null : null
 
-  const cashLabel =
-    effectivePolicy === 'required'
+  const pagaHoy = cobro ? cobro.aPagarHoy > 0 : effectivePolicy === 'required'
+  // hz:cf6cbc51:D1 r5 #6: una cita sin cotización (falló) no sabe qué cobra Stripe: el primer servicio no es la respuesta.
+  const sinImporte = esCita === true && !cobro
+  const cashLabel = sinImporte
+    ? t('payment.payWithoutCredits')
+    : cobro
+    ? pagaHoy
+      ? t('payment.payNow', { amount: formatPrice(cobro.aPagarHoy) })
+      : t('payment.payAtVenue', { amount: formatPrice(cobro.aPagarEnLaCita) })
+    : effectivePolicy === 'required'
       ? t('payment.payNow', { amount: formatPrice(cashPrice * seats) })
       : t('payment.payAtVenue', { amount: formatPrice(cashPrice * seats) })
 
-  const cashHint =
-    effectivePolicy === 'required'
+  const cashHint = sinImporte
+    ? t('payment.amountBeforePayingHint')
+    : cobro
+    ? pagaHoy
+      ? cobro.aPagarEnLaCita > 0
+        ? `${t('payment.payNowHint')} · ${t('deposit.owedAtAppointment', { monto: formatPrice(cobro.aPagarEnLaCita) })}`
+        : t('payment.payNowHint')
+      : t('payment.payAtVenueHint')
+    : effectivePolicy === 'required'
       ? t('payment.payNowHint')
       : effectivePolicy === 'at_venue'
         ? t('payment.payAtVenueHint')
@@ -110,22 +148,37 @@ export function PaymentSelector({
             style={paymentOptionStyle(true)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={iconBadgeStyle('success')}>💳</span>
+              <span style={iconBadgeStyle('success')}><Icono nombre="tarjeta" /></span>
               <div style={{ textAlign: 'left', flex: 1 }}>
                 <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>
-                  {seats * creditCost === 1
-                    ? t('payment.useOneCredit', { pack: sufficientBalance.packName })
-                    : t('payment.useNCredits', { count: seats * creditCost, pack: sufficientBalance.packName })}
+                  {/* D687: un pase no tiene «créditos»: «Usar mi pase (…)». */}
+                  {sufficientBalance.unlimited
+                    ? t('payment.useMyPass', { pack: sufficientBalance.packName })
+                    : seats * creditCost === 1
+                      ? t('payment.useOneCredit', { pack: sufficientBalance.packName })
+                      : t('payment.useNCredits', { count: seats * creditCost, pack: sufficientBalance.packName })}
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '2px' }}>
-                  {t('payment.creditsRemaining', {
-                    remaining: sufficientBalance.remainingQuantity - seats * creditCost,
-                    total: sufficientBalance.originalQuantity,
-                  })}
+                  {sufficientBalance.unlimited
+                    ? `${venceEl(t, sufficientBalance.expiresAt, timezone)} · ${t('creditPacks.inYourName')}`
+                    : t('payment.creditsRemaining', {
+                        remaining: sufficientBalance.remainingQuantity - seats * creditCost,
+                        total: sufficientBalance.originalQuantity,
+                      })}
                 </div>
               </div>
             </div>
           </button>
+        )}
+
+        {/* D679: el Ilimitado no paga 2+ lugares; se dice, sin «te faltan» ni su número */}
+        {acceptsCredits && ilimitadoNoCubre && (
+          <div role="status" style={{ ...paymentOptionStyle(true, true), cursor: 'default', display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <span style={iconBadgeStyle('warning')}><Icono nombre="persona" /></span>
+            <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--avq-fg, #111827)', textAlign: 'left' }}>
+              {avisoDelPaquete(t, ilimitadoNoCubre, startsAt, timezone)}
+            </span>
+          </div>
         )}
 
         {/* Insufficient credits — show "buy more" CTA (only if the venue can charge) */}
@@ -136,7 +189,7 @@ export function PaymentSelector({
             style={paymentOptionStyle(false, true)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={iconBadgeStyle('warning')}>⚠️</span>
+              <span style={iconBadgeStyle('warning')}><Icono nombre="alerta" /></span>
               <div style={{ textAlign: 'left', flex: 1 }}>
                 <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>
                   {t('payment.creditsInsufficient')}
@@ -160,7 +213,7 @@ export function PaymentSelector({
             style={paymentOptionStyle(false, true)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={iconBadgeStyle('accent')}>📦</span>
+              <span style={iconBadgeStyle('accent')}><Icono nombre="paquete" /></span>
               <div style={{ textAlign: 'left', flex: 1 }}>
                 <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>
                   {t('payment.buyPack')}
@@ -181,8 +234,8 @@ export function PaymentSelector({
             style={paymentOptionStyle(true)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={iconBadgeStyle(effectivePolicy === 'required' ? 'accent' : 'neutral')}>
-                {effectivePolicy === 'required' ? '💳' : '🏪'}
+              <span style={iconBadgeStyle(pagaHoy ? 'accent' : 'neutral')}>
+                <Icono nombre={pagaHoy ? 'tarjeta' : 'tienda'} />
               </span>
               <div style={{ textAlign: 'left', flex: 1 }}>
                 <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>
@@ -201,7 +254,7 @@ export function PaymentSelector({
 }
 
 function formatPrice(amount: number): string {
-  return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(amount)
+  return precio(amount) // diseño 18-nov: un solo formato (src/lib/precio.ts)
 }
 
 function paymentOptionStyle(enabled: boolean, dashed: boolean = false): h.JSX.CSSProperties {

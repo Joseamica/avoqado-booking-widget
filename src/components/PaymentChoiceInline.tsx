@@ -1,6 +1,9 @@
 import { h } from 'preact'
-import type { CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
+import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
+import { precio } from '../lib/precio'
+import { avisoDelPaquete, cubreLugares, noLoPaga } from '../lib/credits'
+import { Icono, type NombreIcono } from './ui/Icono'
 
 /** What the customer picked. The widget reads this on submit:
  *  - 'credits' + balanceIds[]: every service maps to a balance, redeem from each
@@ -17,10 +20,17 @@ interface PaymentChoiceInlineProps {
   products: Product[]
   /** Number of seats / credits per service. partySize rolled up. */
   seats: number
+  /** D679: lugares que paga con créditos, como los cuenta el SERVIDOR (lugares del mapa o, sin mapa, personas). Default `seats`. */
+  creditSeats?: number
+  /** D679: inicio del horario elegido (un Ilimitado que vence antes no lo paga) y zona del negocio para su fecha. */
+  startsAt?: string | null
+  timezone?: string
   /** Customer credit balances, fetched eagerly with productIds=all-products. */
   credits: CustomerCreditBalance | null
   /** Lead product's policy — drives the cash label (now / at venue). */
   upfrontPolicy: UpfrontPolicy
+  /** hz:cf6cbc51:D1: el cobro que calculó el SERVIDOR. Si llega, la opción en dinero dice lo mismo que el resumen. */
+  cobro?: CobroDeLaCita | null
   selected: InlineChoice
   onChange: (choice: InlineChoice) => void
   locale: 'en' | 'es'
@@ -28,13 +38,7 @@ interface PaymentChoiceInlineProps {
 }
 
 function formatPriceMXN(amount: number): string {
-  try {
-    return new Intl.NumberFormat('es-MX', {
-      style: 'currency', currency: 'MXN', maximumFractionDigits: 0,
-    }).format(amount)
-  } catch {
-    return `$${Math.round(amount).toLocaleString('es-MX')}`
-  }
+  return precio(amount) // diseño 18-nov: un solo formato (src/lib/precio.ts)
 }
 
 interface MatchingBalance {
@@ -43,6 +47,7 @@ interface MatchingBalance {
   remainingQuantity: number
   productId: string
   required: number
+  unlimited?: boolean
 }
 
 /**
@@ -54,6 +59,7 @@ function pickBalancesForAllProducts(
   products: Product[],
   credits: CustomerCreditBalance | null,
   seats: number,
+  startsAt?: string | null,
 ): { balances: MatchingBalance[]; totalCreditsRequired: number } | null {
   if (!credits || products.length === 0) return null
 
@@ -64,6 +70,8 @@ function pickBalancesForAllProducts(
         id: b.id,
         productId: b.productId,
         remainingQuantity: b.remainingQuantity,
+        unlimited: b.unlimited,
+        expiresAt: p.expiresAt,
         packName: p.creditPack.name,
       })),
     )
@@ -79,7 +87,8 @@ function pickBalancesForAllProducts(
     // the requirement. Picking the most-stocked balance leaves smaller
     // balances available for other bookings.
     const candidate = allBalances
-      .filter(b => b.productId === product.id && b.remainingQuantity >= required)
+      // D679: un Ilimitado cubre 1 lugar (es personal) y sólo horarios antes de que venza.
+      .filter(b => b.productId === product.id && cubreLugares(b, seats, product.creditCost ?? 1, startsAt))
       .sort((a, b) => b.remainingQuantity - a.remainingQuantity)[0]
 
     if (!candidate) return null
@@ -90,6 +99,7 @@ function pickBalancesForAllProducts(
       remainingQuantity: candidate.remainingQuantity,
       productId: candidate.productId,
       required,
+      unlimited: candidate.unlimited,
     })
   }
 
@@ -99,8 +109,12 @@ function pickBalancesForAllProducts(
 export function PaymentChoiceInline({
   products,
   seats,
+  creditSeats = seats,
+  startsAt,
+  timezone,
   credits,
   upfrontPolicy,
+  cobro,
   selected,
   onChange,
   locale,
@@ -112,14 +126,30 @@ export function PaymentChoiceInline({
 
   // Credits viability — pickBalancesForAllProducts returns null unless every
   // product has a covering balance.
-  const coverage = pickBalancesForAllProducts(products, credits, seats)
+  const coverage = pickBalancesForAllProducts(products, credits, creditSeats, startsAt)
   const acceptsCredits = coverage !== null
+
+  // D679: si un Ilimitado de estos servicios no paga ESTA cita (2+ personas, o vence antes del horario), se dice por qué.
+  // hz:cc60a312:D1: también un paquete normal. Se dice el porqué del primer servicio que lo tiene, como antes (Codex código r3 #3).
+  const saldos = !credits ? [] : credits.purchases
+    .filter(p => p.status === 'ACTIVE')
+    .flatMap(p => p.itemBalances.map(b => ({ ...b, expiresAt: p.expiresAt })))
+  const sinCubrir = products.filter(p => !saldos.some(b => b.productId === p.id && cubreLugares(b, creditSeats, p.creditCost ?? 1, startsAt)))
+  const porQue = sinCubrir.map(p => saldos.find(b => b.productId === p.id && noLoPaga(b, creditSeats, startsAt, p.creditCost ?? 1)))
+  const ilimitado = acceptsCredits ? undefined : porQue.find(b => !!b)
+  if (acceptsCash && ilimitado) {
+    return (
+      <p role="status" style={{ margin: '0 0 20px', fontSize: '13px', fontWeight: '500', color: 'var(--avq-warning-fg)' }}>
+        {avisoDelPaquete(t, ilimitado, startsAt, timezone)}
+      </p>
+    )
+  }
 
   // Don't render unless there's a real choice. Single-only fall-throughs
   // (cash-only or credit-only) keep going through the post-submit selectors.
   if (!acceptsCredits || !acceptsCash) return null
 
-  const cashTotal = products.reduce((acc, p) => acc + (p.price ?? 0), 0) * seats
+  const pagaHoy = cobro ? cobro.aPagarHoy > 0 : upfrontPolicy === 'required'
 
   // The picker stores the LEAD balance id in creditBalanceId for back-compat
   // with the legacy single-balance redemption path; the full per-product map
@@ -137,20 +167,22 @@ export function PaymentChoiceInline({
     ? {
       title: 'How do you want to pay?',
       credits: 'Pay with credits',
-      cash: upfrontPolicy === 'required' ? 'Pay now' : 'Pay at the appointment',
+      cash: !cobro ? 'Pay without credits' : pagaHoy ? 'Pay now' : 'Pay at the appointment',
       creditsHintSingle: (n: number, p: string) => `Use ${n} credit${n === 1 ? '' : 's'} from "${p}"`,
       creditsHintMulti: (n: number, p: string) => `Use ${n} credits across ${products.length} services from "${p}"`,
       creditsHintMixed: (n: number, services: number) => `Use ${n} credits across ${services} services`,
-      cashHint: (price: string) => upfrontPolicy === 'required' ? `Charge ${price} now to your card` : `Pay ${price} when you arrive`,
+      cashHint: (price: string) => pagaHoy ? `Charge ${price} now to your card` : `Pay ${price} when you arrive`,
+      cashHintMixto: (hoy: string, enLaCita: string) => `Charge ${hoy} now to your card and pay ${enLaCita} at the appointment`,
     }
     : {
       title: '¿Cómo quieres pagar?',
       credits: 'Pagar con créditos',
-      cash: upfrontPolicy === 'required' ? 'Pagar ahora' : 'Pagar al llegar',
+      cash: !cobro ? 'Pagar sin usar créditos' : pagaHoy ? 'Pagar ahora' : 'Pagar al llegar',
       creditsHintSingle: (n: number, p: string) => `Usa ${n} crédito${n === 1 ? '' : 's'} de "${p}"`,
       creditsHintMulti: (n: number, p: string) => `Usa ${n} créditos en ${products.length} servicios de "${p}"`,
       creditsHintMixed: (n: number, services: number) => `Usa ${n} créditos en ${services} servicios`,
-      cashHint: (price: string) => upfrontPolicy === 'required' ? `Cobramos ${price} ahora a tu tarjeta` : `Pagas ${price} en la cita`,
+      cashHint: (price: string) => pagaHoy ? `Cobramos ${price} ahora a tu tarjeta` : `Pagas ${price} en la cita`,
+      cashHintMixto: (hoy: string, enLaCita: string) => `Cobramos ${hoy} ahora a tu tarjeta y pagas ${enLaCita} en la cita`,
     }
 
   const isCreditsSelected = selected?.kind === 'credits'
@@ -160,11 +192,13 @@ export function PaymentChoiceInline({
   //  - 1 service          → "Use N credits from X"
   //  - N services, 1 pack → "Use N credits across X services from Y"
   //  - N services, N packs → "Use N credits across X services"
-  const creditsHint = products.length === 1
+  const creditsHint = (products.length === 1
     ? tx.creditsHintSingle(coverage!.totalCreditsRequired, leadBalance.packName)
     : uniquePackNames.size === 1
       ? tx.creditsHintMulti(coverage!.totalCreditsRequired, leadBalance.packName)
-      : tx.creditsHintMixed(coverage!.totalCreditsRequired, products.length)
+      : tx.creditsHintMixed(coverage!.totalCreditsRequired, products.length))
+    // D679: el Ilimitado es personal; la reserva va a su nombre.
+    + (coverage!.balances.some(b => b.unlimited) ? ` · ${t('creditPacks.inYourName')}` : '')
 
   return (
     <div style={{ marginBottom: '20px' }}>
@@ -184,16 +218,22 @@ export function PaymentChoiceInline({
             packName: leadBalance.packName,
             balanceIdsByProduct,
           })}
-          icon="💳"
+          icon="tarjeta"
           title={tx.credits}
           hint={creditsHint}
         />
         <Option
           selected={isCashSelected}
           onClick={() => onChange({ kind: 'cash' })}
-          icon="🏦"
+          icon="banco"
           title={tx.cash}
-          hint={tx.cashHint(formatPriceMXN(cashTotal))}
+          // hz:cf6cbc51:D1 r6 #7: sin la cotización del SERVIDOR no se suma nada aquí (Stripe podía pedir otro importe): el
+          // importe exacto sale antes de pagar, como en el otro selector (r5 #6).
+          hint={
+            !cobro ? (locale === 'en' ? 'You see the exact amount before paying' : 'Ves el importe exacto antes de pagar')
+              : cobro.aPagarHoy > 0 && cobro.aPagarEnLaCita > 0 ? tx.cashHintMixto(formatPriceMXN(cobro.aPagarHoy), formatPriceMXN(cobro.aPagarEnLaCita))
+                : tx.cashHint(formatPriceMXN(cobro.aPagarHoy > 0 ? cobro.aPagarHoy : cobro.aPagarEnLaCita))
+          }
         />
       </div>
     </div>
@@ -209,7 +249,7 @@ function Option({
 }: {
   selected: boolean
   onClick: () => void
-  icon: string
+  icon: NombreIcono
   title: string
   hint: string
 }) {
@@ -247,7 +287,7 @@ function Option({
         fontSize: '16px',
         filter: selected ? 'brightness(1.1)' : undefined,
       }}>
-        {icon}
+        <Icono nombre={icon} size={18} />
       </span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>

@@ -2,17 +2,10 @@ import { h } from 'preact'
 import type { PublicBookingResult, PublicVenueInfo, Product } from '../types'
 import type { TFunction } from '../i18n'
 import { selectedModifiers } from '../state/booking'
+import { precio } from '../lib/precio'
 
 function formatPriceMXN(amount: number): string {
-  try {
-    return new Intl.NumberFormat('es-MX', {
-      style: 'currency',
-      currency: 'MXN',
-      maximumFractionDigits: 0,
-    }).format(amount)
-  } catch {
-    return `$${Math.round(amount).toLocaleString('es-MX')}`
-  }
+  return precio(amount) // diseño 18-nov: un solo formato (src/lib/precio.ts)
 }
 
 function buildIcsContent(booking: PublicBookingResult, venueName: string): string {
@@ -41,6 +34,11 @@ interface AppointmentConfirmationProps {
   booking: PublicBookingResult
   venueInfo: PublicVenueInfo
   selectedProducts: Product[]
+  /**
+   * hz:cf6cbc51:D7 — el total del servicio que el resumen previo enseñó como «A pagar en la cita» (`totalPrice`). Sin nada
+   * cobrado en línea, eso es lo que la clienta paga al llegar; null si no se conoce (precio variable, sin productos).
+   */
+  aPagarEnLaCita?: number | null
   onReschedule: () => void
   onCancel: () => void
   onBookAgain: () => void
@@ -58,6 +56,7 @@ export function AppointmentConfirmation({
   booking,
   venueInfo,
   selectedProducts,
+  aPagarEnLaCita = null,
   onReschedule,
   onCancel,
   onBookAgain,
@@ -67,9 +66,11 @@ export function AppointmentConfirmation({
   const startDate = new Date(booking.startsAt)
   const endDate = new Date(booking.endsAt)
 
-  const dateHeading = startDate.toLocaleDateString(locale === 'en' ? 'en-US' : 'es-MX', {
+  // Sólo la primera letra en mayúscula: con `text-transform: capitalize` salía «Jueves, 8 De Oct» (Task 14).
+  const fechaDeLaCita = startDate.toLocaleDateString(locale === 'en' ? 'en-US' : 'es-MX', {
     weekday: 'long', month: 'short', day: 'numeric', timeZone: venueInfo.timezone,
   })
+  const dateHeading = fechaDeLaCita.charAt(0).toLocaleUpperCase() + fechaDeLaCita.slice(1)
   const timeRange = `${formatTime(startDate, venueInfo.timezone)}–${formatTime(endDate, venueInfo.timezone)}`
 
   // Compute per-service timeslots from selectedProducts durations. When backend
@@ -87,18 +88,22 @@ export function AppointmentConfirmation({
 
   const isPayAtVenue = booking.owesAtVenue || (!booking.creditRedeemed && booking.depositAmount == null)
   const hasVariablePrice = selectedProducts.some(p => p.price == null)
-  // When the venue requires upfront payment but lacks Stripe, the server
-  // confirms the booking and stamps depositAmount as "owed at the venue".
-  // Surface it so the customer knows the exact amount due on arrival.
-  const owedAmountLabel = booking.owesAtVenue && booking.depositAmount != null
-    ? `$${Number(booking.depositAmount).toLocaleString('es-MX')}`
-    : null
+  // hz:cf6cbc51:D1: con el cobro del SERVIDOR, lo que se paga en la cita es TODO lo pendiente (servicios, personas y extras),
+  // calculado allá. hz:cf6cbc51:D7: un SERVIDOR viejo no lo manda; entonces, sin nada cobrado en línea, es el total del servicio
+  // (el MISMO número del resumen previo), nunca el anticipo configurado. Sin total (precio variable), sin monto.
+  const owedAmountLabel = booking.cobro
+    ? (booking.cobro.aPagarEnLaCita > 0 ? formatPriceMXN(booking.cobro.aPagarEnLaCita) : null)
+    : isPayAtVenue && !hasVariablePrice && aPagarEnLaCita != null && aPagarEnLaCita > 0
+      ? formatPriceMXN(aPagarEnLaCita)
+      : null
 
   // autoConfirm=false venues land the booking in PENDING awaiting manual
   // approval (NOT a deposit/checkout-pending PENDING). Reflect that in the
   // heading so the customer doesn't think they're confirmed and show up.
+  // hz:cf6cbc51:D1 (r2 #3): una cita que se paga en el local también puede esperar la aprobación del negocio.
   const awaitingApproval =
-    booking.status === 'PENDING' && !booking.checkoutUrl && booking.depositAmount == null && !booking.owesAtVenue
+    booking.status === 'PENDING' && !booking.checkoutUrl &&
+    (booking.cobro ? booking.cobro.forma !== 'EN_LINEA' : booking.depositAmount == null && !booking.owesAtVenue)
 
   const tx = locale === 'en'
     ? {
@@ -136,8 +141,8 @@ export function AppointmentConfirmation({
       payment: 'Pago',
       payAtVenuePill: owedAmountLabel ? `${owedAmountLabel} a pagar en la cita` : 'A pagar en la cita',
       payAtVenueBody: owedAmountLabel
-        ? `Abonarás ${owedAmountLabel} en la cita.`
-        : 'Abonarás el pago en la cita.',
+        ? `Pagarás ${owedAmountLabel} en la cita.`
+        : 'Pagarás en la cita.',
       variableNote: 'Esta cita incluye un servicio con un precio variable. El importe se determinará en la cita.',
       policyTitle: 'Política de cancelación',
       policyBody: 'Puedes cancelar o reprogramar tu cita antes de que comience.',
@@ -169,7 +174,6 @@ export function AppointmentConfirmation({
           <h2 style={{
             margin: '0 0 4px', fontSize: '17px', fontWeight: '700',
             color: 'var(--avq-fg, #111827)',
-            textTransform: 'capitalize',
           }}>
             {dateHeading}
           </h2>

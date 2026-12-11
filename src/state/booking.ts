@@ -49,6 +49,17 @@ export const selectedStaffId = signal<string | null>(null)
 export const selectedDate = signal<string | null>(null)   // YYYY-MM-DD
 export const selectedSlot = signal<PublicSlot | null>(null)
 export const selectedSpotIds = signal<string[]>([])
+/**
+ * Task 11: la clienta ya tenía lugar en esta clase y tocó «Reservar otro lugar para alguien» en su detalle. Guarda el
+ * `classSessionId` de ESA clase (con `selectedSlot`, el resto del flujo también es compartido); el pedido al SERVIDOR no cambia.
+ * Task 13 lo lee con `esOtroLugarEnLaClase()` para decir «Otro lugar en esta clase» y no ofrecer el Ilimitado (es personal).
+ */
+export const otroLugarEnLaClase = signal<string | null>(null)
+/** La marca de «otro lugar» sólo vale mientras la clase elegida sea la misma en que se tocó. */
+export function esOtroLugarEnLaClase(): boolean {
+  const id = otroLugarEnLaClase.value
+  return id !== null && id === selectedSlot.value?.classSessionId
+}
 /** Add-on / customization picks tied to a specific service in the multi-service
  *  appointment. Each entry has productId so a modifier group attached to two
  *  different services can be picked independently. Cleared on resetBooking,
@@ -78,6 +89,11 @@ export const creditPacksLoading = signal(false)
  *  landing-auto-skip effect distinguish "no packs configured" from "still
  *  loading" — both produce creditPacks.value.length === 0. */
 export const creditPacksLoaded = signal(false)
+/**
+ * Diseño 18-nov: ¿hay clases agendadas en los próximos 30 días? `null` mientras no se sabe (o si falla la consulta: se muestra
+ * «Clases», como antes). `false` esconde «Clases» de la portada y de la cabecera: era un callejón sin salida.
+ */
+export const hayClasesProximas = signal<boolean | null>(null)
 
 // Customer session state (persisted in localStorage)
 export interface CustomerInfo {
@@ -489,6 +505,7 @@ export function resetBooking(venueData: PublicVenueInfo) {
   const config = getStepConfig(visible.length > 1, staffSelectionEnabled)
   selectedSlot.value = null
   selectedSpotIds.value = []
+  otroLugarEnLaClase.value = null
   selectedProducts.value = []
   selectedStaffId.value = null
   selectedModifiers.value = []
@@ -523,6 +540,8 @@ export function resetBooking(venueData: PublicVenueInfo) {
 }
 
 export function showToast(text: string, type: 'success' | 'error' = 'success') {
-  toastMessage.value = { text, type }
-  setTimeout(() => { toastMessage.value = null }, 4000)
+  const aviso = { text, type }
+  toastMessage.value = aviso
+  // Sólo quita SU aviso: el reloj de uno anterior no borra el que llegó después (codex r5 #3, «Preparando…» borraba el del 401).
+  setTimeout(() => { if (toastMessage.value === aviso) toastMessage.value = null }, 4000)
 }
