@@ -1,0 +1,84 @@
+import { h, type Ref } from 'preact'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { cuandoAbrimos } from '../hours'
+import { createOrderT } from '../i18n'
+import { formatMXN } from '../money'
+import type { GuardadoVista } from '../types'
+import { optionsText } from './lineOptions'
+
+/**
+ * El vale de un pedido guardado (pagar al llegar): todavía no es cuenta ni se prepara. El folio va en grande para dictarlo en caja.
+ * «Vale hasta» y «Abrimos» sólo con la zona del negocio (`tz`, de `/info`); sin ella no se pintan horas (nunca la del aparato).
+ * «Cancelar pedido» sólo mientras `GUARDADO`, con su confirmación en la misma pantalla.
+ */
+export function GuardadoCard({ guardado: g, tz, locale, onCancel, cancelando, titleRef }: {
+  guardado: GuardadoVista
+  tz: string | null
+  locale: 'es' | 'en'
+  onCancel: () => void
+  cancelando: boolean
+  titleRef?: Ref<HTMLHeadingElement>
+}) {
+  const t = createOrderT(locale)
+  const [asking, setAsking] = useState(false)
+  const noBtn = useRef<HTMLButtonElement>(null)
+  // Un intento de cancelar ya resuelto cierra la confirmación (si el vale sigue cancelable, vuelve el botón).
+  useEffect(() => { if (!cancelando) setAsking(false) }, [cancelando])
+  useEffect(() => { if (asking) noBtn.current?.focus() }, [asking])
+  const vivo = g.status === 'GUARDADO'
+  const now = new Date()
+  return (
+    <>
+      <div class="avq-o-track__intro" role="status">
+        <h2 ref={titleRef} class="avq-o-title" tabIndex={-1}>{t('guardado.title', { folio: g.folio })}</h2>
+        <p><strong>{t(vivo ? 'guardado.state' : g.status === 'VENCIDO' ? 'guardado.vencido' : 'guardado.cancelado')}</strong></p>
+        {vivo && <p>{t('guardado.sub')}</p>}
+        {vivo && tz && <p>{t('guardado.valeHasta', { when: cuandoAbrimos(g.valeHasta, tz, locale, now) })}</p>}
+        {/* Plan 2 r1 #5: una apertura que ya pasó (franja que cruza medianoche, visto de madrugada) no se anuncia. */}
+        {vivo && tz && g.abrimos && Date.parse(g.abrimos) > now.getTime() && <p>{t('guardado.abrimos', { when: cuandoAbrimos(g.abrimos, tz, locale, now) })}</p>}
+      </div>
+      <div class="avq-o-ticket">
+        <div class="avq-o-ticket__folio">
+          <span class="avq-o-ticket__label">{t('tracking.folioLabel')}</span>
+          <span class={vivo ? 'avq-o-ticket__n avq-o-ticket__n--folio' : 'avq-o-ticket__n avq-o-ticket__n--folio avq-o-ticket__n--void'}>{g.folio}</span>
+        </div>
+        <div class="avq-o-ticket__tear" aria-hidden="true" />
+        <div class="avq-o-ticket__body">
+          <ul class="avq-o-ticket__lines" role="list">
+            {g.lines.map((it, i) => {
+              const options = optionsText(it.modifiers.filter((m): m is { name: string; quantity: number } => !!m.name))
+              return (
+                <li key={i}>
+                  <span class="avq-o-ticket__item">
+                    <span>{`${it.quantity} × ${it.name ?? '—'}`}</span>
+                    {options && <span class="avq-o-ticket__sub">{options}</span>}
+                    {it.note && <span class="avq-o-ticket__sub">{it.note}</span>}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          <div class="avq-o-ticket__sum">
+            <p class="avq-o-total__row"><span>{t('guardado.total', { total: formatMXN(Number(g.total), locale) })}</span></p>
+          </div>
+        </div>
+      </div>
+      {vivo && (
+        <div class="avq-o-track__cancel">
+          {!asking && (
+            <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => setAsking(true)}>{t('guardado.cancel')}</button>
+          )}
+          {asking && (
+            <div role="group" aria-label={t('guardado.cancelConfirm')} class="avq-o-track__ask">
+              <p>{t('guardado.cancelConfirm')}</p>
+              <div>
+                <button type="button" class="avq-o-btn avq-o-btn--neutral" disabled={cancelando} onClick={onCancel}>{cancelando ? t('tracking.cancelling') : t('tracking.cancelYes')}</button>
+                <button ref={noBtn} type="button" class="avq-o-btn avq-o-btn--neutral" disabled={cancelando} onClick={() => setAsking(false)}>{t('tracking.cancelNo')}</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  )
+}

@@ -30,6 +30,7 @@
     "range": "{{open}} to {{close}}"
   },
   "store": {
+    "alLlegar": { "offlineTitle": "No one is at the register right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "chip": "Pay on arrival" },
     "disabled": "This business is not taking online orders right now.",
     "notFound": "We could not find this business.",
     "loadFailed": "We could not load the store.",
@@ -215,6 +216,7 @@
     "sesionCambio": "Your session changed while your order was being sent. If it arrived, you’ll see it in “My account” when you sign in."
   },
   "checkout": {
+    "alLlegar": { "submit": "Order and pay on arrival", "estimado": "Estimated total {{total}} · your coupon and points are applied when you pay at the register", "estimadoSinBeneficios": "Estimated total {{total}} · you pay when you arrive at the register", "cambio": "How you can order has changed. Review your order and confirm again.", "actualizando": "Updating…" },
     "pending": "Your previous order was not confirmed because of the connection. Retry to find out if it went through.",
     "pendingSesion": "Your session ended before your previous order was confirmed. You're signed in now: retry to finish it.",
     "priceChanged": "The price changed: the new total is {{total}}. Do you confirm?",
@@ -416,5 +418,18 @@
     "entrar": "Sign in",
     "mia": "My account",
     "volver": "Back to the menu"
+  },
+  "guardado": {
+    "title": "Your order {{folio}}",
+    "state": "Not being prepared yet",
+    "sub": "Pay at the register when you arrive: that's when it gets prepared.",
+    "valeHasta": "Valid until {{when}}",
+    "abrimos": "We open {{when}}",
+    "total": "Estimated total {{total}}",
+    "cancel": "Cancel order",
+    "cancelConfirm": "Cancel your order? Nothing has been charged.",
+    "vencido": "This order expired: it wasn't prepared and nothing was charged.",
+    "cancelado": "Order cancelled. Nothing was charged.",
+    "reminder": "Your order {{folio}} · prepared when you arrive"
   }
 }

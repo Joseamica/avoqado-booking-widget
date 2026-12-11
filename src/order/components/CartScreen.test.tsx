@@ -153,6 +153,11 @@ describe('carrito cotizado por el servidor', () => {
     expect(continueBtn().disabled).toBe(true)
   })
 
+  it('CLOSED + «pedir al llegar» permitido deja tocar «Continuar»; sin alLlegar sigue deshabilitado', async () => {
+    await show([flautas], quoteOf(170), infoOf({ status: 'CLOSED', alLlegar: { permitido: true, abrimos: null, valeHasta: new Date(Date.now() + 3_600_000).toISOString() } }))
+    expect(continueBtn().disabled).toBe(false)
+  })
+
   it('W3: con la tienda DISABLED (p. ej. tras un 409 ORDERING_DISABLED) el carrito dice por qué y no deja continuar', async () => {
     await show([flautas], quoteOf(170), infoOf({ status: 'DISABLED', reason: 'NOT_ENABLED' }))
     expect(screen.getByText('Este negocio no recibe pedidos en línea por el momento.')).toBeTruthy()

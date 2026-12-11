@@ -725,6 +725,52 @@ describe('W4 codex-w4-r1: nada de una clienta queda a la mano de la siguiente; �
     expect(await screen.findByText('Tu pedido de hoy')).toBeTruthy()
     expect(screen.getByText('Paga en caja antes de las 10:42.')).toBeTruthy()
   })
+
+  it('Plan 2 r1 #3: el folio guardado (pagar al llegar) sale aunque la cuenta no lo liste (aún no es cuenta), con «Ver»', async () => {
+    const { fijarPagina } = await import('../lib/sesionDeCliente')
+    const { desdeUnica } = await import('../order/session')
+    const sesion = { token: 'tok-T', customer: CLIENTE, contactos: [TEL], guardadaEn: Date.now() }
+    guardarSesion('testarudo', sesion)
+    fijarPagina('testarudo', 'pedidos', desdeUnica(sesion))
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL())
+    const onVerPedido = vi.fn()
+    renderPortal('es', {
+      superficie: 'pedidos',
+      onVerPedido,
+      pedidoDeHoy: { folio: 'W8G2D', estado: 'GUARDADO', pagado: false, linea: 'Paga en caja cuando llegues: ahí se prepara.', trackingToken: 'guardado-1', cliente: 'c1' },
+    })
+    expect(await screen.findByText('Tu pedido de hoy')).toBeTruthy()
+    expect(screen.getByText('W8G2D · se prepara al llegar')).toBeTruthy()
+    expect(screen.getByText('Paga en caja cuando llegues: ahí se prepara.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver' }))
+    expect(onVerPedido).toHaveBeenCalledWith('guardado-1')
+    cleanup()
+    renderPortal('en', {
+      superficie: 'pedidos',
+      pedidoDeHoy: { folio: 'W8G2D', estado: 'GUARDADO', pagado: false, linea: '', trackingToken: 'guardado-1', cliente: 'c1' },
+    })
+    expect(await screen.findByText('W8G2D · prepared when you arrive')).toBeTruthy()
+  })
+
+  it('Plan 2 r2 #2: el folio guardado por OTRA sesión (u otra ficha, o sin ficha) no sale si la cuenta no lo lista', async () => {
+    const { fijarPagina } = await import('../lib/sesionDeCliente')
+    const { desdeUnica } = await import('../order/session')
+    const BEA = { id: 'c2', firstName: 'Bea', lastName: null, email: null, phone: '+525511122233' }
+    const sesion = { token: 'tok-B', customer: BEA, contactos: [{ ...TEL, valor: BEA.phone }], guardadaEn: Date.now() }
+    guardarSesion('testarudo', sesion)
+    fijarPagina('testarudo', 'pedidos', desdeUnica(sesion))
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ customer: { ...BEA, loyaltyPoints: 0, totalVisits: 0 }, pedidos: { items: [], total: 0, nextCursor: null } }))
+    for (const cliente of ['c1', undefined]) {
+      renderPortal('es', {
+        superficie: 'pedidos',
+        pedidoDeHoy: { folio: 'W8G2D', estado: 'GUARDADO', pagado: false, linea: 'Paga en caja cuando llegues: ahí se prepara.', trackingToken: 'guardado-1', ...(cliente ? { cliente } : {}) },
+      })
+      expect(await screen.findByText(/Bea/)).toBeTruthy()
+      expect(screen.queryByText('Tu pedido de hoy')).toBeNull()
+      expect(screen.queryByText(/W8G2D/)).toBeNull()
+      cleanup()
+    }
+  })
 })
 
 describe('W4 codex-w4-r2: lo recién leído manda (una lectura vieja, de otra apertura u otro elemento, ya no pinta)', () => {

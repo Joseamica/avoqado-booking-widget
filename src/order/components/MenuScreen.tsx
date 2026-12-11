@@ -1,5 +1,6 @@
 import { h } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { formatMXN } from '../money'
@@ -220,7 +221,7 @@ export function MenuScreen() {
       {menu.categories.length === 0 ? <p role="status" class="avq-o-empty">{t('menu.empty')}</p> : product ? (
         <ProductSheet key={product.id} product={product} onLeave={had => { sheetHadFocus.current = had }} />
       ) : (
-        <MenuList menu={menu} open={info.status === 'OPEN'} query={query} onQuery={setQuery} />
+        <MenuList menu={menu} open={puedePedir(info)} query={query} onQuery={setQuery} />
       )}
       <CartBar />
     </div>

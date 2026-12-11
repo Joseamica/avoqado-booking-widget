@@ -1,4 +1,4 @@
-import type { CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, Menu, Quote, QuoteItem, StoreInfo, Tracking } from './types'
+import type { CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, GuardadoVista, Menu, Quote, QuoteItem, StoreInfo, Tracking, TrackingResponse } from './types'
 import { aplicarRenovacion, soltarLaPagina, type SesionEmitida } from '../lib/sesionDeCliente'
 import { loadSession } from './session'
 
@@ -111,12 +111,14 @@ export const createOrder = (slug: string, body: CreateOrderBody, opts: { idempot
     }),
   )
 
+/** Un pedido guardado (pagar al llegar) que todavía no llega a caja responde `{ guardado }`; tras «Ya llegó», el seguimiento de hoy. */
 export const getTracking = (slug: string, trackingToken: string) =>
-  data(send<{ data: Tracking }>(`${ordering(slug)}/orders/${encodeURIComponent(trackingToken)}`))
+  data(send<{ data: TrackingResponse }>(`${ordering(slug)}/orders/${encodeURIComponent(trackingToken)}`))
 
+/** Un guardado responde su vale ya cancelado (`{ guardado }`); una cuenta ya nacida, sólo `{ status }` (nunca un `Tracking` completo). */
 export const cancelOrder = (slug: string, trackingToken: string) =>
   data(
-    send<{ data: { status: 'CANCELLED_BY_CUSTOMER' } }>(`${ordering(slug)}/orders/${encodeURIComponent(trackingToken)}/cancel`, {
+    send<{ data: { guardado: GuardadoVista } | { status: string } }>(`${ordering(slug)}/orders/${encodeURIComponent(trackingToken)}/cancel`, {
       method: 'POST',
     }),
   )

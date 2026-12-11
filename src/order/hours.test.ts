@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closesAt, formatClock, formatTime, opensAt, todayRanges, weekdayKey } from './hours'
+import { closesAt, cuandoAbrimos, formatClock, formatTime, opensAt, todayRanges, weekdayKey } from './hours'
 import type { WeeklyHours } from './types'
 
 const TZ = 'America/Mexico_City'
@@ -178,5 +178,18 @@ describe('opensAt: a qué hora abre HOY el negocio, si todavía no ha abierto', 
   })
   it('una zona inválida no tumba nada: null', () => {
     expect(opensAt(everyDay({ open: '09:00', close: '22:00' }), at('2026-10-19T14:00:00Z'), 'Marte/Olimpo')).toBeNull()
+  })
+})
+
+describe('cuandoAbrimos', () => {
+  it('hoy, mañana y día de la semana, en la zona del negocio', () => {
+    expect(cuandoAbrimos('2026-12-05T17:00:00.000Z', TZ, 'es', new Date('2026-12-05T13:00:00Z'))).toBe('hoy a las 11:00')
+    expect(cuandoAbrimos('2026-12-05T17:00:00.000Z', TZ, 'es', new Date('2026-12-05T04:30:00Z'))).toBe('mañana a las 11:00')
+    expect(cuandoAbrimos('2026-12-07T19:00:00.000Z', 'America/Tijuana', 'es', new Date('2026-12-05T13:00:00Z'))).toBe('el lunes a las 11:00')
+  })
+  it('en inglés', () => {
+    expect(cuandoAbrimos('2026-12-05T17:00:00.000Z', TZ, 'en', new Date('2026-12-05T13:00:00Z'))).toBe('today at 11:00 AM')
+    expect(cuandoAbrimos('2026-12-05T17:00:00.000Z', TZ, 'en', new Date('2026-12-05T04:30:00Z'))).toBe('tomorrow at 11:00 AM')
+    expect(cuandoAbrimos('2026-12-07T19:00:00.000Z', 'America/Tijuana', 'en', new Date('2026-12-05T13:00:00Z'))).toBe('Monday at 11:00 AM')
   })
 })

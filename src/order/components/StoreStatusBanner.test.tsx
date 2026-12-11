@@ -1,0 +1,38 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createOrderT } from '../i18n'
+import { storeStatus } from './StoreStatusBanner'
+import { infoOf } from './testKit'
+
+const t = createOrderT('es')
+// Reloj fijo: jueves 10-dic-2026 12:00 en Ciudad de México (UTC-6).
+const vale = '2026-12-11T04:00:00Z' // hoy 22:00
+const abre = '2026-12-11T17:00:00Z' // mañana 11:00
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-10T18:00:00Z')) })
+afterEach(() => { vi.useRealTimers() })
+
+describe('storeStatus con «pedir y pagar al llegar»', () => {
+  it('OFFLINE + permitido: «Ahorita no hay nadie en caja», tono warn y «Vale hasta»', () => {
+    const s = storeStatus(infoOf({ status: 'OFFLINE', requiresAcceptance: false, alLlegar: { permitido: true, abrimos: null, valeHasta: vale } }), t, 'es')
+    expect(s.title).toBe('Ahorita no hay nadie en caja')
+    expect(s.tone).toBe('warn')
+    expect(s.text).toBe('Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
+  })
+  it('CLOSED + abrimos: «Cerrado: abrimos …»', () => {
+    const s = storeStatus(infoOf({ status: 'CLOSED', alLlegar: { permitido: true, abrimos: abre, valeHasta: vale } }), t, 'es')
+    expect(s.title).toBe('Cerrado: abrimos mañana a las 11:00')
+  })
+  it('Plan 2 r1 #8: CLOSED sin abrimos (corte de pedidos inmediatos, la caja sigue cobrando) no dice «nadie en caja»: sólo el texto', () => {
+    const s = storeStatus(infoOf({ status: 'CLOSED', alLlegar: { permitido: true, abrimos: null, valeHasta: vale } }), t, 'es')
+    expect(s.title).toBeUndefined()
+    expect(s.text).toBe('Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
+  })
+  it('en inglés', () => {
+    const s = storeStatus(infoOf({ status: 'OFFLINE', alLlegar: { permitido: true, abrimos: null, valeHasta: vale } }), createOrderT('en'), 'en')
+    expect(s.title).toBe('No one is at the register right now')
+  })
+  it('regresión: sin alLlegar, el texto de hoy', () => {
+    expect(storeStatus(infoOf({ status: 'OFFLINE', requiresAcceptance: false, alLlegar: null }), t, 'es').title).toBe('Pide directo en caja')
+    expect(storeStatus(infoOf({ status: 'CLOSED', hours: null }), t, 'es').text).toBe('Cerrado ahora.')
+    expect(storeStatus(infoOf({ status: 'CLOSED', alLlegar: { permitido: false, abrimos: null, valeHasta: null } }), t, 'es').title).toBeUndefined()
+  })
+})

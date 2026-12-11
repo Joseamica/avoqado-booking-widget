@@ -75,7 +75,8 @@ export function newAttemptKey(): string {
 
 /**
  * Guarda el intento y lo devuelve; `null` si no se pudo guardar (y entonces NO se envía). Si ya hay uno sin desenlace devuelve
- * ESE (su llave y su cuerpo): nunca hay dos llaves vivas para el mismo negocio. Con tarjeta, la misma compra de otra pestaña (ronda 2 #1).
+ * ESE (su llave y su cuerpo): nunca hay dos llaves vivas para el mismo negocio. Con tarjeta o «al llegar», la misma compra de otra pestaña
+ * (ronda 2 #1; Plan 2 r1 #2).
  * `identidad`: la de la sesión con que sale (sin ella, su token).
  */
 export function beginAttempt(
@@ -83,7 +84,8 @@ export function beginAttempt(
 ): PendingAttempt | null {
   const pending = pendingAttempt(slug)
   if (pending) return pending
-  const conTarjeta = body.paymentMode === 'CARD_ONLINE'
+  // Plan 2 r1 #2: «al llegar» se comparte igual (una respuesta perdida + otra pestaña no guarda dos folios); se suelta al resolverse.
+  const conTarjeta = body.paymentMode === 'CARD_ONLINE' || body.modalidad === 'AL_LLEGAR'
   const compras = conTarjeta ? comprasEnCurso(slug) : []
   const huella = huellaDe(body, identidad)
   const misma = compras.find(c => c.huella === huella)?.attempt ?? null
