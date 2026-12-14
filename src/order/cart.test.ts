@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addLine, estimateCents, loadCart, removeLine, saveCart, setQuantity, toQuoteItems, type Cart, type CartLine } from './cart'
+import { addLine, estimateCents, importesPorRenglon, lineIdDelIndice, loadCart, removeLine, saveCart, setQuantity, toQuoteItems, type Cart, type CartLine } from './cart'
 
 const flauta = (over: Partial<Omit<CartLine, 'lineId'>> = {}): Omit<CartLine, 'lineId'> => ({
   productId: 'p-flauta',
@@ -182,5 +182,25 @@ describe('loadCart y saveCart', () => {
     expect(() => fresh.saveCart('flautas-coyoacan', cart)).not.toThrow()
     expect(fresh.loadCart('flautas-coyoacan')).toEqual(cart)
     expect(fresh.loadCart('otro-negocio')).toEqual([])
+  })
+})
+
+describe('importesPorRenglon', () => {
+  const cart3 = [{ lineId: 'a' }, { lineId: 'b' }, { lineId: 'c' }]
+  it('empareja por lineIndex → lineId', () => {
+    expect(importesPorRenglon(cart3.slice(0, 2), { lines: [{ lineTotal: 50, lineIndex: 1 }], issues: [{ lineIndex: 0 }] })).toEqual(new Map([['b', 50]]))
+  })
+  it('sin lineIndex (SERVIDOR viejo, importes number) camina por posición saltando los renglones con aviso', () => {
+    expect(importesPorRenglon(cart3.slice(0, 2), { lines: [{ lineTotal: 50 }], issues: [{ lineIndex: 0 }] })).toEqual(new Map([['b', 50]]))
+  })
+  it('renglones fuera de orden y paquetes se emparejan por índice', () => {
+    const q = { lines: [{ lineTotal: 9, lineIndex: 2 }, { lineTotal: 1, lineIndex: 0 }], packs: [{ lineTotal: 1000, lineIndex: 1 }], issues: [] }
+    expect(importesPorRenglon(cart3, q)).toEqual(new Map([['c', 9], ['a', 1], ['b', 1000]]))
+  })
+  it('sin cotización, vacío', () => expect(importesPorRenglon(cart3, null).size).toBe(0))
+  it('lineIdDelIndice: índice válido, fuera de rango o sin índice', () => {
+    expect(lineIdDelIndice(cart3, 1)).toBe('b')
+    expect(lineIdDelIndice(cart3, 3)).toBeUndefined()
+    expect(lineIdDelIndice(cart3, undefined)).toBeUndefined()
   })
 })

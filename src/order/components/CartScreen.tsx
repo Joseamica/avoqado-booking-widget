@@ -4,7 +4,7 @@ import { puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
-import { removeLine, setQuantity, toQuoteItems } from '../cart'
+import { importesPorRenglon, lineIdDelIndice, removeLine, setQuantity, toQuoteItems } from '../cart'
 import { checkoutOf, cotizar, errorText } from '../checkout'
 import { formatMXN, toCents } from '../money'
 import { Notice, StoreStatusBanner } from './StoreStatusBanner'
@@ -213,12 +213,12 @@ export function CartScreen() {
   const name = info?.venue.name || null
   const address = info?.contact?.address || null
   const lineIssues = (i: number) => q?.issues.filter(x => x.lineIndex === i) ?? []
-  // El servidor omite de `lines` los renglones con problema y respeta el orden del carrito (quote.service.ts:131-224).
-  let k = 0
-  const lineTotals = cart.map((_, i) => (q && lineIssues(i).length === 0 ? q.lines[k++]?.lineTotal : undefined))
+  // Cada importe cae en su renglón por `lineIndex`; un SERVIDOR viejo no lo manda y se camina por posición sin los renglones con aviso.
+  const importes = importesPorRenglon(cart, q)
+  const lineTotals = cart.map(l => importes.get(l.lineId))
   // D8 (1h·2): el renglón donde quedó el premio dice «Gratis» sólo si el premio lo cubre entero (con 2 piezas o extras, no).
   const premioAp = q?.aplicados?.find(a => a.tipo === 'PREMIO' && a.lineIndex !== undefined)
-  const gratis = (i: number) => premioAp?.lineIndex === i && lineTotals[i] !== undefined && toCents(premioAp.monto) >= toCents(lineTotals[i]!)
+  const gratis = (i: number) => !!premioAp && lineIdDelIndice(cart, premioAp.lineIndex) === cart[i]?.lineId && lineTotals[i] !== undefined && toCents(premioAp.monto) >= toCents(lineTotals[i]!)
 
   // Vacío: la misma flecha y el mismo título que con renglones (sin la tarjeta de recolección: no hay nada que recoger), el mensaje
   // centrado con aire y «Ver la carta», que es el que hereda el foco al quitar el último renglón (arriba).

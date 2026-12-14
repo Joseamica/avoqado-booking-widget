@@ -97,3 +97,37 @@ export function saveCart(slug: string, cart: Cart): void {
     /* se queda en memoria */
   }
 }
+
+export const lineIdDelIndice = (cart: ReadonlyArray<{ lineId: string }>, lineIndex: number | undefined): string | undefined =>
+  lineIndex === undefined ? undefined : cart[lineIndex]?.lineId
+
+/**
+ * Importe de cada renglón del carrito, por `lineId`. Con `lineIndex` (SERVIDOR nuevo) cada importe cae en su renglón aunque
+ * lleguen fuera de orden o con un paquete de por medio; sin él (SERVIDOR viejo) `lines` va en el orden del carrito sin los
+ * renglones con aviso, así que se camina por posición saltando los que traen aviso.
+ */
+export function importesPorRenglon(
+  cart: ReadonlyArray<{ lineId: string }>,
+  q: {
+    lines: ReadonlyArray<{ lineTotal: number; lineIndex?: number }>
+    packs?: ReadonlyArray<{ lineTotal: number; lineIndex: number }>
+    issues: ReadonlyArray<{ lineIndex?: number }>
+  } | null,
+): Map<string, number> {
+  const out = new Map<string, number>()
+  if (!q) return out
+  const put = (i: number | undefined, total: number) => {
+    const id = lineIdDelIndice(cart, i)
+    if (id !== undefined) out.set(id, total)
+  }
+  // ponytail: la mezcla (unos con lineIndex y otros sin) no existe: el SERVIDOR lo manda en todos o en ninguno.
+  if (q.lines.every(x => x.lineIndex === undefined)) {
+    let k = 0
+    cart.forEach((_, i) => {
+      if (!q.issues.some(x => x.lineIndex === i) && q.lines[k]) put(i, q.lines[k++].lineTotal)
+    })
+  }
+  for (const l of q.lines) if (l.lineIndex !== undefined) put(l.lineIndex, l.lineTotal)
+  for (const p of q.packs ?? []) put(p.lineIndex, p.lineTotal)
+  return out
+}

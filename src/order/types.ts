@@ -99,6 +99,8 @@ export interface QuoteLine {
   modifiers: { modifierId: string; name: string; quantity: number; price: number }[]
   note: string | null
   lineTotal: number
+  /** Renglón (desde 0) del carrito al que pertenece; un SERVIDOR viejo no lo manda (se empareja por posición). */
+  lineIndex?: number
 }
 export interface QuoteIssue {
   code:
