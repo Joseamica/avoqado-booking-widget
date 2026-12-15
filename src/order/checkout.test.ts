@@ -1971,13 +1971,17 @@ describe('pedir y pagar al llegar', () => {
 describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () => {
   const nadieInfo = { ...info, requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: true } } as StoreInfo
   const paquete: CartLine = { kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }
+  /** El paquete como lo cotiza el SERVIDOR: con su versión (opaca) y lo que trae. */
+  const pk = (packVersion: string, sessions: number, unitPrice = 1500) =>
+    ({ lineIndex: 0, creditPackId: 'cp1', name: '10 clases', unitPrice, lineTotal: unitPrice, packVersion, packContents: { sessions, unlimited: false, validityDays: 30 } })
+  const cotizado = (p: ReturnType<typeof pk>, total = 1670) => quoteOf(total, { packs: [p] })
   /** «Nadie» con un paquete y un producto en el carrito; con la sesión de la página salvo `sesion: false`. */
   function conPaquete(opts: { sesion?: boolean; locale?: 'es' | 'en' } = {}) {
     const slug = `pk${++n}`
     if (opts.sesion !== false) guardarSesion(slug, { ...sesion('tok-A'), guardadaEn: Date.now() } as any)
     const store = createOrderStore(slug, { locale: opts.locale ?? 'es' })
     store.cart.value = [paquete, line()]
-    store.quote.value = quoteOf(1670)
+    store.quote.value = cotizado(pk('v-10', 10))
     store.info.value = nadieInfo
     store.go('details')
     checkoutOf(store)
@@ -1985,13 +1989,13 @@ describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () =
     return { store, body }
   }
 
-  it('el cuerpo manda { creditPackId, quantity: 1 } y, al crearse, el carrito se vacía', async () => {
+  it('el cuerpo manda { creditPackId, quantity: 1, packVersion } de la cotización y, al crearse, el carrito se vacía', async () => {
     const { store, body } = conPaquete()
-    expect(body.items[0]).toEqual({ creditPackId: 'cp1', quantity: 1 })
+    expect(body.items[0]).toEqual({ creditPackId: 'cp1', quantity: 1, packVersion: 'v-10' })
     expect(body.paymentMode).toBe('PAY_AT_PICKUP')
     api.createOrder.mockResolvedValueOnce(created())
     await send(store, body)
-    expect(sent().body.items[0]).toEqual({ creditPackId: 'cp1', quantity: 1 })
+    expect(sent().body.items[0]).toEqual({ creditPackId: 'cp1', quantity: 1, packVersion: 'v-10' })
     expect(store.cart.value).toEqual([])
     expect(store.screen.value).toBe('tracking')
   })
@@ -2051,5 +2055,103 @@ describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () =
     const { store, body } = conPaquete({ locale: 'en' })
     api.createOrder.mockRejectedValueOnce(fin(400, 'PACK_PAY_AT_COUNTER'))
     expect(await send(store, body)).toMatchObject({ kind: 'error', message: 'This order has a pack: you pay at the counter.' })
+  })
+
+  describe('B2: la clienta confirma el paquete que de verdad va a recibir', () => {
+    const cambio = (q: Quote) => fin(409, 'PACK_CHANGED', { quote: q })
+
+    it('PACK_CHANGED (mismo precio, menos clases) ⇒ pinta la cotización nueva y pregunta; sólo con el toque se manda la versión nueva, con OTRA llave', async () => {
+      const { store, body } = conPaquete()
+      const nueva = cotizado(pk('v-5', 5))
+      api.createOrder.mockRejectedValueOnce(cambio(nueva))
+      expect((await send(store, body)).kind).toBe('priceChanged')
+      const f = checkoutOf(store).feedback.value
+      expect(f).toMatchObject({ kind: 'priceChanged', total: 1670, paquetes: nueva.packs })
+      expect(store.quote.value).toEqual(nueva)
+      expect(store.cart.value).toEqual([paquete, line()])
+      expect(store.screen.value).toBe('details')
+      expect(pendingAttempt(store.slug)).toBeNull()
+      await flush()
+      expect(api.createOrder).toHaveBeenCalledTimes(1)
+
+      if (f?.kind !== 'priceChanged') throw new Error('sin pregunta')
+      api.createOrder.mockResolvedValueOnce(created())
+      await send(store, f.body)
+      expect(sent(1).body).toEqual({ ...body, items: [{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' }, body.items[1]] })
+      expect(sent(1).key).not.toBe(sent(0).key)
+      expect(store.cart.value).toEqual([])
+      expect(store.screen.value).toBe('tracking')
+    })
+
+    it('«Pedir» después del cambio también manda la versión que se ve, nunca la de antes', async () => {
+      const { store, body } = conPaquete()
+      api.createOrder.mockRejectedValueOnce(cambio(cotizado(pk('v-5', 5))))
+      await send(store, body)
+      expect(buildOrderBody(store, { customer: { name: 'Ana' }, note: null }).items[0]).toEqual({ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' })
+    })
+
+    it('tras recargar, el carrito no sabe de versiones: se manda la de la cotización en pantalla, y nada de esto va a cotizar', async () => {
+      const { store } = conPaquete()
+      expect(JSON.stringify(store.cart.value)).not.toContain('packVersion')
+      expect(JSON.stringify(toQuoteItems(store.cart.value))).not.toContain('packVersion')
+      store.quote.value = cotizado(pk('v-recarga', 8))
+      expect(buildOrderBody(store, { customer: { name: 'Ana' }, note: null }).items[0].packVersion).toBe('v-recarga')
+    })
+
+    it('respuesta perdida ⇒ «Reintentar» manda la MISMA llave y versión; si entonces el paquete cambió, pregunta (el carrito es el mismo)', async () => {
+      const { store, body } = conPaquete()
+      api.createOrder.mockRejectedValueOnce(offline())
+      await send(store, body)
+      api.createOrder.mockRejectedValueOnce(cambio(cotizado(pk('v-5', 5))))
+      await retry(store)
+      expect(sent(1)).toEqual(sent(0))
+      expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'priceChanged', paquetes: [{ packVersion: 'v-5' }] })
+      expect(store.quote.value?.packs?.[0].packVersion).toBe('v-5')
+      expect(store.screen.value).toBe('details')
+    })
+
+    it('un intento viejo con otro carrito ⇒ no ofrece «Confirmar» lo viejo: «revisa tu pedido», con el texto del paquete, y al carrito', async () => {
+      const { store, body } = conPaquete()
+      api.createOrder.mockRejectedValueOnce(offline())
+      await send(store, body)
+      store.cart.value = [paquete]
+      api.createOrder.mockRejectedValueOnce(cambio(cotizado(pk('v-5', 5))))
+      await retry(store)
+      expect(checkoutOf(store).feedback.value).toEqual({ kind: 'error', message: 'El paquete cambió; revisa tu pedido.', retryable: false })
+      expect(store.screen.value).toBe('cart')
+      expect(store.quote.value).toBeNull()
+    })
+
+    it('PRICE_CHANGED con el paquete igual ⇒ la pregunta del precio de siempre, con su versión', async () => {
+      const { store, body } = conPaquete()
+      api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: cotizado(pk('v-10', 10), 1700) }))
+      await send(store, body)
+      const f = checkoutOf(store).feedback.value
+      expect(f).toMatchObject({ kind: 'priceChanged', total: 1700, body: { items: [{ packVersion: 'v-10' }, {}] } })
+      expect(f).not.toHaveProperty('paquetes')
+    })
+
+    it('sólo se nombran los paquetes que cambiaron', async () => {
+      const { store } = conPaquete()
+      const otro = { ...pk('v-otro', 3), lineIndex: 1, creditPackId: 'cp2', name: '3 clases' }
+      store.cart.value = [paquete, { ...paquete, lineId: 'pk2', creditPackId: 'cp2', name: '3 clases' }]
+      store.quote.value = quoteOf(3000, { packs: [pk('v-10', 10), otro] })
+      const body = buildOrderBody(store, { customer: { name: 'Ana' }, note: null })
+      expect(body.items.map(i => i.packVersion)).toEqual(['v-10', 'v-otro'])
+      api.createOrder.mockRejectedValueOnce(cambio(quoteOf(3000, { packs: [pk('v-5', 5), otro] })))
+      await send(store, body)
+      expect(checkoutOf(store).feedback.value).toMatchObject({ paquetes: [{ creditPackId: 'cp1', packVersion: 'v-5' }] })
+    })
+
+    it('un carrito SIN paquetes manda byte por byte lo mismo que antes, también al confirmar un precio nuevo', async () => {
+      const { store, body } = setup()
+      const esperado = (total: string) =>
+        `{"items":[{"productId":"p-flauta","quantity":2,"modifiers":[{"modifierId":"m-salsa","quantity":1}]}],"paymentMode":"PAY_AT_PICKUP","expectedTotal":"${total}","customer":{"name":"Ana López","phone":"+525544422262"},"channel":"LINK"}`
+      expect(JSON.stringify(body)).toBe(esperado('170.00'))
+      api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(190) }))
+      await send(store, body)
+      const f = checkoutOf(store).feedback.value
+      expect(f?.kind === 'priceChanged' && JSON.stringify(f.body)).toBe(esperado('190.00'))
+    })
   })
 })

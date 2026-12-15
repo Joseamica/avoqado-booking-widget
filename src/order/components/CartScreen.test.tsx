@@ -1198,6 +1198,33 @@ describe('paquetes en el carrito', () => {
     expect(s.cart.value.map(l => l.lineId)).toEqual(['a'])
   })
 
+  it.each([
+    ['es', { sessions: 10, unlimited: false, validityDays: 30 }, '10 clases · vigencia de 30 días'],
+    ['es', { sessions: 1, unlimited: false, validityDays: 1 }, '1 clase · vigencia de 1 día'],
+    ['es', { sessions: 5, unlimited: false, validityDays: null }, '5 clases · sin expiración'],
+    ['es', { sessions: null, unlimited: true, validityDays: 30 }, 'Clases ilimitadas · vigencia de 30 días'],
+    ['es', { sessions: 5, unlimited: true, validityDays: 30 }, '5 clases y otras ilimitadas · vigencia de 30 días'],
+    ['en', { sessions: 10, unlimited: false, validityDays: 30 }, '10 classes · valid for 30 days'],
+    ['en', { sessions: 1, unlimited: false, validityDays: 1 }, '1 class · valid for 1 day'],
+    ['en', { sessions: null, unlimited: true, validityDays: null }, 'Unlimited classes · no expiration'],
+    ['en', { sessions: 1, unlimited: true, validityDays: 7 }, '1 class plus other unlimited ones · valid for 7 days'],
+  ] as const)('B2 (%s): bajo el nombre del paquete dice lo que trae, según la cotización: %o', async (locale, packContents, texto) => {
+    const s = makeStore(infoOf(nadie), menuOf(), locale)
+    s.cart.value = [flautas, { ...paquete, name: 'Plan mensual' }]
+    vi.mocked(quote).mockResolvedValue(conPaquete({ lines: [{ ...qline('p1', 170), lineIndex: 0 }], packs: [{ ...packsQ[0], lineIndex: 1, packVersion: 'v1', packContents }] }))
+    s.go('cart')
+    render(withStore(s, <CartScreen />))
+    await flush()
+    expect(within(rowOf('Plan mensual')).getByText(texto)).toBeTruthy()
+    expect(within(rowOf('Flautas')).queryByText(texto)).toBeNull()
+  })
+
+  it('B2: sin `packContents` (un SERVIDOR viejo) el renglón sale como antes, y cotizar no manda la versión', async () => {
+    await show([paquete], conPaquete(), infoOf(nadie))
+    expect(rowOf('10 clases').querySelector('.avq-o-line__sub')).toBeNull()
+    expect(vi.mocked(quote).mock.lastCall![1]).toEqual([{ creditPackId: 'cp1', quantity: 1 }])
+  })
+
   it('PACK_UNAVAILABLE en el renglón: aviso «Este paquete ya no está a la venta.» con «Quitar», y no deja pedir', async () => {
     const s = await show([paquete], conPaquete({ ok: false, packs: [], issues: [issue('PACK_UNAVAILABLE', 'Este paquete ya no está a la venta.')] }))
     expect(within(rowOf('10 clases')).getByText('Este paquete ya no está a la venta.')).toBeTruthy()

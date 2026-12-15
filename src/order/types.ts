@@ -95,6 +95,8 @@ export interface QuoteItem {
   /** Exactamente uno de `productId` o `creditPackId` (un paquete va con `quantity: 1`). */
   productId?: string
   creditPackId?: string
+  /** Sólo en `/orders` y sólo en un paquete: el `packVersion` de la cotización que la clienta vio (ver `QuotePack`). */
+  packVersion?: string
   quantity: number
   modifiers?: { modifierId: string; quantity?: number }[]
   note?: string
@@ -110,8 +112,16 @@ export interface QuoteLine {
   /** Renglón (desde 0) del carrito al que pertenece; un SERVIDOR viejo no lo manda (se empareja por posición). */
   lineIndex?: number
 }
-/** Un paquete cotizado: su importe cae en el renglón `lineIndex` del carrito. */
-export interface QuotePack { lineIndex: number; creditPackId: string; name: string; unitPrice: number; lineTotal: number }
+/** Lo que trae un paquete: `sessions` = las clases de los renglones NO ilimitados (`null` si todo es ilimitado); `validityDays` `null` = no vence. */
+export interface PackContents { sessions: number | null; unlimited: boolean; validityDays: number | null }
+/**
+ * Un paquete cotizado: su importe cae en el renglón `lineIndex` del carrito. `packVersion` (opaco; cambia si cambia lo que se compra: precio,
+ * vigencia o clases) regresa tal cual en el pedido: si ya no es el vigente, 409 `PACK_CHANGED`. Opcionales: un SERVIDOR viejo no los manda.
+ */
+export interface QuotePack {
+  lineIndex: number; creditPackId: string; name: string; unitPrice: number; lineTotal: number
+  packVersion?: string; packContents?: PackContents
+}
 export interface QuoteIssue {
   code:
     | 'EMPTY_CART'

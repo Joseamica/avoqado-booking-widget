@@ -14,6 +14,7 @@ import { CountryPhoneInput } from '../../components/ui/CountryPhoneInput'
 import { ClosingSoonNotice, Notice, StoreStatusBanner } from './StoreStatusBanner'
 import { CheckoutStatus } from './CheckoutStatus'
 import { Back } from './icons'
+import { packContentsText } from './lineOptions'
 import { tapTime } from './focus'
 import type { PaymentMode } from '../types'
 
@@ -161,6 +162,13 @@ export function DetailsScreen() {
         </>}
         {paquete && !pendiente && (
           <div class="avq-o-field">
+            {/* Lo que va a recibir, de la misma cotización que se manda (su `packVersion`). */}
+            {q?.packs?.map(p => p.packContents && (
+              <div key={p.lineIndex} class="avq-o-line__info">
+                <span class="avq-o-line__name">{p.name}</span>
+                <span class="avq-o-line__sub">{packContentsText(t, p.packContents)}</span>
+              </div>
+            ))}
             <p class="avq-o-help">{t(alLlegar ? 'cart.issues.PACK_NOT_FOR_LATER' : 'cart.issues.PACK_PAY_AT_COUNTER')}</p>
             {alLlegar && (
               <button type="button" class="avq-o-btn avq-o-btn--quiet"

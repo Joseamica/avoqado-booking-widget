@@ -5,6 +5,7 @@ import { createOrderT } from '../i18n'
 import { checkoutOf, retry, send } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { formatMXN } from '../money'
+import { packContentsText } from './lineOptions'
 import { Notice } from './StoreStatusBanner'
 
 /** «Café gratis» ⇒ «café gratis» dentro de una frase. */
@@ -26,6 +27,17 @@ export function CheckoutStatus() {
     return (
       <Notice role="alert" tone="warn" title={t('cart.benefits.sessionTitle')} text={t('checkout.finishSignedIn')}
         action={{ label: t('cart.benefits.signInAgain'), onClick: () => store.go('entrar') }} />
+    )
+  // Paquete en el folio: cambió el paquete. El aviso dice lo que trae AHORA y su precio: también sale donde no se ve el renglón (la carta, tras
+  // «Reintentar»), y con «Confirmar» acepta ESE paquete.
+  if (f?.kind === 'priceChanged' && f.paquetes)
+    return (
+      <Notice role="alert" tone="warn" title={t('checkout.packChanged')}
+        text={[
+          ...f.paquetes.map(p => `${p.name}: ${[packContentsText(t, p.packContents), formatMXN(p.unitPrice, store.locale)].filter(Boolean).join(' · ')}.`),
+          t('checkout.packChangedTotal', { total: formatMXN(f.total, store.locale) }),
+        ].join(' ')}
+        action={{ label: t('checkout.confirmNewTotal'), onClick: () => void send(store, f.body) }} />
     )
   // W3 (1h·4): la sesión se cerró entre cotizar y pedir. Entrar otra vez es lo primero (es lo que ella quería).
   if (f?.kind === 'priceChanged' && f.motivo === 'SIN_SESION')
@@ -64,7 +76,7 @@ export function CheckoutStatus() {
     const offline = f.message === t('common.offline')
     // D661: la tarjeta de «Nadie» que no se puede ahora tampoco es un fallo: se paga en caja.
     const warn = offline
-      || ['checkout.priceChangedReview', 'checkout.needsPhone', 'checkout.cardNadieUnavailable', 'checkout.cardNadieBusy',
+      || ['checkout.priceChangedReview', 'checkout.packChangedReview', 'checkout.needsPhone', 'checkout.cardNadieUnavailable', 'checkout.cardNadieBusy',
         'checkout.cardNadiePending', 'checkout.cardNadieAmount', 'checkout.alLlegar.cambio'].some(k => f.message === t(k))
     return (
       <Notice role="alert" tone={warn ? 'warn' : 'error'} icon={offline ? 'cloudOff' : warn ? undefined : 'alert'} text={f.message}

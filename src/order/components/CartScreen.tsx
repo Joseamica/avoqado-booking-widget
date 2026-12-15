@@ -11,7 +11,7 @@ import { Notice, StoreStatusBanner } from './StoreStatusBanner'
 import { Stepper } from './Stepper'
 import { VenueMark } from './VenueMark'
 import { Back, Plus } from './icons'
-import { optionsText } from './lineOptions'
+import { optionsText, packContentsText } from './lineOptions'
 import type { EleccionDeBeneficios, Menu, Quote, QuoteIssue } from '../types'
 
 const MAX_QTY = 20
@@ -257,7 +257,8 @@ export function CartScreen() {
       <ul class="avq-o-lines" role="list">
         {cart.map((l, i) => {
           const last = l.quantity <= 1
-          const options = esPack(l) ? '' : optionsText(l.modifiers)
+          // Debajo del nombre: las opciones del producto, o lo que trae el paquete (de la cotización, como el importe).
+          const options = esPack(l) ? packContentsText(t, q?.packs?.find(p => p.lineIndex === i)?.packContents) : optionsText(l.modifiers)
           return (
             <li key={l.lineId} aria-label={l.name} class="avq-o-line" tabIndex={-1}>
               <div class="avq-o-line__info">

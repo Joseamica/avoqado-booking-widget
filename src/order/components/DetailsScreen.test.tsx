@@ -19,6 +19,7 @@ import { clearCustomerSession } from '../../state/booking'
 import { autorizarIntento, beginAttempt, pendingAttempt, reautorizarIntento } from '../attempt'
 import { checkoutOf, entroEnLaTienda } from '../checkout'
 import { createOrderStore } from '../store'
+import { CheckoutStatus } from './CheckoutStatus'
 import { DetailsScreen } from './DetailsScreen'
 import { OrderApp } from './OrderApp'
 import { infoOf, makeStore, menuOf, withStore } from './testKit'
@@ -1406,6 +1407,51 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     const body = vi.mocked(createOrder).mock.calls[0][1]
     expect(body.paymentMode).toBe('PAY_AT_PICKUP')
     expect(body.items).toEqual([{ creditPackId: 'cp1', quantity: 1 }])
+  })
+
+  const pkQ = (packVersion: string, sessions: number, unitPrice = 1500) => ({
+    ok: true, lines: [], subtotal: unitPrice, total: unitPrice, minOrderAmount: 0, issues: [],
+    packs: [{ lineIndex: 0, creditPackId: 'cp1', name: 'Plan mensual', unitPrice, lineTotal: unitPrice, packVersion, packContents: { sessions, unlimited: false, validityDays: 30 } }],
+  })
+
+  it('B2: «Tus datos» dice lo que trae el paquete; si cambió al pedir, el aviso dice lo que trae AHORA y «Confirmar» manda esa versión con otra llave', async () => {
+    const s = conPaquete(NADIE_CARD)
+    await act(async () => { s.quote.value = pkQ('v-10', 10) })
+    expect(screen.getByText('Plan mensual')).toBeTruthy()
+    expect(screen.getByText('10 clases · vigencia de 30 días')).toBeTruthy()
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await pastGuard()
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('El paquete de tu pedido cambió. Revísalo antes de confirmar.', 409, 'PACK_CHANGED', { quote: pkQ('v-5', 5) }))
+    fireEvent.click(pedirBtn())
+    await flush()
+    const aviso = screen.getByRole('alert')
+    expect(aviso.textContent).toContain('El paquete de tu pedido cambió')
+    expect(aviso.textContent).toContain('Plan mensual: 5 clases · vigencia de 30 días · $1,500. El total es $1,500. ¿Confirmas?')
+    expect(aviso.textContent).not.toContain('El precio cambió')
+    expect(screen.queryByText('10 clases · vigencia de 30 días')).toBeNull()
+    expect(screen.getByText('5 clases · vigencia de 30 días')).toBeTruthy()
+    expect(createOrder).toHaveBeenCalledTimes(1) // nada se manda sin el toque
+    fireEvent.click(within(aviso).getByRole('button', { name: 'Confirmar' }))
+    await flush()
+    const [[, antes, o1], [, ahora, o2]] = vi.mocked(createOrder).mock.calls
+    expect(antes.items).toEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-10' }])
+    expect(ahora.items).toEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' }])
+    expect(o2.idempotencyKey).not.toBe(o1.idempotencyKey)
+  })
+
+  it('B2: el aviso dice lo que trae el paquete también fuera de «Tus datos» (la carta, donde no se ve el renglón), y en inglés', async () => {
+    const s = createOrderStore('b2-en', { locale: 'en' })
+    s.info.value = infoOf(NADIE_CARD)
+    s.menu.value = menuOf()
+    checkoutOf(s).feedback.value = {
+      kind: 'priceChanged', total: 1500, paquetes: pkQ('v-5', 1).packs,
+      body: { items: [{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '1500.00', customer: { name: 'Ana' } },
+    }
+    s.go('menu')
+    render(withStore(s, <CheckoutStatus />))
+    const aviso = screen.getByRole('alert')
+    expect(aviso.textContent).toContain('The pack in your order changed')
+    expect(aviso.textContent).toContain('Plan mensual: 1 class · valid for 30 days · $1,500. The total is $1,500. Confirm?')
   })
 
   it('aunque antes hubiera elegido tarjeta, con un paquete el cuerpo sale PAY_AT_PICKUP', async () => {

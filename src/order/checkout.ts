@@ -24,8 +24,8 @@ import { createOrderT } from './i18n'
 import { emitOrderCreated } from './events'
 import type { OrderStore } from './store'
 import type {
-  BeneficioElegido, CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, PaymentMode, Quote, QuoteIssue, QuoteItem, StoreReason,
-  StoreStatus,
+  BeneficioElegido, CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, PaymentMode, Quote, QuoteIssue, QuoteItem, QuotePack,
+  StoreReason, StoreStatus,
 } from './types'
 
 export type SubmitResult =
@@ -57,8 +57,9 @@ export type SubmitResult =
   /**
    * `body` = el cuerpo enviado con el total nuevo (sin lo que ya no está): se manda (con OTRA llave) sólo si la persona confirma.
    * `motivo` (W3): `SIN_SESION` = la sesión se cerró (va sin beneficios); un beneficio = ése ya no está (p. ej. el premio se usó).
+   * `paquetes` (paquete en el folio): lo que cambió es un paquete (`PACK_CHANGED`); los que cambiaron, como quedaron.
    */
-  | { kind: 'priceChanged'; quote: Quote; body: CreateOrderBody; motivo?: Motivo; descartados?: BeneficioElegido[] }
+  | { kind: 'priceChanged'; quote: Quote; body: CreateOrderBody; motivo?: Motivo; descartados?: BeneficioElegido[]; paquetes?: QuotePack[] }
   | { kind: 'cartInvalid'; issues: QuoteIssue[] }
   | { kind: 'storeUnavailable'; status: StoreStatus; reason: StoreReason }
   | { kind: 'error'; message: string; retryable: boolean }
@@ -121,6 +122,10 @@ function beneficiosCotizados(store: OrderStore, q: Quote): EleccionDeBeneficios 
   return sinLosDe(ofrecido, q.descartados ?? [])
 }
 
+/** Paquete en el folio: cada paquete va con la versión de la cotización que la clienta está viendo. Un carrito sin paquetes no cambia. */
+const conVersion = (items: QuoteItem[], q: Quote): QuoteItem[] =>
+  items.map(i => (i.creditPackId ? { ...i, packVersion: q.packs?.find(p => p.creditPackId === i.creditPackId)?.packVersion } : i))
+
 export function buildOrderBody(
   store: OrderStore,
   input: { customer: { name: string; phone?: string; email?: string }; note: string | null; paymentMode?: PaymentMode },
@@ -134,7 +139,7 @@ export function buildOrderBody(
   // el código y cada reintento de la misma llave mandan lo visto, aunque `/info` cambie después. «Al llegar» se paga siempre en caja.
   const modalidad = camposDeModalidad(store.info.value)
   return {
-    items: toQuoteItems(store.cart.value),
+    items: conVersion(toQuoteItems(store.cart.value), quote),
     paymentMode: modalidad.modalidad ? 'PAY_AT_PICKUP' : input.paymentMode ?? 'PAY_AT_PICKUP',
     expectedTotal: expectedTotalFromQuote(quote.total),
     customer: { name: input.customer.name.trim(), ...(input.customer.phone ? { phone: input.customer.phone } : {}), ...(email ? { email } : {}) },
@@ -160,8 +165,8 @@ const borradorVacio = (): CheckoutDraft => ({ note: '', name: '', dial: '52', na
  */
 export type Feedback =
   | { kind: 'sesionParaTerminar'; gen?: Generacion }
-  /** `premio`: la etiqueta del premio que ya se usó (para decirlo: «Tu café gratis ya se usó en otro pedido»). */
-  | { kind: 'priceChanged'; total: number; body: CreateOrderBody; motivo?: Motivo; premio?: string; gen?: Generacion }
+  /** `premio`: la etiqueta del premio que ya se usó (para decirlo: «Tu café gratis ya se usó en otro pedido»). `paquetes`: los que cambiaron. */
+  | { kind: 'priceChanged'; total: number; body: CreateOrderBody; motivo?: Motivo; premio?: string; paquetes?: QuotePack[]; gen?: Generacion }
   | { kind: 'error'; message: string; retryable: boolean }
 export interface Checkout {
   busy: Signal<boolean>
@@ -404,7 +409,11 @@ export function storageWorks(): boolean {
 /** Abre la página de pago (Stripe). Un objeto para que las pruebas lo cambien: jsdom no navega. */
 export const nav = { assign: (url: string): void => location.assign(url) }
 
-const sameItems = (a: CreateOrderBody['items'], b: CreateOrderBody['items']) => JSON.stringify(a) === JSON.stringify(b)
+/** ¿El mismo carrito? Sin `packVersion`: el carrito no la lleva (la pone la cotización al pedir). */
+const sameItems = (a: QuoteItem[], b: QuoteItem[]) => {
+  const texto = (items: QuoteItem[]) => JSON.stringify(items, (k, v) => (k === 'packVersion' ? undefined : v))
+  return texto(a) === texto(b)
+}
 
 // Una petición a la vez por negocio (el intento guardado también es por negocio).
 const inflight = new Map<string, Promise<SubmitResult>>()
@@ -523,7 +532,9 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
     }
     settleAttempt(slug)
     const details = (e.details ?? {}) as any
-    if (e.code === 'PRICE_CHANGED' && details.quote) {
+    // Paquete en el folio: `PACK_CHANGED` (el dueño cambió las clases, la vigencia o el precio del paquete después de cotizar) es lo mismo que
+    // el precio: la cotización nueva, y sólo con el toque se manda otro pedido (otra llave) con la versión que ya se ve.
+    if ((e.code === 'PRICE_CHANGED' || e.code === 'PACK_CHANGED') && details.quote) {
       // W3: sin sesión va sin beneficios; si uno ya no está, sin ése. El cuerpo a confirmar es el de la cotización nueva.
       const sinSesion = details.motivo === 'SIN_SESION'
       // codex-w3-r1 #3: con tarjeta, el total exacto con beneficios viene aparte (`totalEstricto`) cuando la cotización salió degradada.
@@ -531,10 +542,13 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
       const fuera: BeneficioElegido[] = details.descartados ?? details.quote.descartados ?? []
       const { beneficios: antes, ...resto } = attempt.body
       const beneficios = sinSesion ? undefined : sinLosDe(antes, fuera)
+      const items = conVersion(resto.items, quote)
+      const paquetes = quote.packs?.filter(p => resto.items.some(i => i.creditPackId === p.creditPackId && i.packVersion !== p.packVersion)) ?? []
       return {
         kind: 'priceChanged',
         quote,
-        body: { ...resto, ...(beneficios ? { beneficios } : {}), expectedTotal: expectedTotalFromQuote(quote.total) },
+        body: { ...resto, items, ...(beneficios ? { beneficios } : {}), expectedTotal: expectedTotalFromQuote(quote.total) },
+        ...(e.code === 'PACK_CHANGED' || paquetes.length ? { paquetes } : {}),
         ...(sinSesion ? { motivo: 'SIN_SESION' as const } : fuera[0] ? { motivo: fuera[0], descartados: fuera } : {}),
       }
     }
@@ -674,12 +688,15 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
         c.feedback.value = {
           kind: 'priceChanged', total: r.quote.total, body: r.body, gen: generacionDe(store.slug),
           ...(r.motivo ? { motivo: r.motivo } : {}), ...(r.motivo === 'PREMIO' && premio ? { premio } : {}),
+          ...(r.paquetes ? { paquetes: r.paquetes } : {}),
         }
       } else {
         // Se reintentó un intento viejo (otro carrito): «Confirmar» mandaría lo que ya no está en pantalla. Al carrito, que
         // se cotiza solo; el intento viejo ya se resolvió (el servidor no creó nada).
         store.quote.value = null
-        c.feedback.value = { kind: 'error', message: createOrderT(store.locale)('checkout.priceChangedReview'), retryable: false }
+        c.feedback.value = {
+          kind: 'error', message: createOrderT(store.locale)(r.paquetes ? 'checkout.packChangedReview' : 'checkout.priceChangedReview'), retryable: false,
+        }
         store.go('cart')
       }
       break
