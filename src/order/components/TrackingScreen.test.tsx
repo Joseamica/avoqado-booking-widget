@@ -1964,7 +1964,7 @@ describe('paquete en el folio: pagado, dice dónde quedaron las sesiones (hz:433
   const shake = { name: 'Shake', quantity: 1, note: null, modifiers: [], unitPrice: 100, total: 100 }
   const pagado = (items: Tracking['items'], over: Partial<Tracking> = {}) =>
     tr({ requiresAcceptance: false, status: 'ACCEPTED', paid: true, canCancel: false, items, ...over })
-  const aviso = () => screen.queryByText('Tus sesiones ya están en «Mi cuenta».')
+  const aviso = () => screen.queryByText('Se agregaron tus sesiones a «Mi cuenta».')
 
   it('con todos sus paquetes entregados lo dice, también ya «Entregado» y con un producto de por medio; «Mi cuenta» lleva allá', async () => {
     for (const r of [
@@ -1996,7 +1996,7 @@ describe('paquete en el folio: pagado, dice dónde quedaron las sesiones (hz:433
 
   it('en inglés', async () => {
     await show(pagado([paquete({ creditPackDelivered: true })]), 'en')
-    expect(screen.getByText('Your sessions are now in “My account”.')).toBeTruthy()
+    expect(screen.getByText('Your sessions were added to “My account”.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'My account' })).toBeTruthy()
   })
 })
