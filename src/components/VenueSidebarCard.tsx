@@ -39,8 +39,8 @@ export function VenueSidebarCard({
   t,
 }: VenueSidebarCardProps) {
   const cheapestPack = !tuPaquete && creditPacks.length
-    ? // hz:3a184f5b:D3 (Codex r1 #6): sólo se compara dentro de la misma moneda; US$20 no es «más barato» que MX$100.
-      creditPacks.reduce((min, p) => (p.currency === min.currency && p.price < min.price ? p : min), creditPacks[0])
+    ? // hz:3a184f5b:D3 (Codex r1 #6): sólo se compara dentro de la misma moneda («MXN» = «mxn»); US$20 no es «más barato» que MX$100.
+      creditPacks.reduce((min, p) => (p.currency?.toUpperCase() === min.currency?.toUpperCase() && p.price < min.price ? p : min), creditPacks[0])
     : null
   const totalSessions = cheapestPack ? totalDeSesiones(cheapestPack.items) : 0
 

@@ -30,4 +30,9 @@ describe('hz:3a184f5b:D3: el paquete «más barato» del recuadro', () => {
     const texto = recomendado([pack('mx', 100), pack('us', 20, 'USD')])
     expect(texto).toContain('Paquete mx')
   })
+
+  it('«MXN» y «mxn» son la misma moneda (Codex r2 #3)', () => {
+    const texto = recomendado([pack('noventa', 90, 'MXN'), pack('ochenta', 80, 'mxn')])
+    expect(texto).toContain('Paquete ochenta')
+  })
 })
