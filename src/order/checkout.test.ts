@@ -2131,6 +2131,43 @@ describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () =
       expect(f).not.toHaveProperty('paquetes')
     })
 
+    describe('la cotización nueva del 409 viene con `ok: false` (el producto dejó de estar disponible entre las dos lecturas del SERVIDOR)', () => {
+      /** Como la arma el SERVIDOR: el renglón sin disponibilidad sale de `lines` y va en `issues` con su `lineIndex`; el total no lo trae. */
+      const conAviso = (p = pk('v-5', 5)): Quote => ({
+        beneficios: { calculados: true }, aplicados: [], oferta: { premio: null, puntos: null, cupon: false }, descartados: [], ok: false,
+        lines: [], packs: [p], subtotal: 1500, total: 1500, minOrderAmount: 0,
+        issues: [{ code: 'PRODUCT_UNAVAILABLE', productId: 'p-flauta', lineIndex: 1, message: 'Un producto de tu pedido ya no está disponible.' }],
+      })
+
+      it.each(['PACK_CHANGED', 'PRICE_CHANGED'])('%s ⇒ no pregunta: al carrito con la cotización nueva y sus avisos; nada se reenvía y el intento se suelta', async code => {
+        const { store, body } = conPaquete()
+        const q = conAviso()
+        api.createOrder.mockRejectedValueOnce(fin(409, code, { quote: q }))
+        expect(await send(store, body)).toEqual({ kind: 'cartInvalid', issues: q.issues, quote: q })
+        expect(checkoutOf(store).feedback.value).toBeNull()
+        expect(store.screen.value).toBe('cart')
+        expect(store.quote.value).toEqual(q)
+        expect(store.cart.value).toEqual([paquete, line()])
+        expect(pendingAttempt(store.slug)).toBeNull()
+        await flush()
+        expect(api.createOrder).toHaveBeenCalledTimes(1)
+      })
+
+      it('de un intento viejo con otro carrito ⇒ también al carrito, pero sin pintarle avisos que son de otros renglones', async () => {
+        const { store, body } = conPaquete()
+        api.createOrder.mockRejectedValueOnce(offline())
+        await send(store, body)
+        store.cart.value = [paquete]
+        const suya = quoteOf(1500, { packs: [pk('v-5', 5)] })
+        store.quote.value = suya
+        api.createOrder.mockRejectedValueOnce(fin(409, 'PACK_CHANGED', { quote: conAviso() }))
+        await retry(store)
+        expect(store.screen.value).toBe('cart')
+        expect(store.quote.value).toEqual(suya)
+        expect(checkoutOf(store).feedback.value).toBeNull()
+      })
+    })
+
     it('sólo se nombran los paquetes que cambiaron', async () => {
       const { store } = conPaquete()
       const otro = { ...pk('v-otro', 3), lineIndex: 1, creditPackId: 'cp2', name: '3 clases' }

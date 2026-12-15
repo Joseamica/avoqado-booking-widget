@@ -1495,6 +1495,32 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     })
   })
 
+  it('si el paquete cambió y además algo ya no está disponible, no pregunta: el carrito enseña lo que trae ahora y el aviso en su renglón', async () => {
+    const s = conPaquete(NADIE_CARD, { app: true })
+    const shake: CartLine = { lineId: 'sh', productId: 'p-shake', name: 'Shake', unitPrice: 100, quantity: 1, note: null, modifiers: [] }
+    await act(async () => {
+      s.cart.value = [shake, paquete]
+      s.quote.value = { ...pkQ('v-10', 10), total: 1600, subtotal: 1600 }
+    })
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await pastGuard()
+    const nueva = {
+      ...pkQ('v-5', 5), ok: false, packs: [{ ...pkQ('v-5', 5).packs[0], lineIndex: 1 }],
+      issues: [{ code: 'PRODUCT_UNAVAILABLE' as const, productId: 'p-shake', lineIndex: 0, message: 'Un producto de tu pedido ya no está disponible.' }],
+    }
+    vi.mocked(quote).mockResolvedValue(nueva)
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PACK_CHANGED', { quote: nueva }, false, true))
+    fireEvent.click(pedirBtn())
+    await flush()
+    expect(s.screen.value).toBe('cart')
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) }) // el carrito cotiza al entrar, como siempre
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull()
+    expect(within(screen.getByRole('listitem', { name: 'Shake' })).getByRole('alert').textContent).toContain('Un producto de tu pedido ya no está disponible.')
+    expect(within(screen.getByRole('listitem', { name: '10 clases' })).getByText('5 sesiones · vigencia de 30 días')).toBeTruthy()
+    expect((screen.getByRole('button', { name: /^Continuar/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(createOrder).toHaveBeenCalledTimes(1)
+  })
+
   it('si cambió el paquete Y se perdió un beneficio, el aviso dice las dos cosas, y la pregunta al final', async () => {
     const s = conPaquete(NADIE_CARD)
     await act(async () => { s.quote.value = pkQ('v-10', 10) })

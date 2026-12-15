@@ -60,7 +60,8 @@ export type SubmitResult =
    * `paquetes` (paquete en el folio): lo que cambió es un paquete (`PACK_CHANGED`); los que cambiaron, como quedaron.
    */
   | { kind: 'priceChanged'; quote: Quote; body: CreateOrderBody; motivo?: Motivo; descartados?: BeneficioElegido[]; paquetes?: QuotePack[] }
-  | { kind: 'cartInvalid'; issues: QuoteIssue[] }
+  /** `quote`: la cotización nueva de un `PRICE_CHANGED` / `PACK_CHANGED` que ya no se puede pedir así (`ok: false`). */
+  | { kind: 'cartInvalid'; issues: QuoteIssue[]; quote?: Quote }
   | { kind: 'storeUnavailable'; status: StoreStatus; reason: StoreReason }
   | { kind: 'error'; message: string; retryable: boolean }
   /**
@@ -535,6 +536,9 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
     // Paquete en el folio: `PACK_CHANGED` (el dueño cambió las clases, la vigencia o el precio del paquete después de cotizar) es lo mismo que
     // el precio: la cotización nueva, y sólo con el toque se manda otro pedido (otra llave) con la versión que ya se ve.
     if ((e.code === 'PRICE_CHANGED' || e.code === 'PACK_CHANGED') && details.quote) {
+      // Codex r2: si además algo ya no está disponible, su total no trae ese renglón y el SERVIDOR rechazaría el «Confirmar»: no se pregunta,
+      // es un carrito inválido como cualquier otro.
+      if (details.quote.ok === false) return { kind: 'cartInvalid', issues: details.quote.issues ?? [], quote: details.quote }
       // W3: sin sesión va sin beneficios; si uno ya no está, sin ése. El cuerpo a confirmar es el de la cotización nueva.
       const sinSesion = details.motivo === 'SIN_SESION'
       // codex-w3-r1 #3: con tarjeta, el total exacto con beneficios viene aparte (`totalEstricto`) cuando la cotización salió degradada.
@@ -701,7 +705,9 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
       }
       break
     case 'cartInvalid':
-      // El carrito vuelve a cotizar al entrar y cuelga los issues de cada renglón.
+      // El carrito vuelve a cotizar al entrar y cuelga los issues de cada renglón. Si ya se estaba en él no se vuelve a montar: la cotización
+      // nueva, si vino, se pinta aquí (sólo si es la de este carrito: sus avisos van por número de renglón).
+      if (r.quote && isSentCart()) store.quote.value = r.quote
       store.go('cart')
       break
     case 'storeUnavailable':
