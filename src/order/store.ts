@@ -47,7 +47,8 @@ export interface OrderStore {
 const POLL_MS = 60_000
 // Una carta cargada pero sin un solo producto (la copia de caché de antes de abrir, o una categoría que abre más tarde).
 // `null` (no cargó) no cuenta: eso lo resuelve «Reintentar».
-const noProducts = (m: Menu | null) => !!m && !m.categories.some(c => c.products.length > 0)
+// Una carta con sólo paquetes a la venta tampoco está vacía (la tienda ya tiene qué ofrecer).
+const noProducts = (m: Menu | null) => !!m && !m.categories.some(c => c.products.length > 0) && !m.paquetes?.length
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(String((e as Error)?.message ?? e), 0, undefined, undefined, true))
 
 export function createOrderStore(

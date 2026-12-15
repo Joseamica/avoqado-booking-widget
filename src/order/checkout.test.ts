@@ -2011,6 +2011,15 @@ describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () =
     expect(store.cart.value).toEqual([paquete, line()])
   })
 
+  it('T27a: PACK_NEEDS_SESSION con un token guardado suelta esa sesión (como un 401): no se queda una sesión que el servidor no acepta', async () => {
+    const { store, body } = conPaquete()
+    expect(leerSesion(store.slug)).not.toBeNull()
+    api.createOrder.mockRejectedValueOnce(fin(400, 'PACK_NEEDS_SESSION'))
+    expect(await send(store, body)).toEqual({ kind: 'entrarParaPaquete' })
+    expect(leerSesion(store.slug)).toBeNull()
+    expect(checkoutOf(store).conSesion.value).toBe(false)
+  })
+
   it('sin sesión, un pedido con paquete lleva a «Entrar» sin llamar al servidor ni guardar un intento', async () => {
     const { store, body } = conPaquete({ sesion: false })
     expect(await submitOrder(store, body)).toEqual({ kind: 'entrarParaPaquete' })

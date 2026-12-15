@@ -211,6 +211,11 @@ describe('importesPorRenglon', () => {
 
 describe('paquetes en el carrito', () => {
   const pack = { creditPackId: 'cp1', name: 'Paquete de 10 clases', unitPrice: 1200 }
+  it('T27a: con 50 renglones addPack devuelve el mismo carrito (el tope de ProductSheet); un paquete que ya está sigue igual', () => {
+    const lleno: Cart = Array.from({ length: 50 }, (_, i) => ({ ...flauta({ productId: `p${i}` }), lineId: `l${i}` }))
+    expect(addPack(lleno, pack)).toBe(lleno)
+    expect(addPack(lleno.slice(1), pack)).toHaveLength(50)
+  })
   it('addPack dos veces (doble toque con red lenta) deja un solo renglón', () => {
     expect(addPack(addPack([], pack), pack).filter(l => l.kind === 'pack')).toHaveLength(1)
   })

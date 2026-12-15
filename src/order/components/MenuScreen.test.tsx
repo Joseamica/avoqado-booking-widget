@@ -1328,6 +1328,33 @@ describe('paquetes en la carta', () => {
     expect(screen.getByText('En tu pedido')).toBeTruthy()
   })
 
+  it('T27a: con la tienda sólo en «Al llegar», «Agregar» del paquete está apagado y la tarjeta dice por qué; sin eso, nada cambia', () => {
+    const alLlegar = infoOf({ status: 'CLOSED', requiresAcceptance: false, alLlegar: { permitido: true, abrimos: null, valeHasta: new Date(Date.now() + 3_600_000).toISOString() } })
+    const s = makeStore(alLlegar, { ...menuOf(product()), paquetes })
+    checkoutOf(s).conSesion.value = true
+    show(s)
+    const agregar = screen.getByRole('button', { name: 'Agregar 10 clases' }) as HTMLButtonElement
+    expect(agregar.disabled).toBe(true)
+    expect(screen.getByText('Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.')).toBeTruthy()
+    fireEvent.click(agregar)
+    expect(s.cart.value).toEqual([])
+    cleanup()
+    show(conPaquetes(true)) // abierta: sin tarjeta y con el botón vivo
+    expect((screen.getByRole('button', { name: 'Agregar 10 clases' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText(/no se guarda para después/)).toBeNull()
+  })
+
+  it('T27a: con 50 renglones, «Agregar» el paquete no lo agrega y dice lo mismo que la ficha; con el paquete ya en el carrito no estorba', () => {
+    const s = conPaquetes(true)
+    s.cart.value = Array.from({ length: 50 }, (_, i) => ({ lineId: `l${i}`, productId: `p${i}`, name: `P${i}`, unitPrice: 1, quantity: 1, modifiers: [], note: null }))
+    show(s)
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar 10 clases' }))
+    expect(s.cart.value).toHaveLength(50)
+    expect(s.cart.value.some(l => l.kind === 'pack')).toBe(false)
+    expect(s.notice.value).toBe('Tu pedido llegó al máximo de 50 productos distintos')
+    expect(s.screen.value).toBe('menu')
+  })
+
   it('«Agregar» sin sesión lleva a «Entrar» y al volver el paquete está en el carrito', () => {
     const s = conPaquetes(false)
     show(s)

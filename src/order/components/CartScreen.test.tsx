@@ -1206,6 +1206,39 @@ describe('paquetes en el carrito', () => {
     expect(s.cart.value).toEqual([])
   })
 
+  it('T27a: con la tienda sólo en «Al llegar», dice que el paquete no se guarda para después, ofrece «Quitar paquete» y «Continuar» está apagado', async () => {
+    const alLlegar = infoOf({ status: 'CLOSED', requiresAcceptance: false, alLlegar: { permitido: true, abrimos: null, valeHasta: new Date(Date.now() + 3_600_000).toISOString() } })
+    const s = await show([flautas, paquete], conPaquete({
+      lines: [{ ...qline('p1', 170), lineIndex: 0 }], packs: [{ ...packsQ[0], lineIndex: 1 }], total: 1670, subtotal: 1670,
+    }), alLlegar)
+    expect(screen.getByText('Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.')).toBeTruthy()
+    expect(screen.queryByText('Este pedido trae un paquete: se paga en la caja.')).toBeNull()
+    expect(continueBtn().disabled).toBe(true)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Quitar paquete' })) })
+    expect(s.cart.value.map(l => l.lineId)).toEqual(['a'])
+  })
+
+  it('T27a: un 401 al cotizar con un paquete vuelve a cotizar sin sesión y deja UN solo «Entrar» (el aviso de la sesión), no dos', async () => {
+    const s = makeStore(infoOf(nadie), menuOf())
+    guardarSesion(s.slug, { ...sesion, guardadaEn: Date.now() })
+    fijarPagina(s.slug, 'pedidos', loadSession(s.slug))
+    s.cart.value = [paquete]
+    vi.mocked(quote).mockImplementation(async (_slug, _items, opts) => {
+      if (opts?.token) throw new ApiError('Sesión vencida', 401, 'CUSTOMER_TOKEN_INVALID')
+      return conPaquete({ ok: false, packs: [], issues: [issue('PACK_NEEDS_SESSION', 'Para comprar un paquete, entra a tu cuenta.')] })
+    })
+    s.go('cart')
+    render(withStore(s, <CartScreen />))
+    await flush()
+    await flush() // perder la sesión vuelve a cotizar (otra espera de 300 ms)
+    expect(vi.mocked(quote).mock.lastCall![2]?.token).toBeFalsy()
+    expect(screen.getByText('Tu sesión se cerró')).toBeTruthy()
+    expect(within(rowOf('10 clases')).getByText('Para comprar un paquete, entra a tu cuenta.')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^Entrar/ })).toHaveLength(1)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Entrar otra vez' })) })
+    expect(s.screen.value).toBe('entrar')
+  })
+
   it('en inglés, el aviso del renglón sale en inglés', async () => {
     const s = makeStore(infoOf(), menuOf(), 'en')
     s.cart.value = [paquete]

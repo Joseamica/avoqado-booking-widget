@@ -539,7 +539,11 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
       }
     }
     // Paquete en el folio: la sesión venció entre «Agregar» y «Pedir». Nada se creó (el intento ya se soltó): a entrar, de vuelta al carrito.
-    if (e.code === 'PACK_NEEDS_SESSION') return { kind: 'entrarParaPaquete' }
+    // El token que mandó no lo acepta: se suelta como un 401, para que «Entrar» pida una sesión nueva.
+    if (e.code === 'PACK_NEEDS_SESSION') {
+      soltar401(store, token)
+      return { kind: 'entrarParaPaquete' }
+    }
     if (e.code === 'CART_INVALID') return { kind: 'cartInvalid', issues: details.issues ?? [] }
     // Nada de sus campos se pinta: `send` relee /info completo (modo, medios de pago, horario) antes de dejar confirmar otra vez.
     if (e.status === 409 && e.code === 'MODALIDAD_CAMBIO') return { kind: 'modalidadCambio' }

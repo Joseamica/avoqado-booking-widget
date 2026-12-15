@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { puedePedir } from '../alLlegar'
+import { esAlLlegar, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
@@ -210,6 +210,8 @@ export function CartScreen() {
 
   const info = store.info.value
   const open = puedePedir(info)
+  // Un pedido con paquete no se guarda para después: con la tienda sólo en «Al llegar» no se continúa (la última guardia sigue en «Tus datos»).
+  const paqueteAlLlegar = traePaquete(cart) && esAlLlegar(info)
   const name = info?.venue.name || null
   const address = info?.contact?.address || null
   const lineIssues = (i: number) => q?.issues.filter(x => x.lineIndex === i) ?? []
@@ -289,7 +291,7 @@ export function CartScreen() {
                 <p key={j} role="alert" class="avq-o-issue">
                   {issueText(t, x, q!, store.menu.value, store.locale)}
                   {/* La sesión venció (o nunca hubo): «Entrar» vuelve a este mismo carrito, que se cotiza con la sesión. */}
-                  {x.code === 'PACK_NEEDS_SESSION' && <> <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => store.go('entrar')}>{t('cart.packSignIn')}</button></>}
+                  {x.code === 'PACK_NEEDS_SESSION' && !sesionCerrada && <> <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => store.go('entrar')}>{t('cart.packSignIn')}</button></>}
                 </p>
               ))}
             </li>
@@ -305,7 +307,10 @@ export function CartScreen() {
             onInput={(e: any) => { draft.value = { ...draft.value, note: e.currentTarget.value } }} />
         </div>
       )}
-      {traePaquete(cart) && <Notice tone="neutral" text={t('cart.issues.PACK_PAY_AT_COUNTER')} />}
+      {paqueteAlLlegar
+        ? <Notice tone="warn" text={t('cart.issues.PACK_NOT_FOR_LATER')}
+            action={{ label: t('details.packRemove'), onClick: () => { store.cart.value = store.cart.value.filter(l => !esPack(l)) } }} />
+        : traePaquete(cart) && <Notice tone="neutral" text={t('cart.issues.PACK_PAY_AT_COUNTER')} />}
       {q && <Beneficios q={q} />}
       {sesionCerrada && (
         <Notice role="alert" tone="warn" title={t('cart.benefits.sessionTitle')} text={t('cart.benefits.sessionText')}
@@ -336,7 +341,7 @@ export function CartScreen() {
         <p class="avq-o-total__tax">{info?.paymentModes.cardOnline || traePaquete(cart) ? t('details.taxIncluded') : t('cart.taxPickup')}</p>
       </div>
       <div class="avq-o-cartfoot">
-        <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!q?.ok || !open}
+        <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!q?.ok || !open || paqueteAlLlegar}
           onClick={() => {
             // El aviso del envío anterior (p. ej. «El precio cambió; revisa tu pedido.») ya se atendió aquí, con la cotización
             // nueva: no lo arrastra a «Tus datos». Un intento pendiente se sigue viendo allá por `pending`.

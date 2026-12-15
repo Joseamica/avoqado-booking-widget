@@ -1,8 +1,8 @@
 import { h } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { puedePedir } from '../alLlegar'
+import { esAlLlegar, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
-import { addPack, esPack } from '../cart'
+import { addPack, esPack, MAX_LINES } from '../cart'
 import { checkoutOf } from '../checkout'
 import { ordenarPaquetes, precioPorSesion } from '../../lib/paquetes'
 import { createOrderT } from '../i18n'
@@ -53,6 +53,9 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
     .filter(c => c.products.length > 0)
   // «Paquetes» (paquete en el folio): al final, con su pestaña, en el orden de siempre (por sesiones) y filtrados por la misma búsqueda.
   const packs = ordenarPaquetes(menu.paquetes ?? []).filter(p => !q || fold(p.name).includes(q))
+  // Un pedido con paquete no se guarda para después: con la tienda sólo en «Al llegar», el paquete no se agrega (y la fila dice por qué).
+  const alLlegar = esAlLlegar(store.info.value)
+  const packOpen = open && !alLlegar
   const ids = [...cats.map((_, i) => `${uid}-${i}`), ...(packs.length ? [`${uid}-packs`] : [])]
   const active = activeId && ids.includes(activeId) ? activeId : ids[0]
 
@@ -152,6 +155,7 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
       {packs.length > 0 && (
         <section id={`${uid}-packs`} class="avq-o-section">
           <h2 class="avq-o-section-title">{t('menu.packs')}</h2>
+          {alLlegar && <Notice tone="neutral" text={t('cart.issues.PACK_NOT_FOR_LATER')} />}
           {packs.map(p => {
             const infoId = `${uid}-packs-${p.id}`
             const porSesion = precioPorSesion(p)
@@ -159,8 +163,11 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
             return (
               // Como un producto sin foto: toda la fila es el botón. Agrega directo (no tiene ficha: ni opciones ni cantidad). Sin sesión,
               // el paquete queda en el carrito y se va a «Entrar»; al entrar se vuelve al carrito, que ya lo trae (`entroEnLaTienda`).
-              <button key={p.id} type="button" class="avq-o-row avq-o-row--bare" disabled={!open} aria-label={t('menu.addAria', { name: p.name })} aria-describedby={infoId}
+              <button key={p.id} type="button" class="avq-o-row avq-o-row--bare" disabled={!packOpen} aria-label={t('menu.addAria', { name: p.name })} aria-describedby={infoId}
                 onClick={() => {
+                  if (!packOpen) return
+                  // El mismo tope y el mismo texto que la ficha del producto (un paquete ya agregado no cuenta: no suma otro renglón).
+                  if (!enCarrito && store.cart.value.length >= MAX_LINES) { store.notice.value = t('sheet.maxLines'); return }
                   store.cart.value = addPack(store.cart.value, { creditPackId: p.id, name: p.name, unitPrice: p.price })
                   if (!checkoutOf(store).conSesion.value) store.go('entrar')
                 }}>
@@ -175,7 +182,7 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
                     {enCarrito && <span class="avq-o-row__tag">{t('menu.packInCart')}</span>}
                   </span>
                 </span>
-                {open && <span class="avq-o-row__add" aria-hidden="true"><Plus /></span>}
+                {packOpen && <span class="avq-o-row__add" aria-hidden="true"><Plus /></span>}
               </button>
             )
           })}

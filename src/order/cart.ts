@@ -48,9 +48,12 @@ export function addLine(cart: Cart, line: Omit<ProductLine, 'lineId'>): Cart {
   return [...cart, { ...incoming, quantity: clampQty(incoming.quantity), lineId: newLineId() }]
 }
 
-/** Doble toque en «Agregar» con la red lenta: si ya está ese paquete, el mismo carrito (un solo renglón por paquete). */
+/** `MAX_CART_LINES` del servidor (el mismo tope de la ficha del producto). */
+export const MAX_LINES = 50
+
+/** Doble toque en «Agregar» con la red lenta: si ya está ese paquete, el mismo carrito (un solo renglón por paquete). Con 50 renglones, tampoco entra. */
 export function addPack(cart: Cart, pack: { creditPackId: string; name: string; unitPrice: number }): Cart {
-  if (cart.some(l => esPack(l) && l.creditPackId === pack.creditPackId)) return cart
+  if (cart.some(l => esPack(l) && l.creditPackId === pack.creditPackId) || cart.length >= MAX_LINES) return cart
   const line: PackLine = { kind: 'pack', lineId: newLineId(), creditPackId: pack.creditPackId, name: pack.name, unitPrice: pack.unitPrice, quantity: 1 }
   return [...cart, line]
 }
