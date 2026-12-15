@@ -251,8 +251,9 @@ export function DetailsScreen() {
             text={errorText(t, store.infoError.value)} action={{ label: t('common.retry'), onClick: () => void store.releerTrasCambio() }} />
         )}
         {missing && <p class="avq-o-confirm__msg">{missing}</p>}
-        {/* Pulido W4 (1h·3 y 1h·4): el aviso trae sus propios botones («Confirmar» / «Pedir sin beneficios»); el del pie no compite. */}
-        {!(f?.kind === 'priceChanged' && f.motivo) && (
+        {/* Pulido W4 (1h·3 y 1h·4): el aviso trae sus propios botones («Confirmar» / «Pedir sin beneficios»); el del pie no compite. Tampoco si
+            cambió el paquete: «Pedir» con el mismo importe no diría que ya es otro paquete. */}
+        {!(f?.kind === 'priceChanged' && (f.motivo || f.paquetes)) && (
           <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!canSend} onClick={confirm}>
             {busy ? <span>{t('details.sending')}</span>
               : vieja ? <span>{t('checkout.alLlegar.actualizando')}</span>

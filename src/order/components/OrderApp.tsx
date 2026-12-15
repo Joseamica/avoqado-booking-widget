@@ -201,6 +201,11 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
     if (mounted.current) changedAt.current = performance.now()
     mounted.current = true
   }, [screen, pid, pasoAtras]) // pulido W6: un paso atrás dentro de la pantalla también cambia la vista (un doble toque no salta dos)
+  // Una pregunta que aparece («El precio cambió», «El paquete de tu pedido cambió») también: el segundo toque de «Pedir» o de «Reintentar»
+  // caería en «Confirmar» (o en «Pedir», otra vez activo) y la contestaría sin leerla. Cada pregunta es un objeto nuevo; al irse, nada.
+  const feedback = checkoutOf(store).feedback.value
+  const pregunta = feedback?.kind === 'priceChanged' ? feedback : null
+  useLayoutEffect(() => { if (pregunta) changedAt.current = performance.now() }, [pregunta])
   const dropEarly = (e: Event) => {
     if (tapTime(e) - changedAt.current >= TAP_GUARD_MS) return
     e.preventDefault()

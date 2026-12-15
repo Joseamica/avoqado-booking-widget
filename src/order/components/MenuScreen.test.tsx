@@ -1291,7 +1291,7 @@ describe('paquetes en la carta', () => {
   const clase = { id: 'pc', productId: 'pc', product: { id: 'pc', name: 'Clase', type: 'CLASS', price: '200' } }
   const pk = (id: string, name: string, price: string, quantity: number, unlimited = false) =>
     ({ id, name, price, currency: 'MXN', items: [{ ...clase, id: `i-${id}`, quantity, ...(unlimited ? { unlimited: true } : {}) }] })
-  const paquetes = [pk('cpU', 'Ilimitado mensual', '2500', 99999, true), pk('cp10', '10 clases', '1500', 10), pk('cp1', 'Clase suelta', '200', 1)] as any
+  const paquetes = [pk('cpU', 'Ilimitado mensual', '2500', 99999, true), pk('cp10', '10 clases', '1500', 10), pk('cp1', 'Clase suelta', '200', 1)]
   const carta = (): Menu => leerMenu({ ...menuOf(product()), paquetes })
   const nadie = () => infoOf({ requiresAcceptance: false })
   const conPaquetes = (conSesion = false, menu: Menu = carta()) => {

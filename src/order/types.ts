@@ -90,6 +90,13 @@ export interface MenuCategory { id: string; name: string; productCount: number; 
  */
 export interface Menu { generatedAt: string; truncated: boolean; categories: MenuCategory[]; paquetes?: CreditPackPublic[] }
 
+type ConPrecioDeRed<T> = Omit<T, 'price'> & { price: string | number }
+type RenglonDePaquete = CreditPackPublic['items'][number]
+/** La carta como LLEGA por la red: los precios de los paquetes pueden venir en texto. `leerMenu` (api.ts) la vuelve `Menu`. */
+export type MenuDeLaRed = Omit<Menu, 'paquetes'> & {
+  paquetes?: (Omit<ConPrecioDeRed<CreditPackPublic>, 'items'> & { items: (Omit<RenglonDePaquete, 'product'> & { product: ConPrecioDeRed<RenglonDePaquete['product']> })[] })[]
+}
+
 /** Un renglón del carrito tal como lo reciben `/quote` y `/orders`. `modifiers[].quantity` es por unidad del platillo. */
 export interface QuoteItem {
   /** Exactamente uno de `productId` o `creditPackId` (un paquete va con `quantity: 1`). */

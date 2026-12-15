@@ -248,8 +248,10 @@ describe('paquetes en el carrito', () => {
     // Lo que no es un precio se sigue descartando, sin llevarse lo demás.
     guardar('basura', 'mil')
     expect(loadCart('basura')).toEqual([shake])
-    guardar('vacio', null)
-    expect(loadCart('vacio')).toEqual([shake])
+    for (const [i, malo] of [null, '', '0', 0, '-5', -5].entries()) {
+      guardar(`malo${i}`, malo)
+      expect(loadCart(`malo${i}`), String(malo)).toEqual([shake])
+    }
   })
   it('addLine con un paquete en el carrito: une el producto igual y no toca el paquete', () => {
     let cart = addLine(addPack([], pack), flauta())

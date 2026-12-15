@@ -1374,7 +1374,7 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
   const paquete: CartLine = { kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }
   const NADIE_CARD = { requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: true } }
   /** Con sesión de la página (un paquete sólo se pide con su cuenta). */
-  function conPaquete(over: Parameters<typeof infoOf>[0], opts: { sesion?: boolean } = {}) {
+  function conPaquete(over: Parameters<typeof infoOf>[0], opts: { sesion?: boolean; app?: boolean } = {}) {
     const s = makeStore(infoOf(over), menuOf())
     if (opts.sesion !== false) {
       guardarSesion(s.slug, {
@@ -1388,7 +1388,7 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     s.go('details')
     vi.mocked(createOrder).mockReset()
     vi.mocked(createOrder).mockReturnValue(new Promise(() => {}))
-    render(withStore(s, <DetailsScreen />))
+    render(withStore(s, opts.app ? <OrderApp /> : <DetailsScreen />)) // `app`: la tienda completa, con su guarda de doble toque
     return s
   }
   const pedirBtn = () => screen.getByRole('button', { name: /^Pedir/ }) as HTMLButtonElement
@@ -1437,6 +1437,75 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     expect(antes.items).toEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-10' }])
     expect(ahora.items).toEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' }])
     expect(o2.idempotencyKey).not.toBe(o1.idempotencyKey)
+  })
+
+  describe('un doble toque no contesta la pregunta que acaba de aparecer', () => {
+    /** El segundo toque cae en el pie: en lo que haya ahí en ese momento. */
+    const tocarElPie = () => document.querySelectorAll('.avq-o-cartfoot button').forEach(b => { fireEvent.click(b) })
+    async function pedirCon(rechazo: ApiError) {
+      const s = conPaquete(NADIE_CARD, { app: true })
+      await act(async () => { s.quote.value = pkQ('v-10', 10) })
+      fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+      await pastGuard()
+      vi.mocked(createOrder).mockRejectedValueOnce(rechazo)
+      fireEvent.click(pedirBtn())
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(1)
+      return s
+    }
+
+    it('PACK_CHANGED: el segundo toque a menos de 400 ms no manda nada; «Pedir» del pie se va y sólo queda «Confirmar», que después sí manda', async () => {
+      await pedirCon(new ApiError('x', 409, 'PACK_CHANGED', { quote: pkQ('v-5', 5) }))
+      expect(screen.queryByRole('button', { name: /^Pedir/ })).toBeNull()
+      tocarElPie()
+      await act(() => { vi.advanceTimersByTime(399) })
+      tocarElPie()
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('alert').textContent).toContain('Plan mensual: 5 sesiones')
+      await act(() => { vi.advanceTimersByTime(2) })
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(createOrder).mock.calls[1][1].items).toEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' }])
+    })
+
+    it('PRICE_CHANGED: lo mismo con la pregunta del precio; «Pedir» sigue en el pie y, pasados los 400 ms, manda como siempre', async () => {
+      await pedirCon(new ApiError('x', 409, 'PRICE_CHANGED', { quote: pkQ('v-10', 10, 1600) }))
+      tocarElPie()
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('alert').textContent).toContain('El precio cambió: el nuevo total es $1,600. ¿Confirmas?')
+      await pastGuard()
+      fireEvent.click(pedirBtn())
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(createOrder).mock.calls[1][1].expectedTotal).toBe('1600.00')
+    })
+
+    it('«Reintentar» que se vuelve «Confirmar» en el mismo aviso: el segundo toque no confirma', async () => {
+      await pedirCon(new ApiError('Sin conexión', 0, undefined, undefined, true))
+      vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PACK_CHANGED', { quote: pkQ('v-5', 5) }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+      await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('button', { name: 'Confirmar' })).toBeTruthy()
+    })
+  })
+
+  it('si cambió el paquete Y se perdió un beneficio, el aviso dice las dos cosas, y la pregunta al final', async () => {
+    const s = conPaquete(NADIE_CARD)
+    await act(async () => { s.quote.value = pkQ('v-10', 10) })
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await pastGuard()
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PACK_CHANGED', { quote: { ...pkQ('v-5', 5), descartados: ['PREMIO'] } }))
+    fireEvent.click(pedirBtn())
+    await flush()
+    const aviso = screen.getByRole('alert').textContent
+    expect(aviso).toContain('El paquete de tu pedido cambió')
+    expect(aviso).toContain('Plan mensual: 5 sesiones · vigencia de 30 días · $1,500. Tu premio ya se usó en otro pedido. El total es $1,500. ¿Confirmas?')
   })
 
   it('B2: el aviso dice lo que trae el paquete también fuera de «Tus datos» (la carta, donde no se ve el renglón), y en inglés', async () => {

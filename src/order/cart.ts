@@ -97,7 +97,7 @@ const isValidLine = (l: any): l is CartLine =>
   !!l &&
   typeof l.lineId === 'string' &&
   (l.kind === 'pack'
-    ? typeof l.creditPackId === 'string' && typeof l.name === 'string' && Number.isFinite(l.unitPrice) && l.quantity === 1
+    ? typeof l.creditPackId === 'string' && typeof l.name === 'string' && Number.isFinite(l.unitPrice) && l.unitPrice > 0 && l.quantity === 1
     : isValidProductLine(l))
 
 const isValidProductLine = (l: any): boolean =>
