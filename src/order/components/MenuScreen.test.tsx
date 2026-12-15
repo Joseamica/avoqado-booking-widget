@@ -6,7 +6,7 @@ vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return { ...actual, getInfo: vi.fn(), getMenu: vi.fn(), getTracking: vi.fn() }
 })
-import { ApiError, getInfo, getMenu, getTracking } from '../api'
+import { ApiError, getInfo, getMenu, getTracking, leerMenu } from '../api'
 import { loadLastOrder, saveLastOrder } from '../session'
 import { MenuScreen } from './MenuScreen'
 import { OrderApp } from './OrderApp'
@@ -15,6 +15,7 @@ import { STORE_CSS, TABS_H } from './theme'
 import type { Menu, StoreInfo } from '../types'
 import { infoOf, makeStore, menuOf, product, withStore } from './testKit'
 import { checkoutOf, entroEnLaTienda } from '../checkout'
+import { loadCart } from '../cart'
 
 beforeEach(() => { sessionStorage.clear(); localStorage.clear() })
 afterEach(cleanup)
@@ -1286,12 +1287,14 @@ describe('«Nadie»: avisos del menú', () => {
 })
 
 describe('paquetes en la carta', () => {
-  const clase = { id: 'pc', productId: 'pc', product: { id: 'pc', name: 'Clase', type: 'CLASS', price: 200 } }
-  const pk = (id: string, name: string, price: number, quantity: number, unlimited = false) =>
+  // Como los manda el SERVIDOR: los precios en TEXTO (un Decimal en JSON). Entran a la tienda por `leerMenu`, como en `getMenu`.
+  const clase = { id: 'pc', productId: 'pc', product: { id: 'pc', name: 'Clase', type: 'CLASS', price: '200' } }
+  const pk = (id: string, name: string, price: string, quantity: number, unlimited = false) =>
     ({ id, name, price, currency: 'MXN', items: [{ ...clase, id: `i-${id}`, quantity, ...(unlimited ? { unlimited: true } : {}) }] })
-  const paquetes = [pk('cpU', 'Ilimitado mensual', 2500, 99999, true), pk('cp10', '10 clases', 1500, 10), pk('cp1', 'Clase suelta', 200, 1)]
+  const paquetes = [pk('cpU', 'Ilimitado mensual', '2500', 99999, true), pk('cp10', '10 clases', '1500', 10), pk('cp1', 'Clase suelta', '200', 1)] as any
+  const carta = (): Menu => leerMenu({ ...menuOf(product()), paquetes })
   const nadie = () => infoOf({ requiresAcceptance: false })
-  const conPaquetes = (conSesion = false, menu: Menu = { ...menuOf(product()), paquetes }) => {
+  const conPaquetes = (conSesion = false, menu: Menu = carta()) => {
     const s = makeStore(nadie(), menu)
     checkoutOf(s).conSesion.value = conSesion
     return s
@@ -1328,9 +1331,20 @@ describe('paquetes en la carta', () => {
     expect(screen.getByText('En tu pedido')).toBeTruthy()
   })
 
+  it('B1: agregar el paquete y un producto y recargar la página: los dos siguen en el carrito, con su precio', () => {
+    const s = conPaquetes(true)
+    show(s)
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar 10 clases' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar Flautas de pollo' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Agregar \$85/ }))
+    // La recarga: sólo queda lo de sessionStorage (la memoria del módulo es por negocio).
+    sessionStorage.setItem('avq_order_cart:recargado-b1', sessionStorage.getItem(`avq_order_cart:${s.slug}`)!)
+    expect(loadCart('recargado-b1')).toMatchObject([{ kind: 'pack', creditPackId: 'cp10', unitPrice: 1500 }, { productId: 'p1', unitPrice: 85 }])
+  })
+
   it('T27a: con la tienda sólo en «Al llegar», «Agregar» del paquete está apagado y la tarjeta dice por qué; sin eso, nada cambia', () => {
     const alLlegar = infoOf({ status: 'CLOSED', requiresAcceptance: false, alLlegar: { permitido: true, abrimos: null, valeHasta: new Date(Date.now() + 3_600_000).toISOString() } })
-    const s = makeStore(alLlegar, { ...menuOf(product()), paquetes })
+    const s = makeStore(alLlegar, carta())
     checkoutOf(s).conSesion.value = true
     show(s)
     const agregar = screen.getByRole('button', { name: 'Agregar 10 clases' }) as HTMLButtonElement
@@ -1377,7 +1391,7 @@ describe('paquetes en la carta', () => {
   })
 
   it('con la tienda no abierta, los paquetes no se pueden agregar', () => {
-    const s = makeStore(infoOf({ status: 'PAUSED', reason: 'MANUAL_PAUSE', requiresAcceptance: false }), { ...menuOf(product()), paquetes })
+    const s = makeStore(infoOf({ status: 'PAUSED', reason: 'MANUAL_PAUSE', requiresAcceptance: false }), carta())
     show(s)
     expect((screen.getByText('10 clases').closest('button') as HTMLButtonElement).disabled).toBe(true)
   })

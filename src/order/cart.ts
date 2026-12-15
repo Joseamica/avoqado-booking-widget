@@ -108,12 +108,15 @@ const isValidProductLine = (l: any): boolean =>
   Array.isArray(l.modifiers) &&
   l.modifiers.every((m: any) => !!m && typeof m.modifierId === 'string' && isInt(m.quantity, 1) && Number.isFinite(m.price))
 
+/** Un paquete guardado con el precio en TEXTO (como lo manda el SERVIDOR; ver `leerMenu`) se repara: no se tira. */
+const reparar = (l: any) => (l?.kind === 'pack' && typeof l.unitPrice === 'string' ? { ...l, unitPrice: Number(l.unitPrice) } : l)
+
 export function loadCart(slug: string): Cart {
   const inMemory = memory.get(slug)
   if (inMemory) return inMemory
   try {
     const parsed = JSON.parse(sessionStorage.getItem(storageKey(slug)) ?? '[]')
-    return Array.isArray(parsed) ? parsed.filter(isValidLine) : []
+    return Array.isArray(parsed) ? parsed.map(reparar).filter(isValidLine) : []
   } catch {
     return []
   }

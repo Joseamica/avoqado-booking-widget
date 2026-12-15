@@ -238,6 +238,19 @@ describe('paquetes en el carrito', () => {
     sessionStorage.setItem('avq_order_cart:malo', JSON.stringify([{ ...bueno, lineId: 'x', quantity: 2 }, { ...bueno, lineId: 'y', creditPackId: 7 }, bueno]))
     expect(loadCart('malo')).toEqual([bueno])
   })
+  it('B1: un carrito ya guardado con el precio del paquete en TEXTO («"1200"», como lo mandaba la carta) se repara al recargar, no se tira', () => {
+    const [bueno] = addPack([], pack)
+    const shake = { ...flauta(), lineId: 's' }
+    const guardar = (slug: string, unitPrice: unknown) => sessionStorage.setItem(`avq_order_cart:${slug}`, JSON.stringify([{ ...bueno, unitPrice }, shake]))
+    guardar('texto', '1200')
+    expect(loadCart('texto')).toEqual([bueno, shake])
+    expect(estimateCents(loadCart('texto'))).toBe(120000 + estimateCents([shake]))
+    // Lo que no es un precio se sigue descartando, sin llevarse lo demás.
+    guardar('basura', 'mil')
+    expect(loadCart('basura')).toEqual([shake])
+    guardar('vacio', null)
+    expect(loadCart('vacio')).toEqual([shake])
+  })
   it('addLine con un paquete en el carrito: une el producto igual y no toca el paquete', () => {
     let cart = addLine(addPack([], pack), flauta())
     cart = addLine(cart, flauta())
