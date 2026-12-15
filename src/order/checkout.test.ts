@@ -23,13 +23,13 @@ import { aplicarRenovacion, borrarSesion, documentoNuevoParaPruebas, guardarSesi
 import { clearCustomerSession, setCustomerSession, tokenParaMandar } from '../state/booking'
 import { pendingAttempt } from './attempt'
 import { phoneE164 } from './phone'
-import type { CartLine } from './cart'
+import type { CartLine, ProductLine } from './cart'
 import type { CreatedCardOrder, CreatedOrder, Quote, StoreInfo } from './types'
 
 const KEY_RE = /^[A-Za-z0-9_-]{32,64}$/
 const PHONE = phoneE164('52', '55 4442 2262')
 
-const line = (over: Partial<CartLine> = {}): CartLine => ({
+const line = (over: Partial<ProductLine> = {}): ProductLine => ({
   lineId: 'l1', productId: 'p-flauta', name: 'Flautas', unitPrice: 85, quantity: 2, note: null,
   modifiers: [{ modifierId: 'm-salsa', name: 'Verde', price: 0, quantity: 1 }], ...over,
 })
@@ -1965,5 +1965,82 @@ describe('pedir y pagar al llegar', () => {
     expect((await submitOrder(store, body)).kind).toBe('created')
     expect(sent(1).key).toBe(a.key)
     expect(sent(1).token).toBe('tok-3')
+  })
+})
+
+describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () => {
+  const nadieInfo = { ...info, requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: true } } as StoreInfo
+  const paquete: CartLine = { kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }
+  /** «Nadie» con un paquete y un producto en el carrito; con la sesión de la página salvo `sesion: false`. */
+  function conPaquete(opts: { sesion?: boolean; locale?: 'es' | 'en' } = {}) {
+    const slug = `pk${++n}`
+    if (opts.sesion !== false) guardarSesion(slug, { ...sesion('tok-A'), guardadaEn: Date.now() } as any)
+    const store = createOrderStore(slug, { locale: opts.locale ?? 'es' })
+    store.cart.value = [paquete, line()]
+    store.quote.value = quoteOf(1670)
+    store.info.value = nadieInfo
+    store.go('details')
+    checkoutOf(store)
+    const body = buildOrderBody(store, { customer: { name: 'Ana' }, note: null, paymentMode: 'PAY_AT_PICKUP' })
+    return { store, body }
+  }
+
+  it('el cuerpo manda { creditPackId, quantity: 1 } y, al crearse, el carrito se vacía', async () => {
+    const { store, body } = conPaquete()
+    expect(body.items[0]).toEqual({ creditPackId: 'cp1', quantity: 1 })
+    expect(body.paymentMode).toBe('PAY_AT_PICKUP')
+    api.createOrder.mockResolvedValueOnce(created())
+    await send(store, body)
+    expect(sent().body.items[0]).toEqual({ creditPackId: 'cp1', quantity: 1 })
+    expect(store.cart.value).toEqual([])
+    expect(store.screen.value).toBe('tracking')
+  })
+
+  it('PACK_NEEDS_SESSION al pedir (la sesión venció) lleva a «Entrar» y regresa con el carrito intacto', async () => {
+    const { store, body } = conPaquete()
+    api.createOrder.mockRejectedValueOnce(fin(400, 'PACK_NEEDS_SESSION'))
+    const r = await send(store, body)
+    expect(r).toEqual({ kind: 'entrarParaPaquete' })
+    expect(store.screen.value).toBe('entrar')
+    expect(store.cart.value).toEqual([paquete, line()])
+    expect(checkoutOf(store).feedback.value).toBeNull() // no es un error: es el paso que falta
+    expect(checkoutOf(store).paraPagar).toBe(false) // vuelve al carrito, no a «Tus datos»
+    expect(pendingAttempt(store.slug)).toBeNull() // el servidor no creó nada: el intento se suelta
+    entroEnLaTienda(store, sesion('tok-B') as any)
+    expect(store.screen.value).toBe('cart')
+    expect(store.cart.value).toEqual([paquete, line()])
+  })
+
+  it('sin sesión, un pedido con paquete lleva a «Entrar» sin llamar al servidor ni guardar un intento', async () => {
+    const { store, body } = conPaquete({ sesion: false })
+    expect(await submitOrder(store, body)).toEqual({ kind: 'entrarParaPaquete' })
+    expect(api.createOrder).not.toHaveBeenCalled()
+    expect(pendingAttempt(store.slug)).toBeNull()
+  })
+
+  it('un pedido sin paquete y sin sesión sigue saliendo como siempre (sólo el paquete exige cuenta)', async () => {
+    const { store } = setup({ sessionPhone: null })
+    store.info.value = nadieInfo
+    const body = buildOrderBody(store, { customer: { name: 'Ana' }, note: null })
+    api.createOrder.mockResolvedValueOnce(created())
+    expect((await send(store, body)).kind).toBe('created')
+  })
+
+  it.each([
+    ['PACK_PAY_AT_COUNTER', 'Este pedido trae un paquete: se paga en la caja.'],
+    ['PACK_NOT_FOR_LATER', 'Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.'],
+    ['PACK_NADIE_ONLY', 'Esta tienda todavía no vende paquetes.'],
+  ])('%s: el texto de la tabla, sin reintento', async (code, texto) => {
+    const { store, body } = conPaquete()
+    api.createOrder.mockRejectedValueOnce(fin(400, code))
+    const r = await send(store, body)
+    expect(r).toEqual({ kind: 'error', message: texto, retryable: false })
+    expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'error', message: texto })
+  })
+
+  it('en inglés el mismo código sale en inglés', async () => {
+    const { store, body } = conPaquete({ locale: 'en' })
+    api.createOrder.mockRejectedValueOnce(fin(400, 'PACK_PAY_AT_COUNTER'))
+    expect(await send(store, body)).toMatchObject({ kind: 'error', message: 'This order has a pack: you pay at the counter.' })
   })
 })

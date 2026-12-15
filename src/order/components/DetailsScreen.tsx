@@ -6,6 +6,7 @@ import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
 import { buildOrderBody, checkoutOf, empezarDeNuevo, errorText, medioFijo, send, telefonoDeLaSesion } from '../checkout'
 import { pendingAttempt } from '../attempt'
+import { esPack, traePaquete } from '../cart'
 import { formatMXN } from '../money'
 import { phoneE164 } from '../phone'
 import { detectCountryFromFullNumber } from '../../data/countries'
@@ -50,12 +51,14 @@ export function DetailsScreen() {
   // también se elige «Pagar ahora con tarjeta» (con su cuenta) o «Pagar en caja», que en «Nadie» siempre existe.
   const nadie = info?.requiresAcceptance === false && !alLlegar
   const modes = info?.paymentModes
-  const choose = !alLlegar && !!modes?.cardOnline && (nadie || modes.payAtPickup)
+  // Paquete en el folio: un pedido con paquete se paga en la caja (nunca en línea) y no se guarda para después («Al llegar»).
+  const paquete = traePaquete(store.cart.value)
+  const choose = !alLlegar && !paquete && !!modes?.cardOnline && (nadie || modes.payAtPickup)
   // Sin elegir: en «Mi equipo» la tarjeta (no pide código); en «Nadie» sólo con sesión, porque sin ella «Pedir» llevaría a entrar
   // (ronda 1, Ruling 46). Las dos opciones siguen a la vista. Pasada por familias (Ruling 83): con un pedido en camino o la pregunta del
   // precio a la vista, el medio que se ve es el que se manda (`medioFijo`); con el pedido en camino, además, el radio no se mueve.
   const pendiente = c.pending.value
-  const payment: PaymentMode = medioFijo(store) ?? (alLlegar || !modes?.cardOnline ? 'PAY_AT_PICKUP'
+  const payment: PaymentMode = medioFijo(store) ?? (alLlegar || paquete || !modes?.cardOnline ? 'PAY_AT_PICKUP'
     : !choose ? 'CARD_ONLINE'
     : d.payment ?? (nadie && !c.conSesion.value ? 'PAY_AT_PICKUP' : 'CARD_ONLINE'))
   const card = payment === 'CARD_ONLINE'
@@ -95,7 +98,7 @@ export function DetailsScreen() {
   // Con un intento pendiente se manda ESE (el pedido anterior), no lo que hay en pantalla: su «Reintentar» o «Empezar de nuevo».
   // Tras un 409 MODALIDAD_CAMBIO, apagado («Actualizando…») hasta releer /info completo.
   const vieja = store.infoVieja.value
-  const canSend = !missing && !!q?.ok && !busy && open && !pendiente && !vieja
+  const canSend = !missing && !!q?.ok && !busy && open && !pendiente && !vieja && !(paquete && alLlegar)
 
   const confirm = (e: Event) => {
     // Al aparecer, «Confirmar pedido» queda donde estaba «Continuar» del carrito: con la sesión verificada y los datos ya completos,
@@ -156,6 +159,15 @@ export function DetailsScreen() {
             onInput={(e: any) => set({ email: e.currentTarget.value })} />
         </div>
         </>}
+        {paquete && !pendiente && (
+          <div class="avq-o-field">
+            <p class="avq-o-help">{t(alLlegar ? 'cart.issues.PACK_NOT_FOR_LATER' : 'cart.issues.PACK_PAY_AT_COUNTER')}</p>
+            {alLlegar && (
+              <button type="button" class="avq-o-btn avq-o-btn--quiet"
+                onClick={() => { store.cart.value = store.cart.value.filter(l => !esPack(l)); store.go('cart') }}>{t('details.packRemove')}</button>
+            )}
+          </div>
+        )}
         {choose && (
           <div class="avq-o-field">
             <h3 id={`${id}-pay`} class="avq-o-group__title">{t('details.payHow')}</h3>

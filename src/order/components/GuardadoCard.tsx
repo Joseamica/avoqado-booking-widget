@@ -51,6 +51,7 @@ export function GuardadoCard({ guardado: g, tz, locale, onCancel, cancelando, ti
                 <li key={i}>
                   <span class="avq-o-ticket__item">
                     <span>{`${it.quantity} × ${it.name ?? '—'}`}</span>
+                    {it.esPaquete && <span class="avq-o-ticket__sub">{t('tracking.pack')}</span>}
                     {options && <span class="avq-o-ticket__sub">{options}</span>}
                     {it.note && <span class="avq-o-ticket__sub">{it.note}</span>}
                   </span>

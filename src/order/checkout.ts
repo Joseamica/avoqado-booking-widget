@@ -44,6 +44,11 @@ export type SubmitResult =
    */
   | { kind: 'entrarParaPagar' }
   /**
+   * Paquete en el folio: un paquete sólo se pide con cuenta. Sin sesión (o con la sesión vencida: `PACK_NEEDS_SESSION`) se va a entrar y se
+   * regresa al CARRITO, con todo intacto (a diferencia de la tarjeta, que regresa a «Tus datos»). No es un error ni deja un intento.
+   */
+  | { kind: 'entrarParaPaquete' }
+  /**
    * D661: la tarjeta no se puede ahora: en «Nadie», ya no se acepta, hay muchos pagos en línea, el tope de pagos sin terminar o el monto
    * (ronda 1 M5), y se paga en caja; en cualquier modo, CARD_PAYMENT_NOT_ACCEPTED (ronda 2, Ruling 59). Se relee /info y la caja queda
    * elegida si existe. El intento se soltó.
@@ -460,6 +465,8 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
     if (!card && phone && (!session?.phone || (session.phone !== phone && !samePhone(session.phone, phone)))) return { kind: 'needsOtp' }
     // D661: sin sesión el SERVIDOR contestaría 401 (no crea nada): se va a entrar antes, sin mandar ni guardar un intento.
     if (cardNadie && !session) return { kind: 'entrarParaPagar' }
+    // Paquete en el folio: lo mismo para un paquete (el SERVIDOR contestaría `PACK_NEEDS_SESSION`): a entrar, sin mandar ni guardar nada.
+    if (!session && body.items.some(i => i.creditPackId)) return { kind: 'entrarParaPaquete' }
     // W3-r3: ANTES de mandar se guarda todo lo que sale: llave, cuerpo y token (o sin sesión).
     attempt = beginAttempt(slug, body, session?.token ?? null, session?.identidad ?? null)
     if (!attempt) return { kind: 'error', message: t('checkout.noStorage'), retryable: false }
@@ -531,6 +538,8 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
         ...(sinSesion ? { motivo: 'SIN_SESION' as const } : fuera[0] ? { motivo: fuera[0], descartados: fuera } : {}),
       }
     }
+    // Paquete en el folio: la sesión venció entre «Agregar» y «Pedir». Nada se creó (el intento ya se soltó): a entrar, de vuelta al carrito.
+    if (e.code === 'PACK_NEEDS_SESSION') return { kind: 'entrarParaPaquete' }
     if (e.code === 'CART_INVALID') return { kind: 'cartInvalid', issues: details.issues ?? [] }
     // Nada de sus campos se pinta: `send` relee /info completo (modo, medios de pago, horario) antes de dejar confirmar otra vez.
     if (e.status === 409 && e.code === 'MODALIDAD_CAMBIO') return { kind: 'modalidadCambio' }
@@ -558,8 +567,11 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
         status: details.status ?? (e.code.slice('ORDERING_'.length) as StoreStatus),
         reason: details.reason ?? null,
       }
+    // Los 400 del paquete (`PACK_PAY_AT_COUNTER`, `PACK_NOT_FOR_LATER`, `PACK_NADIE_ONLY`) se dicen en el idioma de la tienda, por código.
+    const packKey = `cart.issues.${e.code}`
     const message =
-      e.code === 'TOO_MANY_PENDING_ORDERS' ? t('checkout.tooManyPending')
+      e.code?.startsWith('PACK_') && t(packKey) !== packKey ? t(packKey)
+      : e.code === 'TOO_MANY_PENDING_ORDERS' ? t('checkout.tooManyPending')
       : e.code === 'TOO_MANY_UNPAID_FOLIOS' ? t('checkout.tooManyUnpaid')
       : e.code === 'ZERO_TOTAL' ? t('checkout.zeroTotal')
       : e.code === 'PLAN_REQUIRED' ? t('store.disabled')
@@ -628,6 +640,10 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
         store.info.value = { ...store.info.value, requiresAcceptance: false }
         void store.refreshInfo()
       }
+      store.go('entrar')
+      break
+    case 'entrarParaPaquete':
+      // Entra y regresa al carrito (`paraPagar` sigue apagado): el paquete y lo demás siguen ahí, y el carrito se cotiza con su sesión.
       store.go('entrar')
       break
     case 'tarjetaNoDisponible':

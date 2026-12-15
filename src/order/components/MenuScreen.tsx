@@ -2,8 +2,11 @@ import { h } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
+import { addPack, esPack } from '../cart'
+import { checkoutOf } from '../checkout'
+import { ordenarPaquetes, precioPorSesion } from '../../lib/paquetes'
 import { createOrderT } from '../i18n'
-import { formatMXN } from '../money'
+import { formatMXN, toCents } from '../money'
 import { formatTime } from '../hours'
 import type { Menu, StoreInfo } from '../types'
 import { ClosingSoonNotice, Notice, StoreStatusBanner } from './StoreStatusBanner'
@@ -48,7 +51,9 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
   const cats = menu.categories
     .map(c => ({ ...c, products: c.products.filter(p => !q || fold(p.name).includes(q)) }))
     .filter(c => c.products.length > 0)
-  const ids = cats.map((_, i) => `${uid}-${i}`)
+  // «Paquetes» (paquete en el folio): al final, con su pestaña, en el orden de siempre (por sesiones) y filtrados por la misma búsqueda.
+  const packs = ordenarPaquetes(menu.paquetes ?? []).filter(p => !q || fold(p.name).includes(q))
+  const ids = [...cats.map((_, i) => `${uid}-${i}`), ...(packs.length ? [`${uid}-packs`] : [])]
   const active = activeId && ids.includes(activeId) ? activeId : ids[0]
 
   // La sección activa es la última que toca la franja de lectura (de debajo de las pestañas al 40 % de la ventana): se vuelve la
@@ -99,14 +104,14 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
       {/* Con una búsqueda las pestañas sobran: sólo quedan las coincidencias. */}
       {!q && (
         <nav ref={strip} class="avq-o-tabs" aria-label={t('menu.categories')}>
-          {cats.map((c, i) => (
-            <a key={c.id} class="avq-o-tab" href={`#${ids[i]}`} aria-current={ids[i] === active ? 'true' : undefined} onClick={e => go(e, ids[i])}>
-              <span class="avq-o-tab__label">{c.name}</span>
+          {ids.map((id, i) => (
+            <a key={id} class="avq-o-tab" href={`#${id}`} aria-current={id === active ? 'true' : undefined} onClick={e => go(e, id)}>
+              <span class="avq-o-tab__label">{cats[i]?.name ?? t('menu.packs')}</span>
             </a>
           ))}
         </nav>
       )}
-      {cats.length === 0 && <p role="status" class="avq-o-empty">{t('menu.noResults')}</p>}
+      {ids.length === 0 && <p role="status" class="avq-o-empty">{t('menu.noResults')}</p>}
       {cats.map((c, i) => (
         <section key={c.id} id={ids[i]} class="avq-o-section">
           <h2 class="avq-o-section-title">{c.name}</h2>
@@ -144,7 +149,39 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
           })}
         </section>
       ))}
-      {cats.length > 0 && (
+      {packs.length > 0 && (
+        <section id={`${uid}-packs`} class="avq-o-section">
+          <h2 class="avq-o-section-title">{t('menu.packs')}</h2>
+          {packs.map(p => {
+            const infoId = `${uid}-packs-${p.id}`
+            const porSesion = precioPorSesion(p)
+            const enCarrito = store.cart.value.some(l => esPack(l) && l.creditPackId === p.id)
+            return (
+              // Como un producto sin foto: toda la fila es el botón. Agrega directo (no tiene ficha: ni opciones ni cantidad). Sin sesión,
+              // el paquete queda en el carrito y se va a «Entrar»; al entrar se vuelve al carrito, que ya lo trae (`entroEnLaTienda`).
+              <button key={p.id} type="button" class="avq-o-row avq-o-row--bare" disabled={!open} aria-label={t('menu.addAria', { name: p.name })} aria-describedby={infoId}
+                onClick={() => {
+                  store.cart.value = addPack(store.cart.value, { creditPackId: p.id, name: p.name, unitPrice: p.price })
+                  if (!checkoutOf(store).conSesion.value) store.go('entrar')
+                }}>
+                <span class="avq-o-row__text">
+                  <span class="avq-o-row__name">{p.name}</span>
+                  <span class="avq-o-row__info" id={infoId}>
+                    <span class="avq-o-row__price">{formatMXN(p.price, store.locale)}</span>
+                    {porSesion !== null && toCents(porSesion) !== toCents(p.price) && (
+                      <span class="avq-o-row__desc">{t('menu.packPerSession', { precio: formatMXN(porSesion, store.locale) })}</span>
+                    )}
+                    {p.description && <span class="avq-o-row__desc">{p.description}</span>}
+                    {enCarrito && <span class="avq-o-row__tag">{t('menu.packInCart')}</span>}
+                  </span>
+                </span>
+                {open && <span class="avq-o-row__add" aria-hidden="true"><Plus /></span>}
+              </button>
+            )
+          })}
+        </section>
+      )}
+      {ids.length > 0 && (
         <div class="avq-o-foot">
           <p>{t('menu.pricesNote')}</p>
           <p>{t('menu.poweredBy')}</p>
@@ -218,7 +255,7 @@ export function MenuScreen() {
       )}
       <ClosingSoonNotice />
       {menu.truncated && <Notice tone="neutral" text={t('menu.truncated')} />}
-      {menu.categories.length === 0 ? <p role="status" class="avq-o-empty">{t('menu.empty')}</p> : product ? (
+      {menu.categories.length === 0 && !menu.paquetes?.length ? <p role="status" class="avq-o-empty">{t('menu.empty')}</p> : product ? (
         <ProductSheet key={product.id} product={product} onLeave={had => { sheetHadFocus.current = had }} />
       ) : (
         <MenuList menu={menu} open={puedePedir(info)} query={query} onQuery={setQuery} />

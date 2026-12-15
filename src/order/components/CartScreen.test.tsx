@@ -7,7 +7,7 @@ vi.mock('../api', async () => {
   return { ...actual, quote: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn() }
 })
 import { ApiError, quote } from '../api'
-import { checkoutOf, retry } from '../checkout'
+import { checkoutOf, entroEnLaTienda, retry } from '../checkout'
 import { beginAttempt } from '../attempt'
 import { borrarSesion, fijarPagina, guardarSesion, leerSesion, paginaDe, soltarLaPagina } from '../../lib/sesionDeCliente'
 import { setCustomerSession } from '../../state/booking'
@@ -16,7 +16,7 @@ import { CartScreen } from './CartScreen'
 import { OrderApp } from './OrderApp'
 import { STORE_CSS } from './theme'
 import { infoOf, makeStore, menuOf, product, withStore } from './testKit'
-import type { CartLine } from '../cart'
+import type { CartLine, ProductLine } from '../cart'
 import type { Quote, QuoteLine, StoreInfo } from '../types'
 
 beforeEach(() => {
@@ -790,7 +790,7 @@ describe('W3: el carrito con sus beneficios', () => {
     expect(screen.getByText('Café gratis (tu premio)').parentElement!.textContent).toBe('Café gratis (tu premio)−$65')
     expect(screen.getByText('Subtotal').parentElement!.textContent).toBe('Subtotal$170')
     expect(continueBtn().textContent).toBe('Continuar $105')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Quitar' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Quitar/ })) })
     await flush()
     expect(optsOf(2).beneficios ?? {}).toEqual({})
     expect(continueBtn().textContent).toBe('Continuar $170')
@@ -1067,7 +1067,7 @@ describe('D8: «Va en tu Latte» (lineIndex del premio)', () => {
   const premio = (lineIndex?: number) => ({ id: 'pr1', etiqueta: 'Café gratis', ...(lineIndex === undefined ? {} : { lineIndex }) })
   const ofertaCon = (lineIndex?: number): NonNullable<Quote['oferta']> => ({ premio: premio(lineIndex), puntos: null, cupon: false })
   async function conSesion(cart: CartLine[], responder: (opts: any) => Quote, locale: 'es' | 'en' = 'es') {
-    shakePrimero = cart[0]?.productId === 'p-shake'
+    shakePrimero = (cart[0] as ProductLine | undefined)?.productId === 'p-shake'
     const s = makeStore(infoOf(), menuOf(), locale)
     guardarSesion(s.slug, {
       token: 'tok-A', customer: { id: 'c1', firstName: 'Ana', lastName: null, email: null, phone: PHONE },
@@ -1137,6 +1137,19 @@ describe('D8: «Va en tu Latte» (lineIndex del premio)', () => {
     expect(screen.queryByText('Gratis')).toBeNull()
   })
 
+  it('con un paquete de por medio, «Gratis» cae en el renglón del premio por su lineIndex (lineIdDelIndice) y no en el paquete', async () => {
+    const paquete: CartLine = { kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }
+    await conSesion([paquete, latte], () => quoteOf(1500, {
+      lines: [{ ...qline('p-latte', 65), lineIndex: 1 }],
+      packs: [{ lineIndex: 0, creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, lineTotal: 1500 }],
+      subtotal: 1565, oferta: ofertaCon(1),
+      aplicados: [{ tipo: 'PREMIO', nombre: 'Café gratis', monto: 65, lineIndex: 1 }],
+    }))
+    expect(within(rowOf('Latte')).getByText('Gratis')).toBeTruthy()
+    expect(within(rowOf('10 clases')).queryByText('Gratis')).toBeNull()
+    expect(within(rowOf('10 clases')).getByText('$1,500')).toBeTruthy()
+  })
+
   it('en inglés', async () => {
     await conSesion([latte, shake], cotizador(0), 'en')
     expect(screen.getByText('It goes on your Latte.')).toBeTruthy()
@@ -1144,5 +1157,88 @@ describe('D8: «Va en tu Latte» (lineIndex del premio)', () => {
     await flush()
     expect(screen.getByText('Café gratis on your Latte')).toBeTruthy()
     expect(within(rowOf('Latte')).getByText('Free')).toBeTruthy()
+  })
+})
+
+describe('paquetes en el carrito', () => {
+  const PHONE = '+525512345678'
+  const paquete: CartLine = { kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }
+  const packsQ = [{ lineIndex: 0, creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, lineTotal: 1500 }]
+  const conPaquete = (over: Partial<Quote> = {}) => quoteOf(1500, { lines: [], packs: packsQ, ...over })
+  const nadie = { requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: true } }
+  const issue = (code: string, message: string) => ({ code, lineIndex: 0, creditPackId: 'cp1', message }) as any
+  const sesion = {
+    token: 'tok-A', customer: { id: 'c1', firstName: 'Ana', lastName: null, email: null, phone: PHONE },
+    contactos: [{ tipo: 'PHONE' as const, valor: PHONE, metodo: 'WHATSAPP' as const, probadoEn: 1 }],
+  }
+
+  it('con un paquete dice «Este pedido trae un paquete: se paga en la caja» y no ofrece pagar en línea ni «Al llegar»', async () => {
+    await show([paquete], conPaquete(), infoOf(nadie))
+    expect(screen.getByText('Este pedido trae un paquete: se paga en la caja.')).toBeTruthy()
+    expect(screen.queryByText(/tarjeta/i)).toBeNull()
+    expect(screen.queryByText(/al llegar/i)).toBeNull()
+    expect(continueBtn().disabled).toBe(false)
+  })
+
+  it('sin paquete, el aviso no sale (el carrito de siempre no cambia)', async () => {
+    await show([flautas], quoteOf(170), infoOf(nadie))
+    expect(screen.queryByText(/trae un paquete/)).toBeNull()
+  })
+
+  it('el renglón del paquete no tiene cantidad, tiene «Quitar» y muestra el importe de quote.packs por lineIndex', async () => {
+    const s = await show([flautas, paquete], conPaquete({
+      lines: [{ ...qline('p1', 170), lineIndex: 0 }], packs: [{ ...packsQ[0], lineIndex: 1 }], total: 1670, subtotal: 1670,
+    }))
+    const fila = rowOf('10 clases')
+    expect(within(fila).queryByRole('group')).toBeNull()
+    expect(within(fila).queryByRole('button', { name: /Más|Menos/ })).toBeNull()
+    expect(within(fila).getByText('$1,500')).toBeTruthy()
+    expect(within(rowOf('Flautas')).getByText('$170')).toBeTruthy()
+    await act(async () => { fireEvent.click(within(fila).getByRole('button', { name: /^Quitar/ })) })
+    expect(s.cart.value.map(l => l.lineId)).toEqual(['a'])
+  })
+
+  it('PACK_UNAVAILABLE en el renglón: aviso «Este paquete ya no está a la venta.» con «Quitar», y no deja pedir', async () => {
+    const s = await show([paquete], conPaquete({ ok: false, packs: [], issues: [issue('PACK_UNAVAILABLE', 'Este paquete ya no está a la venta.')] }))
+    expect(within(rowOf('10 clases')).getByText('Este paquete ya no está a la venta.')).toBeTruthy()
+    expect(continueBtn().disabled).toBe(true)
+    await act(async () => { fireEvent.click(within(rowOf('10 clases')).getByRole('button', { name: /^Quitar/ })) })
+    expect(s.cart.value).toEqual([])
+  })
+
+  it('en inglés, el aviso del renglón sale en inglés', async () => {
+    const s = makeStore(infoOf(), menuOf(), 'en')
+    s.cart.value = [paquete]
+    vi.mocked(quote).mockResolvedValue(conPaquete({ ok: false, packs: [], issues: [issue('PACK_UNAVAILABLE', 'Este paquete ya no está a la venta.')] }))
+    s.go('cart')
+    render(withStore(s, <CartScreen />))
+    await flush()
+    expect(within(rowOf('10 clases')).getByText('This pack is no longer for sale.')).toBeTruthy()
+  })
+
+  it('carrito guardado con paquete y la sesión ya vencida: PACK_NEEDS_SESSION en el renglón con «Entrar», que vuelve al mismo carrito ya cotizado con sesión', async () => {
+    vi.mocked(quote).mockImplementation(async (_slug, _items, opts) =>
+      opts?.token ? conPaquete() : conPaquete({ ok: false, packs: [], issues: [issue('PACK_NEEDS_SESSION', 'Para comprar un paquete, entra a tu cuenta.')] }))
+    const s = makeStore(infoOf(nadie), menuOf())
+    s.cart.value = [paquete]
+    s.go('cart')
+    render(withStore(s, <CartScreen />))
+    await flush()
+    expect(within(rowOf('10 clases')).getByText('Para comprar un paquete, entra a tu cuenta.')).toBeTruthy()
+    expect(continueBtn().disabled).toBe(true)
+    await act(async () => { fireEvent.click(within(rowOf('10 clases')).getByRole('button', { name: 'Entrar' })) })
+    expect(s.screen.value).toBe('entrar')
+    // Entra: la tienda adopta la sesión y vuelve al carrito (que se vuelve a montar y a cotizar).
+    guardarSesion(s.slug, { ...sesion, guardadaEn: Date.now() }) // `EntrarConCuenta` la guarda antes de avisar a la tienda
+    await act(async () => { entroEnLaTienda(s, sesion as any) })
+    expect(s.screen.value).toBe('cart')
+    expect(s.cart.value).toEqual([paquete])
+    cleanup()
+    render(withStore(s, <CartScreen />))
+    await flush()
+    expect(vi.mocked(quote).mock.calls[vi.mocked(quote).mock.calls.length - 1][2]).toMatchObject({ token: 'tok-A' })
+    expect(screen.queryByText('Para comprar un paquete, entra a tu cuenta.')).toBeNull()
+    expect(within(rowOf('10 clases')).getByText('$1,500')).toBeTruthy()
+    expect(continueBtn().disabled).toBe(false)
   })
 })

@@ -622,6 +622,7 @@ export function TrackingScreen() {
                   {/* Pulido W10 (1c): nombre y extras a la izquierda, el precio del renglón a la derecha. */}
                   <span class="avq-o-ticket__item">
                     <span>{it.quantity} × {it.name}</span>
+                    {it.esPaquete && <span class="avq-o-ticket__sub">{t('tracking.pack')}</span>}
                     {options && <span class="avq-o-ticket__sub">{options}</span>}
                     {it.note && <span class="avq-o-ticket__sub">{it.note}</span>}
                   </span>

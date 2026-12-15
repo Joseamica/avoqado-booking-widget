@@ -4,7 +4,9 @@ import { toCents } from './money'
 import type { QuoteItem } from './types'
 
 export interface CartModifier { modifierId: string; name: string; price: number; quantity: number }
-export interface CartLine {
+export interface ProductLine {
+  /** Los renglones de producto no traen `kind` (así se guardaron siempre); el de un paquete dice `'pack'`. */
+  kind?: undefined
   lineId: string
   productId: string
   name: string
@@ -14,7 +16,13 @@ export interface CartLine {
   modifiers: CartModifier[]
   note: string | null
 }
+/** Un paquete de clases: un solo renglón por paquete, sin cantidad que cambiar; sólo se agrega o se quita. */
+export interface PackLine { kind: 'pack'; lineId: string; creditPackId: string; name: string; unitPrice: number; quantity: 1 }
+export type CartLine = ProductLine | PackLine
 export type Cart = CartLine[]
+
+export const esPack = (l: CartLine): l is PackLine => l.kind === 'pack'
+export const traePaquete = (cart: Cart): boolean => cart.some(esPack)
 
 /** `MAX_LINE_QUANTITY` del servidor (online-ordering/constants.ts). */
 const MAX_QTY = 20
@@ -24,43 +32,57 @@ const clampQty = (n: number) => (Number.isFinite(n) ? Math.min(Math.max(Math.tru
 const newLineId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 
 /** Mismo producto + mismas opciones (sin importar el orden) + misma nota ⇒ mismo renglón. */
-const identity = (l: Omit<CartLine, 'lineId'>) =>
+const identity = (l: Omit<ProductLine, 'lineId'>) =>
   JSON.stringify([
     l.productId,
     l.modifiers.map(m => `${m.modifierId}×${m.quantity}`).sort(),
     l.note,
   ])
 
-export function addLine(cart: Cart, line: Omit<CartLine, 'lineId'>): Cart {
+export function addLine(cart: Cart, line: Omit<ProductLine, 'lineId'>): Cart {
   if (clampQty(line.quantity) < 1) return cart
   const incoming = { ...line, note: line.note?.trim() || null }
   const id = identity(incoming)
-  const same = cart.find(l => identity(l) === id)
-  if (same) return cart.map(l => (l === same ? { ...l, quantity: clampQty(l.quantity + incoming.quantity) } : l))
+  const same = cart.find((l): l is ProductLine => !esPack(l) && identity(l) === id)
+  if (same) return cart.map(l => (l === same ? { ...same, quantity: clampQty(same.quantity + incoming.quantity) } : l))
   return [...cart, { ...incoming, quantity: clampQty(incoming.quantity), lineId: newLineId() }]
 }
 
+/** Doble toque en «Agregar» con la red lenta: si ya está ese paquete, el mismo carrito (un solo renglón por paquete). */
+export function addPack(cart: Cart, pack: { creditPackId: string; name: string; unitPrice: number }): Cart {
+  if (cart.some(l => esPack(l) && l.creditPackId === pack.creditPackId)) return cart
+  const line: PackLine = { kind: 'pack', lineId: newLineId(), creditPackId: pack.creditPackId, name: pack.name, unitPrice: pack.unitPrice, quantity: 1 }
+  return [...cart, line]
+}
+
 export function setQuantity(cart: Cart, lineId: string, quantity: number): Cart {
+  // Un paquete no lleva cantidad: sólo se quita (`removeLine`), tampoco con 0.
+  if (cart.some(l => l.lineId === lineId && esPack(l))) return cart
   const q = clampQty(quantity)
   if (q === 0) return removeLine(cart, lineId)
-  return cart.map(l => (l.lineId === lineId ? { ...l, quantity: q } : l))
+  return cart.map(l => (l.lineId === lineId && !esPack(l) ? { ...l, quantity: q } : l))
 }
 
 export const removeLine = (cart: Cart, lineId: string): Cart => cart.filter(l => l.lineId !== lineId)
 
 export const estimateCents = (cart: Cart): number =>
   cart.reduce(
-    (sum, l) => sum + (toCents(l.unitPrice) + l.modifiers.reduce((s, m) => s + toCents(m.price) * m.quantity, 0)) * l.quantity,
+    (sum, l) =>
+      sum + (esPack(l) ? toCents(l.unitPrice) : (toCents(l.unitPrice) + l.modifiers.reduce((s, m) => s + toCents(m.price) * m.quantity, 0)) * l.quantity),
     0,
   )
 
 export const toQuoteItems = (cart: Cart): QuoteItem[] =>
-  cart.map(l => ({
-    productId: l.productId,
-    quantity: l.quantity,
-    modifiers: l.modifiers.map(m => ({ modifierId: m.modifierId, quantity: m.quantity })),
-    ...(l.note ? { note: l.note } : {}),
-  }))
+  cart.map(l =>
+    esPack(l)
+      ? { creditPackId: l.creditPackId, quantity: 1 }
+      : {
+          productId: l.productId,
+          quantity: l.quantity,
+          modifiers: l.modifiers.map(m => ({ modifierId: m.modifierId, quantity: m.quantity })),
+          ...(l.note ? { note: l.note } : {}),
+        },
+  )
 
 // sessionStorage puede no existir o lanzar (modo privado, cookies bloqueadas): entonces el carrito vive en memoria.
 const memory = new Map<string, Cart>()
@@ -71,6 +93,11 @@ const isInt = (n: unknown, min: number, max = Infinity) => Number.isInteger(n) &
 const isValidLine = (l: any): l is CartLine =>
   !!l &&
   typeof l.lineId === 'string' &&
+  (l.kind === 'pack'
+    ? typeof l.creditPackId === 'string' && typeof l.name === 'string' && Number.isFinite(l.unitPrice) && l.quantity === 1
+    : isValidProductLine(l))
+
+const isValidProductLine = (l: any): boolean =>
   typeof l.productId === 'string' &&
   Number.isFinite(l.unitPrice) &&
   isInt(l.quantity, 1, MAX_QTY) &&

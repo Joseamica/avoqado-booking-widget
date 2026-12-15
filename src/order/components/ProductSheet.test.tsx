@@ -1,6 +1,7 @@
 import { h } from 'preact'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ProductLine } from '../cart'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
@@ -129,7 +130,7 @@ describe('ficha del producto', () => {
     for (let i = 0; i < 25; i++) fireEvent.click(btn('Más Maíz'))
     expect(capped(btn('Más Maíz'))).toBe(true)
     fireEvent.click(addBtn())
-    expect(s.cart.value[0].modifiers).toEqual([{ modifierId: 'm9', name: 'Maíz', price: 0, quantity: 20 }])
+    expect((s.cart.value[0] as ProductLine).modifiers).toEqual([{ modifierId: 'm9', name: 'Maíz', price: 0, quantity: 20 }])
   })
   it('M5: la cantidad de una opción es siempre entera: sin campo de número, el stepper sube y baja de a 1', () => {
     const s = open(product({ modifierGroups: [tortillas()] }))
@@ -139,7 +140,7 @@ describe('ficha del producto', () => {
     fireEvent.click(btn('Más Maíz'))
     fireEvent.click(btn('Menos Maíz'))
     fireEvent.click(addBtn())
-    expect(s.cart.value[0].modifiers[0].quantity).toBe(2)
+    expect((s.cart.value[0] as ProductLine).modifiers[0].quantity).toBe(2)
   })
   it('Cerrar regresa a la carta', () => {
     const s = open(product())

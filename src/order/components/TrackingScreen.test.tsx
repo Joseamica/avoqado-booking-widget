@@ -1921,3 +1921,40 @@ describe('pedido guardado (pagar al llegar)', () => {
     expect(cancelBtn()).toBeTruthy()
   })
 })
+
+describe('paquete en el folio: el renglón del paquete dice «Paquete» (hz:433063d4:D18)', () => {
+  it('en el folio, un renglón con esPaquete lleva «Paquete»; los demás no', async () => {
+    await show(tr({
+      requiresAcceptance: false,
+      items: [
+        { name: '10 clases', quantity: 1, note: null, modifiers: [], unitPrice: 1500, total: 1500, esPaquete: true },
+        { name: 'Flautas de pollo', quantity: 2, note: null, modifiers: [], unitPrice: 85, total: 170 },
+      ],
+      total: 1670,
+    }))
+    const filas = Array.from(document.querySelectorAll('.avq-o-ticket__lines > li'))
+    expect(within(filas[0] as HTMLElement).getByText('Paquete')).toBeTruthy()
+    expect(within(filas[1] as HTMLElement).queryByText('Paquete')).toBeNull()
+  })
+
+  it('en inglés dice «Pack»', async () => {
+    await show(tr({ requiresAcceptance: false, items: [{ name: '10 clases', quantity: 1, note: null, modifiers: [], esPaquete: true }] }), 'en')
+    expect(screen.getByText('Pack')).toBeTruthy()
+  })
+
+  it('el vale de un pedido guardado también lo dice', async () => {
+    vi.setSystemTime(new Date('2026-12-05T13:00:00Z'))
+    vi.mocked(getTracking).mockResolvedValue({
+      guardado: {
+        folio: 'W4K7', status: 'GUARDADO', valeHasta: '2026-12-05T20:00:00.000Z', abrimos: null, total: '1500.00',
+        lines: [{ name: '10 clases', quantity: 1, note: null, modifiers: [], esPaquete: true }],
+      },
+    })
+    const s = makeStore(infoOf(), null)
+    s.trackingToken.value = 'T'.repeat(32)
+    s.go('tracking')
+    render(withStore(s, <TrackingScreen />))
+    await flush()
+    expect(screen.getByText('Paquete')).toBeTruthy()
+  })
+})
