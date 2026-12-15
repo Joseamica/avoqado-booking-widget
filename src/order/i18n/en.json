@@ -115,10 +115,10 @@
     "packRemove": "Remove",
     "packSignIn": "Sign in",
     "packContents": {
-      "classes": "{{n}} classes",
-      "classesOne": "1 class",
-      "unlimited": "Unlimited classes",
-      "mixed": "{{clases}} plus other unlimited ones",
+      "sessions": "{{n}} sessions",
+      "sessionsOne": "1 session",
+      "unlimited": "Unlimited sessions",
+      "mixed": "{{sesiones}} plus other unlimited ones",
       "validity": "valid for {{n}} days",
       "validityOne": "valid for 1 day",
       "noExpiry": "no expiration"

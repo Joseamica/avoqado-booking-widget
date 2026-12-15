@@ -1418,7 +1418,7 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     const s = conPaquete(NADIE_CARD)
     await act(async () => { s.quote.value = pkQ('v-10', 10) })
     expect(screen.getByText('Plan mensual')).toBeTruthy()
-    expect(screen.getByText('10 clases · vigencia de 30 días')).toBeTruthy()
+    expect(screen.getByText('10 sesiones · vigencia de 30 días')).toBeTruthy()
     fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
     await pastGuard()
     vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('El paquete de tu pedido cambió. Revísalo antes de confirmar.', 409, 'PACK_CHANGED', { quote: pkQ('v-5', 5) }))
@@ -1426,10 +1426,10 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     await flush()
     const aviso = screen.getByRole('alert')
     expect(aviso.textContent).toContain('El paquete de tu pedido cambió')
-    expect(aviso.textContent).toContain('Plan mensual: 5 clases · vigencia de 30 días · $1,500. El total es $1,500. ¿Confirmas?')
+    expect(aviso.textContent).toContain('Plan mensual: 5 sesiones · vigencia de 30 días · $1,500. El total es $1,500. ¿Confirmas?')
     expect(aviso.textContent).not.toContain('El precio cambió')
-    expect(screen.queryByText('10 clases · vigencia de 30 días')).toBeNull()
-    expect(screen.getByText('5 clases · vigencia de 30 días')).toBeTruthy()
+    expect(screen.queryByText('10 sesiones · vigencia de 30 días')).toBeNull()
+    expect(screen.getByText('5 sesiones · vigencia de 30 días')).toBeTruthy()
     expect(createOrder).toHaveBeenCalledTimes(1) // nada se manda sin el toque
     fireEvent.click(within(aviso).getByRole('button', { name: 'Confirmar' }))
     await flush()
@@ -1451,7 +1451,7 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     render(withStore(s, <CheckoutStatus />))
     const aviso = screen.getByRole('alert')
     expect(aviso.textContent).toContain('The pack in your order changed')
-    expect(aviso.textContent).toContain('Plan mensual: 1 class · valid for 30 days · $1,500. The total is $1,500. Confirm?')
+    expect(aviso.textContent).toContain('Plan mensual: 1 session · valid for 30 days · $1,500. The total is $1,500. Confirm?')
   })
 
   it('aunque antes hubiera elegido tarjeta, con un paquete el cuerpo sale PAY_AT_PICKUP', async () => {

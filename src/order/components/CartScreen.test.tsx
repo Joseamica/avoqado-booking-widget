@@ -1199,15 +1199,15 @@ describe('paquetes en el carrito', () => {
   })
 
   it.each([
-    ['es', { sessions: 10, unlimited: false, validityDays: 30 }, '10 clases · vigencia de 30 días'],
-    ['es', { sessions: 1, unlimited: false, validityDays: 1 }, '1 clase · vigencia de 1 día'],
-    ['es', { sessions: 5, unlimited: false, validityDays: null }, '5 clases · sin expiración'],
-    ['es', { sessions: null, unlimited: true, validityDays: 30 }, 'Clases ilimitadas · vigencia de 30 días'],
-    ['es', { sessions: 5, unlimited: true, validityDays: 30 }, '5 clases y otras ilimitadas · vigencia de 30 días'],
-    ['en', { sessions: 10, unlimited: false, validityDays: 30 }, '10 classes · valid for 30 days'],
-    ['en', { sessions: 1, unlimited: false, validityDays: 1 }, '1 class · valid for 1 day'],
-    ['en', { sessions: null, unlimited: true, validityDays: null }, 'Unlimited classes · no expiration'],
-    ['en', { sessions: 1, unlimited: true, validityDays: 7 }, '1 class plus other unlimited ones · valid for 7 days'],
+    ['es', { sessions: 10, unlimited: false, validityDays: 30 }, '10 sesiones · vigencia de 30 días'],
+    ['es', { sessions: 1, unlimited: false, validityDays: 1 }, '1 sesión · vigencia de 1 día'],
+    ['es', { sessions: 5, unlimited: false, validityDays: null }, '5 sesiones · sin expiración'],
+    ['es', { sessions: null, unlimited: true, validityDays: 30 }, 'Sesiones ilimitadas · vigencia de 30 días'],
+    ['es', { sessions: 5, unlimited: true, validityDays: 30 }, '5 sesiones y otras ilimitadas · vigencia de 30 días'],
+    ['en', { sessions: 10, unlimited: false, validityDays: 30 }, '10 sessions · valid for 30 days'],
+    ['en', { sessions: 1, unlimited: false, validityDays: 1 }, '1 session · valid for 1 day'],
+    ['en', { sessions: null, unlimited: true, validityDays: null }, 'Unlimited sessions · no expiration'],
+    ['en', { sessions: 1, unlimited: true, validityDays: 7 }, '1 session plus other unlimited ones · valid for 7 days'],
   ] as const)('B2 (%s): bajo el nombre del paquete dice lo que trae, según la cotización: %o', async (locale, packContents, texto) => {
     const s = makeStore(infoOf(nadie), menuOf(), locale)
     s.cart.value = [flautas, { ...paquete, name: 'Plan mensual' }]

@@ -112,11 +112,11 @@ export interface QuoteLine {
   /** Renglón (desde 0) del carrito al que pertenece; un SERVIDOR viejo no lo manda (se empareja por posición). */
   lineIndex?: number
 }
-/** Lo que trae un paquete: `sessions` = las clases de los renglones NO ilimitados (`null` si todo es ilimitado); `validityDays` `null` = no vence. */
+/** Lo que trae un paquete: `sessions` = las sesiones de los renglones NO ilimitados (`null` si todo es ilimitado); `validityDays` `null` = no vence. */
 export interface PackContents { sessions: number | null; unlimited: boolean; validityDays: number | null }
 /**
  * Un paquete cotizado: su importe cae en el renglón `lineIndex` del carrito. `packVersion` (opaco; cambia si cambia lo que se compra: precio,
- * vigencia o clases) regresa tal cual en el pedido: si ya no es el vigente, 409 `PACK_CHANGED`. Opcionales: un SERVIDOR viejo no los manda.
+ * vigencia o sesiones) regresa tal cual en el pedido: si ya no es el vigente, 409 `PACK_CHANGED`. Opcionales: un SERVIDOR viejo no los manda.
  */
 export interface QuotePack {
   lineIndex: number; creditPackId: string; name: string; unitPrice: number; lineTotal: number
