@@ -34,6 +34,8 @@ interface Props {
    * cuenta» ni su texto. Al entrar con un segundo contacto («Entra con tu otro teléfono o correo») el título sí se enseña.
    */
   sinTituloAlInicio?: boolean
+  /** La tienda, al comprar un paquete: para qué se entra, en lugar de «Para usar tus premios, puntos y saldo…» (sólo el primer paso). */
+  introAlInicio?: string
 }
 
 const ESPERA_S = 30
@@ -60,7 +62,7 @@ function correoDe(idToken: string): string | null {
   }
 }
 
-export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sinTituloAlInicio }: Props) {
+export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sinTituloAlInicio, introAlInicio }: Props) {
   const nombreNegocio = negocio || t('entrar.esteNegocio')
   const [paso, setPaso] = useState<Paso>('inicio')
   const [canal, setCanal] = useState<Canal>('phone')
@@ -273,7 +275,7 @@ export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sin
       <div class="avq-animate-in" style={columna}>
         {(prueba || !sinTituloAlInicio) && cabeza(
           prueba ? t('entrar.tituloOtro') : t('entrar.titulo'),
-          prueba ? t('entrar.introOtro') : t('entrar.intro', { negocio: nombreNegocio }),
+          prueba ? t('entrar.introOtro') : introAlInicio ?? t('entrar.intro', { negocio: nombreNegocio }),
         )}
         <div data-testid="avq-entrar-opciones" style={columna}>
           <Button fullWidth onClick={() => { setCanal('phone'); setError(null); setPaso('contacto') }}>{t('entrar.whatsapp')}</Button>

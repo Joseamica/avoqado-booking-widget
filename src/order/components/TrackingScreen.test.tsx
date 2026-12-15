@@ -1958,3 +1958,45 @@ describe('paquete en el folio: el renglón del paquete dice «Paquete» (hz:4330
     expect(screen.getByText('Paquete')).toBeTruthy()
   })
 })
+
+describe('paquete en el folio: pagado, dice dónde quedaron las sesiones (hz:433063d4:D18)', () => {
+  const paquete = (over = {}) => ({ name: '10 clases', quantity: 1, note: null, modifiers: [], unitPrice: 1500, total: 1500, esPaquete: true, ...over })
+  const shake = { name: 'Shake', quantity: 1, note: null, modifiers: [], unitPrice: 100, total: 100 }
+  const pagado = (items: Tracking['items'], over: Partial<Tracking> = {}) =>
+    tr({ requiresAcceptance: false, status: 'ACCEPTED', paid: true, canCancel: false, items, ...over })
+  const aviso = () => screen.queryByText('Tus sesiones ya están en «Mi cuenta».')
+
+  it('con todos sus paquetes entregados lo dice, también ya «Entregado» y con un producto de por medio; «Mi cuenta» lleva allá', async () => {
+    for (const r of [
+      pagado([paquete({ creditPackDelivered: true })]),
+      pagado([paquete({ creditPackDelivered: true })], { status: 'COMPLETED' }),
+      pagado([shake, paquete({ creditPackDelivered: true }), paquete({ name: 'Plan mensual', creditPackDelivered: true })]),
+    ]) {
+      const s = await show(r)
+      expect(aviso(), r.status).toBeTruthy()
+      await act(async () => { fireEvent.click(within(aviso()!.closest('.avq-o-notice') as HTMLElement).getByRole('button', { name: 'Mi cuenta' })) })
+      expect(s.screen.value).toBe('cuenta')
+      expect(s.trackingToken.value).toBeNull() // como «Pedir algo más»: al salir de «Mi cuenta» la tienda sigue normal
+      cleanup()
+    }
+  })
+
+  it.each([
+    ['un SERVIDOR que no manda el campo', pagado([paquete()])],
+    ['sin entregar o ya devuelto', pagado([paquete({ creditPackDelivered: false })])],
+    ['uno de dos sin entregar', pagado([paquete({ creditPackDelivered: true }), paquete({ creditPackDelivered: false })])],
+    ['sin paquetes', pagado([shake])],
+    ['todavía sin pagar', tr({ requiresAcceptance: false, items: [paquete({ creditPackDelivered: true })] })],
+    ['cancelado por el negocio', pagado([paquete({ creditPackDelivered: true })], { status: 'CANCELLED_BY_STAFF' })],
+  ])('%s ⇒ la pantalla de hoy, sin el aviso', async (_caso, r) => {
+    await show(r)
+    expect(aviso()).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Mi cuenta' })).toBeNull()
+  })
+
+  it('en inglés', async () => {
+    await show(pagado([paquete({ creditPackDelivered: true })]), 'en')
+    expect(screen.getByText('Your sessions are now in “My account”.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'My account' })).toBeTruthy()
+  })
+})

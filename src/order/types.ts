@@ -261,6 +261,8 @@ export interface TrackingItem {
   unitPrice?: number; total?: number
   /** Paquete en el folio, opcional: el renglón es un paquete de clases (el renglón dice «Paquete»). */
   esPaquete?: boolean
+  /** Opcional, sólo en un renglón de paquete: sus sesiones ya están en la cuenta de la clienta (entregado y no devuelto). */
+  creditPackDelivered?: boolean
 }
 export interface Tracking {
   orderNumber: string

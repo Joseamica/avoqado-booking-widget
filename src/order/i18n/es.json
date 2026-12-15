@@ -297,6 +297,7 @@
     "folioLabel": "Tu folio",
     "sayAtCounter": "Dilo en el mostrador al recoger.",
     "pack": "Paquete",
+    "sessionsReady": "Tus sesiones ya están en «Mi cuenta».",
     "whereTitle": "Dónde recoger",
     "directions": "Cómo llegar",
     "call": "Llamar",
@@ -437,7 +438,8 @@
   },
   "entrar": {
     "back": "Volver a tu pedido",
-    "atras": "Atrás"
+    "atras": "Atrás",
+    "paquete": "Para comprar tu paquete: ahí te llegan tus sesiones. Sin contraseña: te mandamos un código."
   },
   "cuenta": {
     "entrar": "Entrar",

@@ -14,6 +14,7 @@ import { DetailsScreen } from './DetailsScreen'
 import { OtpScreen } from './OtpScreen'
 import { EntrarConCuenta } from '../../components/EntrarConCuenta'
 import { createT } from '../../i18n'
+import { traePaquete } from '../cart'
 import { checkoutOf, entroEnLaTienda, nav, salioEnLaTienda } from '../checkout'
 import { guardadoVisible } from '../../lib/sesionDeCliente'
 import { CustomerPortal } from '../../components/CustomerPortal'
@@ -262,7 +263,9 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
         <div class="avq-o-entrar">
           <button type="button" class="avq-o-back" aria-label={t(pasoAtras ? 'entrar.atras' : 'entrar.back')}
             onClick={() => (pasoAtras ? pasoAtras() : store.go(vinoDe.current))}><Back /></button>
-          <EntrarConCuenta slug={store.slug} negocio={name} t={createT(store.locale)} onEntro={r => entroEnLaTienda(store, r, paraPagar.current ? 'details' : 'cart')} alCambiarAtras={prestarAtras} />
+          {/* Con un paquete en el pedido se entra para comprarlo (sin cuenta no se vende), se llegue por donde se llegue: se dice eso. */}
+          <EntrarConCuenta slug={store.slug} negocio={name} t={createT(store.locale)} onEntro={r => entroEnLaTienda(store, r, paraPagar.current ? 'details' : 'cart')} alCambiarAtras={prestarAtras}
+            introAlInicio={traePaquete(store.cart.value) ? t('entrar.paquete') : undefined} />
         </div>
       )}
       {/* W4: «Mi cuenta» es la misma de reservas, con la sesión de la TIENDA; su folio de este aparato va arriba con la línea exacta. */}
