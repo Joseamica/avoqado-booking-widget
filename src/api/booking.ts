@@ -312,7 +312,14 @@ export async function getCreditPacks(
     q.append('seats', String(reserva.seats))
   }
   const qs = q.toString()
-  const packs: CreditPackPublic[] = await request(`${BASE}/venues/${slug}/credit-packs${qs ? `?${qs}` : ''}`)
+  const crudos: CreditPackPublic[] = await request(`${BASE}/venues/${slug}/credit-packs${qs ? `?${qs}` : ''}`)
+  // hz:3a184f5b:D3: el SERVIDOR manda los precios (Decimal) como texto; comparados así, «1000» < «200». Aquí, la única entrada, pasan
+  // a número, como dice el tipo.
+  const packs = crudos.map(p => ({
+    ...p,
+    price: Number(p.price),
+    items: (p.items ?? []).map(i => (i.product ? { ...i, product: { ...i.product, price: Number(i.product.price) } } : i)),
+  }))
   // Se marca de qué selección es el veredicto: la página sólo lo usa para esa misma (un servidor viejo no lo manda).
   return reserva
     ? packs.map(p => ({ ...p, paraHorario: reserva.startsAt, paraLugares: reserva.seats, paraProducto: productId }))
