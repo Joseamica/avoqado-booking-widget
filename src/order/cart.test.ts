@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addLine, estimateCents, loadCart, removeLine, saveCart, setQuantity, toQuoteItems, type Cart, type CartLine } from './cart'
+import { addLine, addPack, estimateCents, importesPorRenglon, lineIdDelIndice, loadCart, removeLine, saveCart, setQuantity, toQuoteItems, traePaquete, type Cart, type CartLine, type ProductLine } from './cart'
 
-const flauta = (over: Partial<Omit<CartLine, 'lineId'>> = {}): Omit<CartLine, 'lineId'> => ({
+const flauta = (over: Partial<Omit<ProductLine, 'lineId'>> = {}): Omit<ProductLine, 'lineId'> => ({
   productId: 'p-flauta',
   name: 'Flautas de pollo',
   unitPrice: 85.9,
@@ -45,7 +45,7 @@ describe('addLine', () => {
     let cart = addLine([], flauta({ note: '   ' }))
     cart = addLine(cart, flauta())
     expect(cart).toHaveLength(1)
-    expect(cart[0].note).toBeNull()
+    expect((cart[0] as ProductLine).note).toBeNull()
   })
 
   it('tope de 20 por renglón, también al unir', () => {
@@ -91,12 +91,12 @@ describe('setQuantity y removeLine', () => {
     const cart = addLine(addLine([], flauta()), flauta({ productId: 'p-taco' }))
     const rest = setQuantity(cart, cart[0].lineId, 0)
     expect(rest).toHaveLength(1)
-    expect(rest[0].productId).toBe('p-taco')
+    expect((rest[0] as ProductLine).productId).toBe('p-taco')
   })
 
   it('removeLine quita sólo ése', () => {
     const cart = addLine(addLine([], flauta()), flauta({ productId: 'p-taco' }))
-    expect(removeLine(cart, cart[1].lineId).map(l => l.productId)).toEqual(['p-flauta'])
+    expect(removeLine(cart, cart[1].lineId).map(l => (l as ProductLine).productId)).toEqual(['p-flauta'])
   })
 })
 
@@ -182,5 +182,94 @@ describe('loadCart y saveCart', () => {
     expect(() => fresh.saveCart('flautas-coyoacan', cart)).not.toThrow()
     expect(fresh.loadCart('flautas-coyoacan')).toEqual(cart)
     expect(fresh.loadCart('otro-negocio')).toEqual([])
+  })
+})
+
+describe('importesPorRenglon', () => {
+  const cart3 = [{ lineId: 'a' }, { lineId: 'b' }, { lineId: 'c' }]
+  it('empareja por lineIndex → lineId', () => {
+    expect(importesPorRenglon(cart3.slice(0, 2), { lines: [{ lineTotal: 50, lineIndex: 1 }], issues: [{ lineIndex: 0 }] })).toEqual(new Map([['b', 50]]))
+  })
+  it('sin lineIndex (SERVIDOR viejo, importes number) camina por posición saltando los renglones con aviso', () => {
+    expect(importesPorRenglon(cart3.slice(0, 2), { lines: [{ lineTotal: 50 }], issues: [{ lineIndex: 0 }] })).toEqual(new Map([['b', 50]]))
+  })
+  it('renglones fuera de orden y paquetes se emparejan por índice', () => {
+    const q = { lines: [{ lineTotal: 9, lineIndex: 2 }, { lineTotal: 1, lineIndex: 0 }], packs: [{ lineTotal: 1000, lineIndex: 1 }], issues: [] }
+    expect(importesPorRenglon(cart3, q)).toEqual(new Map([['c', 9], ['a', 1], ['b', 1000]]))
+  })
+  it('sin cotización, vacío', () => expect(importesPorRenglon(cart3, null).size).toBe(0))
+  it('lineIdDelIndice: índice válido, fuera de rango o sin índice', () => {
+    expect(lineIdDelIndice(cart3, 1)).toBe('b')
+    expect(lineIdDelIndice(cart3, 3)).toBeUndefined()
+    expect(lineIdDelIndice(cart3, undefined)).toBeUndefined()
+  })
+
+  it('lineIndex fuera de rango no inventa renglón: importes vacíos', () => {
+    expect(importesPorRenglon(cart3, { lines: [{ lineTotal: 5, lineIndex: 9 }], issues: [] })).toEqual(new Map())
+  })
+})
+
+describe('paquetes en el carrito', () => {
+  const pack = { creditPackId: 'cp1', name: 'Paquete de 10 clases', unitPrice: 1200 }
+  it('T27a: con 50 renglones addPack devuelve el mismo carrito (el tope de ProductSheet); un paquete que ya está sigue igual', () => {
+    const lleno: Cart = Array.from({ length: 50 }, (_, i) => ({ ...flauta({ productId: `p${i}` }), lineId: `l${i}` }))
+    expect(addPack(lleno, pack)).toBe(lleno)
+    expect(addPack(lleno.slice(1), pack)).toHaveLength(50)
+  })
+  it('addPack dos veces (doble toque con red lenta) deja un solo renglón', () => {
+    expect(addPack(addPack([], pack), pack).filter(l => l.kind === 'pack')).toHaveLength(1)
+  })
+  it('si ya está ese paquete, devuelve el mismo carrito', () => {
+    const una = addPack([], pack)
+    expect(addPack(una, pack)).toBe(una)
+  })
+  it('toQuoteItems manda { creditPackId, quantity: 1 } y el carrito guardado conserva el paquete', () => {
+    const cart = addLine(addPack([], pack), flauta())
+    expect(toQuoteItems(cart)).toEqual([
+      { creditPackId: 'cp1', quantity: 1 },
+      { productId: 'p-flauta', quantity: 1, modifiers: [] },
+    ])
+    saveCart('con-paquete', cart)
+    sessionStorage.setItem('avq_order_cart:recargado', sessionStorage.getItem('avq_order_cart:con-paquete')!)
+    expect(loadCart('recargado')).toEqual(cart)
+  })
+  it('lo guardado con un paquete malo (cantidad 2, sin id) se descarta renglón por renglón', () => {
+    const bueno = addPack([], pack)[0]
+    sessionStorage.setItem('avq_order_cart:malo', JSON.stringify([{ ...bueno, lineId: 'x', quantity: 2 }, { ...bueno, lineId: 'y', creditPackId: 7 }, bueno]))
+    expect(loadCart('malo')).toEqual([bueno])
+  })
+  it('B1: un carrito ya guardado con el precio del paquete en TEXTO («"1200"», como lo mandaba la carta) se repara al recargar, no se tira', () => {
+    const [bueno] = addPack([], pack)
+    const shake = { ...flauta(), lineId: 's' }
+    const guardar = (slug: string, unitPrice: unknown) => sessionStorage.setItem(`avq_order_cart:${slug}`, JSON.stringify([{ ...bueno, unitPrice }, shake]))
+    guardar('texto', '1200')
+    expect(loadCart('texto')).toEqual([bueno, shake])
+    expect(estimateCents(loadCart('texto'))).toBe(120000 + estimateCents([shake]))
+    // Lo que no es un precio se sigue descartando, sin llevarse lo demás.
+    guardar('basura', 'mil')
+    expect(loadCart('basura')).toEqual([shake])
+    for (const [i, malo] of [null, '', '0', 0, '-5', -5].entries()) {
+      guardar(`malo${i}`, malo)
+      expect(loadCart(`malo${i}`), String(malo)).toEqual([shake])
+    }
+  })
+  it('addLine con un paquete en el carrito: une el producto igual y no toca el paquete', () => {
+    let cart = addLine(addPack([], pack), flauta())
+    cart = addLine(cart, flauta())
+    expect(cart).toHaveLength(2)
+    expect(cart[1]).toMatchObject({ productId: 'p-flauta', quantity: 2 })
+    expect(cart[0].kind).toBe('pack')
+  })
+  it('setQuantity no toca un paquete (ni con 0); removeLine sí lo quita', () => {
+    const cart = addPack([], pack)
+    expect(setQuantity(cart, cart[0].lineId, 5)).toBe(cart)
+    expect(setQuantity(cart, cart[0].lineId, 0)).toBe(cart)
+    expect(removeLine(cart, cart[0].lineId)).toEqual([])
+  })
+  it('estimateCents suma el paquete y traePaquete lo dice', () => {
+    const cart = addLine(addPack([], pack), flauta({ unitPrice: 85 }))
+    expect(estimateCents(cart)).toBe(120000 + 8500)
+    expect(traePaquete(cart)).toBe(true)
+    expect(traePaquete(addLine([], flauta()))).toBe(false)
   })
 })

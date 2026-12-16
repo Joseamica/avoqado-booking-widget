@@ -5,6 +5,7 @@ import {
   cancelOrder,
   createOrder,
   getInfo,
+  getMenu,
   getTracking,
   quote,
   requestOrderingOtp,
@@ -64,6 +65,26 @@ describe('respuestas correctas', () => {
 
     await expect(getInfo('flautas coyoacán')).resolves.toEqual(info)
     expect(call().url).toBe(`${API_BASE}/venues/flautas%20coyoac%C3%A1n/ordering/info`)
+  })
+
+  it('B1: los precios de los paquetes llegan como TEXTO (un Decimal en JSON) y getMenu los entrega como número; el resto de la carta, igual', async () => {
+    const categories = [{ id: 'c1', name: 'Bebidas', productCount: 1, products: [{ id: 'p1', name: 'Shake', description: null, price: 85.5, imageUrl: null, soldOut: false, modifierGroups: [] }] }]
+    const paquete = {
+      id: 'cp1', venueId: 'v1', name: '10 clases', description: null, price: '1000', currency: 'MXN', validityDays: 30, maxPerCustomer: null, active: true, displayOrder: 0,
+      badgeText: null, badgeIcon: null, items: [{ id: 'i1', creditPackId: 'cp1', productId: 'pc', quantity: 10, unlimited: false, product: { id: 'pc', name: 'Clase', type: 'CLASS', price: '199.5', imageUrl: null, duration: 50 } }],
+    }
+    fetchMock.mockImplementation(async () => json(200, { success: true, data: { generatedAt: 'x', truncated: false, categories, paquetes: [paquete] } }))
+    const menu = await getMenu('estudio')
+    expect(menu).toEqual({
+      generatedAt: 'x', truncated: false, categories,
+      paquetes: [{ ...paquete, price: 1000, items: [{ ...paquete.items[0], product: { ...paquete.items[0].product, price: 199.5 } }] }],
+    })
+  })
+
+  it('una carta sin paquetes sale tal cual (sin el campo)', async () => {
+    const data = { generatedAt: 'x', truncated: false, categories: [] }
+    fetchMock.mockResolvedValue(json(200, { success: true, data }))
+    expect(Object.keys(await getMenu('flautas'))).toEqual(Object.keys(data))
   })
 
   it('un GET no manda Content-Type ni la cabecera de ngrok (sin preflight en cada sondeo)', async () => {

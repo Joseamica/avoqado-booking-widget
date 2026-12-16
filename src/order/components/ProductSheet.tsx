@@ -3,7 +3,7 @@ import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hoo
 import { puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
-import { addLine } from '../cart'
+import { addLine, esPack } from '../cart'
 import { toCents, formatMXN } from '../money'
 import { areRequiredModifiersSatisfied } from '../../state/modifierValidation'
 import type { ModifierSelection } from '../../types'
@@ -74,12 +74,12 @@ export function ProductSheet({ product, onLeave }: { product: MenuProduct; onLea
     if (added.current) return
     added.current = true
     const current = store.cart.value
-    const before = current.filter(l => l.productId === product.id).reduce((n, l) => n + l.quantity, 0)
+    const before = current.filter(l => !esPack(l) && l.productId === product.id).reduce((n, l) => n + l.quantity, 0)
     const next = addLine(current, {
       productId: product.id, name: product.name, unitPrice: product.price, quantity: qty, note: note.trim() || null,
       modifiers: picked.map(s => ({ modifierId: s.modifierId, name: s.mod.name, price: s.mod.price, quantity: s.quantity })),
     })
-    const after = next.filter(l => l.productId === product.id).reduce((n, l) => n + l.quantity, 0)
+    const after = next.filter(l => !esPack(l) && l.productId === product.id).reduce((n, l) => n + l.quantity, 0)
     store.cart.value = next
     if (after - before < qty) store.notice.value = t('sheet.maxQty')
     close()

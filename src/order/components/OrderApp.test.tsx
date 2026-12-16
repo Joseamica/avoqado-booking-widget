@@ -969,3 +969,69 @@ describe('(f) el aviso del menú con un pedido guardado (pagar al llegar)', () =
     }
   })
 })
+
+describe('paquete en el folio: la tienda dice para qué se entra y dónde quedan las sesiones (hz:433063d4:D18)', () => {
+  const PAQUETE = { kind: 'pack' as const, lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 as const }
+  const nadie = () => infoOf({ requiresAcceptance: false })
+
+  it('al agregar un paquete sin sesión, la entrada dice que es para comprarlo y que ahí le llegan sus sesiones', async () => {
+    const menu = { ...menuOf(product()), paquetes: [{ id: 'cp1', name: '10 clases', price: 1500, currency: 'MXN', items: [{
+      id: 'i1', productId: 'pc', quantity: 10, product: { id: 'pc', name: 'Clase', type: 'CLASS', price: 200 } }] }] }
+    const s = makeStore(nadie(), menu)
+    render(withStore(s, <OrderApp />))
+    await flush()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Agregar 10 clases' })) })
+    await flush()
+    expect(s.screen.value).toBe('entrar')
+    expect(screen.getByRole('heading', { name: 'Entra a tu cuenta' })).toBeTruthy()
+    expect(screen.getByText('Para comprar tu paquete: ahí te llegan tus sesiones. Sin contraseña: te mandamos un código.')).toBeTruthy()
+    expect(screen.queryByText(/premios, puntos y saldo/)).toBeNull()
+  })
+
+  it('en inglés', async () => {
+    const s = makeStore(nadie(), menuOf(product()), 'en')
+    s.cart.value = [PAQUETE]
+    s.go('entrar')
+    render(withStore(s, <OrderApp />))
+    await flush()
+    expect(screen.getByRole('heading', { name: 'Sign in to your account' })).toBeTruthy()
+    expect(screen.getByText("To buy your pack: that's where you'll get your sessions. No password: we'll send you a code.")).toBeTruthy()
+  })
+
+  it('sin paquete en el pedido, o en «Mi cuenta», la entrada dice lo de siempre', async () => {
+    for (const pantalla of ['entrar', 'cuenta'] as const) {
+      const s = makeStore(nadie(), menuOf(product()))
+      s.cart.value = pantalla === 'cuenta' ? [PAQUETE] : [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 1, note: null, modifiers: [] }]
+      s.go(pantalla)
+      render(withStore(s, <OrderApp />))
+      await flush()
+      expect(screen.getByText('Para usar tus premios, puntos y saldo en Flautas. Sin contraseña: te mandamos un código.'), pantalla).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('del folio pagado a «Mi cuenta» con su sesión, y de ahí al menú ya cargado', async () => {
+    vi.mocked(bookingApi.getCustomerPortal).mockReset()
+    vi.mocked(bookingApi.getCustomerPortal).mockResolvedValue(portalDeAna())
+    vi.mocked(bookingApi.getCreditPacks).mockResolvedValue([])
+    vi.mocked(getTracking).mockResolvedValue({
+      orderNumber: 'WNWT3', status: 'COMPLETED', paymentMode: 'PAY_AT_PICKUP', venueName: 'Flautas', venueSlug: 'a', total: 1500, paid: true,
+      items: [{ name: '10 clases', quantity: 1, note: null, modifiers: [], esPaquete: true, creditPackDelivered: true }],
+      estimatedReadyAt: null, acceptDeadlineAt: '2026-10-17T19:42:00Z', rejectReason: null, createdAt: '2026-10-17T19:12:00Z', canCancel: false, requiresAcceptance: false,
+    } as Tracking)
+    const s = tiendaConAna()
+    s.trackingToken.value = 'T'.repeat(32)
+    s.go('tracking')
+    render(withStore(s, <OrderApp />))
+    await flush()
+    vi.advanceTimersByTime(500) // el guardia de doble toque
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mi cuenta' })) })
+    await flush()
+    expect(screen.getByText('Hola, Ana')).toBeTruthy()
+    vi.advanceTimersByTime(500)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Volver al menú' })) })
+    await flush()
+    expect(s.screen.value).toBe('menu')
+    expect(screen.getByText('Flautas de pollo')).toBeTruthy()
+  })
+})

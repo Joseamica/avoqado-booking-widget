@@ -518,6 +518,9 @@ export function TrackingScreen() {
       : t('tracking.loyalty.stamp', { n: l.sello.ganados, meta: l.sello.meta })),
     l?.puntos && t(l.puntos === 1 ? 'tracking.loyalty.point' : 'tracking.loyalty.points', { n: new Intl.NumberFormat(store.locale === 'en' ? 'en-US' : 'es-MX').format(l.puntos) }),
   ].filter((x): x is string => !!x)
+  // Paquete en el folio: pagado y con TODOS sus paquetes entregados (lo dice el SERVIDOR; uno viejo no lo manda), dónde quedaron las sesiones.
+  const paquetes = tracking.items.filter(it => it.esPaquete)
+  const sesionesListas = folioPaid && paquetes.length > 0 && paquetes.every(it => it.creditPackDelivered === true)
   const ben = tracking.beneficios ?? []
   // R1 de S14: el SERVIDOR publica hasta 10 filas y dice cuántas son; las demás se cuentan, nunca se esconden.
   const benMas = Math.max(0, (tracking.beneficiosTotal ?? ben.length) - ben.length)
@@ -569,6 +572,10 @@ export function TrackingScreen() {
       </div>
       {tracking.beneficioRegresado && <Notice tone="ok" title={t('tracking.benefits.returned')} text={t('tracking.benefits.returnedHint')} />}
       {sumaste.length > 0 && <Notice tone="ok" title={sumaste[0]} text={sumaste[1]} />}
+      {sesionesListas && (
+        <Notice tone="ok" text={t('tracking.sessionsReady')}
+          action={{ label: t('cuenta.mia'), onClick: () => { store.trackingToken.value = null; store.go('cuenta') } }} />
+      )}
       {isFolio && tracking.status === 'EXPIRED' && !folioPaid && (
         <div class="avq-o-track__again"><strong>{t('tracking.folio.againTitle')}</strong><span>{t('tracking.folio.againHint')}</span></div>
       )}
@@ -622,6 +629,7 @@ export function TrackingScreen() {
                   {/* Pulido W10 (1c): nombre y extras a la izquierda, el precio del renglón a la derecha. */}
                   <span class="avq-o-ticket__item">
                     <span>{it.quantity} × {it.name}</span>
+                    {it.esPaquete && <span class="avq-o-ticket__sub">{t('tracking.pack')}</span>}
                     {options && <span class="avq-o-ticket__sub">{options}</span>}
                     {it.note && <span class="avq-o-ticket__sub">{it.note}</span>}
                   </span>

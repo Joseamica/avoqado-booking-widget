@@ -4,7 +4,9 @@ import { toCents } from './money'
 import type { QuoteItem } from './types'
 
 export interface CartModifier { modifierId: string; name: string; price: number; quantity: number }
-export interface CartLine {
+export interface ProductLine {
+  /** Los renglones de producto no traen `kind` (así se guardaron siempre); el de un paquete dice `'pack'`. */
+  kind?: undefined
   lineId: string
   productId: string
   name: string
@@ -14,7 +16,13 @@ export interface CartLine {
   modifiers: CartModifier[]
   note: string | null
 }
+/** Un paquete de clases: un solo renglón por paquete, sin cantidad que cambiar; sólo se agrega o se quita. */
+export interface PackLine { kind: 'pack'; lineId: string; creditPackId: string; name: string; unitPrice: number; quantity: 1 }
+export type CartLine = ProductLine | PackLine
 export type Cart = CartLine[]
+
+export const esPack = (l: CartLine): l is PackLine => l.kind === 'pack'
+export const traePaquete = (cart: Cart): boolean => cart.some(esPack)
 
 /** `MAX_LINE_QUANTITY` del servidor (online-ordering/constants.ts). */
 const MAX_QTY = 20
@@ -24,43 +32,60 @@ const clampQty = (n: number) => (Number.isFinite(n) ? Math.min(Math.max(Math.tru
 const newLineId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 
 /** Mismo producto + mismas opciones (sin importar el orden) + misma nota ⇒ mismo renglón. */
-const identity = (l: Omit<CartLine, 'lineId'>) =>
+const identity = (l: Omit<ProductLine, 'lineId'>) =>
   JSON.stringify([
     l.productId,
     l.modifiers.map(m => `${m.modifierId}×${m.quantity}`).sort(),
     l.note,
   ])
 
-export function addLine(cart: Cart, line: Omit<CartLine, 'lineId'>): Cart {
+export function addLine(cart: Cart, line: Omit<ProductLine, 'lineId'>): Cart {
   if (clampQty(line.quantity) < 1) return cart
   const incoming = { ...line, note: line.note?.trim() || null }
   const id = identity(incoming)
-  const same = cart.find(l => identity(l) === id)
-  if (same) return cart.map(l => (l === same ? { ...l, quantity: clampQty(l.quantity + incoming.quantity) } : l))
+  const same = cart.find((l): l is ProductLine => !esPack(l) && identity(l) === id)
+  if (same) return cart.map(l => (l === same ? { ...same, quantity: clampQty(same.quantity + incoming.quantity) } : l))
   return [...cart, { ...incoming, quantity: clampQty(incoming.quantity), lineId: newLineId() }]
 }
 
+/** `MAX_CART_LINES` del servidor (el mismo tope de la ficha del producto). */
+export const MAX_LINES = 50
+
+/** Doble toque en «Agregar» con la red lenta: si ya está ese paquete, el mismo carrito (un solo renglón por paquete). Con 50 renglones, tampoco entra. */
+export function addPack(cart: Cart, pack: { creditPackId: string; name: string; unitPrice: number }): Cart {
+  if (cart.some(l => esPack(l) && l.creditPackId === pack.creditPackId) || cart.length >= MAX_LINES) return cart
+  const line: PackLine = { kind: 'pack', lineId: newLineId(), creditPackId: pack.creditPackId, name: pack.name, unitPrice: pack.unitPrice, quantity: 1 }
+  return [...cart, line]
+}
+
 export function setQuantity(cart: Cart, lineId: string, quantity: number): Cart {
+  // Un paquete no lleva cantidad: sólo se quita (`removeLine`), tampoco con 0.
+  if (cart.some(l => l.lineId === lineId && esPack(l))) return cart
   const q = clampQty(quantity)
   if (q === 0) return removeLine(cart, lineId)
-  return cart.map(l => (l.lineId === lineId ? { ...l, quantity: q } : l))
+  return cart.map(l => (l.lineId === lineId && !esPack(l) ? { ...l, quantity: q } : l))
 }
 
 export const removeLine = (cart: Cart, lineId: string): Cart => cart.filter(l => l.lineId !== lineId)
 
 export const estimateCents = (cart: Cart): number =>
   cart.reduce(
-    (sum, l) => sum + (toCents(l.unitPrice) + l.modifiers.reduce((s, m) => s + toCents(m.price) * m.quantity, 0)) * l.quantity,
+    (sum, l) =>
+      sum + (esPack(l) ? toCents(l.unitPrice) : (toCents(l.unitPrice) + l.modifiers.reduce((s, m) => s + toCents(m.price) * m.quantity, 0)) * l.quantity),
     0,
   )
 
 export const toQuoteItems = (cart: Cart): QuoteItem[] =>
-  cart.map(l => ({
-    productId: l.productId,
-    quantity: l.quantity,
-    modifiers: l.modifiers.map(m => ({ modifierId: m.modifierId, quantity: m.quantity })),
-    ...(l.note ? { note: l.note } : {}),
-  }))
+  cart.map(l =>
+    esPack(l)
+      ? { creditPackId: l.creditPackId, quantity: 1 }
+      : {
+          productId: l.productId,
+          quantity: l.quantity,
+          modifiers: l.modifiers.map(m => ({ modifierId: m.modifierId, quantity: m.quantity })),
+          ...(l.note ? { note: l.note } : {}),
+        },
+  )
 
 // sessionStorage puede no existir o lanzar (modo privado, cookies bloqueadas): entonces el carrito vive en memoria.
 const memory = new Map<string, Cart>()
@@ -71,6 +96,11 @@ const isInt = (n: unknown, min: number, max = Infinity) => Number.isInteger(n) &
 const isValidLine = (l: any): l is CartLine =>
   !!l &&
   typeof l.lineId === 'string' &&
+  (l.kind === 'pack'
+    ? typeof l.creditPackId === 'string' && typeof l.name === 'string' && Number.isFinite(l.unitPrice) && l.unitPrice > 0 && l.quantity === 1
+    : isValidProductLine(l))
+
+const isValidProductLine = (l: any): boolean =>
   typeof l.productId === 'string' &&
   Number.isFinite(l.unitPrice) &&
   isInt(l.quantity, 1, MAX_QTY) &&
@@ -78,12 +108,15 @@ const isValidLine = (l: any): l is CartLine =>
   Array.isArray(l.modifiers) &&
   l.modifiers.every((m: any) => !!m && typeof m.modifierId === 'string' && isInt(m.quantity, 1) && Number.isFinite(m.price))
 
+/** Un paquete guardado con el precio en TEXTO (como lo manda el SERVIDOR; ver `leerMenu`) se repara: no se tira. */
+const reparar = (l: any) => (l?.kind === 'pack' && typeof l.unitPrice === 'string' ? { ...l, unitPrice: Number(l.unitPrice) } : l)
+
 export function loadCart(slug: string): Cart {
   const inMemory = memory.get(slug)
   if (inMemory) return inMemory
   try {
     const parsed = JSON.parse(sessionStorage.getItem(storageKey(slug)) ?? '[]')
-    return Array.isArray(parsed) ? parsed.filter(isValidLine) : []
+    return Array.isArray(parsed) ? parsed.map(reparar).filter(isValidLine) : []
   } catch {
     return []
   }
@@ -96,4 +129,38 @@ export function saveCart(slug: string, cart: Cart): void {
   } catch {
     /* se queda en memoria */
   }
+}
+
+export const lineIdDelIndice = (cart: ReadonlyArray<{ lineId: string }>, lineIndex: number | undefined): string | undefined =>
+  lineIndex === undefined ? undefined : cart[lineIndex]?.lineId
+
+/**
+ * Importe de cada renglón del carrito, por `lineId`. Con `lineIndex` (SERVIDOR nuevo) cada importe cae en su renglón aunque
+ * lleguen fuera de orden o con un paquete de por medio; sin él (SERVIDOR viejo) `lines` va en el orden del carrito sin los
+ * renglones con aviso, así que se camina por posición saltando los que traen aviso.
+ */
+export function importesPorRenglon(
+  cart: ReadonlyArray<{ lineId: string }>,
+  q: {
+    lines: ReadonlyArray<{ lineTotal: number; lineIndex?: number }>
+    packs?: ReadonlyArray<{ lineTotal: number; lineIndex: number }>
+    issues: ReadonlyArray<{ lineIndex?: number }>
+  } | null,
+): Map<string, number> {
+  const out = new Map<string, number>()
+  if (!q) return out
+  const put = (i: number | undefined, total: number) => {
+    const id = lineIdDelIndice(cart, i)
+    if (id !== undefined) out.set(id, total)
+  }
+  // ponytail: la mezcla (unos con lineIndex y otros sin) no existe: el SERVIDOR lo manda en todos o en ninguno.
+  if (q.lines.every(x => x.lineIndex === undefined)) {
+    let k = 0
+    cart.forEach((_, i) => {
+      if (!q.issues.some(x => x.lineIndex === i) && q.lines[k]) put(i, q.lines[k++].lineTotal)
+    })
+  }
+  for (const l of q.lines) if (l.lineIndex !== undefined) put(l.lineIndex, l.lineTotal)
+  for (const p of q.packs ?? []) put(p.lineIndex, p.lineTotal)
+  return out
 }

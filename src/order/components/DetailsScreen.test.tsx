@@ -19,10 +19,11 @@ import { clearCustomerSession } from '../../state/booking'
 import { autorizarIntento, beginAttempt, pendingAttempt, reautorizarIntento } from '../attempt'
 import { checkoutOf, entroEnLaTienda } from '../checkout'
 import { createOrderStore } from '../store'
+import { CheckoutStatus } from './CheckoutStatus'
 import { DetailsScreen } from './DetailsScreen'
 import { OrderApp } from './OrderApp'
 import { infoOf, makeStore, menuOf, withStore } from './testKit'
-import type { CartLine } from '../cart'
+import type { CartLine, ProductLine } from '../cart'
 import type { ContactoProbado } from '../../lib/sesionDeCliente'
 
 beforeEach(() => {
@@ -164,7 +165,7 @@ describe('tus datos y aviso de privacidad', () => {
   })
 })
 
-const line = (over: Partial<CartLine> = {}): CartLine =>
+const line = (over: Partial<ProductLine> = {}): ProductLine =>
   ({ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 2, note: null, modifiers: [], ...over })
 /** «Tus datos» dentro de OrderApp (con la hoja de la tienda), con la sesión verificada y el borrador completo de antes. */
 function ready(cart: CartLine[] = [line()], total = 170, locale: 'es' | 'en' = 'es') {
@@ -1366,5 +1367,221 @@ describe('pedir y pagar al llegar', () => {
       cleanup()
       sessionStorage.clear()
     }
+  })
+})
+
+describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', () => {
+  const paquete: CartLine = { kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }
+  const NADIE_CARD = { requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: true } }
+  /** Con sesión de la página (un paquete sólo se pide con su cuenta). */
+  function conPaquete(over: Parameters<typeof infoOf>[0], opts: { sesion?: boolean; app?: boolean } = {}) {
+    const s = makeStore(infoOf(over), menuOf())
+    if (opts.sesion !== false) {
+      guardarSesion(s.slug, {
+        token: 'tok-A', customer: { id: 'c1', firstName: 'Ana', lastName: null, email: null, phone: '+525512345678' },
+        contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
+      })
+      fijarPagina(s.slug, 'pedidos', loadSession(s.slug))
+    }
+    s.cart.value = [paquete]
+    s.quote.value = { ok: true, lines: [], packs: [{ lineIndex: 0, creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, lineTotal: 1500 }], subtotal: 1500, total: 1500, minOrderAmount: 0, issues: [] }
+    s.go('details')
+    vi.mocked(createOrder).mockReset()
+    vi.mocked(createOrder).mockReturnValue(new Promise(() => {}))
+    render(withStore(s, opts.app ? <OrderApp /> : <DetailsScreen />)) // `app`: la tienda completa, con su guarda de doble toque
+    return s
+  }
+  const pedirBtn = () => screen.getByRole('button', { name: /^Pedir/ }) as HTMLButtonElement
+
+  it('con un paquete, «Tus datos» no ofrece «Pagar ahora con tarjeta» aunque la tienda la tenga, y el pedido sale con PAY_AT_PICKUP', async () => {
+    conPaquete(NADIE_CARD)
+    await flush()
+    expect(screen.queryByText('Pagar ahora con tarjeta')).toBeNull()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.getByText('Este pedido trae un paquete: se paga en la caja.')).toBeTruthy()
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await pastGuard()
+    fireEvent.click(pedirBtn())
+    await flush()
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    const body = vi.mocked(createOrder).mock.calls[0][1]
+    expect(body.paymentMode).toBe('PAY_AT_PICKUP')
+    expect(body.items).toEqual([{ creditPackId: 'cp1', quantity: 1 }])
+  })
+
+  const pkQ = (packVersion: string, sessions: number, unitPrice = 1500) => ({
+    ok: true, lines: [], subtotal: unitPrice, total: unitPrice, minOrderAmount: 0, issues: [],
+    packs: [{ lineIndex: 0, creditPackId: 'cp1', name: 'Plan mensual', unitPrice, lineTotal: unitPrice, packVersion, packContents: { sessions, unlimited: false, validityDays: 30 } }],
+  })
+
+  it('B2: «Tus datos» dice lo que trae el paquete; si cambió al pedir, el aviso dice lo que trae AHORA y «Confirmar» manda esa versión con otra llave', async () => {
+    const s = conPaquete(NADIE_CARD)
+    await act(async () => { s.quote.value = pkQ('v-10', 10) })
+    expect(screen.getByText('Plan mensual')).toBeTruthy()
+    expect(screen.getByText('10 sesiones · vigencia de 30 días')).toBeTruthy()
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await pastGuard()
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('El paquete de tu pedido cambió. Revísalo antes de confirmar.', 409, 'PACK_CHANGED', { quote: pkQ('v-5', 5) }))
+    fireEvent.click(pedirBtn())
+    await flush()
+    const aviso = screen.getByRole('alert')
+    expect(aviso.textContent).toContain('El paquete de tu pedido cambió')
+    expect(aviso.textContent).toContain('Plan mensual: 5 sesiones · vigencia de 30 días · $1,500. El total es $1,500. ¿Confirmas?')
+    expect(aviso.textContent).not.toContain('El precio cambió')
+    expect(screen.queryByText('10 sesiones · vigencia de 30 días')).toBeNull()
+    expect(screen.getByText('5 sesiones · vigencia de 30 días')).toBeTruthy()
+    expect(createOrder).toHaveBeenCalledTimes(1) // nada se manda sin el toque
+    fireEvent.click(within(aviso).getByRole('button', { name: 'Confirmar' }))
+    await flush()
+    const [[, antes, o1], [, ahora, o2]] = vi.mocked(createOrder).mock.calls
+    expect(antes.items).toEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-10' }])
+    expect(ahora.items).toEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' }])
+    expect(o2.idempotencyKey).not.toBe(o1.idempotencyKey)
+  })
+
+  describe('un doble toque no contesta la pregunta que acaba de aparecer', () => {
+    /** El segundo toque cae en el pie: en lo que haya ahí en ese momento. */
+    const tocarElPie = () => document.querySelectorAll('.avq-o-cartfoot button').forEach(b => { fireEvent.click(b) })
+    async function pedirCon(rechazo: ApiError) {
+      const s = conPaquete(NADIE_CARD, { app: true })
+      await act(async () => { s.quote.value = pkQ('v-10', 10) })
+      fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+      await pastGuard()
+      vi.mocked(createOrder).mockRejectedValueOnce(rechazo)
+      fireEvent.click(pedirBtn())
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(1)
+      return s
+    }
+
+    it('PACK_CHANGED: el segundo toque a menos de 400 ms no manda nada; «Pedir» del pie se va y sólo queda «Confirmar», que después sí manda', async () => {
+      await pedirCon(new ApiError('x', 409, 'PACK_CHANGED', { quote: pkQ('v-5', 5) }))
+      expect(screen.queryByRole('button', { name: /^Pedir/ })).toBeNull()
+      tocarElPie()
+      await act(() => { vi.advanceTimersByTime(399) })
+      tocarElPie()
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('alert').textContent).toContain('Plan mensual: 5 sesiones')
+      await act(() => { vi.advanceTimersByTime(2) })
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(createOrder).mock.calls[1][1].items).toEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' }])
+    })
+
+    it('PRICE_CHANGED: lo mismo con la pregunta del precio; «Pedir» sigue en el pie y, pasados los 400 ms, manda como siempre', async () => {
+      await pedirCon(new ApiError('x', 409, 'PRICE_CHANGED', { quote: pkQ('v-10', 10, 1600) }))
+      tocarElPie()
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('alert').textContent).toContain('El precio cambió: el nuevo total es $1,600. ¿Confirmas?')
+      await pastGuard()
+      fireEvent.click(pedirBtn())
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(createOrder).mock.calls[1][1].expectedTotal).toBe('1600.00')
+    })
+
+    it('«Reintentar» que se vuelve «Confirmar» en el mismo aviso: el segundo toque no confirma', async () => {
+      await pedirCon(new ApiError('Sin conexión', 0, undefined, undefined, true))
+      vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PACK_CHANGED', { quote: pkQ('v-5', 5) }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+      await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
+      await flush()
+      expect(createOrder).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('button', { name: 'Confirmar' })).toBeTruthy()
+    })
+  })
+
+  it('si el paquete cambió y además algo ya no está disponible, no pregunta: el carrito enseña lo que trae ahora y el aviso en su renglón', async () => {
+    const s = conPaquete(NADIE_CARD, { app: true })
+    const shake: CartLine = { lineId: 'sh', productId: 'p-shake', name: 'Shake', unitPrice: 100, quantity: 1, note: null, modifiers: [] }
+    await act(async () => {
+      s.cart.value = [shake, paquete]
+      s.quote.value = { ...pkQ('v-10', 10), total: 1600, subtotal: 1600 }
+    })
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await pastGuard()
+    const nueva = {
+      ...pkQ('v-5', 5), ok: false, packs: [{ ...pkQ('v-5', 5).packs[0], lineIndex: 1 }],
+      issues: [{ code: 'PRODUCT_UNAVAILABLE' as const, productId: 'p-shake', lineIndex: 0, message: 'Un producto de tu pedido ya no está disponible.' }],
+    }
+    vi.mocked(quote).mockResolvedValue(nueva)
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PACK_CHANGED', { quote: nueva }, false, true))
+    fireEvent.click(pedirBtn())
+    await flush()
+    expect(s.screen.value).toBe('cart')
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) }) // el carrito cotiza al entrar, como siempre
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull()
+    expect(within(screen.getByRole('listitem', { name: 'Shake' })).getByRole('alert').textContent).toContain('Un producto de tu pedido ya no está disponible.')
+    expect(within(screen.getByRole('listitem', { name: '10 clases' })).getByText('5 sesiones · vigencia de 30 días')).toBeTruthy()
+    expect((screen.getByRole('button', { name: /^Continuar/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(createOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it('si cambió el paquete Y se perdió un beneficio, el aviso dice las dos cosas, y la pregunta al final', async () => {
+    const s = conPaquete(NADIE_CARD)
+    await act(async () => { s.quote.value = pkQ('v-10', 10) })
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await pastGuard()
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PACK_CHANGED', { quote: { ...pkQ('v-5', 5), descartados: ['PREMIO'] } }))
+    fireEvent.click(pedirBtn())
+    await flush()
+    const aviso = screen.getByRole('alert').textContent
+    expect(aviso).toContain('El paquete de tu pedido cambió')
+    expect(aviso).toContain('Plan mensual: 5 sesiones · vigencia de 30 días · $1,500. Tu premio ya se usó en otro pedido. El total es $1,500. ¿Confirmas?')
+  })
+
+  it('B2: el aviso dice lo que trae el paquete también fuera de «Tus datos» (la carta, donde no se ve el renglón), y en inglés', async () => {
+    const s = createOrderStore('b2-en', { locale: 'en' })
+    s.info.value = infoOf(NADIE_CARD)
+    s.menu.value = menuOf()
+    checkoutOf(s).feedback.value = {
+      kind: 'priceChanged', total: 1500, paquetes: pkQ('v-5', 1).packs,
+      body: { items: [{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '1500.00', customer: { name: 'Ana' } },
+    }
+    s.go('menu')
+    render(withStore(s, <CheckoutStatus />))
+    const aviso = screen.getByRole('alert')
+    expect(aviso.textContent).toContain('The pack in your order changed')
+    expect(aviso.textContent).toContain('Plan mensual: 1 session · valid for 30 days · $1,500. The total is $1,500. Confirm?')
+  })
+
+  it('aunque antes hubiera elegido tarjeta, con un paquete el cuerpo sale PAY_AT_PICKUP', async () => {
+    const s = conPaquete(NADIE_CARD)
+    await act(async () => { checkoutOf(s).draft.value = { ...checkoutOf(s).draft.value, payment: 'CARD_ONLINE' } })
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await pastGuard()
+    fireEvent.click(pedirBtn())
+    await flush()
+    expect(vi.mocked(createOrder).mock.calls[0][1].paymentMode).toBe('PAY_AT_PICKUP')
+  })
+
+  it('con un paquete y la tienda sólo en «Al llegar», dice «Un pedido con paquete no se guarda para después…», ofrece «Quitar paquete» y no envía', async () => {
+    const s = conPaquete({ status: 'CLOSED', reason: 'OUTSIDE_HOURS', requiresAcceptance: false, alLlegar: { permitido: true, abrimos: null, valeHasta: new Date(Date.now() + 3_600_000).toISOString() } })
+    s.cart.value = [paquete, { lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 1, note: null, modifiers: [] }]
+    await flush()
+    expect(screen.getByText('Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.')).toBeTruthy()
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    fireEvent.input(screen.getByPlaceholderText('10 dígitos'), { target: { value: '55 4442 2262' } })
+    fireEvent.click(screen.getByLabelText('Acepto el aviso de privacidad'))
+    await pastGuard()
+    const enviar = screen.getByRole('button', { name: /^Pedir|Confirmar/ }) as HTMLButtonElement
+    expect(enviar.disabled).toBe(true)
+    fireEvent.click(enviar)
+    await flush()
+    expect(createOrder).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Quitar paquete' })) })
+    expect(s.cart.value.map(l => l.lineId)).toEqual(['a'])
+    expect(s.screen.value).toBe('cart')
+  })
+
+  it('sin paquete, nada de esto sale (la pantalla de siempre)', async () => {
+    show(NADIE_CARD)
+    expect(screen.queryByText(/trae un paquete/)).toBeNull()
+    expect(screen.queryByText(/con paquete/)).toBeNull()
+    expect(screen.getByText('Pagar ahora con tarjeta')).toBeTruthy()
   })
 })

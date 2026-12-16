@@ -1,3 +1,5 @@
+import type { CreditPackPublic } from '../types'
+
 // Espejo del contrato público de «Pedidos en línea» (avoqado-server, rutas /venues/:slug/ordering/* y /auth/otp/*).
 // Nombres exactos del servidor; dinero en PESOS como `number`, salvo `expectedTotal` y `CreatedOrder.total` («206.00»).
 
@@ -82,11 +84,26 @@ export interface MenuProduct {
   modifierGroups: MenuModifierGroup[]
 }
 export interface MenuCategory { id: string; name: string; productCount: number; products: MenuProduct[] }
-export interface Menu { generatedAt: string; truncated: boolean; categories: MenuCategory[] }
+/**
+ * `paquetes` (paquete en el folio), aditivo: los paquetes de clases que se venden en la tienda (la misma forma de `/credit-packs`).
+ * Sólo viene en «Nadie» y con paquetes a la venta; un SERVIDOR viejo no lo manda y la tienda sale sin «Paquetes».
+ */
+export interface Menu { generatedAt: string; truncated: boolean; categories: MenuCategory[]; paquetes?: CreditPackPublic[] }
+
+type ConPrecioDeRed<T> = Omit<T, 'price'> & { price: string | number }
+type RenglonDePaquete = CreditPackPublic['items'][number]
+/** La carta como LLEGA por la red: los precios de los paquetes pueden venir en texto. `leerMenu` (api.ts) la vuelve `Menu`. */
+export type MenuDeLaRed = Omit<Menu, 'paquetes'> & {
+  paquetes?: (Omit<ConPrecioDeRed<CreditPackPublic>, 'items'> & { items: (Omit<RenglonDePaquete, 'product'> & { product: ConPrecioDeRed<RenglonDePaquete['product']> })[] })[]
+}
 
 /** Un renglón del carrito tal como lo reciben `/quote` y `/orders`. `modifiers[].quantity` es por unidad del platillo. */
 export interface QuoteItem {
-  productId: string
+  /** Exactamente uno de `productId` o `creditPackId` (un paquete va con `quantity: 1`). */
+  productId?: string
+  creditPackId?: string
+  /** Sólo en `/orders` y sólo en un paquete: el `packVersion` de la cotización que la clienta vio (ver `QuotePack`). */
+  packVersion?: string
   quantity: number
   modifiers?: { modifierId: string; quantity?: number }[]
   note?: string
@@ -99,6 +116,18 @@ export interface QuoteLine {
   modifiers: { modifierId: string; name: string; quantity: number; price: number }[]
   note: string | null
   lineTotal: number
+  /** Renglón (desde 0) del carrito al que pertenece; un SERVIDOR viejo no lo manda (se empareja por posición). */
+  lineIndex?: number
+}
+/** Lo que trae un paquete: `sessions` = las sesiones de los renglones NO ilimitados (`null` si todo es ilimitado); `validityDays` `null` = no vence. */
+export interface PackContents { sessions: number | null; unlimited: boolean; validityDays: number | null }
+/**
+ * Un paquete cotizado: su importe cae en el renglón `lineIndex` del carrito. `packVersion` (opaco; cambia si cambia lo que se compra: precio,
+ * vigencia o sesiones) regresa tal cual en el pedido: si ya no es el vigente, 409 `PACK_CHANGED`. Opcionales: un SERVIDOR viejo no los manda.
+ */
+export interface QuotePack {
+  lineIndex: number; creditPackId: string; name: string; unitPrice: number; lineTotal: number
+  packVersion?: string; packContents?: PackContents
 }
 export interface QuoteIssue {
   code:
@@ -111,7 +140,12 @@ export interface QuoteIssue {
     | 'MODIFIER_GROUP_SINGLE'
     | 'MODIFIER_GROUP_MAX'
     | 'BELOW_MINIMUM'
+    | 'PACK_UNAVAILABLE'
+    | 'PACK_DUPLICATE'
+    | 'PACK_NEEDS_SESSION'
+    | 'PACK_NADIE_ONLY'
   productId?: string
+  creditPackId?: string
   groupId?: string
   /** Índice (desde 0) del renglón del carrito; falta en los avisos del pedido entero (p. ej. BELOW_MINIMUM). */
   lineIndex?: number
@@ -123,6 +157,8 @@ export interface EleccionDeBeneficios { premioId?: string; puntos?: number; cupo
 export interface Quote {
   ok: boolean
   lines: QuoteLine[]
+  /** Los paquetes del carrito, cada uno con su `lineIndex`; falta si el carrito no trae paquetes. */
+  packs?: QuotePack[]
   subtotal: number
   /** S10: con sesión y beneficios calculados, el total CON beneficios (el que se manda como `expectedTotal`). */
   total: number
@@ -223,6 +259,10 @@ export interface TrackingItem {
   name: string; quantity: number; note: string | null; modifiers: { name: string; quantity: number }[]
   /** R67, opcionales (PESOS): precio de una pieza y total del renglón. */
   unitPrice?: number; total?: number
+  /** Paquete en el folio, opcional: el renglón es un paquete de clases (el renglón dice «Paquete»). */
+  esPaquete?: boolean
+  /** Opcional, sólo en un renglón de paquete: sus sesiones ya están en la cuenta de la clienta (entregado y no devuelto). */
+  creditPackDelivered?: boolean
 }
 export interface Tracking {
   orderNumber: string
@@ -276,7 +316,7 @@ export interface GuardadoVista {
   valeHasta: string
   abrimos: string | null
   total: string
-  lines: Array<{ name: string | null; quantity: number; note: string | null; modifiers: Array<{ name: string | null; quantity: number }> }>
+  lines: Array<{ name: string | null; quantity: number; note: string | null; modifiers: Array<{ name: string | null; quantity: number }>; esPaquete?: boolean }>
 }
 export type TrackingResponse = Tracking | { guardado: GuardadoVista }
 

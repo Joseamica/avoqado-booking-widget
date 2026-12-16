@@ -1,17 +1,17 @@
 import { h } from 'preact'
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { puedePedir } from '../alLlegar'
+import { esAlLlegar, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
-import { removeLine, setQuantity, toQuoteItems } from '../cart'
+import { esPack, importesPorRenglon, lineIdDelIndice, removeLine, setQuantity, toQuoteItems, traePaquete } from '../cart'
 import { checkoutOf, cotizar, errorText } from '../checkout'
 import { formatMXN, toCents } from '../money'
 import { Notice, StoreStatusBanner } from './StoreStatusBanner'
 import { Stepper } from './Stepper'
 import { VenueMark } from './VenueMark'
 import { Back, Plus } from './icons'
-import { optionsText } from './lineOptions'
+import { optionsText, packContentsText } from './lineOptions'
 import type { EleccionDeBeneficios, Menu, Quote, QuoteIssue } from '../types'
 
 const MAX_QTY = 20
@@ -210,15 +210,17 @@ export function CartScreen() {
 
   const info = store.info.value
   const open = puedePedir(info)
+  // Un pedido con paquete no se guarda para después: con la tienda sólo en «Al llegar» no se continúa (la última guardia sigue en «Tus datos»).
+  const paqueteAlLlegar = traePaquete(cart) && esAlLlegar(info)
   const name = info?.venue.name || null
   const address = info?.contact?.address || null
   const lineIssues = (i: number) => q?.issues.filter(x => x.lineIndex === i) ?? []
-  // El servidor omite de `lines` los renglones con problema y respeta el orden del carrito (quote.service.ts:131-224).
-  let k = 0
-  const lineTotals = cart.map((_, i) => (q && lineIssues(i).length === 0 ? q.lines[k++]?.lineTotal : undefined))
+  // Cada importe cae en su renglón por `lineIndex`; un SERVIDOR viejo no lo manda y se camina por posición sin los renglones con aviso.
+  const importes = importesPorRenglon(cart, q)
+  const lineTotals = cart.map(l => importes.get(l.lineId))
   // D8 (1h·2): el renglón donde quedó el premio dice «Gratis» sólo si el premio lo cubre entero (con 2 piezas o extras, no).
   const premioAp = q?.aplicados?.find(a => a.tipo === 'PREMIO' && a.lineIndex !== undefined)
-  const gratis = (i: number) => premioAp?.lineIndex === i && lineTotals[i] !== undefined && toCents(premioAp.monto) >= toCents(lineTotals[i]!)
+  const gratis = (i: number) => !!premioAp && lineIdDelIndice(cart, premioAp.lineIndex) === cart[i]?.lineId && lineTotals[i] !== undefined && toCents(premioAp.monto) >= toCents(lineTotals[i]!)
 
   // Vacío: la misma flecha y el mismo título que con renglones (sin la tarjeta de recolección: no hay nada que recoger), el mensaje
   // centrado con aire y «Ver la carta», que es el que hereda el foco al quitar el último renglón (arriba).
@@ -255,13 +257,14 @@ export function CartScreen() {
       <ul class="avq-o-lines" role="list">
         {cart.map((l, i) => {
           const last = l.quantity <= 1
-          const options = optionsText(l.modifiers)
+          // Debajo del nombre: las opciones del producto, o lo que trae el paquete (de la cotización, como el importe).
+          const options = esPack(l) ? packContentsText(t, q?.packs?.find(p => p.lineIndex === i)?.packContents) : optionsText(l.modifiers)
           return (
             <li key={l.lineId} aria-label={l.name} class="avq-o-line" tabIndex={-1}>
               <div class="avq-o-line__info">
                 <span class="avq-o-line__name">{l.name}</span>
                 {options && <span class="avq-o-line__sub">{options}</span>}
-                {l.note && <span class="avq-o-line__sub">{l.note}</span>}
+                {!esPack(l) && l.note && <span class="avq-o-line__sub">{l.note}</span>}
                 {/* Sólo el importe de la cotización, cuando llega: nunca se calcula con los precios de la carta ni del carrito. */}
                 {lineTotals[i] !== undefined && (
                   <span class="avq-o-line__price">
@@ -273,15 +276,25 @@ export function CartScreen() {
               </div>
               {/* Con cantidad 1 el «−» es un bote de basura que quita el renglón; en 20 el «+» queda aria-disabled. Los tres botones
                   llevan el nombre del producto (el stepper es de ESE renglón). */}
-              <Stepper line trash={last} value={l.quantity} label={t('sheet.qty')}
-                lessLabel={last ? t('cart.removeAria', { name: l.name }) : t('modifiers.less', { name: l.name })}
-                moreLabel={t('modifiers.more', { name: l.name })}
-                onLess={() => {
-                  if (last) removedAt.current = i
-                  store.cart.value = last ? removeLine(cart, l.lineId) : setQuantity(cart, l.lineId, l.quantity - 1)
-                }}
-                onMore={l.quantity < MAX_QTY ? () => { store.cart.value = setQuantity(cart, l.lineId, l.quantity + 1) } : undefined} />
-              {lineIssues(i).map((x, j) => <p key={j} role="alert" class="avq-o-issue">{issueText(t, x, q!, store.menu.value, store.locale)}</p>)}
+              {/* Un paquete no lleva cantidad: sólo «Quitar». */}
+              {esPack(l)
+                ? <button type="button" class="avq-o-btn avq-o-btn--quiet" aria-label={t('cart.removeAria', { name: l.name })}
+                    onClick={() => { removedAt.current = i; store.cart.value = removeLine(cart, l.lineId) }}>{t('cart.packRemove')}</button>
+                : <Stepper line trash={last} value={l.quantity} label={t('sheet.qty')}
+                    lessLabel={last ? t('cart.removeAria', { name: l.name }) : t('modifiers.less', { name: l.name })}
+                    moreLabel={t('modifiers.more', { name: l.name })}
+                    onLess={() => {
+                      if (last) removedAt.current = i
+                      store.cart.value = last ? removeLine(cart, l.lineId) : setQuantity(cart, l.lineId, l.quantity - 1)
+                    }}
+                    onMore={l.quantity < MAX_QTY ? () => { store.cart.value = setQuantity(cart, l.lineId, l.quantity + 1) } : undefined} />}
+              {lineIssues(i).map((x, j) => (
+                <p key={j} role="alert" class="avq-o-issue">
+                  {issueText(t, x, q!, store.menu.value, store.locale)}
+                  {/* La sesión venció (o nunca hubo): «Entrar» vuelve a este mismo carrito, que se cotiza con la sesión. */}
+                  {x.code === 'PACK_NEEDS_SESSION' && !sesionCerrada && <> <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => store.go('entrar')}>{t('cart.packSignIn')}</button></>}
+                </p>
+              ))}
             </li>
           )
         })}
@@ -295,6 +308,10 @@ export function CartScreen() {
             onInput={(e: any) => { draft.value = { ...draft.value, note: e.currentTarget.value } }} />
         </div>
       )}
+      {paqueteAlLlegar
+        ? <Notice tone="warn" text={t('cart.issues.PACK_NOT_FOR_LATER')}
+            action={{ label: t('details.packRemove'), onClick: () => { store.cart.value = store.cart.value.filter(l => !esPack(l)) } }} />
+        : traePaquete(cart) && <Notice tone="neutral" text={t('cart.issues.PACK_PAY_AT_COUNTER')} />}
       {q && <Beneficios q={q} />}
       {sesionCerrada && (
         <Notice role="alert" tone="warn" title={t('cart.benefits.sessionTitle')} text={t('cart.benefits.sessionText')}
@@ -322,10 +339,10 @@ export function CartScreen() {
         </p>
         {/* Con tarjeta en línea (fase 2) se elige cómo pagar en «Tus datos»: aquí sólo el IVA. */}
         {q?.beneficios?.calculados === false && <p class="avq-o-total__tax">{t('cart.benefits.later')}</p>}
-        <p class="avq-o-total__tax">{info?.paymentModes.cardOnline ? t('details.taxIncluded') : t('cart.taxPickup')}</p>
+        <p class="avq-o-total__tax">{info?.paymentModes.cardOnline || traePaquete(cart) ? t('details.taxIncluded') : t('cart.taxPickup')}</p>
       </div>
       <div class="avq-o-cartfoot">
-        <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!q?.ok || !open}
+        <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!q?.ok || !open || paqueteAlLlegar}
           onClick={() => {
             // El aviso del envío anterior (p. ej. «El precio cambió; revisa tu pedido.») ya se atendió aquí, con la cotización
             // nueva: no lo arrastra a «Tus datos». Un intento pendiente se sigue viendo allá por `pending`.

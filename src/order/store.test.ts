@@ -238,6 +238,16 @@ describe('createOrderStore', () => {
     expect(s.menu.value).toEqual(fullMenu)
     s.dispose()
   })
+  it('T27a: una carta con sólo paquetes (sin productos) NO cuenta como vacía: no se vuelve a pedir en cada vuelta', async () => {
+    const soloPaquetes = { ...emptyMenu, paquetes: [{ id: 'cp1', name: '10 clases', price: 1500, currency: 'MXN', items: [] }] } as any
+    vi.mocked(getMenu).mockResolvedValue(soloPaquetes)
+    const s = createOrderStore('a', { locale: 'es' })
+    await s.load()
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(getInfo).toHaveBeenCalledTimes(1)
+    expect(getMenu).toHaveBeenCalledTimes(1)
+    s.dispose()
+  })
   it('r3: con productos desde el inicio no hay sondeo extra (ni de /info ni de /menu)', async () => {
     const s = createOrderStore('a', { locale: 'es' })
     await s.load()

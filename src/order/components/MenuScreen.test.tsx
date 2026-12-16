@@ -6,14 +6,16 @@ vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
   return { ...actual, getInfo: vi.fn(), getMenu: vi.fn(), getTracking: vi.fn() }
 })
-import { ApiError, getInfo, getMenu, getTracking } from '../api'
+import { ApiError, getInfo, getMenu, getTracking, leerMenu } from '../api'
 import { loadLastOrder, saveLastOrder } from '../session'
 import { MenuScreen } from './MenuScreen'
 import { OrderApp } from './OrderApp'
 import { StoreStatusBanner } from './StoreStatusBanner'
 import { STORE_CSS, TABS_H } from './theme'
-import type { StoreInfo } from '../types'
+import type { Menu, StoreInfo } from '../types'
 import { infoOf, makeStore, menuOf, product, withStore } from './testKit'
+import { checkoutOf, entroEnLaTienda } from '../checkout'
+import { loadCart } from '../cart'
 
 beforeEach(() => { sessionStorage.clear(); localStorage.clear() })
 afterEach(cleanup)
@@ -1281,5 +1283,124 @@ describe('«Nadie»: avisos del menú', () => {
   it('cerrada de verdad (sin cierre futuro) conserva el texto de siempre', () => {
     show(nadie({ status: 'CLOSED', reason: 'OUTSIDE_HOURS', closesAt: null }))
     expect(screen.getByText('Cerrado ahora.')).toBeTruthy()
+  })
+})
+
+describe('paquetes en la carta', () => {
+  // Como los manda el SERVIDOR: los precios en TEXTO (un Decimal en JSON). Entran a la tienda por `leerMenu`, como en `getMenu`.
+  const clase = { id: 'pc', productId: 'pc', product: { id: 'pc', name: 'Clase', type: 'CLASS', price: '200' } }
+  const pk = (id: string, name: string, price: string, quantity: number, unlimited = false) =>
+    ({ id, name, price, currency: 'MXN', items: [{ ...clase, id: `i-${id}`, quantity, ...(unlimited ? { unlimited: true } : {}) }] })
+  const paquetes = [pk('cpU', 'Ilimitado mensual', '2500', 99999, true), pk('cp10', '10 clases', '1500', 10), pk('cp1', 'Clase suelta', '200', 1)]
+  const carta = (): Menu => leerMenu({ ...menuOf(product()), paquetes })
+  const nadie = () => infoOf({ requiresAcceptance: false })
+  const conPaquetes = (conSesion = false, menu: Menu = carta()) => {
+    const s = makeStore(nadie(), menu)
+    checkoutOf(s).conSesion.value = conSesion
+    return s
+  }
+  const sesion = { token: 'tok-1', customer: { id: 'c1', firstName: 'Ana', lastName: null, email: null, phone: '+525544422262' },
+    contactos: [{ tipo: 'PHONE' as const, valor: '+525544422262', metodo: 'WHATSAPP' as const, probadoEn: 1 }] }
+
+  it('«Paquetes» sale al final, con su pestaña y en el orden de ordenarPaquetes, sólo si la carta trae paquetes', () => {
+    show(conPaquetes())
+    const tabs = screen.getAllByRole('link').map(a => a.textContent)
+    expect(tabs).toEqual(['Antojitos', 'Paquetes'])
+    const titulos = screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)
+    expect(titulos).toEqual(['Antojitos', 'Paquetes'])
+    const filas = Array.from(document.querySelectorAll('.avq-o-section:last-of-type .avq-o-row__name')).map(n => n.textContent)
+    expect(filas).toEqual(['Clase suelta', '10 clases', 'Ilimitado mensual'])
+    expect(screen.getByText('$150 por sesión')).toBeTruthy()
+    expect(screen.getAllByText(/por sesión/)).toHaveLength(1) // ni el de una sesión ni el ilimitado repiten el precio
+    cleanup()
+    show(conPaquetes(false, menuOf(product())))
+    expect(screen.queryByText('Paquetes')).toBeNull()
+    cleanup()
+    show(conPaquetes(false, { ...menuOf(product()), paquetes: [] }))
+    expect(screen.queryByText('Paquetes')).toBeNull()
+  })
+
+  it('con sesión, «Agregar» pone el paquete en el carrito y se queda en la carta; un doble toque deja un solo renglón', () => {
+    const s = conPaquetes(true)
+    show(s)
+    const agregar = screen.getByRole('button', { name: 'Agregar 10 clases' })
+    fireEvent.click(agregar)
+    fireEvent.click(agregar)
+    expect(s.cart.value).toMatchObject([{ kind: 'pack', creditPackId: 'cp10', name: '10 clases', unitPrice: 1500, quantity: 1 }])
+    expect(s.screen.value).toBe('menu')
+    expect(screen.getByText('En tu pedido')).toBeTruthy()
+  })
+
+  it('B1: agregar el paquete y un producto y recargar la página: los dos siguen en el carrito, con su precio', () => {
+    const s = conPaquetes(true)
+    show(s)
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar 10 clases' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar Flautas de pollo' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Agregar \$85/ }))
+    // La recarga: sólo queda lo de sessionStorage (la memoria del módulo es por negocio).
+    sessionStorage.setItem('avq_order_cart:recargado-b1', sessionStorage.getItem(`avq_order_cart:${s.slug}`)!)
+    expect(loadCart('recargado-b1')).toMatchObject([{ kind: 'pack', creditPackId: 'cp10', unitPrice: 1500 }, { productId: 'p1', unitPrice: 85 }])
+  })
+
+  it('T27a: con la tienda sólo en «Al llegar», «Agregar» del paquete está apagado y la tarjeta dice por qué; sin eso, nada cambia', () => {
+    const alLlegar = infoOf({ status: 'CLOSED', requiresAcceptance: false, alLlegar: { permitido: true, abrimos: null, valeHasta: new Date(Date.now() + 3_600_000).toISOString() } })
+    const s = makeStore(alLlegar, carta())
+    checkoutOf(s).conSesion.value = true
+    show(s)
+    const agregar = screen.getByRole('button', { name: 'Agregar 10 clases' }) as HTMLButtonElement
+    expect(agregar.disabled).toBe(true)
+    expect(screen.getByText('Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.')).toBeTruthy()
+    fireEvent.click(agregar)
+    expect(s.cart.value).toEqual([])
+    cleanup()
+    show(conPaquetes(true)) // abierta: sin tarjeta y con el botón vivo
+    expect((screen.getByRole('button', { name: 'Agregar 10 clases' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText(/no se guarda para después/)).toBeNull()
+  })
+
+  it('T27a: con 50 renglones, «Agregar» el paquete no lo agrega y dice lo mismo que la ficha; con el paquete ya en el carrito no estorba', () => {
+    const s = conPaquetes(true)
+    s.cart.value = Array.from({ length: 50 }, (_, i) => ({ lineId: `l${i}`, productId: `p${i}`, name: `P${i}`, unitPrice: 1, quantity: 1, modifiers: [], note: null }))
+    show(s)
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar 10 clases' }))
+    expect(s.cart.value).toHaveLength(50)
+    expect(s.cart.value.some(l => l.kind === 'pack')).toBe(false)
+    expect(s.notice.value).toBe('Tu pedido llegó al máximo de 50 productos distintos')
+    expect(s.screen.value).toBe('menu')
+  })
+
+  it('«Agregar» sin sesión lleva a «Entrar» y al volver el paquete está en el carrito', () => {
+    const s = conPaquetes(false)
+    show(s)
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar 10 clases' }))
+    expect(s.screen.value).toBe('entrar')
+    expect(s.cart.value).toHaveLength(1)
+    act(() => { entroEnLaTienda(s, sesion as any) })
+    expect(s.screen.value).toBe('cart')
+    expect(s.cart.value).toMatchObject([{ kind: 'pack', creditPackId: 'cp10' }])
+  })
+
+  it('con el paquete ya en el carrito, abrir la ficha de un producto y agregarlo → dos renglones y la barra dice 2', () => {
+    const s = conPaquetes(true)
+    show(s)
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar 10 clases' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar Flautas de pollo' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Agregar \$85/ }))
+    expect(s.cart.value).toHaveLength(2)
+    expect(screen.getByRole('button', { name: /^Ver pedido: 2 productos/ })).toBeTruthy()
+  })
+
+  it('con la tienda no abierta, los paquetes no se pueden agregar', () => {
+    const s = makeStore(infoOf({ status: 'PAUSED', reason: 'MANUAL_PAUSE', requiresAcceptance: false }), carta())
+    show(s)
+    expect((screen.getByText('10 clases').closest('button') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('una búsqueda también filtra los paquetes por nombre', () => {
+    show(conPaquetes())
+    fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'ilimitado' } })
+    expect(screen.getByText('Ilimitado mensual')).toBeTruthy()
+    expect(screen.queryByText('10 clases')).toBeNull()
+    expect(screen.queryByText('Flautas de pollo')).toBeNull()
   })
 })

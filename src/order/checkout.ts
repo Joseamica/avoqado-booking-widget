@@ -24,8 +24,8 @@ import { createOrderT } from './i18n'
 import { emitOrderCreated } from './events'
 import type { OrderStore } from './store'
 import type {
-  BeneficioElegido, CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, PaymentMode, Quote, QuoteIssue, QuoteItem, StoreReason,
-  StoreStatus,
+  BeneficioElegido, CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, PaymentMode, Quote, QuoteIssue, QuoteItem, QuotePack,
+  StoreReason, StoreStatus,
 } from './types'
 
 export type SubmitResult =
@@ -44,6 +44,11 @@ export type SubmitResult =
    */
   | { kind: 'entrarParaPagar' }
   /**
+   * Paquete en el folio: un paquete sólo se pide con cuenta. Sin sesión (o con la sesión vencida: `PACK_NEEDS_SESSION`) se va a entrar y se
+   * regresa al CARRITO, con todo intacto (a diferencia de la tarjeta, que regresa a «Tus datos»). No es un error ni deja un intento.
+   */
+  | { kind: 'entrarParaPaquete' }
+  /**
    * D661: la tarjeta no se puede ahora: en «Nadie», ya no se acepta, hay muchos pagos en línea, el tope de pagos sin terminar o el monto
    * (ronda 1 M5), y se paga en caja; en cualquier modo, CARD_PAYMENT_NOT_ACCEPTED (ronda 2, Ruling 59). Se relee /info y la caja queda
    * elegida si existe. El intento se soltó.
@@ -52,9 +57,11 @@ export type SubmitResult =
   /**
    * `body` = el cuerpo enviado con el total nuevo (sin lo que ya no está): se manda (con OTRA llave) sólo si la persona confirma.
    * `motivo` (W3): `SIN_SESION` = la sesión se cerró (va sin beneficios); un beneficio = ése ya no está (p. ej. el premio se usó).
+   * `paquetes` (paquete en el folio): lo que cambió es un paquete (`PACK_CHANGED`); los que cambiaron, como quedaron.
    */
-  | { kind: 'priceChanged'; quote: Quote; body: CreateOrderBody; motivo?: Motivo; descartados?: BeneficioElegido[] }
-  | { kind: 'cartInvalid'; issues: QuoteIssue[] }
+  | { kind: 'priceChanged'; quote: Quote; body: CreateOrderBody; motivo?: Motivo; descartados?: BeneficioElegido[]; paquetes?: QuotePack[] }
+  /** `quote`: la cotización nueva de un `PRICE_CHANGED` / `PACK_CHANGED` que ya no se puede pedir así (`ok: false`). */
+  | { kind: 'cartInvalid'; issues: QuoteIssue[]; quote?: Quote }
   | { kind: 'storeUnavailable'; status: StoreStatus; reason: StoreReason }
   | { kind: 'error'; message: string; retryable: boolean }
   /**
@@ -116,6 +123,10 @@ function beneficiosCotizados(store: OrderStore, q: Quote): EleccionDeBeneficios 
   return sinLosDe(ofrecido, q.descartados ?? [])
 }
 
+/** Paquete en el folio: cada paquete va con la versión de la cotización que la clienta está viendo. Un carrito sin paquetes no cambia. */
+const conVersion = (items: QuoteItem[], q: Quote): QuoteItem[] =>
+  items.map(i => (i.creditPackId ? { ...i, packVersion: q.packs?.find(p => p.creditPackId === i.creditPackId)?.packVersion } : i))
+
 export function buildOrderBody(
   store: OrderStore,
   input: { customer: { name: string; phone?: string; email?: string }; note: string | null; paymentMode?: PaymentMode },
@@ -129,7 +140,7 @@ export function buildOrderBody(
   // el código y cada reintento de la misma llave mandan lo visto, aunque `/info` cambie después. «Al llegar» se paga siempre en caja.
   const modalidad = camposDeModalidad(store.info.value)
   return {
-    items: toQuoteItems(store.cart.value),
+    items: conVersion(toQuoteItems(store.cart.value), quote),
     paymentMode: modalidad.modalidad ? 'PAY_AT_PICKUP' : input.paymentMode ?? 'PAY_AT_PICKUP',
     expectedTotal: expectedTotalFromQuote(quote.total),
     customer: { name: input.customer.name.trim(), ...(input.customer.phone ? { phone: input.customer.phone } : {}), ...(email ? { email } : {}) },
@@ -155,8 +166,8 @@ const borradorVacio = (): CheckoutDraft => ({ note: '', name: '', dial: '52', na
  */
 export type Feedback =
   | { kind: 'sesionParaTerminar'; gen?: Generacion }
-  /** `premio`: la etiqueta del premio que ya se usó (para decirlo: «Tu café gratis ya se usó en otro pedido»). */
-  | { kind: 'priceChanged'; total: number; body: CreateOrderBody; motivo?: Motivo; premio?: string; gen?: Generacion }
+  /** `premio`: la etiqueta del premio que ya se usó (para decirlo: «Tu café gratis ya se usó en otro pedido»). `paquetes`: los que cambiaron. */
+  | { kind: 'priceChanged'; total: number; body: CreateOrderBody; motivo?: Motivo; premio?: string; paquetes?: QuotePack[]; gen?: Generacion }
   | { kind: 'error'; message: string; retryable: boolean }
 export interface Checkout {
   busy: Signal<boolean>
@@ -399,7 +410,11 @@ export function storageWorks(): boolean {
 /** Abre la página de pago (Stripe). Un objeto para que las pruebas lo cambien: jsdom no navega. */
 export const nav = { assign: (url: string): void => location.assign(url) }
 
-const sameItems = (a: CreateOrderBody['items'], b: CreateOrderBody['items']) => JSON.stringify(a) === JSON.stringify(b)
+/** ¿El mismo carrito? Sin `packVersion`: el carrito no la lleva (la pone la cotización al pedir). */
+const sameItems = (a: QuoteItem[], b: QuoteItem[]) => {
+  const texto = (items: QuoteItem[]) => JSON.stringify(items, (k, v) => (k === 'packVersion' ? undefined : v))
+  return texto(a) === texto(b)
+}
 
 // Una petición a la vez por negocio (el intento guardado también es por negocio).
 const inflight = new Map<string, Promise<SubmitResult>>()
@@ -460,6 +475,8 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
     if (!card && phone && (!session?.phone || (session.phone !== phone && !samePhone(session.phone, phone)))) return { kind: 'needsOtp' }
     // D661: sin sesión el SERVIDOR contestaría 401 (no crea nada): se va a entrar antes, sin mandar ni guardar un intento.
     if (cardNadie && !session) return { kind: 'entrarParaPagar' }
+    // Paquete en el folio: lo mismo para un paquete (el SERVIDOR contestaría `PACK_NEEDS_SESSION`): a entrar, sin mandar ni guardar nada.
+    if (!session && body.items.some(i => i.creditPackId)) return { kind: 'entrarParaPaquete' }
     // W3-r3: ANTES de mandar se guarda todo lo que sale: llave, cuerpo y token (o sin sesión).
     attempt = beginAttempt(slug, body, session?.token ?? null, session?.identidad ?? null)
     if (!attempt) return { kind: 'error', message: t('checkout.noStorage'), retryable: false }
@@ -516,7 +533,12 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
     }
     settleAttempt(slug)
     const details = (e.details ?? {}) as any
-    if (e.code === 'PRICE_CHANGED' && details.quote) {
+    // Paquete en el folio: `PACK_CHANGED` (el dueño cambió las clases, la vigencia o el precio del paquete después de cotizar) es lo mismo que
+    // el precio: la cotización nueva, y sólo con el toque se manda otro pedido (otra llave) con la versión que ya se ve.
+    if ((e.code === 'PRICE_CHANGED' || e.code === 'PACK_CHANGED') && details.quote) {
+      // Codex r2: si además algo ya no está disponible, su total no trae ese renglón y el SERVIDOR rechazaría el «Confirmar»: no se pregunta,
+      // es un carrito inválido como cualquier otro.
+      if (details.quote.ok === false) return { kind: 'cartInvalid', issues: details.quote.issues ?? [], quote: details.quote }
       // W3: sin sesión va sin beneficios; si uno ya no está, sin ése. El cuerpo a confirmar es el de la cotización nueva.
       const sinSesion = details.motivo === 'SIN_SESION'
       // codex-w3-r1 #3: con tarjeta, el total exacto con beneficios viene aparte (`totalEstricto`) cuando la cotización salió degradada.
@@ -524,12 +546,21 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
       const fuera: BeneficioElegido[] = details.descartados ?? details.quote.descartados ?? []
       const { beneficios: antes, ...resto } = attempt.body
       const beneficios = sinSesion ? undefined : sinLosDe(antes, fuera)
+      const items = conVersion(resto.items, quote)
+      const paquetes = quote.packs?.filter(p => resto.items.some(i => i.creditPackId === p.creditPackId && i.packVersion !== p.packVersion)) ?? []
       return {
         kind: 'priceChanged',
         quote,
-        body: { ...resto, ...(beneficios ? { beneficios } : {}), expectedTotal: expectedTotalFromQuote(quote.total) },
+        body: { ...resto, items, ...(beneficios ? { beneficios } : {}), expectedTotal: expectedTotalFromQuote(quote.total) },
+        ...(e.code === 'PACK_CHANGED' || paquetes.length ? { paquetes } : {}),
         ...(sinSesion ? { motivo: 'SIN_SESION' as const } : fuera[0] ? { motivo: fuera[0], descartados: fuera } : {}),
       }
+    }
+    // Paquete en el folio: la sesión venció entre «Agregar» y «Pedir». Nada se creó (el intento ya se soltó): a entrar, de vuelta al carrito.
+    // El token que mandó no lo acepta: se suelta como un 401, para que «Entrar» pida una sesión nueva.
+    if (e.code === 'PACK_NEEDS_SESSION') {
+      soltar401(store, token)
+      return { kind: 'entrarParaPaquete' }
     }
     if (e.code === 'CART_INVALID') return { kind: 'cartInvalid', issues: details.issues ?? [] }
     // Nada de sus campos se pinta: `send` relee /info completo (modo, medios de pago, horario) antes de dejar confirmar otra vez.
@@ -558,8 +589,11 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
         status: details.status ?? (e.code.slice('ORDERING_'.length) as StoreStatus),
         reason: details.reason ?? null,
       }
+    // Los 400 del paquete (`PACK_PAY_AT_COUNTER`, `PACK_NOT_FOR_LATER`, `PACK_NADIE_ONLY`) se dicen en el idioma de la tienda, por código.
+    const packKey = `cart.issues.${e.code}`
     const message =
-      e.code === 'TOO_MANY_PENDING_ORDERS' ? t('checkout.tooManyPending')
+      e.code?.startsWith('PACK_') && t(packKey) !== packKey ? t(packKey)
+      : e.code === 'TOO_MANY_PENDING_ORDERS' ? t('checkout.tooManyPending')
       : e.code === 'TOO_MANY_UNPAID_FOLIOS' ? t('checkout.tooManyUnpaid')
       : e.code === 'ZERO_TOTAL' ? t('checkout.zeroTotal')
       : e.code === 'PLAN_REQUIRED' ? t('store.disabled')
@@ -630,6 +664,10 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
       }
       store.go('entrar')
       break
+    case 'entrarParaPaquete':
+      // Entra y regresa al carrito (`paraPagar` sigue apagado): el paquete y lo demás siguen ahí, y el carrito se cotiza con su sesión.
+      store.go('entrar')
+      break
     case 'tarjetaNoDisponible':
       // D661: una línea (ámbar en «Nadie», CheckoutStatus; la de «Mi equipo», como hoy) y la caja lista si existe; nunca una pantalla de
       // error ni un carrito perdido. /info al día: si la tarjeta ya no se ofrece, la opción se va (o el formulario pasa al otro modo).
@@ -654,17 +692,22 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
         c.feedback.value = {
           kind: 'priceChanged', total: r.quote.total, body: r.body, gen: generacionDe(store.slug),
           ...(r.motivo ? { motivo: r.motivo } : {}), ...(r.motivo === 'PREMIO' && premio ? { premio } : {}),
+          ...(r.paquetes ? { paquetes: r.paquetes } : {}),
         }
       } else {
         // Se reintentó un intento viejo (otro carrito): «Confirmar» mandaría lo que ya no está en pantalla. Al carrito, que
         // se cotiza solo; el intento viejo ya se resolvió (el servidor no creó nada).
         store.quote.value = null
-        c.feedback.value = { kind: 'error', message: createOrderT(store.locale)('checkout.priceChangedReview'), retryable: false }
+        c.feedback.value = {
+          kind: 'error', message: createOrderT(store.locale)(r.paquetes ? 'checkout.packChangedReview' : 'checkout.priceChangedReview'), retryable: false,
+        }
         store.go('cart')
       }
       break
     case 'cartInvalid':
-      // El carrito vuelve a cotizar al entrar y cuelga los issues de cada renglón.
+      // El carrito vuelve a cotizar al entrar y cuelga los issues de cada renglón. Si ya se estaba en él no se vuelve a montar: la cotización
+      // nueva, si vino, se pinta aquí (sólo si es la de este carrito: sus avisos van por número de renglón).
+      if (r.quote && isSentCart()) store.quote.value = r.quote
       store.go('cart')
       break
     case 'storeUnavailable':

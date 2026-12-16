@@ -14,6 +14,7 @@ import { DetailsScreen } from './DetailsScreen'
 import { OtpScreen } from './OtpScreen'
 import { EntrarConCuenta } from '../../components/EntrarConCuenta'
 import { createT } from '../../i18n'
+import { traePaquete } from '../cart'
 import { checkoutOf, entroEnLaTienda, nav, salioEnLaTienda } from '../checkout'
 import { guardadoVisible } from '../../lib/sesionDeCliente'
 import { CustomerPortal } from '../../components/CustomerPortal'
@@ -201,6 +202,11 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
     if (mounted.current) changedAt.current = performance.now()
     mounted.current = true
   }, [screen, pid, pasoAtras]) // pulido W6: un paso atrás dentro de la pantalla también cambia la vista (un doble toque no salta dos)
+  // Una pregunta que aparece («El precio cambió», «El paquete de tu pedido cambió») también: el segundo toque de «Pedir» o de «Reintentar»
+  // caería en «Confirmar» (o en «Pedir», otra vez activo) y la contestaría sin leerla. Cada pregunta es un objeto nuevo; al irse, nada.
+  const feedback = checkoutOf(store).feedback.value
+  const pregunta = feedback?.kind === 'priceChanged' ? feedback : null
+  useLayoutEffect(() => { if (pregunta) changedAt.current = performance.now() }, [pregunta])
   const dropEarly = (e: Event) => {
     if (tapTime(e) - changedAt.current >= TAP_GUARD_MS) return
     e.preventDefault()
@@ -257,7 +263,9 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
         <div class="avq-o-entrar">
           <button type="button" class="avq-o-back" aria-label={t(pasoAtras ? 'entrar.atras' : 'entrar.back')}
             onClick={() => (pasoAtras ? pasoAtras() : store.go(vinoDe.current))}><Back /></button>
-          <EntrarConCuenta slug={store.slug} negocio={name} t={createT(store.locale)} onEntro={r => entroEnLaTienda(store, r, paraPagar.current ? 'details' : 'cart')} alCambiarAtras={prestarAtras} />
+          {/* Con un paquete en el pedido se entra para comprarlo (sin cuenta no se vende), se llegue por donde se llegue: se dice eso. */}
+          <EntrarConCuenta slug={store.slug} negocio={name} t={createT(store.locale)} onEntro={r => entroEnLaTienda(store, r, paraPagar.current ? 'details' : 'cart')} alCambiarAtras={prestarAtras}
+            introAlInicio={traePaquete(store.cart.value) ? t('entrar.paquete') : undefined} />
         </div>
       )}
       {/* W4: «Mi cuenta» es la misma de reservas, con la sesión de la TIENDA; su folio de este aparato va arriba con la línea exacta. */}

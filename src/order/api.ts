@@ -1,4 +1,4 @@
-import type { CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, GuardadoVista, Menu, Quote, QuoteItem, StoreInfo, Tracking, TrackingResponse } from './types'
+import type { CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, GuardadoVista, Menu, MenuDeLaRed, Quote, QuoteItem, StoreInfo, Tracking, TrackingResponse } from './types'
 import { aplicarRenovacion, soltarLaPagina, type SesionEmitida } from '../lib/sesionDeCliente'
 import { loadSession } from './session'
 
@@ -82,7 +82,21 @@ const data = <T>(p: Promise<{ data: T }>) => p.then(r => r.data)
 
 export const getInfo = (slug: string) => data(send<{ data: StoreInfo }>(`${ordering(slug)}/info`))
 
-export const getMenu = (slug: string) => data(send<{ data: Menu }>(`${ordering(slug)}/menu`))
+/**
+ * Los precios de `paquetes` son Decimal en el SERVIDOR y llegan como TEXTO («"1000"»; el resto de la carta ya llega en número). Se vuelven
+ * número AQUÍ, donde entra la carta: de aquí en adelante (la carta, el precio por sesión, el carrito guardado) todo precio es `number`.
+ */
+export const leerMenu = ({ paquetes, ...carta }: MenuDeLaRed): Menu =>
+  paquetes
+    ? {
+        ...carta,
+        paquetes: paquetes.map(p => ({
+          ...p, price: Number(p.price), items: p.items.map(i => ({ ...i, product: { ...i.product, price: Number(i.product.price) } })),
+        })),
+      }
+    : carta
+
+export const getMenu = (slug: string) => data(send<{ data: MenuDeLaRed }>(`${ordering(slug)}/menu`)).then(leerMenu)
 
 /** W3 (S10): con la sesión de la página (`token`) la cotización trae sus beneficios y aplica lo elegido. */
 export const quote = (slug: string, items: QuoteItem[], opts: { token?: string | null; beneficios?: EleccionDeBeneficios } = {}) =>

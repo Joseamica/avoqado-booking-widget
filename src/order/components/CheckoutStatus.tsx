@@ -5,6 +5,7 @@ import { createOrderT } from '../i18n'
 import { checkoutOf, retry, send } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { formatMXN } from '../money'
+import { packContentsText } from './lineOptions'
 import { Notice } from './StoreStatusBanner'
 
 /** «Café gratis» ⇒ «café gratis» dentro de una frase. */
@@ -27,6 +28,22 @@ export function CheckoutStatus() {
       <Notice role="alert" tone="warn" title={t('cart.benefits.sessionTitle')} text={t('checkout.finishSignedIn')}
         action={{ label: t('cart.benefits.signInAgain'), onClick: () => store.go('entrar') }} />
     )
+  // W3 (1h·3): el beneficio que ya no está, dicho con su causa.
+  const perdido = f?.kind !== 'priceChanged' || !f.motivo || f.motivo === 'SIN_SESION' ? null
+    : f.motivo === 'PREMIO' ? (f.premio ? t('checkout.premioUsed', { premio: enFrase(f.premio) }) : t('checkout.premioUsedGeneric'))
+    : f.motivo === 'PUNTOS' ? t('checkout.pointsGone') : t('checkout.couponGone')
+  // Paquete en el folio: cambió el paquete (y quizá también se perdió un beneficio: se dicen los dos). El aviso dice lo que trae AHORA y su
+  // precio: también sale donde no se ve el renglón (la carta, tras «Reintentar»), y con «Confirmar» acepta ESE paquete.
+  if (f?.kind === 'priceChanged' && f.paquetes)
+    return (
+      <Notice role="alert" tone="warn" title={t('checkout.packChanged')}
+        text={[
+          ...f.paquetes.map(p => `${p.name}: ${[packContentsText(t, p.packContents), formatMXN(p.unitPrice, store.locale)].filter(Boolean).join(' · ')}.`),
+          ...(perdido ? [`${perdido}.`] : []),
+          t('checkout.packChangedTotal', { total: formatMXN(f.total, store.locale) }),
+        ].join(' ')}
+        action={{ label: t('checkout.confirmNewTotal'), onClick: () => void send(store, f.body) }} />
+    )
   // W3 (1h·4): la sesión se cerró entre cotizar y pedir. Entrar otra vez es lo primero (es lo que ella quería).
   if (f?.kind === 'priceChanged' && f.motivo === 'SIN_SESION')
     return (
@@ -39,13 +56,10 @@ export function CheckoutStatus() {
       </div>
     )
   // W3 (1h·3): un beneficio ya no está (otro pedido usó el premio): dice POR QUÉ cambió y nunca crea un folio más caro sin el toque.
-  if (f?.kind === 'priceChanged' && f.motivo) {
-    const title =
-      f.motivo === 'PREMIO' ? (f.premio ? t('checkout.premioUsed', { premio: enFrase(f.premio) }) : t('checkout.premioUsedGeneric'))
-      : f.motivo === 'PUNTOS' ? t('checkout.pointsGone') : t('checkout.couponGone')
+  if (f?.kind === 'priceChanged' && perdido) {
     return (
       <div class="avq-o-why">
-        <Notice role="alert" tone="warn" title={title} text={t('checkout.newTotal', { total: formatMXN(f.total, store.locale) })} />
+        <Notice role="alert" tone="warn" title={perdido} text={t('checkout.newTotal', { total: formatMXN(f.total, store.locale) })} />
         <button type="button" class="avq-o-btn avq-o-btn--primary" onClick={() => void send(store, f.body)}>
           <span>{t('checkout.confirmNewTotal')}</span> <span>{formatMXN(f.total, store.locale)}</span>
         </button>
@@ -64,7 +78,7 @@ export function CheckoutStatus() {
     const offline = f.message === t('common.offline')
     // D661: la tarjeta de «Nadie» que no se puede ahora tampoco es un fallo: se paga en caja.
     const warn = offline
-      || ['checkout.priceChangedReview', 'checkout.needsPhone', 'checkout.cardNadieUnavailable', 'checkout.cardNadieBusy',
+      || ['checkout.priceChangedReview', 'checkout.packChangedReview', 'checkout.needsPhone', 'checkout.cardNadieUnavailable', 'checkout.cardNadieBusy',
         'checkout.cardNadiePending', 'checkout.cardNadieAmount', 'checkout.alLlegar.cambio'].some(k => f.message === t(k))
     return (
       <Notice role="alert" tone={warn ? 'warn' : 'error'} icon={offline ? 'cloudOff' : warn ? undefined : 'alert'} text={f.message}

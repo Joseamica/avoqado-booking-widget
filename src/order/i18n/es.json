@@ -82,6 +82,9 @@
     "viewOrderAria": "Ver pedido: {{n}} productos, {{total}}",
     "viewOrderAriaOne": "Ver pedido: 1 producto, {{total}}",
     "addAria": "Agregar {{name}}",
+    "packs": "Paquetes",
+    "packPerSession": "{{precio}} por sesión",
+    "packInCart": "En tu pedido",
     "orderFrom": "Puedes pedir desde las {{time}}",
     "categories": "Categorías del menú"
   },
@@ -109,6 +112,17 @@
     "pickupAt": "Recoges en {{venue}}",
     "addMore": "Agregar algo más",
     "removeAria": "Quitar {{name}}",
+    "packRemove": "Quitar",
+    "packSignIn": "Entrar",
+    "packContents": {
+      "sessions": "{{n}} sesiones",
+      "sessionsOne": "1 sesión",
+      "unlimited": "Sesiones ilimitadas",
+      "mixed": "{{sesiones}} y otras ilimitadas",
+      "validity": "vigencia de {{n}} días",
+      "validityOne": "vigencia de 1 día",
+      "noExpiry": "sin expiración"
+    },
     "totalShort": "Total",
     "taxPickup": "IVA incluido. Pagas al recoger.",
     "goToMenu": "Ver el menú",
@@ -124,6 +138,12 @@
       "MODIFIER_GROUP_SINGLE": "En «{{group}}» sólo puedes elegir una opción.",
       "MODIFIER_GROUP_MAX": "En «{{group}}» puedes elegir hasta {{n}}.",
       "BELOW_MINIMUM": "El pedido mínimo es de {{amount}}.",
+      "PACK_UNAVAILABLE": "Este paquete ya no está a la venta.",
+      "PACK_DUPLICATE": "Este paquete ya está en tu carrito.",
+      "PACK_NEEDS_SESSION": "Para comprar un paquete, entra a tu cuenta.",
+      "PACK_NADIE_ONLY": "Esta tienda todavía no vende paquetes.",
+      "PACK_PAY_AT_COUNTER": "Este pedido trae un paquete: se paga en la caja.",
+      "PACK_NOT_FOR_LATER": "Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.",
       "checkOptions": "Revisa las opciones de este producto."
     },
     "benefits": {
@@ -180,6 +200,7 @@
     "summaryOne": "1 producto, para recoger",
     "taxIncluded": "IVA incluido",
     "payHow": "¿Cómo quieres pagar?",
+    "packRemove": "Quitar paquete",
     "payCard": "Pagar ahora con tarjeta",
     "payPickup": "Pagar al recoger",
     "payCounter": "Pagar en caja",
@@ -222,6 +243,9 @@
     "priceChanged": "El precio cambió: el nuevo total es {{total}}. ¿Confirmas?",
     "confirmNewTotal": "Confirmar",
     "priceChangedReview": "El precio cambió; revisa tu pedido.",
+    "packChanged": "El paquete de tu pedido cambió",
+    "packChangedTotal": "El total es {{total}}. ¿Confirmas?",
+    "packChangedReview": "El paquete cambió; revisa tu pedido.",
     "tooManyPending": "Ya tienes 3 pedidos esperando respuesta en este negocio.",
     "rateLimited": "Demasiados intentos. Espera un minuto.",
     "noStorage": "Tu navegador no deja guardar datos de esta página. Ábrela en otro navegador o fuera del modo privado para pedir.",
@@ -272,6 +296,8 @@
     },
     "folioLabel": "Tu folio",
     "sayAtCounter": "Dilo en el mostrador al recoger.",
+    "pack": "Paquete",
+    "sessionsReady": "Se agregaron tus sesiones a «Mi cuenta».",
     "whereTitle": "Dónde recoger",
     "directions": "Cómo llegar",
     "call": "Llamar",
@@ -412,7 +438,8 @@
   },
   "entrar": {
     "back": "Volver a tu pedido",
-    "atras": "Atrás"
+    "atras": "Atrás",
+    "paquete": "Para comprar tu paquete: ahí te llegan tus sesiones. Sin contraseña: te mandamos un código."
   },
   "cuenta": {
     "entrar": "Entrar",
