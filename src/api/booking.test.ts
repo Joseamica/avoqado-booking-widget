@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  confirmarCambioDeNumero, createPackCheckout, getCustomerPortal, getMisReservasDeClase, guardarTarjeta, listarMisPedidos, listarMisTarjetas,
+  confirmarCambioDeNumero, createPackCheckout, getCreditPacks, getCustomerPortal, getMisReservasDeClase, guardarTarjeta, listarMisPedidos, listarMisTarjetas,
   pedirCambioDeNumero,
 } from './booking'
 import { bindCustomerSessionToVenue, customerToken, tokenParaMandar } from '../state/booking'
@@ -172,5 +172,20 @@ describe('Task 10: las reservas de clase de la clienta en la ventana del horario
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, headers: new Headers(), json: async () => ({ message: 'No encontrado' }) }) as any))
     await expect(getMisReservasDeClase('m', { dateFrom: '2026-11-26', dateTo: '2026-12-26' }, 'tok-A')).rejects.toMatchObject({ status: 404 })
     expect(paginaDe('m', 'reservas')?.token).toBe('tok-A')
+  })
+})
+
+describe('hz:3a184f5b:D3: los precios de los paquetes llegan como número', () => {
+  // El SERVIDOR serializa el Decimal como texto: «1000» < «200» comparando letra por letra.
+  it('convierte el precio del paquete y el de sus productos', async () => {
+    const pack = (id: string, price: string) => ({
+      id, name: id, price, currency: 'MXN',
+      items: [{ id: `i${id}`, productId: 'p', product: { id: 'p', name: 'Clase', type: 'CLASS', price: '150.50' }, quantity: 1 }],
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => [pack('a', '1000'), pack('b', '200')] }) as any))
+    const packs = await getCreditPacks('v')
+    expect(packs.map(p => p.price)).toEqual([1000, 200])
+    expect(packs[0].items[0].product.price).toBe(150.5)
+    expect(packs.reduce((min, p) => (p.price < min.price ? p : min), packs[0]).id).toBe('b')
   })
 })
