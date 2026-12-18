@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import type { TFunction } from '../i18n'
 import type { OpcionDePaquete } from '../lib/eleccionDePaquete'
+import { textoSinEstrenar } from '../lib/credits'
 import { unidad } from '../lib/palabras'
 import { precio as formatoDePrecio } from '../lib/precio'
 import { fechaCorta } from './TuPaqueteFranja'
@@ -127,7 +128,9 @@ export function ConfirmarReserva({
   }
   const deQuePaquete = (o: OpcionDePaquete): string => {
     const fecha = o.vence ? fechaCorta(t, o.vence, timeZone) : null
-    return fecha ? t(`${K}.venceEl`, { paquete: o.packName, fecha }) : o.packName
+    if (fecha) return t(`${K}.venceEl`, { paquete: o.packName, fecha })
+    // hz:79185340:D6: sin fecha y con días, el paquete no se ha estrenado.
+    return !o.vence && typeof o.diasDesdePrimera === 'number' ? `${o.packName} · ${textoSinEstrenar(t, o.diasDesdePrimera)}` : o.packName
   }
   const conTarjeta = precio != null ? t(`${K}.conTarjeta`, { precio: plata(precio) }) : t(`${K}.conTarjetaSinPrecio`)
 

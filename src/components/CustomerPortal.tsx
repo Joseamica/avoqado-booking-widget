@@ -19,7 +19,7 @@ import { formatTime } from '../order/hours'
 import { precio } from '../lib/precio'
 import { ordenarPaquetes } from '../lib/paquetes'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
-import { hayIlimitado, saldoRestante, venceEl } from '../lib/credits'
+import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, venceEl } from '../lib/credits'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -1140,11 +1140,14 @@ export function CustomerPortal({
               <div key={purchase.id} style={{ borderRadius: '12px', padding: '14px', border: '1px solid var(--avq-border, #e8eaed)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                   <span style={{ fontSize: '14px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>{purchase.creditPack.name}</span>
-                  {purchase.expiresAt && (
+                  {purchase.expiresAt ? (
                     <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>
                       {/* D679 (Codex pantallas r1 #3): en la zona del negocio, la misma que «Ilimitado · vence el …» del renglón. */}
                       {t('portal.expires', { date: new Intl.DateTimeFormat(intl, { timeZone: timezone }).format(new Date(purchase.expiresAt)) })}
                     </span>
+                  ) : typeof purchase.daysFromFirstClass === 'number' && (
+                    // hz:79185340:D6: sin fecha y con días, todavía no se estrena: sus días empiezan en la primera clase.
+                    <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>{textoSinEstrenar(t, purchase.daysFromFirstClass)}</span>
                   )}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1154,7 +1157,7 @@ export function CustomerPortal({
                       {balance.unlimited ? (
                         // D679: sin barra ni número: «Ilimitado · vence el …».
                         <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-accent, #6366f1)' }}>
-                          {venceEl(t, purchase.expiresAt, timezone)}
+                          {venceEl(t, purchase.expiresAt, timezone, purchase.daysFromFirstClass)}
                         </span>
                       ) : (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1313,7 +1316,9 @@ export function CustomerPortal({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>
                     {pack.validityDays
-                      ? t(pack.validityDays === 1 ? 'portal.packValidityOne' : 'portal.packValidity', { days: String(pack.validityDays) })
+                      ? pack.validityStartsOnFirstClass
+                        ? textoDeVigencia(t, pack)
+                        : t(pack.validityDays === 1 ? 'portal.packValidityOne' : 'portal.packValidity', { days: String(pack.validityDays) })
                       : t('portal.packNoExpiry')}
                   </span>
                   <button

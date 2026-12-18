@@ -220,3 +220,27 @@ describe('compra del kiosco en el celular', () => {
     expect(consulta).not.toHaveBeenCalled()
   })
 })
+
+describe('hz:79185340:D6 · vigencia desde la primera clase en la compra del celular', () => {
+  it('sin estrenar: «Vigencia · Empieza en tu primera clase · 30 días» (y 1 día), nunca «Hasta el …»', async () => {
+    consulta.mockResolvedValue(conCompra({ expiresAt: null, daysFromFirstClass: 30 }))
+    await abrir()
+    expect(texto()).toContain('VigenciaEmpieza en tu primera clase · 30 días')
+    expect(texto()).not.toContain('Hasta el')
+    cleanup()
+    consulta.mockResolvedValue(conCompra({ expiresAt: null, daysFromFirstClass: 1 }))
+    await abrir()
+    expect(texto()).toContain('Empieza en tu primera clase · 1 día')
+  })
+  it('con fecha (ya estrenada) o sin los días (SERVIDOR viejo): «Hasta el …» o sin fila, como hoy', async () => {
+    consulta.mockResolvedValue(conCompra({ daysFromFirstClass: 30 }))
+    await abrir()
+    expect(texto()).toContain('Hasta el 30 de diciembre de 2026')
+    expect(texto()).not.toContain('Empieza en tu primera clase')
+    cleanup()
+    consulta.mockResolvedValue(conCompra({ expiresAt: null }))
+    await abrir()
+    expect(texto()).not.toContain('Vigencia')
+  })
+})
+

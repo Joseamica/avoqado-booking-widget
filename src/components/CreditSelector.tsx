@@ -32,7 +32,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
       .flatMap(p =>
         p.itemBalances
           .filter(b => b.productId === productId && b.remainingQuantity > 0)
-          .map(b => ({ ...b, packName: p.creditPack.name, expiresAt: p.expiresAt }))
+          .map(b => ({ ...b, packName: p.creditPack.name, expiresAt: p.expiresAt, diasDesdePrimera: p.daysFromFirstClass }))
       )
     // D679: un Ilimitado cubre 1 lugar (es personal) y sólo horarios antes de que venza; su 99,999 no cuenta.
     const suff = matching.filter(b => cubreLugares(b, seats, 1, startsAt))
@@ -87,7 +87,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
             : seats > 1
               ? t('creditPacks.willUseN', { count: seats })
               : sufficient.every(b => b.unlimited)
-                ? venceEl(t, sufficient[0].expiresAt, timezone)
+                ? venceEl(t, sufficient[0].expiresAt, timezone, sufficient[0].diasDesdePrimera)
                 : t('creditPacks.hasCredits')}
         </span>
       </div>
@@ -140,7 +140,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                 <span style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)' }}>
                   {balance.unlimited ? (
                     canUse
-                      ? `${venceEl(t, balance.expiresAt, timezone)} · ${t('creditPacks.inYourName')}`
+                      ? `${venceEl(t, balance.expiresAt, timezone, balance.diasDesdePrimera)} · ${t('creditPacks.inYourName')}`
                       : avisoDelPaquete(t, balance, startsAt, timezone)
                   ) : (
                     <>

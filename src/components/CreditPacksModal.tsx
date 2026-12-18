@@ -2,6 +2,7 @@ import { h } from 'preact'
 import { useEffect } from 'preact/hooks'
 import type { CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
+import { textoDeVigencia } from '../lib/credits'
 import { precio } from '../lib/precio'
 import { ordenarPaquetes } from '../lib/paquetes'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, bordeDePaquete } from './ui/PaqueteExtras'
@@ -193,7 +194,7 @@ export function CreditPacksModal({
                 )}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
                   <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>
-                    {pack.validityDays ? tx.validity(pack.validityDays) : tx.noExpiry}
+                    {pack.validityDays ? (pack.validityStartsOnFirstClass ? textoDeVigencia(t, pack) : tx.validity(pack.validityDays)) : tx.noExpiry}
                   </span>
                   <button
                     type="button"

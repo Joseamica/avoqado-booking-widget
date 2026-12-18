@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import type { Product, CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
-import { totalDeSesiones } from '../lib/credits'
+import { textoDeVigencia, totalDeSesiones } from '../lib/credits'
 import { Spinner } from './ui/Spinner'
 import { precio } from '../lib/precio'
 import { ordenarPaquetes } from '../lib/paquetes'
@@ -283,7 +283,9 @@ function PackCard({
           )}
           {pack.validityDays != null && pack.validityDays > 0 && (
             <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #9ca3af)', marginTop: '2px' }}>
-              {t(pack.validityDays === 1 ? 'landing.validityOne' : 'landing.validity', { days: pack.validityDays })}
+              {pack.validityStartsOnFirstClass
+                ? textoDeVigencia(t, pack)
+                : t(pack.validityDays === 1 ? 'landing.validityOne' : 'landing.validity', { days: pack.validityDays })}
             </div>
           )}
         </div>

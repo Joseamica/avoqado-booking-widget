@@ -1219,6 +1219,23 @@ describe('paquetes en el carrito', () => {
     expect(within(rowOf('Flautas')).queryByText(texto)).toBeNull()
   })
 
+  it.each([
+    ['es', { sessions: 10, unlimited: false, validityDays: 30, validityStartsOnFirstClass: true }, '10 sesiones · 30 días desde tu primera clase'],
+    ['es', { sessions: 1, unlimited: false, validityDays: 1, validityStartsOnFirstClass: true }, '1 sesión · 1 día desde tu primera clase'],
+    ['es', { sessions: null, unlimited: true, validityDays: 30, validityStartsOnFirstClass: true }, 'Sesiones ilimitadas · 30 días desde tu primera clase'],
+    ['en', { sessions: 10, unlimited: false, validityDays: 30, validityStartsOnFirstClass: true }, '10 sessions · 30 days from your first class'],
+    ['en', { sessions: 1, unlimited: false, validityDays: 1, validityStartsOnFirstClass: true }, '1 session · 1 day from your first class'],
+    ['es', { sessions: 10, unlimited: false, validityDays: 30, validityStartsOnFirstClass: false }, '10 sesiones · vigencia de 30 días'],
+  ] as const)('hz:79185340:D6 (%s): con el interruptor la tienda dice «N días desde tu primera clase»; sin él, como hoy: %o', async (locale, packContents, texto) => {
+    const s = makeStore(infoOf(nadie), menuOf(), locale)
+    s.cart.value = [flautas, { ...paquete, name: 'Plan mensual' }]
+    vi.mocked(quote).mockResolvedValue(conPaquete({ lines: [{ ...qline('p1', 170), lineIndex: 0 }], packs: [{ ...packsQ[0], lineIndex: 1, packVersion: 'v1', packContents }] }))
+    s.go('cart')
+    render(withStore(s, <CartScreen />))
+    await flush()
+    expect(within(rowOf('Plan mensual')).getByText(texto)).toBeTruthy()
+  })
+
   it('B2: sin `packContents` (un SERVIDOR viejo) el renglón sale como antes, y cotizar no manda la versión', async () => {
     await show([paquete], conPaquete(), infoOf(nadie))
     expect(rowOf('10 clases').querySelector('.avq-o-line__sub')).toBeNull()

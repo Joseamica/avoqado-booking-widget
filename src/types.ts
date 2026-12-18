@@ -356,6 +356,8 @@ export interface CreditPackPublic {
   price: number
   currency: string
   validityDays?: number
+  /** hz:79185340:D6: los días de `validityDays` se cuentan desde la primera clase reservada. Un SERVIDOR viejo no lo manda (= no). */
+  validityStartsOnFirstClass?: boolean
   /** Etiqueta opcional del paquete (un SERVIDOR viejo no la manda). */
   badgeText?: string | null
   badgeIcon?: string | null
@@ -382,6 +384,8 @@ export interface CustomerCreditBalance {
     id: string
     creditPack: { name: string }
     expiresAt?: string
+    /** hz:79185340:D6: `null`/ausente = compra normal; con número y sin `expiresAt`, sin estrenar (sus días empiezan en la primera clase). */
+    daysFromFirstClass?: number | null
     status: string
     itemBalances: {
       id: string
@@ -394,7 +398,9 @@ export interface CustomerCreditBalance {
       unlimited?: boolean
       /** hz:58b8415a:D2 (con horario): si paga esta reserva y, si no, por qué (y cuántos faltan). */
       sirve?: boolean
-      motivo?: 'VENCE_ANTES' | 'FALTAN' | 'PERSONAL' | 'YA_EN_LA_CLASE'
+      motivo?: 'VENCE_ANTES' | 'FALTAN' | 'PERSONAL' | 'YA_EN_LA_CLASE' | 'DEJA_FUERA'
+      /** hz:79185340:D6: un Ilimitado de una compra con vigencia desde la primera clase sólo cubre clases desde esta fecha (la calcula el SERVIDOR). */
+      noAntesDe?: string | null
       faltan?: number
       /** La selección de la que es ese veredicto (lo estampa `getCustomerCredits`). */
       paraHorario?: string | null
@@ -539,6 +545,8 @@ export interface CustomerPortalData {
       creditPack: { name: string }
       purchasedAt: string
       expiresAt: string | null
+      /** hz:79185340:D6: con número y `expiresAt: null`, sin estrenar. */
+      daysFromFirstClass?: number | null
       status: string
       amountPaid: number
       itemBalances: Array<{
@@ -664,6 +672,8 @@ export interface CompraDelKiosco {
     amountPaidCents: number
     currency: string | null
     expiresAt: string | null
+    /** hz:79185340:D6: con número y `expiresAt: null`, sin estrenar. */
+    daysFromFirstClass?: number | null
     purchasedAt: string
     venueName: string
   }

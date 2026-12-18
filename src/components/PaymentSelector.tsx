@@ -89,6 +89,7 @@ export function PaymentSelector({
           ...b,
           packName: p.creditPack.name,
           expiresAt: p.expiresAt,
+          diasDesdePrimera: p.daysFromFirstClass,
           // D679: un Ilimitado cubre 1 lugar (es personal) y sólo horarios antes de que venza. La fecha vive en la compra, no en
           // el saldo: sin pasársela, un horario posterior al vencimiento se ofrecía y lo rechazaba el SERVIDOR.
           sufficient: cubreLugares({ ...b, expiresAt: p.expiresAt }, seats, creditCost, startsAt),
@@ -160,7 +161,7 @@ export function PaymentSelector({
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '2px' }}>
                   {sufficientBalance.unlimited
-                    ? `${venceEl(t, sufficientBalance.expiresAt, timezone)} · ${t('creditPacks.inYourName')}`
+                    ? `${venceEl(t, sufficientBalance.expiresAt, timezone, sufficientBalance.diasDesdePrimera)} · ${t('creditPacks.inYourName')}`
                     : t('payment.creditsRemaining', {
                         remaining: sufficientBalance.remainingQuantity - seats * creditCost,
                         total: sufficientBalance.originalQuantity,

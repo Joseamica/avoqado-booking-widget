@@ -1913,6 +1913,36 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     expect(fila(/Lagree.*11:00/).textContent).not.toContain('Reservada')
   })
 
+  // hz:79185340:D6: el SERVIDOR manda `noAntesDe` en el saldo del Ilimitado; el horario de la semana lo lee una sola vez y sin horario.
+  it('hz:79185340:D6: un Ilimitado con noAntesDe no marca «Incluida» las clases de antes; la franja lo sigue enseñando aunque hoy sea antes de esa fecha', async () => {
+    entrar('studio-a', SES_ANA)
+    const c = saldo({ id: 'u1', restante: 0, original: 0, ilimitado: true, vence: '2099-12-31T18:00:00Z' })
+    // Hoy es 6-oct. El Ilimitado cubre clases desde el 8-oct 14:00 (CDMX): 11:00 y 12:00 quedan fuera, 15:00 entra.
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({
+      ...c, purchases: c.purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => ({ ...b, noAntesDe: '2026-10-08T20:00:00Z' })) })),
+    })
+    const s12 = clase('s-12', '2026-10-08T18:00:00Z')
+    await horario([s11, s12, s15])
+    expect(fila(/Lagree.*11:00/).textContent).not.toContain('Incluida')
+    expect(fila(/Lagree.*12:00/).textContent).not.toContain('Incluida')
+    expect(within(fila(/Lagree.*15:00/)).getByText('Incluida en tu paquete')).toBeTruthy()
+    // La franja pregunta con «ahora» (6-oct), no con una clase: sigue diciendo que tiene el Ilimitado.
+    expect(franja()).toContain('tienes Ilimitado de Lagree')
+    const costado = document.querySelector('.avq-classes-sidebar') as HTMLElement
+    expect(costado.textContent).toContain('Tu paquete: Ilimitado')
+    // Y todo salió del saldo que ya se había leído, sin pedirle otra cosa al SERVIDOR.
+    expect(api.getCustomerCredits).toHaveBeenCalledTimes(1)
+  })
+
+  it('hz:79185340:D6: una compra sin estrenar se enseña en la franja como «Empieza en tu primera clase · 30 días»', async () => {
+    entrar('studio-a', SES_ANA)
+    const c = saldo({ id: 'b8', restante: 8, original: 8 })
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({ ...c, purchases: c.purchases.map(p => ({ ...p, daysFromFirstClass: 30 })) })
+    await horario()
+    expect(franja()).toBe('Hola, Ana · tienes 8 sesiones de Lagree · Empieza en tu primera clase · 30 días')
+    expect(within(fila(/Lagree.*11:00/)).getByText('Incluida en tu paquete')).toBeTruthy()
+  })
+
   it('con 250 reservas en el rango recorre las tres páginas y marca todas', async () => {
     entrar('studio-a', SES_ANA)
     const relleno = (n: number, desde: number) => Array.from({ length: n }, (_, i) => mia(`otra-${desde + i}`))
@@ -3096,6 +3126,66 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(screen.getByText('Tu Ilimitado vence el 8 de octubre, antes de este horario.')).toBeTruthy()
       fireEvent.click(boton('Confirmar reserva')); await flush()
       expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBeUndefined()
+    })
+  })
+
+  describe('hz:79185340:D6 · un Ilimitado que deja fuera esta clase (noAntesDe) no se ofrece', () => {
+    // La clase es el jueves 8 a las 15:00 (CDMX). El Ilimitado cubre clases desde el viernes 9, 00:00 (CDMX).
+    const DEJA_FUERA = (extra: Partial<Parameters<typeof saldo>[0]> = {}) => {
+      const c = saldo({ id: 'u1', restante: 0, original: 0, ilimitado: true, vence: '2026-11-08T06:00:00Z', ...extra })
+      return { ...c, purchases: c.purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => ({ ...b, noAntesDe: '2026-10-09T06:00:00Z' })) })) }
+    }
+    const AVISO = 'Con lo que ya reservaste, tu Ilimitado cubre clases desde el 9 de octubre. Elige otra fecha o cancela tu última reserva.'
+
+    it('con otro paquete normal se usa ése (el saldo trae `noAntesDe`, sin veredicto del SERVIDOR para esta clase)', async () => {
+      entrar()
+      const c = DEJA_FUERA()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue({ ...c, purchases: [...c.purchases, ...saldo(B5).purchases] })
+      await aConfirmar(soloPaquete)
+      expect(texto()).not.toContain('Usa tu Ilimitado')
+      expect(screen.getByText('Usa 1 de tus 4 sesiones de Lagree')).toBeTruthy()
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBe('b5')
+    })
+
+    it('sin ninguno, en una clase que exige paquete: dice el texto del diseño y no sale «Confirmar» ni «Pagar»', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(DEJA_FUERA())
+      vi.mocked(api.getCreditPacks).mockResolvedValue([PAQ_LAGREE] as any)
+      await aConfirmar(soloPaquete)
+      expect(screen.getByText(AVISO)).toBeTruthy()
+      expect(texto()).not.toContain('Usa tu Ilimitado')
+      expect(screen.queryByRole('button', { name: /^(Confirmar reserva|Pagar )/ })).toBeNull()
+      expect(texto()).not.toMatch(/9999/)
+      expect(api.createReservation).not.toHaveBeenCalled()
+    })
+
+    it('en una clase que se paga en el estudio: el aviso y se confirma sin paquete', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(DEJA_FUERA())
+      await aConfirmar(enEstudio)
+      expect(screen.getByText(AVISO)).toBeTruthy()
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBeUndefined()
+    })
+
+    it('la clase del mismo día de noAntesDe sí lo ofrece (el límite es la fecha, como expiresAt)', async () => {
+      entrar()
+      const c = DEJA_FUERA()
+      // La clase empieza el 8-oct 15:00 (CDMX): con noAntesDe justo a esa hora entra.
+      vi.mocked(api.getCustomerCredits).mockResolvedValue({
+        ...c, purchases: c.purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => ({ ...b, noAntesDe: '2026-10-08T21:00:00Z' })) })),
+      })
+      await aConfirmar(soloPaquete)
+      expect(texto()).toContain('Usa tu Ilimitado')
+      expect(texto()).not.toContain('Con lo que ya reservaste')
+    })
+
+    it('sin noAntesDe (SERVIDOR viejo) el Ilimitado se ofrece como hoy', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo({ id: 'u1', restante: 0, original: 0, ilimitado: true, vence: '2026-11-08T06:00:00Z' }))
+      await aConfirmar(soloPaquete)
+      expect(texto()).toContain('Usa tu Ilimitado')
     })
   })
 
