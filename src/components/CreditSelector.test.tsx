@@ -112,3 +112,24 @@ describe('D679 · CreditSelector con un Ilimitado', () => {
     expect(p.onSelect).toHaveBeenCalledWith('b2', 'yoga')
   })
 })
+
+// hz:79185340:D6 (revisión final, menor): un saldo normal al que SÍ le alcanza, pero que la regla del Ilimitado de su compra deja
+// fuera (`noAntesDe`), no dice «Insuficientes»: dice lo mismo que el encabezado, también a quien usa lector de pantalla.
+describe('hz:79185340:D6 · saldo normal que el Ilimitado de su compra deja fuera', () => {
+  it('la fila y su aria-label dicen lo del encabezado, nunca «Insuficientes»', () => {
+    const credits = {
+      customer: { id: 'c1', firstName: 'Ana' },
+      purchases: [{
+        id: 'p3', creditPack: { name: 'Mensual mixto' }, status: 'ACTIVE',
+        itemBalances: [{ id: 'b3', productId: 'yoga', product: { id: 'yoga', name: 'Yoga', type: 'CLASS' }, originalQuantity: 8, remainingQuantity: 8, noAntesDe: '2027-01-12T06:00:00Z' }],
+      }],
+    } as CustomerCreditBalance
+    const { container } = render(<CreditSelector {...props(1, credits)} startsAt="2027-01-05T17:00:00Z" />)
+    const encabezado = screen.getByRole('status').textContent ?? ''
+    expect(encabezado).toContain('tu Ilimitado cubre clases desde el 12 de enero')
+    const fila = screen.getByRole('button', { name: /Mensual mixto/ })
+    expect((fila as HTMLButtonElement).disabled).toBe(true)
+    expect(fila.getAttribute('aria-label')).toBe(`${encabezado} — Mensual mixto`)
+    expect(container.textContent).not.toContain('Insuficientes')
+  })
+})

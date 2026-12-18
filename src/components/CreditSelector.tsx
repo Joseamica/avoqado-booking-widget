@@ -102,9 +102,15 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
           // Al que además le falta cantidad se le dice «Insuficientes», como el encabezado (Codex código r5 #3).
           // hz:79185340:D6: lo que pasa con la fecha de ESTE paquete si reserva este horario; cambia al elegir otro.
           const vencera = canUse ? lineaDeVencimiento(t, { vence: balance.expiresAt ?? null, diasDesdePrimera: balance.diasDesdePrimera }, startsAt, timezone) : null
-          const noAlcanza = noLoPaga(balance, seats, startsAt) && venceAntes(balance, startsAt)
-            ? t('creditPacks.expiresBefore')
-            : !balance.unlimited ? t('creditPacks.notEnough') : t('creditPacks.oneSpotOnly')
+          // hz:79185340:D6 (revisión final): a un normal que sí le alcanza pero que el Ilimitado de su compra deja fuera se le dice
+          // el mismo motivo que el encabezado, nunca «Insuficientes».
+          const noLoPagaEste = noLoPaga(balance, seats, startsAt)
+          const motivoLargo = noLoPagaEste && !balance.unlimited && !venceAntes(balance, startsAt)
+          const noAlcanza = motivoLargo
+            ? avisoDelPaquete(t, balance, startsAt, timezone)
+            : noLoPagaEste && venceAntes(balance, startsAt)
+              ? t('creditPacks.expiresBefore')
+              : !balance.unlimited ? t('creditPacks.notEnough') : t('creditPacks.oneSpotOnly')
 
           return (
             <button
@@ -166,6 +172,8 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                 color: canUse ? 'var(--avq-success-fg)' : 'var(--avq-warning-fg)',
                 fontSize: '12px', fontWeight: '600',
                 whiteSpace: 'nowrap',
+                // El motivo largo del Ilimitado (hz:79185340:D6) se parte en renglones en vez de salirse de la fila.
+                ...(motivoLargo && !canUse ? { whiteSpace: 'normal', maxWidth: '55%', borderRadius: '12px', textAlign: 'right' } : {}),
               }}>
                 {canUse
                   ? (seats > 1 ? t('creditPacks.useN', { count: seats }) : t('creditPacks.useCredit'))
