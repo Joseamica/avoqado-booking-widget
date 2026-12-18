@@ -51,8 +51,17 @@ export function partesDeLaFranja(
   const primera = fecha(a.opciones[0])
   if (!primera) {
     // hz:79185340:D6 (Codex código r1 H5): los días sólo si todas las compras sin estrenar traen los mismos; si no, sin número.
-    const dias = [...new Set(a.opciones.flatMap(o => (!o.vence && typeof o.diasDesdePrimera === 'number' ? [o.diasDesdePrimera] : [])))]
-    const vence = dias.length > 1 ? t('reservaClases.franja.empiezan') : dias.length === 1 ? textoSinEstrenar(t, dias[0]) : null
+    const dias = a.opciones.flatMap(o => (!o.vence && typeof o.diasDesdePrimera === 'number' ? [o.diasDesdePrimera] : []))
+    const distintos = new Set(dias)
+    // Codex código r2 R1: si otra compra que paga la clase nunca vence, sus sesiones no «empiezan» en nada: «Algunas empiezan…».
+    const vence =
+      dias.length === 0
+        ? null
+        : dias.length < a.opciones.length
+          ? t('reservaClases.franja.algunasEmpiezan')
+          : distintos.size > 1
+            ? t('reservaClases.franja.empiezan')
+            : textoSinEstrenar(t, dias[0])
     return { hola, tienes, vence }
   }
   const mismas = a.opciones.every(o => fecha(o) === primera)

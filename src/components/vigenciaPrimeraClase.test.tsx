@@ -121,6 +121,17 @@ describe('hz:79185340:D6 · «Tu paquete» (la franja y la tarjeta del costado)'
     const iguales = partesDeLaFranja(t, { nombre: null, opciones: [opcion({ restante: 5 }), { ...de60, diasDesdePrimera: 30 }], nombreClase: 'Yoga', timeZone: tz })!
     expect(iguales.vence).toBe('Empieza en tu primera clase · 30 días')
   })
+  // Codex código r2 R1: otra compra que paga la clase y nunca vence no tiene «30 días»: no se le atribuyen.
+  it('unas sin estrenar y otras que nunca vencen: «Algunas empiezan en tu primera clase», sin número; ninguna sin estrenar: nada', () => {
+    const nuncaVence = opcion({ balanceId: 'b0', restante: 5, diasDesdePrimera: undefined })
+    const p = partesDeLaFranja(t, { nombre: null, opciones: [nuncaVence, opcion({ restante: 10 })], nombreClase: 'Yoga', timeZone: tz })!
+    expect(p.tienes).toBe('tienes 15 sesiones de Yoga')
+    expect(p.vence).toBe('Algunas empiezan en tu primera clase')
+    expect(partesDeLaFranja(createT('en'), { nombre: null, opciones: [opcion({ restante: 10 }), nuncaVence], nombreClase: 'Yoga', timeZone: tz })?.vence)
+      .toBe('Some start on your first class')
+    const ninguna = partesDeLaFranja(t, { nombre: null, opciones: [nuncaVence, { ...nuncaVence, balanceId: 'b9' }], nombreClase: 'Yoga', timeZone: tz })!
+    expect(ninguna.vence).toBeNull()
+  })
   it('ya estrenado (con fecha y días) se pinta como hoy; sin los campos nuevos, igual que hoy', () => {
     expect(textoDeTuPaquete(t, opcion({ vence: '2026-12-11T18:00:00Z' }), tz)).toBe('Tu paquete: 8 de 8 · vence el 11 dic')
     expect(textoDeTuPaquete(t, opcion({ diasDesdePrimera: undefined }), tz)).toBe('Tu paquete: 8 de 8')

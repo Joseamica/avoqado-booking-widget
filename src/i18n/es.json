@@ -651,7 +651,8 @@
       "vence": "vence el {{fecha}}",
       "vencen": "vencen el {{fecha}}",
       "primerasVencen": "las primeras vencen el {{fecha}}",
-      "empiezan": "Empiezan en tu primera clase"
+      "empiezan": "Empiezan en tu primera clase",
+      "algunasEmpiezan": "Algunas empiezan en tu primera clase"
     },
     "tuPaquete": {
       "sesiones": "Tu paquete: {{restante}} de {{total}}",
