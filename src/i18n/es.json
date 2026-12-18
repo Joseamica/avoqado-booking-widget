@@ -313,6 +313,8 @@
     "validityFromFirstOne": "1 día desde tu primera clase",
     "notStarted": "Empieza en tu primera clase · {{days}} días",
     "notStartedOne": "Empieza en tu primera clase · 1 día",
+    "willExpire": "Tu paquete vencerá el {{date}}",
+    "willExpireInstead": "Tu paquete vencerá el {{date}} en lugar del {{antes}}",
     "hasCredits": "Tienes créditos disponibles para esta clase",
     "willUseN": "Vas a usar {{count}} créditos en esta reserva",
     "useCredit": "Usar crédito",

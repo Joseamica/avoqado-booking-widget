@@ -313,6 +313,8 @@
     "validityFromFirstOne": "1 day from your first class",
     "notStarted": "Starts on your first class · {{days}} days",
     "notStartedOne": "Starts on your first class · 1 day",
+    "willExpire": "Your pack will expire on {{date}}",
+    "willExpireInstead": "Your pack will expire on {{date}} instead of {{antes}}",
     "hasCredits": "You have credits for this class",
     "willUseN": "You'll use {{count}} credits on this booking",
     "useCredit": "Use credit",

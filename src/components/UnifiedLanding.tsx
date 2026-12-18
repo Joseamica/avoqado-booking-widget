@@ -18,7 +18,7 @@ interface UnifiedLandingProps {
   /** Customer picked the classes path. Switches flowType + URL. */
   onPickClasses: () => void
   /** Customer wants to buy a specific credit pack — opens checkout flow. */
-  onBuyPack: (packId: string) => void
+  onBuyPack: (pack: CreditPackPublic) => void
   /** Pack ID currently being processed (after checkout submit). */
   buyingPackId: string | null
   /** Tab to start on. Defaults to 'book'; switches to 'packs' when the customer
@@ -212,7 +212,7 @@ function PacksTab({
   t,
 }: {
   packs: CreditPackPublic[]
-  onBuyPack: (packId: string) => void
+  onBuyPack: (pack: CreditPackPublic) => void
   buyingPackId: string | null
   t: TFunction
 }) {
@@ -239,7 +239,7 @@ function PackCard({
 }: {
   pack: CreditPackPublic
   packs: CreditPackPublic[]
-  onBuy: (id: string) => void
+  onBuy: (pack: CreditPackPublic) => void
   loading: boolean
   t: TFunction
 }) {
@@ -300,7 +300,7 @@ function PackCard({
 
       <button
         type="button"
-        onClick={() => onBuy(pack.id)}
+        onClick={() => onBuy(pack)}
         disabled={loading}
         style={{
           width: '100%',

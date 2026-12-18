@@ -5,6 +5,7 @@ import type { TFunction } from '../i18n'
 import type { OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { textoSinEstrenar } from '../lib/credits'
 import { unidad } from '../lib/palabras'
+import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 import { precio as formatoDePrecio } from '../lib/precio'
 import { fechaCorta } from './TuPaqueteFranja'
 import { Icono } from './ui/Icono'
@@ -75,6 +76,8 @@ interface ConfirmarReservaProps {
   t: TFunction
   /** Zona del negocio, para «vence el 11 dic». */
   timeZone?: string
+  /** hz:79185340:D6: cuándo empieza la clase; con él, «Tu paquete vencerá el …» antes del botón (sólo con vigencia desde la primera clase). */
+  startsAt?: string | null
   /** La clase también se paga con tarjeta en línea: «Cambiar» ofrece «Pagar $325 con tarjeta». */
   aceptaTarjeta?: boolean
   /** La clase también se paga en el estudio (fix r1 #3, como hoy `PaymentSelector`): «Cambiar» ofrece «Pagar en el estudio». */
@@ -102,7 +105,7 @@ interface ConfirmarReservaProps {
  */
 export function ConfirmarReserva({
   clase, cuando, coach, lugares, opciones, elegida, onElegir, pago, precio, politica, nota, onNota, enviando, onConfirmar, t,
-  timeZone = 'America/Mexico_City', aceptaTarjeta = false, aceptaEstudio = false, otroLugar = false, avisoIlimitado = null, cargando = false,
+  timeZone = 'America/Mexico_City', startsAt = null, aceptaTarjeta = false, aceptaEstudio = false, otroLugar = false, avisoIlimitado = null, cargando = false,
   sinSaldo = false, onReintentarSaldo, children,
 }: ConfirmarReservaProps) {
   const raiz = useSinChatEncima()
@@ -154,6 +157,9 @@ export function ConfirmarReserva({
     : pago === 'tarjeta' && !sinSaldo
       ? (precio != null ? t(`${K}.pagar`, { precio: plata(precio) }) : t(`${K}.pagarSinPrecio`))
       : t(`${K}.confirmar`)
+
+  // hz:79185340:D6: lo que la clienta no ve en ningún otro lado: reservar esta clase puede fijar o adelantar la fecha de su paquete.
+  const lineaVence = opcion ? lineaDeVencimiento(t, opcion, startsAt, timeZone) : null
 
   const elegir = (balanceId: string | null) => {
     setCambiando(false)
@@ -277,6 +283,8 @@ export function ConfirmarReserva({
           {t(`${K}.agregarNota`)}
         </button>
       )}
+
+      {!espera && opcion && lineaVence && <p class="avq-cf-vence">{lineaVence}</p>}
 
       <div class="avq-cf-accion">
         <button
@@ -465,6 +473,7 @@ const ESTILOS = `
     border: 1.5px solid var(--avq-border, #e8eaed); background: var(--avq-bg, #ffffff); color: var(--avq-fg, #111827);
   }
   .avq-cf-nota textarea:focus { outline: none; border-color: var(--avq-accent, #2563eb); }
+  .avq-cf-vence { margin: 16px 0 0; font-size: 15px; line-height: 1.5; font-weight: 500; color: var(--avq-fg, #111827); }
   .avq-cf-accion { margin-top: 24px; }
   .avq-cf-btn {
     display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 16px;

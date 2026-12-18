@@ -9,7 +9,7 @@ import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } fro
 
 interface CreditPackBannerProps {
   packs: CreditPackPublic[]
-  onBuy: (packId: string) => void
+  onBuy: (pack: CreditPackPublic) => void
   buyingPackId: string | null
   t: TFunction
 }
@@ -107,7 +107,7 @@ export function CreditPackBanner({ packs, onBuy, buyingPackId, t }: CreditPackBa
                 </span>
                 <button
                   type="button"
-                  onClick={() => onBuy(pack.id)}
+                  onClick={() => onBuy(pack)}
                   disabled={isBuying}
                   style={{
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',

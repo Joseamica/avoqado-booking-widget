@@ -3,6 +3,7 @@ import { useMemo, useState } from 'preact/hooks'
 import type { CustomerCreditBalance } from '../types'
 import type { TFunction } from '../i18n'
 import { avisoDelPaquete, cubreLugares, noLoPaga, venceAntes, venceEl } from '../lib/credits'
+import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 
 interface CreditSelectorProps {
   credits: CustomerCreditBalance
@@ -99,6 +100,8 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
           const isHov = canUse && hoveredId === balance.id
           const remainingAfter = balance.remainingQuantity - seats
           // Al que además le falta cantidad se le dice «Insuficientes», como el encabezado (Codex código r5 #3).
+          // hz:79185340:D6: lo que pasa con la fecha de ESTE paquete si reserva este horario; cambia al elegir otro.
+          const vencera = canUse ? lineaDeVencimiento(t, { vence: balance.expiresAt ?? null, diasDesdePrimera: balance.diasDesdePrimera }, startsAt, timezone) : null
           const noAlcanza = noLoPaga(balance, seats, startsAt) && venceAntes(balance, startsAt)
             ? t('creditPacks.expiresBefore')
             : !balance.unlimited ? t('creditPacks.notEnough') : t('creditPacks.oneSpotOnly')
@@ -154,6 +157,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                     </>
                   )}
                 </span>
+                {vencera && <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>{vencera}</span>}
               </div>
               <div style={{
                 marginLeft: '12px', flexShrink: 0,

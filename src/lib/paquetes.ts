@@ -81,3 +81,14 @@ export function etiquetaDePrecio(
     ),
   });
 }
+
+/**
+ * hz:79185340:D6: lo que la clienta vio en la tarjeta que tocó, para que el SERVIDOR cotee antes de cobrar (409 `KIOSK_PACK_CHANGED`
+ * si ya es otro). Sale del paquete entero que entregó el botón, nunca de otra lista. `startsOnFirstClass` sólo si el SERVIDOR lo mandó:
+ * uno anterior no lo conoce y el cuerpo queda como hoy.
+ */
+export const queVioAlPagar = (p: CreditPackPublic) => ({
+  priceCents: Math.round(Number(p.price) * 100),
+  validityDays: p.validityDays ?? null,
+  ...(p.validityStartsOnFirstClass !== undefined ? { startsOnFirstClass: p.validityStartsOnFirstClass } : {}),
+});

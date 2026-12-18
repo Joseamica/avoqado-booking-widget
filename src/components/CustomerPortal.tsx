@@ -17,7 +17,7 @@ import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, 
 import { FOLIO_CAMBIO, trackingUrl, type FolioCambioDetail } from '../order/events'
 import { formatTime } from '../order/hours'
 import { precio } from '../lib/precio'
-import { ordenarPaquetes } from '../lib/paquetes'
+import { ordenarPaquetes, queVioAlPagar } from '../lib/paquetes'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, venceEl } from '../lib/credits'
 
@@ -488,7 +488,8 @@ export function CustomerPortal({
     }
   }
 
-  async function handleBuyPack(packId: string) {
+  async function handleBuyPack(pack: CreditPackPublic) {
+    const packId = pack.id
     const cust = data?.customer
     // D656: el candado no espera al repintado y es de toda la página (dos toques, otro botón u otro portal = un solo pago preparado).
     if (!cust || comprandoPaquete.has(venueSlug)) return
@@ -504,12 +505,16 @@ export function CustomerPortal({
         phone: cust.phone || undefined,
         successUrl: window.location.href,
         cancelUrl: window.location.href,
+        // hz:79185340:D6: lo que vio en ESA tarjeta; si el paquete ya es otro, el SERVIDOR no cobra (409).
+        shown: queVioAlPagar(pack),
       }, customerToken.value)
       // D656: sólo si quien tocó sigue en «Mi cuenta» (otra sesión la vacía al instante; renovar no). Por ficha, no por token.
       if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) return void (window.location.href = result.checkoutUrl)
       setCheckoutLoading(null)
     } catch (err: any) {
       if (err?.status !== 401) setFallaCompra({ packId, msg: err?.data?.message ?? t('errors.generic'), customerId: cust.id })
+      // hz:79185340:D6: el paquete cambió desde que lo vio: el aviso es el mensaje del SERVIDOR y la lista se vuelve a leer.
+      if (err?.data?.code === 'KIOSK_PACK_CHANGED') void loadPacks()
       setCheckoutLoading(null)
     } finally {
       comprandoPaquete.delete(venueSlug)
@@ -1323,7 +1328,7 @@ export function CustomerPortal({
                   </span>
                   <button
                     type="button"
-                    onClick={() => handleBuyPack(pack.id)}
+                    onClick={() => handleBuyPack(pack)}
                     disabled={!!checkoutLoading}
                     style={{
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',

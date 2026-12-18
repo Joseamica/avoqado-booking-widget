@@ -10,7 +10,7 @@ import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, bordeDePaquete } 
 interface CreditPacksModalProps {
   packs: CreditPackPublic[]
   buyingPackId: string | null
-  onBuy: (packId: string) => void
+  onBuy: (pack: CreditPackPublic) => void
   onClose: () => void
   locale: 'en' | 'es'
   t: TFunction
@@ -198,7 +198,7 @@ export function CreditPacksModal({
                   </span>
                   <button
                     type="button"
-                    onClick={() => onBuy(pack.id)}
+                    onClick={() => onBuy(pack)}
                     disabled={isBuying}
                     style={{
                       padding: '14px 24px', minHeight: '52px', fontSize: '16px',

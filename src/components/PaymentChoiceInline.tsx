@@ -3,6 +3,7 @@ import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } fro
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
 import { avisoDelPaquete, cubreLugares, noLoPaga } from '../lib/credits'
+import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 import { Icono, type NombreIcono } from './ui/Icono'
 
 /** What the customer picked. The widget reads this on submit:
@@ -48,6 +49,9 @@ interface MatchingBalance {
   productId: string
   required: number
   unlimited?: boolean
+  /** hz:79185340:D6: para decir cuándo vencerá si reserva esta cita. */
+  vence: string | null
+  diasDesdePrimera?: number | null
 }
 
 /**
@@ -73,6 +77,9 @@ function pickBalancesForAllProducts(
         unlimited: b.unlimited,
         expiresAt: p.expiresAt,
         packName: p.creditPack.name,
+        // hz:79185340:D6: sin copiarlos, un Ilimitado que deja fuera esta cita (`noAntesDe`) se ofrecía igual.
+        noAntesDe: b.noAntesDe,
+        daysFromFirstClass: p.daysFromFirstClass,
       })),
     )
 
@@ -100,6 +107,8 @@ function pickBalancesForAllProducts(
       productId: candidate.productId,
       required,
       unlimited: candidate.unlimited,
+      vence: candidate.expiresAt ?? null,
+      diasDesdePrimera: candidate.daysFromFirstClass,
     })
   }
 
@@ -199,6 +208,8 @@ export function PaymentChoiceInline({
       : tx.creditsHintMixed(coverage!.totalCreditsRequired, products.length))
     // D679: el Ilimitado es personal; la reserva va a su nombre.
     + (coverage!.balances.some(b => b.unlimited) ? ` · ${t('creditPacks.inYourName')}` : '')
+  // hz:79185340:D6: cuándo vencerá lo que se va a usar si reserva esta cita (un renglón por fecha distinta; casi siempre uno).
+  const vencera = [...new Set(coverage!.balances.map(b => lineaDeVencimiento(t, b, startsAt, timezone)).filter((x): x is string => !!x))].join(' · ')
 
   return (
     <div style={{ marginBottom: '20px' }}>
@@ -221,6 +232,7 @@ export function PaymentChoiceInline({
           icon="tarjeta"
           title={tx.credits}
           hint={creditsHint}
+          extra={vencera || undefined}
         />
         <Option
           selected={isCashSelected}
@@ -246,12 +258,14 @@ function Option({
   icon,
   title,
   hint,
+  extra,
 }: {
   selected: boolean
   onClick: () => void
   icon: NombreIcono
   title: string
   hint: string
+  extra?: string
 }) {
   return (
     <button
@@ -296,6 +310,7 @@ function Option({
         <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '2px' }}>
           {hint}
         </div>
+        {extra && <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-fg, #111827)', marginTop: '2px' }}>{extra}</div>}
       </div>
       <span style={{
         width: '20px', height: '20px', borderRadius: '50%',
