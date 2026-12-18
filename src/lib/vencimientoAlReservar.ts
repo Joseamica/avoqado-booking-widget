@@ -34,10 +34,10 @@ export function lineaDeVencimiento(
   t: TFunction,
   o: { vence: string | null; diasDesdePrimera?: number | null },
   startsAt: string | null | undefined,
-  timeZone?: string,
+  // La zona del negocio, obligatoria: con la del navegador, una clienta en otra zona vería otro día (final review M5).
+  timeZone: string,
 ): string | null {
-  // Sin la zona del negocio (un componente suelto), la del navegador: igual que `Intl` sin `timeZone` en el resto de las fechas.
-  const v = startsAt ? vencimientoAlReservar(o, startsAt, timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone) : null
+  const v = startsAt ? vencimientoAlReservar(o, startsAt, timeZone) : null
   if (!v) return null
   return v.antes
     ? t('creditPacks.willExpireInstead', { date: diaLargo(t, v.queda), antes: diaLargo(t, v.antes) })

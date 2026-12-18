@@ -1220,12 +1220,13 @@ describe('paquetes en el carrito', () => {
   })
 
   it.each([
-    ['es', { sessions: 10, unlimited: false, validityDays: 30, validityStartsOnFirstClass: true }, '10 sesiones · 30 días desde tu primera clase'],
-    ['es', { sessions: 1, unlimited: false, validityDays: 1, validityStartsOnFirstClass: true }, '1 sesión · 1 día desde tu primera clase'],
-    ['es', { sessions: null, unlimited: true, validityDays: 30, validityStartsOnFirstClass: true }, 'Sesiones ilimitadas · 30 días desde tu primera clase'],
-    ['en', { sessions: 10, unlimited: false, validityDays: 30, validityStartsOnFirstClass: true }, '10 sessions · 30 days from your first class'],
-    ['en', { sessions: 1, unlimited: false, validityDays: 1, validityStartsOnFirstClass: true }, '1 session · 1 day from your first class'],
-    ['es', { sessions: 10, unlimited: false, validityDays: 30, validityStartsOnFirstClass: false }, '10 sesiones · vigencia de 30 días'],
+    // La forma real del SERVIDOR (`contenidoDelPaquete`): `startsOnFirstClass: true` sólo cuando está prendido; si no, no viene.
+    ['es', { sessions: 10, unlimited: false, validityDays: 30, startsOnFirstClass: true }, '10 sesiones · 30 días desde tu primera clase'],
+    ['es', { sessions: 1, unlimited: false, validityDays: 1, startsOnFirstClass: true }, '1 sesión · 1 día desde tu primera clase'],
+    ['es', { sessions: null, unlimited: true, validityDays: 30, startsOnFirstClass: true }, 'Sesiones ilimitadas · 30 días desde tu primera clase'],
+    ['en', { sessions: 10, unlimited: false, validityDays: 30, startsOnFirstClass: true }, '10 sessions · 30 days from your first class'],
+    ['en', { sessions: 1, unlimited: false, validityDays: 1, startsOnFirstClass: true }, '1 session · 1 day from your first class'],
+    ['es', { sessions: 10, unlimited: false, validityDays: 30 }, '10 sesiones · vigencia de 30 días'],
   ] as const)('hz:79185340:D6 (%s): con el interruptor la tienda dice «N días desde tu primera clase»; sin él, como hoy: %o', async (locale, packContents, texto) => {
     const s = makeStore(infoOf(nadie), menuOf(), locale)
     s.cart.value = [flautas, { ...paquete, name: 'Plan mensual' }]

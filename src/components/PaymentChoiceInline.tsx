@@ -25,7 +25,7 @@ interface PaymentChoiceInlineProps {
   creditSeats?: number
   /** D679: inicio del horario elegido (un Ilimitado que vence antes no lo paga) y zona del negocio para su fecha. */
   startsAt?: string | null
-  timezone?: string
+  timezone: string
   /** Customer credit balances, fetched eagerly with productIds=all-products. */
   credits: CustomerCreditBalance | null
   /** Lead product's policy — drives the cash label (now / at venue). */

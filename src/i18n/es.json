@@ -650,7 +650,8 @@
       "tienesIlimitadoDe": "tienes Ilimitado de {{clase}}",
       "vence": "vence el {{fecha}}",
       "vencen": "vencen el {{fecha}}",
-      "primerasVencen": "las primeras vencen el {{fecha}}"
+      "primerasVencen": "las primeras vencen el {{fecha}}",
+      "empiezan": "Empiezan en tu primera clase"
     },
     "tuPaquete": {
       "sesiones": "Tu paquete: {{restante}} de {{total}}",

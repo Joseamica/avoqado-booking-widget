@@ -4,6 +4,7 @@ import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } fro
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
 import { avisoDelPaquete, cubreLugares, noLoPaga, venceEl } from '../lib/credits'
+import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 import { Icono } from './ui/Icono'
 
 interface PaymentSelectorProps {
@@ -28,8 +29,8 @@ interface PaymentSelectorProps {
   onSelectCash: () => void
   /** No matching credits found and user wants to buy a pack first. */
   onBuyPack: () => void
-  /** Zona del negocio, para «Ilimitado · vence el …». */
-  timezone?: string
+  /** Zona del negocio, para «Ilimitado · vence el …» y «Tu paquete vencerá el …». */
+  timezone: string
   /** hz:cf6cbc51:D1 r4 #3: el cobro que calculó el SERVIDOR para TODA la cita. Si llega, la opción en dinero dice lo mismo que
    *  cobra Stripe (antes leía sólo el primer servicio: «Pagar $250 al llegar» y Stripe pedía $400). */
   cobro?: CobroDeLaCita | null
@@ -101,6 +102,11 @@ export function PaymentSelector({
   }, [credits, product.id, seats, creditCost, startsAt])
 
   const sufficientBalance = creditBalances.find(b => b.sufficient) ?? null
+  // hz:79185340:D6 (Codex código r1 H4): esta opción confirma directo, así que dice antes la fecha en que vencerá el paquete si la
+  // reserva lo estrena o lo adelanta (la misma línea que «Confirma tu reserva»).
+  const vencera = sufficientBalance
+    ? lineaDeVencimiento(t, { vence: sufficientBalance.expiresAt ?? null, diasDesdePrimera: sufficientBalance.diasDesdePrimera }, startsAt, timezone)
+    : null
   // D679: el Ilimitado que no cubre (2+ lugares) no es «te faltan créditos»: se dice aparte que es personal.
   // hz:cc60a312:D1: un paquete normal que vence antes del horario tampoco es «te faltan»: se dice que vence antes.
   const ilimitadoNoCubre = !sufficientBalance ? creditBalances.find(b => noLoPaga(b, seats, startsAt, creditCost)) : undefined
@@ -167,6 +173,7 @@ export function PaymentSelector({
                         total: sufficientBalance.originalQuantity,
                       })}
                 </div>
+                {vencera && <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-fg, #111827)', marginTop: '2px' }}>{vencera}</div>}
               </div>
             </div>
           </button>

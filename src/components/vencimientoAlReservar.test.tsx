@@ -14,6 +14,7 @@ import { CreditPackBanner } from './CreditPackBanner'
 import { CreditPacksModal } from './CreditPacksModal'
 import { CreditSelector } from './CreditSelector'
 import { PaymentChoiceInline } from './PaymentChoiceInline'
+import { PaymentSelector } from './PaymentSelector'
 import { UnifiedLanding } from './UnifiedLanding'
 import { VenueSidebarCard } from './VenueSidebarCard'
 
@@ -153,6 +154,46 @@ describe('hz:79185340:D6 · «Pagar con créditos» de una cita', () => {
     const ilimitado = compra('u', 99999, { daysFromFirstClass: undefined, expiresAt: '2027-03-01T06:00:00Z' }, { unlimited: true, noAntesDe: '2027-01-20T06:00:00Z' })
     pintar([ilimitado], '2027-01-21T17:00:00Z')
     expect(screen.getByRole('button', { name: /Pagar con créditos/ })).toBeTruthy()
+  })
+})
+
+// Codex código r1 H4: con red lenta aparece el selector de pago alterno; «Usar 1 crédito» / «Usar mi pase» confirman directo,
+// así que la fecha va en la misma opción, antes de tocarla.
+describe('hz:79185340:D6 · selector de pago alterno: «Usar 1 crédito» / «Usar mi pase» dicen la fecha', () => {
+  const yoga = { id: 'yoga', name: 'Yoga', price: 200, creditCost: 1, upfrontPolicy: 'at_venue' } as unknown as Product
+  const compra = (extra: Record<string, unknown> = {}, balance: Record<string, unknown> = {}) => ({
+    id: 'p1', creditPack: { name: 'Mensual' }, status: 'ACTIVE', expiresAt: null, daysFromFirstClass: 30,
+    itemBalances: [{ id: 'b1', productId: 'yoga', product: { id: 'yoga', name: 'Yoga', type: 'CLASS' }, originalQuantity: 8, remainingQuantity: 8, ...balance }],
+    ...extra,
+  })
+  const pintar = (c: unknown, startsAt: string, locale: 'es' | 'en' = 'es') =>
+    render(
+      <PaymentSelector product={yoga} seats={1} credits={{ customer: null, purchases: [c] } as unknown as CustomerCreditBalance}
+        upfrontPolicy="at_venue" onSelectCredits={fn} onSelectCash={fn} onBuyPack={fn} timezone={TZ} startsAt={startsAt} t={createT(locale)} />,
+    )
+  const opcion = (nombre: RegExp) => screen.getByRole('button', { name: nombre }).textContent ?? ''
+
+  it('sin estrenar, clase el 15-ene: «Tu paquete vencerá el 14 de febrero» en «Usar 1 crédito»', () => {
+    pintar(compra(), '2027-01-15T17:00:00Z')
+    expect(opcion(/Usar 1 crédito/)).toContain('Tu paquete vencerá el 14 de febrero')
+    expect(opcion(/Usar 1 crédito/)).not.toContain('en lugar del')
+  })
+
+  it('un pase ya estrenado que esta clase adelanta: «… el 9 de febrero en lugar del 14 de febrero», también en inglés', () => {
+    const pase = compra({ expiresAt: '2027-02-14T06:00:00Z' }, { originalQuantity: 99999, remainingQuantity: 99999, unlimited: true })
+    pintar(pase, '2027-01-10T17:00:00Z')
+    expect(opcion(/Usar mi pase/)).toContain('Tu paquete vencerá el 9 de febrero en lugar del 14 de febrero')
+    cleanup()
+    pintar(pase, '2027-01-10T17:00:00Z', 'en')
+    expect(opcion(/Use my pass/)).toContain('Your pack will expire on February 9 instead of February 14')
+  })
+
+  it('la fecha no cambia, o compra normal (SERVIDOR viejo o interruptor apagado): nada, como hoy', () => {
+    pintar(compra({ expiresAt: '2027-02-14T06:00:00Z' }), '2027-01-20T17:00:00Z')
+    expect(opcion(/Usar 1 crédito/)).not.toContain('vencerá')
+    cleanup()
+    pintar(compra({ daysFromFirstClass: undefined }), '2027-01-15T17:00:00Z')
+    expect(opcion(/Usar 1 crédito/)).not.toContain('vencerá')
   })
 })
 

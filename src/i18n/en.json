@@ -650,7 +650,8 @@
       "tienesIlimitadoDe": "you have Unlimited {{clase}}",
       "vence": "expires {{fecha}}",
       "vencen": "expire {{fecha}}",
-      "primerasVencen": "the first ones expire {{fecha}}"
+      "primerasVencen": "the first ones expire {{fecha}}",
+      "empiezan": "They start on your first class"
     },
     "tuPaquete": {
       "sesiones": "Your pack: {{restante}} of {{total}}",

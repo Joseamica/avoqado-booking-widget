@@ -20,7 +20,7 @@ const credits: CustomerCreditBalance = {
   }],
 } as unknown as CustomerCreditBalance
 const pintar = (cobro?: any) =>
-  render(<PaymentChoiceInline products={[corte, tratamiento]} seats={1} credits={credits} upfrontPolicy="at_venue" cobro={cobro} selected={null} onChange={vi.fn()} locale="es" t={t} />)
+  render(<PaymentChoiceInline products={[corte, tratamiento]} seats={1} credits={credits} upfrontPolicy="at_venue" cobro={cobro} selected={null} onChange={vi.fn()} locale="es" timezone="America/Mexico_City" t={t} />)
 
 afterEach(() => cleanup())
 

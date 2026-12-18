@@ -245,4 +245,13 @@ describe('hz:79185340:D6 · Ilimitado y noAntesDe (reservar «al revés»)', () 
     expect(noLoPaga(ili, 2, TRECE)).toBe(true)
     expect(avisoDelPaquete(es, ili, TRECE, 'America/Mexico_City')).toBe('Tu Ilimitado es personal: cubre 1 lugar a tu nombre')
   })
+  // Codex código r1 H2: el SERVIDOR frena con `noAntesDe` TODOS los saldos de la compra (`exigirPeriodo`), no sólo el Ilimitado.
+  it('un saldo NORMAL de esa compra que deja fuera la clase también «no la paga», con el mismo porqué (no «compra otro paquete»)', () => {
+    const normal = { remainingQuantity: 5, expiresAt: '2027-02-12T06:00:00Z', noAntesDe: NO_ANTES }
+    expect(cubreLugares(normal, 1, 1, DOCE)).toBe(false)
+    expect(noLoPaga(normal, 1, DOCE)).toBe(true)
+    expect(avisoDelPaquete(es, normal, DOCE, 'America/Mexico_City')).toBe(TEXTO_ES)
+    expect(noLoPaga(normal, 1, TRECE)).toBe(false) // la del 13 sí la paga
+    expect(noLoPaga({ ...normal, remainingQuantity: 1 }, 2, DOCE)).toBe(false) // no le alcanza: «te faltan» va primero, como el SERVIDOR
+  })
 })

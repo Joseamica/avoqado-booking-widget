@@ -49,7 +49,12 @@ export function partesDeLaFranja(
   })
   // Las opciones llegan ordenadas: la primera es la que vence primero (sin vencimiento al final).
   const primera = fecha(a.opciones[0])
-  if (!primera) return { hola, tienes, vence: sinEstrenar(a.opciones[0]) }
+  if (!primera) {
+    // hz:79185340:D6 (Codex código r1 H5): los días sólo si todas las compras sin estrenar traen los mismos; si no, sin número.
+    const dias = [...new Set(a.opciones.flatMap(o => (!o.vence && typeof o.diasDesdePrimera === 'number' ? [o.diasDesdePrimera] : [])))]
+    const vence = dias.length > 1 ? t('reservaClases.franja.empiezan') : dias.length === 1 ? textoSinEstrenar(t, dias[0]) : null
+    return { hola, tienes, vence }
+  }
   const mismas = a.opciones.every(o => fecha(o) === primera)
   const vence = !mismas
     ? t('reservaClases.franja.primerasVencen', { fecha: primera })

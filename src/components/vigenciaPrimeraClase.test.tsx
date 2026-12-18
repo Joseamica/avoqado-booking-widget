@@ -110,6 +110,17 @@ describe('hz:79185340:D6 · «Tu paquete» (la franja y la tarjeta del costado)'
     const p = partesDeLaFranja(t, { nombre: null, opciones: [conFecha, opcion()], nombreClase: 'Yoga', timeZone: tz })!
     expect(p.vence).toBe('las primeras vencen el 11 dic')
   })
+  // Codex código r1 H5: con dos compras sin estrenar, los días de la PRIMERA no son los de todas.
+  it('dos compras sin estrenar con días distintos: «Empiezan en tu primera clase», sin número; con los mismos días, el número', () => {
+    const de60 = opcion({ balanceId: 'b2', restante: 10, diasDesdePrimera: 60 })
+    const mezcla = partesDeLaFranja(t, { nombre: null, opciones: [opcion({ restante: 5 }), de60], nombreClase: 'Yoga', timeZone: tz })!
+    expect(mezcla.tienes).toBe('tienes 15 sesiones de Yoga')
+    expect(mezcla.vence).toBe('Empiezan en tu primera clase')
+    expect(partesDeLaFranja(createT('en'), { nombre: null, opciones: [opcion({ restante: 5 }), de60], nombreClase: 'Yoga', timeZone: tz })?.vence)
+      .toBe('They start on your first class')
+    const iguales = partesDeLaFranja(t, { nombre: null, opciones: [opcion({ restante: 5 }), { ...de60, diasDesdePrimera: 30 }], nombreClase: 'Yoga', timeZone: tz })!
+    expect(iguales.vence).toBe('Empieza en tu primera clase · 30 días')
+  })
   it('ya estrenado (con fecha y días) se pinta como hoy; sin los campos nuevos, igual que hoy', () => {
     expect(textoDeTuPaquete(t, opcion({ vence: '2026-12-11T18:00:00Z' }), tz)).toBe('Tu paquete: 8 de 8 · vence el 11 dic')
     expect(textoDeTuPaquete(t, opcion({ diasDesdePrimera: undefined }), tz)).toBe('Tu paquete: 8 de 8')

@@ -14,8 +14,8 @@ interface CreditSelectorProps {
   onSkip: () => void
   onBuyMore?: () => void
   required?: boolean
-  /** Zona del negocio, para «Ilimitado · vence el …». */
-  timezone?: string
+  /** Zona del negocio, para «Ilimitado · vence el …» y «Tu paquete vencerá el …». */
+  timezone: string
   /** Inicio del horario elegido: un Ilimitado que vence antes no lo paga. */
   startsAt?: string | null
   t: TFunction

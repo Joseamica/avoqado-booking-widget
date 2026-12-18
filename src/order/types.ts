@@ -124,8 +124,8 @@ export interface PackContents {
   sessions: number | null
   unlimited: boolean
   validityDays: number | null
-  /** hz:79185340:D6: los días se cuentan desde la primera clase reservada (un SERVIDOR viejo no lo manda). */
-  validityStartsOnFirstClass?: boolean
+  /** hz:79185340:D6: los días se cuentan desde la primera clase reservada. El SERVIDOR sólo lo manda cuando es `true` (uno viejo, nunca). */
+  startsOnFirstClass?: boolean
 }
 /**
  * Un paquete cotizado: su importe cae en el renglón `lineIndex` del carrito. `packVersion` (opaco; cambia si cambia lo que se compra: precio,

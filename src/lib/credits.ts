@@ -11,7 +11,7 @@ type Saldo = {
   unlimited?: boolean
   remainingQuantity: number
   expiresAt?: string | null
-  /** hz:79185340:D6: un Ilimitado con vigencia desde la primera clase sólo cubre clases desde esta fecha (la calcula el SERVIDOR). */
+  /** hz:79185340:D6: los saldos (Ilimitado o no) de una compra con Ilimitado desde la primera clase sólo pagan clases desde esta fecha (la calcula el SERVIDOR). */
   noAntesDe?: string | null
   /** hz:58b8415a:D2: el veredicto del SERVIDOR y la selección de la que es (lo estampa `getCustomerCredits`). */
   sirve?: boolean
@@ -39,7 +39,7 @@ export function venceAntes(b: Saldo, startsAt?: string | null): boolean {
 }
 
 /**
- * hz:79185340:D6: un Ilimitado cuya vigencia empezó en una primera clase que dejaría fuera esta clase: empieza antes de `noAntesDe`
+ * hz:79185340:D6: un saldo de una compra con Ilimitado cuya vigencia empezó en una primera clase, que dejaría fuera esta clase: empieza antes de `noAntesDe`
  * (el SERVIDOR la rechaza con `CREDIT_UNLIMITED_LEAVES_OUT`). Se compara igual que `expiresAt`; la fecha nunca se calcula aquí.
  */
 function dejaFuera(b: Saldo, startsAt?: string | null): boolean {
@@ -74,7 +74,8 @@ export function alcanzaLaClase(
 }
 
 /**
- * ¿Este saldo, con clases, no paga este horario por una razón que hay que decir? (vence antes, o es un Ilimitado y son 2+ lugares).
+ * ¿Este saldo, con clases, no paga este horario por una razón que hay que decir? (vence antes, deja fuera otra clase del periodo, o
+ * es un Ilimitado y son 2+ lugares).
  * Un normal al que no le alcanza no cuenta, aunque además venza antes: ése tiene su propio «te faltan» (Codex código r3 #4).
  */
 export function noLoPaga(b: Saldo, seats: number, startsAt?: string | null, porLugar = 1): boolean {
@@ -82,7 +83,8 @@ export function noLoPaga(b: Saldo, seats: number, startsAt?: string | null, porL
   const v = delServidor(b, seats, startsAt, porLugar)
   if (v) return v.sirve === false && v.motivo !== 'FALTAN'
   if (b.unlimited) return venceAntes(b, startsAt) || dejaFuera(b, startsAt) || seats > 1
-  return venceAntes(b, startsAt) && b.remainingQuantity >= seats * porLugar
+  // hz:79185340:D6 (Codex código r1 H2): el SERVIDOR frena con `noAntesDe` todos los saldos de la compra, también el normal.
+  return (venceAntes(b, startsAt) || dejaFuera(b, startsAt)) && b.remainingQuantity >= seats * porLugar
 }
 
 /** Sesiones que trae un paquete en venta; con un renglón Ilimitado, `'ilimitado'` (nunca 99,999). */
