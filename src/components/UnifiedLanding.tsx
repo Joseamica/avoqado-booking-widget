@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import type { Product, CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
-import { totalDeSesiones } from '../lib/credits'
+import { textoDeVigencia, totalDeSesiones } from '../lib/credits'
 import { Spinner } from './ui/Spinner'
 import { precio } from '../lib/precio'
 import { ordenarPaquetes } from '../lib/paquetes'
@@ -18,7 +18,7 @@ interface UnifiedLandingProps {
   /** Customer picked the classes path. Switches flowType + URL. */
   onPickClasses: () => void
   /** Customer wants to buy a specific credit pack — opens checkout flow. */
-  onBuyPack: (packId: string) => void
+  onBuyPack: (pack: CreditPackPublic) => void
   /** Pack ID currently being processed (after checkout submit). */
   buyingPackId: string | null
   /** Tab to start on. Defaults to 'book'; switches to 'packs' when the customer
@@ -212,7 +212,7 @@ function PacksTab({
   t,
 }: {
   packs: CreditPackPublic[]
-  onBuyPack: (packId: string) => void
+  onBuyPack: (pack: CreditPackPublic) => void
   buyingPackId: string | null
   t: TFunction
 }) {
@@ -239,7 +239,7 @@ function PackCard({
 }: {
   pack: CreditPackPublic
   packs: CreditPackPublic[]
-  onBuy: (id: string) => void
+  onBuy: (pack: CreditPackPublic) => void
   loading: boolean
   t: TFunction
 }) {
@@ -283,7 +283,9 @@ function PackCard({
           )}
           {pack.validityDays != null && pack.validityDays > 0 && (
             <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #9ca3af)', marginTop: '2px' }}>
-              {t(pack.validityDays === 1 ? 'landing.validityOne' : 'landing.validity', { days: pack.validityDays })}
+              {pack.validityStartsOnFirstClass
+                ? textoDeVigencia(t, pack)
+                : t(pack.validityDays === 1 ? 'landing.validityOne' : 'landing.validity', { days: pack.validityDays })}
             </div>
           )}
         </div>
@@ -298,7 +300,7 @@ function PackCard({
 
       <button
         type="button"
-        onClick={() => onBuy(pack.id)}
+        onClick={() => onBuy(pack)}
         disabled={loading}
         style={{
           width: '100%',

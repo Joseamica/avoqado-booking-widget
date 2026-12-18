@@ -378,6 +378,8 @@ export function createPackCheckout(slug: string, packId: string, data: {
   email?: string; phone?: string; successUrl: string; cancelUrl: string
   /** hz:cc60a312:D1: la clase que se está confirmando; el SERVIDOR coteja su hora actual con la vigencia del paquete. */
   paraLaClase?: string
+  /** hz:79185340:D6: lo que la clienta VIO en la tarjeta que tocó (`queVioAlPagar`); si el paquete ya es otro, 409 `KIOSK_PACK_CHANGED`. */
+  shown?: { priceCents: number; validityDays: number | null; startsOnFirstClass?: boolean }
 }, token?: string | null): Promise<{ checkoutUrl: string }> {
   // D656 (codex-r2): también la invitada (sin token) corta a los 20 s, cuerpo incluido: mientras responde, el candado de compra de la
   // página está tomado y una petición colgada no puede dejar muertos los «Comprar» del negocio.

@@ -16,6 +16,11 @@ export type OpcionDePaquete = {
   ilimitado: boolean;
   /** Vencimiento de la COMPRA (el saldo no trae el suyo). */
   vence: string | null;
+  /**
+   * hz:79185340:D6: una compra con vigencia desde la primera clase (los días del paquete). Con `vence` en `null` está sin estrenar:
+   * «Empieza en tu primera clase · 30 días». Ausente = compra normal o un SERVIDOR viejo.
+   */
+  diasDesdePrimera?: number | null;
   /** La compra sólo trae saldos de esta clase (palabras: «sesiones de …» en vez de «créditos»). */
   soloEstaClase: boolean;
 };
@@ -36,7 +41,14 @@ export function opcionesQueCubren(
   productId: string,
   lugares: number,
   startsAt: string,
-  ctx: { yaUsoIlimitadoEnLaSesion: boolean },
+  ctx: {
+    yaUsoIlimitadoEnLaSesion: boolean;
+    /**
+     * hz:79185340:D6: `startsAt` es «ahora» (la franja «Tu paquete»), no el comienzo de una clase: el `noAntesDe` del Ilimitado
+     * habla de CLASES que se reservan, así que no se aplica y el Ilimitado se sigue enseñando aunque hoy sea antes de esa fecha.
+     */
+    esAhora?: boolean;
+  },
 ): OpcionDePaquete[] {
   const opciones: OpcionDePaquete[] = [];
   for (const compra of c.purchases) {
@@ -50,7 +62,8 @@ export function opcionesQueCubren(
       const ilimitado = b.unlimited === true;
       if (ilimitado && ctx.yaUsoIlimitadoEnLaSesion) continue;
       // La fecha vive en la compra: sin copiarla, un Ilimitado que vence antes del horario se ofrecería y el SERVIDOR lo rechazaría.
-      if (!cubreLugares({ ...b, expiresAt: vence }, lugares, 1, startsAt))
+      // `noAntesDe` viaja en el saldo y se compara como `expiresAt`; con la hora de «ahora» (la franja) no aplica.
+      if (!cubreLugares({ ...b, expiresAt: vence, noAntesDe: ctx.esAhora ? null : b.noAntesDe }, lugares, 1, startsAt))
         continue;
       opciones.push({
         balanceId: b.id,
@@ -59,6 +72,7 @@ export function opcionesQueCubren(
         original: b.originalQuantity,
         ilimitado,
         vence,
+        ...(typeof compra.daysFromFirstClass === "number" ? { diasDesdePrimera: compra.daysFromFirstClass } : {}),
         soloEstaClase,
       });
     }

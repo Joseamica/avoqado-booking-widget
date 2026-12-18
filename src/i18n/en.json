@@ -309,6 +309,12 @@
     "validity": "Valid for {{days}} days",
     "validityOne": "Valid for 1 day",
     "noExpiry": "No expiry",
+    "validityFromFirst": "{{days}} days from your first class",
+    "validityFromFirstOne": "1 day from your first class",
+    "notStarted": "Starts on your first class · {{days}} days",
+    "notStartedOne": "Starts on your first class · 1 day",
+    "willExpire": "Your pack will expire on {{date}}",
+    "willExpireInstead": "Your pack will expire on {{date}} instead of {{antes}}",
     "hasCredits": "You have credits for this class",
     "willUseN": "You'll use {{count}} credits on this booking",
     "useCredit": "Use credit",
@@ -343,6 +349,7 @@
     "inYourName": "in your name",
     "unlimitedPersonal": "Personal: in your name only",
     "unlimitedExpiresBefore": "Your unlimited pass expires {{date}}, before this time slot.",
+    "unlimitedLeavesOut": "With what you've already booked, your unlimited pass covers classes from {{date}} onward. Choose another date or cancel your last booking.",
     "packExpiresBefore": "Your pack expires {{date}}, before this time slot.",
     "expiresBefore": "Expires first"
   },
@@ -643,7 +650,9 @@
       "tienesIlimitadoDe": "you have Unlimited {{clase}}",
       "vence": "expires {{fecha}}",
       "vencen": "expire {{fecha}}",
-      "primerasVencen": "the first ones expire {{fecha}}"
+      "primerasVencen": "the first ones expire {{fecha}}",
+      "empiezan": "They start on your first class",
+      "algunasEmpiezan": "Some start on your first class"
     },
     "tuPaquete": {
       "sesiones": "Your pack: {{restante}} of {{total}}",

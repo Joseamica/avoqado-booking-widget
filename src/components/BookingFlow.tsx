@@ -22,6 +22,7 @@ import { resolveDepositReturn, savePendingReservation, clearPendingReservation, 
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLugares, noLoPaga, paqueteSirveParaLaReserva } from '../lib/credits'
 import { lineaDePolitica } from '../lib/politica'
+import { queVioAlPagar } from '../lib/paquetes'
 import { pagoDeLaClase, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { decidirConflicto } from '../lib/conflictoDeClase'
 import { esResultadoIncierto, revisarSiQuedo, type Intento, type ReservaPropia } from '../lib/revisarSiQuedo'
@@ -316,7 +317,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const refrescarMisClases = useRef<() => void>(() => {})
   const [buyingPackId, setBuyingPackId] = useState<string | null>(null)
   // El paquete que espera a que la clienta entre a su cuenta (sin sesión, «Comprar» abre «Entra a tu cuenta»), y su número de intento.
-  const [checkoutPackId, setCheckoutPackId] = useState<string | null>(null)
+  // hz:79185340:D6: el paquete ENTERO que tocó (no sólo su id): de él sale lo que vio al pagar, aunque entre antes a su cuenta.
+  const [checkoutPack, setCheckoutPack] = useState<CreditPackPublic | null>(null)
+  const checkoutPackId = checkoutPack?.id ?? null
   const intentoDeCompra = useRef(0)
   /** hz:cc60a312:D1 (Codex código r7 #2): la clase de la confirmación desde la que se compra; otra entrada (la cabecera) la borra. */
   const claseDeLaCompra = useRef<string | null>(null)
@@ -351,7 +354,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   useEffect(() => {
     // Cambió de negocio con «Entra a tu cuenta» abierta: esa ventana ya no es de esta compra.
     setEntroComo(null)
-    setCheckoutPackId(null)
+    setCheckoutPack(null)
     cerrarEntrar()
   }, [props.venue])
   useEffect(() => {
@@ -359,7 +362,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // perdía (codex r6 #3).
     if (!showPortal.value) return
     setEntroComo(null)
-    setCheckoutPackId(null)
+    setCheckoutPack(null)
     cerrarEntrar()
   }, [showPortal.value])
   // Founder 28-nov: la página propia marca en su barra lo que se ve («Mi cuenta», «Paquetes» o la reserva). Pegado en el sitio
@@ -1886,36 +1889,36 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // Founder 18-nov («A», con WhatsApp, correo o Google): un paquete se compra CON la cuenta, nunca con un teléfono escrito a mano.
   // Con sesión va directo al pago (el SERVIDOR liga la compra a la sesión, D655); sin sesión, primero «Entra a tu cuenta».
   // La sesión se mira por NEGOCIO (en una página con dos negocios la «activa» puede ser la del otro; codex r1 #4, r2 #5).
-  function handleBuyPack(packId: string, paraLaClase: string | null = null) {
+  function handleBuyPack(pack: CreditPackPublic, paraLaClase: string | null = null) {
     claseDeLaCompra.current = paraLaClase
     const token = tokenParaMandar(props.venue)
-    if (!token) return pedirCuentaPara(packId)
+    if (!token) return pedirCuentaPara(pack)
     // Eligió otro paquete por otro lado (p. ej. la cabecera de un sitio externo): la confirmación del anterior se cierra (codex r3 #1).
     cerrarCuenta()
-    void comprarPaquete(packId, token)
+    void comprarPaquete(pack, token)
   }
 
   /** «Usar otra cuenta» en la confirmación: la que entró no es ella (p. ej. Google respondió tarde tras cambiar a correo; r3 #2). */
   function usarOtraCuenta() {
-    const packId = checkoutPackId
+    const pack = checkoutPack
     clearCustomerSession(props.venue)
-    if (packId) pedirCuentaPara(packId)
+    if (pack) pedirCuentaPara(pack)
   }
 
   /**
    * Abre «Entra a tu cuenta» para ESTE paquete. Cada apertura es un intento: cerrar, cambiar de negocio o abrir otra invalida al
    * anterior, así que una entrada que termina tarde (el código se validaba al cerrar) no se toma (codex r1 #1).
    */
-  function pedirCuentaPara(packId: string) {
+  function pedirCuentaPara(pack: CreditPackPublic) {
     intentoDeCompra.current++
     ventanaDelIntento.current = intentoDeCompra.current
     setEntroComo(null)
-    setCheckoutPackId(packId)
+    setCheckoutPack(pack)
   }
   function cerrarCuenta() {
     intentoDeCompra.current++
     setEntroComo(null)
-    setCheckoutPackId(null)
+    setCheckoutPack(null)
   }
 
   /**
@@ -1962,14 +1965,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   /** Su toque en «Ir al pago», ya con su cuenta y en ESTA ventana. */
   function irAlPagoConCuenta() {
-    const packId = checkoutPackId
+    const pack = checkoutPack
     const sesion = entroComo
-    if (!packId || !sesion) return
+    if (!pack || !sesion) return
     cerrarCuenta()
-    void comprarPaquete(packId, sesion.token)
+    void comprarPaquete(pack, sesion.token)
   }
 
-  async function comprarPaquete(packId: string, token: string) {
+  async function comprarPaquete(pack: CreditPackPublic, token: string) {
+    const packId = pack.id
     // D656: el candado no espera al repintado y es de toda la página (dos toques, otro botón u otro portal = un solo pago preparado).
     // Si ya hay uno en vuelo, se avisa en vez de tragarse el toque en silencio (codex r1 #5, r2 #6).
     const venue = props.venue
@@ -1999,7 +2003,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
       // Fase 0.B / D655: la compra se liga a la clienta de la sesión (metadata.customerId del SERVIDOR), sin teléfono ni correo.
       // hz:cc60a312:D1 (Codex código r6 #1): desde la confirmación de una clase, el SERVIDOR coteja la hora ACTUAL de esa clase.
       const paraLaClase = claseDeLaCompra.current ?? undefined
-      const result = await api.createPackCheckout(venue, packId, { successUrl, cancelUrl, ...(paraLaClase ? { paraLaClase } : {}) }, token)
+      // hz:79185340:D6: lo que vio en ESA tarjeta (precio y vigencia); si el paquete ya es otro, el SERVIDOR no cobra (409).
+      const result = await api.createPackCheckout(venue, packId, { successUrl, cancelUrl, shown: queVioAlPagar(pack), ...(paraLaClase ? { paraLaClase } : {}) }, token)
       // Sólo si sigue siendo la misma clienta en el mismo negocio: ni otra sesión en esta pestaña (época), ni otra en otra pestaña
       // del mismo negocio (lo guardado; la renovación sí cuenta como la misma), ni el widget ya cambiado a otro negocio (codex r1 #2, #3).
       // Ni un widget ya retirado de la página (r2 #3), ni uno que se fue a otro negocio aunque ya haya vuelto (r3 #3).
@@ -2023,7 +2028,17 @@ export function BookingFlow({ props }: BookingFlowProps) {
       // (la página quedó sin sesión; codex r7 #1).
       if (montado.current && cambiosDeNegocio.current === vuelta) {
         if (err?.status === 401) { if (!tokenParaMandar(venue)) showToast(t('entrar.sesionCerrada')) }
-        else if (epocaDe(venue) === epoca) showToast(err.data?.message ?? t('errors.generic'), 'error')
+        else if (epocaDe(venue) === epoca) {
+          showToast(err.data?.message ?? t('errors.generic'), 'error')
+          // hz:79185340:D6: el paquete cambió desde que lo vio: se dice con el mensaje del SERVIDOR y se vuelven a leer los paquetes.
+          if (err?.data?.code === 'KIOSK_PACK_CHANGED') {
+            api.getCreditPacks(venue).then(packs => {
+              if (!montado.current || cambiosDeNegocio.current !== vuelta) return
+              creditPacks.value = packs
+              setPaquetesDelServidor(null)
+            }).catch(() => { /* sin red: se queda lo que había; el siguiente toque vuelve a cotejar */ })
+          }
+        }
       }
     } finally {
       comprandoPaquete.delete(venue)
@@ -2169,6 +2184,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         ...(selectedStaffId.value ? { staffId: selectedStaffId.value } : {}),
         ...(usesBaseWindow ? { windowSemantics: 'base' as const } : {}),
         classSessionId: slot.classSessionId || undefined,
+        // hz:79185340:D6 (Codex código r2 H3): la hora de la clase que vio la clienta; si recepción la movió, 409 CLASS_TIME_CHANGED.
+        ...(slot.classSessionId ? { expectedStartsAt: slot.startsAt } : {}),
         spotIds: spots.length > 0 ? spots : undefined,
         specialRequests: data.specialRequests || undefined,
         creditItemBalanceId: creditBalanceId || undefined,
@@ -2270,6 +2287,25 @@ export function BookingFlow({ props }: BookingFlowProps) {
           })
         } else showToast(t('entrar.sesionCerradaSigue'))
         expireAfterError = holdHasExpired()
+      } else if (
+        flowType.value === 'classes' &&
+        (err?.data?.code === 'CREDIT_PACK_AFTER_EXPIRY' || err?.data?.code === 'CREDIT_UNLIMITED_AFTER_EXPIRY' ||
+          err?.data?.code === 'CLASS_TIME_CHANGED')
+      ) {
+        // hz:cc60a312:D1 (Codex código r1 #4): el estudio movió la clase a después de que vence su paquete. La pantalla traía la hora
+        // vieja: se vuelve al horario (la clase sale con su hora nueva) con el porqué, en vez de repetir el mismo canje.
+        // hz:79185340:D6 (Codex código r2 H3): igual si el SERVIDOR dice que recepción la movió de hora (409, no se reservó nada); va
+        // antes del 409 de clase, que lo tomaría por «alguien tomó tu lugar».
+        setShowCreditSelector(false)
+        setShowPaymentSelector(false)
+        setPendingFormData(null)
+        setClassDetailActive(false)
+        selectedSlot.value = null
+        selectedSpotIds.value = []
+        selectedProduct.value = null
+        setSeatPickerActive(false)
+        step.value = config.timeStep
+        showToast(err.data.message ?? t('errors.generic'), 'error')
       } else if (err.status === 409 && flowType.value === 'classes' && slot.classSessionId) {
         await resolverConflictoDeClase(err, slot as PublicClassSessionSlot, lugaresMandados)
       } else if (err.status === 409) {
@@ -2283,22 +2319,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
         }
         if (!(await releaseHoldBefore(continueAfterSlotConflict))) return
         continueAfterSlotConflict()
-      } else if (
-        flowType.value === 'classes' &&
-        (err?.data?.code === 'CREDIT_PACK_AFTER_EXPIRY' || err?.data?.code === 'CREDIT_UNLIMITED_AFTER_EXPIRY')
-      ) {
-        // hz:cc60a312:D1 (Codex código r1 #4): el estudio movió la clase a después de que vence su paquete. La pantalla traía la hora
-        // vieja: se vuelve al horario (la clase sale con su hora nueva) con el porqué, en vez de repetir el mismo canje.
-        setShowCreditSelector(false)
-        setShowPaymentSelector(false)
-        setPendingFormData(null)
-        setClassDetailActive(false)
-        selectedSlot.value = null
-        selectedSpotIds.value = []
-        selectedProduct.value = null
-        setSeatPickerActive(false)
-        step.value = config.timeStep
-        showToast(err.data.message ?? t('errors.generic'), 'error')
       } else if (clase && esResultadoIncierto(err)) {
         // Task 13: sin red, tope o 5xx al confirmar: la reserva (y el canje) pudo quedar. Primero se revisa; mientras, el candado
         // sigue puesto y no hay botones.
@@ -3417,7 +3437,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   </span>
                 </div>
                 {paquetesQueAlcanzan.length > 0 && (
-                  <CreditPackBanner packs={paquetesQueAlcanzan} onBuy={id => handleBuyPack(id, claseAConfirmar?.slot.classSessionId ?? null)} buyingPackId={buyingPackId} t={t} />
+                  <CreditPackBanner packs={paquetesQueAlcanzan} onBuy={pack => handleBuyPack(pack, claseAConfirmar?.slot.classSessionId ?? null)} buyingPackId={buyingPackId} t={t} />
                 )}
               </div>
             ) : (
@@ -3446,6 +3466,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 cargando={plan.cargando}
                 sinSaldo={plan.sinSaldo}
                 onReintentarSaldo={misClases.reintentarSaldo}
+                startsAt={claseAConfirmar.slot.startsAt}
                 t={t}
               >
                 {ofreceEntrarConPaquete && (
@@ -3994,7 +4015,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           negocio={venueInfo.value?.name}
           onEntro={(intento => (r: SesionEmitida) => handleEntroParaComprar(r, intento))(intentoDeCompra.current)}
           entroComo={entroComo?.quien ?? null}
-          paquete={creditPacks.value.find(p => p.id === checkoutPackId)?.name ?? null}
+          paquete={checkoutPack?.name ?? null}
           onIrAlPago={irAlPagoConCuenta}
           onOtraCuenta={usarOtraCuenta}
           onClose={cerrarCuenta}
@@ -4026,9 +4047,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         <CreditPacksModal
           packs={creditPacks.value}
           buyingPackId={buyingPackId}
-          onBuy={(packId) => {
+          onBuy={(pack) => {
             setShowCreditPacksModal(false)
-            handleBuyPack(packId)
+            handleBuyPack(pack)
           }}
           onClose={() => setShowCreditPacksModal(false)}
           locale={props.locale}

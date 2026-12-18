@@ -241,3 +241,57 @@ describe("pagoDeLaClase", () => {
     expect(pagoDeLaClase(clase({}), true)).toBe("estudio");
   });
 });
+
+// hz:79185340:D6: vigencia desde la primera clase. Lo que dice el SERVIDOR (`daysFromFirstClass`, `noAntesDe`) sólo se copia y se compara.
+describe("hz:79185340:D6 · opcionesQueCubren con vigencia desde la primera clase", () => {
+  const ENERO_12 = "2027-01-12T17:00:00.000Z";
+  const ENERO_13 = "2027-01-13T17:00:00.000Z";
+  const NO_ANTES = "2027-01-13T06:00:00.000Z"; // 13 de enero, 00:00 en CDMX
+  const ilimitado = (extra: Partial<Saldo> = {}) =>
+    saldo("b-ili", 99_999, { originalQuantity: 99_999, unlimited: true, ...extra });
+  const idsEn = (c: CustomerCreditBalance, startsAt: string, ctx: { yaUsoIlimitadoEnLaSesion: boolean; esAhora?: boolean } = SIN_USO) =>
+    opcionesQueCubren(c, "lagree", 1, startsAt, ctx).map((o) => o.balanceId);
+
+  it("una compra sin estrenar (sin fecha, con días) se ofrece y trae sus días", () => {
+    const c = cuenta(
+      compra("nueva", "Mensual", [saldo("b-nueva", 8)], { daysFromFirstClass: 30 }),
+    );
+    const [o] = opcionesQueCubren(c, "lagree", 1, CLASE, SIN_USO);
+    expect(o.balanceId).toBe("b-nueva");
+    expect(o.vence).toBeNull();
+    expect(o.diasDesdePrimera).toBe(30);
+  });
+
+  it("sin los campos nuevos (SERVIDOR viejo o compra normal) la opción es la de siempre, sin diasDesdePrimera", () => {
+    const [viejo] = opcionesQueCubren(cuenta(compra("c", "5", [saldo("b", 4)])), "lagree", 1, CLASE, SIN_USO);
+    expect("diasDesdePrimera" in viejo).toBe(false);
+    const [nulo] = opcionesQueCubren(cuenta(compra("c", "5", [saldo("b", 4)], { daysFromFirstClass: null })), "lagree", 1, CLASE, SIN_USO);
+    expect(nulo.diasDesdePrimera ?? null).toBeNull();
+  });
+
+  it("con un paquete normal que vence el 3-ene y otro sin estrenar, el default es el que vence", () => {
+    const c = cuenta(
+      compra("nueva", "Mensual", [saldo("b-nueva", 1)], { daysFromFirstClass: 30 }),
+      compra("normal", "5 Sesiones", [saldo("b-normal", 4)], { expiresAt: "2027-01-03T06:00:00.000Z" }),
+    );
+    expect(idsEn(c, "2027-01-02T17:00:00.000Z")).toEqual(["b-normal", "b-nueva"]);
+  });
+
+  it("un Ilimitado con noAntesDe no se ofrece a una clase de antes (la del 12-ene) y sí a la del 13-ene", () => {
+    const c = cuenta(
+      compra("ili", "Ilimitado", [ilimitado({ noAntesDe: NO_ANTES })], { expiresAt: "2027-02-12T06:00:00.000Z" }),
+      compra("normal", "5 Sesiones", [saldo("b-normal", 4)], { expiresAt: "2027-03-01T06:00:00.000Z" }),
+    );
+    expect(idsEn(c, ENERO_12)).toEqual(["b-normal"]);
+    expect(idsEn(c, ENERO_13)).toEqual(["b-ili", "b-normal"]);
+  });
+
+  it("la franja pregunta con la hora de «ahora», no de una clase: sigue enseñando el Ilimitado aunque hoy sea antes de noAntesDe", () => {
+    const c = cuenta(
+      compra("ili", "Ilimitado", [ilimitado({ noAntesDe: NO_ANTES })], { expiresAt: "2027-02-12T06:00:00.000Z" }),
+    );
+    expect(idsEn(c, ENERO_12, { yaUsoIlimitadoEnLaSesion: false, esAhora: true })).toEqual(["b-ili"]);
+    // Igual que una clase de verdad: ese mismo instante, sin la marca, sí lo deja fuera.
+    expect(idsEn(c, ENERO_12)).toEqual([]);
+  });
+});

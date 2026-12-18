@@ -2,6 +2,7 @@ import { h } from 'preact'
 import { useEffect } from 'preact/hooks'
 import type { CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
+import { textoDeVigencia } from '../lib/credits'
 import { precio } from '../lib/precio'
 import { ordenarPaquetes } from '../lib/paquetes'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, bordeDePaquete } from './ui/PaqueteExtras'
@@ -9,7 +10,7 @@ import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, bordeDePaquete } 
 interface CreditPacksModalProps {
   packs: CreditPackPublic[]
   buyingPackId: string | null
-  onBuy: (packId: string) => void
+  onBuy: (pack: CreditPackPublic) => void
   onClose: () => void
   locale: 'en' | 'es'
   t: TFunction
@@ -193,11 +194,11 @@ export function CreditPacksModal({
                 )}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
                   <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>
-                    {pack.validityDays ? tx.validity(pack.validityDays) : tx.noExpiry}
+                    {pack.validityDays ? (pack.validityStartsOnFirstClass ? textoDeVigencia(t, pack) : tx.validity(pack.validityDays)) : tx.noExpiry}
                   </span>
                   <button
                     type="button"
-                    onClick={() => onBuy(pack.id)}
+                    onClick={() => onBuy(pack)}
                     disabled={isBuying}
                     style={{
                       padding: '14px 24px', minHeight: '52px', fontSize: '16px',

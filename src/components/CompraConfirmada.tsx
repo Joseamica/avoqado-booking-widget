@@ -1,6 +1,8 @@
 import { h } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import * as api from '../api/booking'
+import { createT } from '../i18n'
+import { textoSinEstrenar } from '../lib/credits'
 import type { CompraDelKiosco } from '../types'
 import { Icono } from './ui/Icono'
 import { Spinner } from './ui/Spinner'
@@ -91,6 +93,12 @@ const dinero = (centavos: number, moneda: string | null) => {
     return `$${(centavos / 100).toFixed(2)}`
   }
 }
+/** «Hasta el 30 de diciembre de 2026»; sin estrenar (hz:79185340:D6), «Empieza en tu primera clase · 30 días»; si no, nada. */
+function vigencia(c: Purchase): string | null {
+  if (c.expiresAt) return `Hasta el ${fechaLarga(c.expiresAt, c.timeZone)}`
+  return typeof c.daysFromFirstClass === 'number' ? textoSinEstrenar(createT('es'), c.daysFromFirstClass) : null
+}
+
 /** #14: en la zona de la sucursal, como la D3; sin ella (o si no se reconoce), la de la Ciudad de México. */
 function fechaLarga(iso: string, timeZone: string | null | undefined): string {
   const fmt = (zona: string) =>
@@ -155,7 +163,7 @@ export function CompraConfirmada({ venue, sesion }: { venue: string; sesion: str
               {([
                 ['Paquete', estado.compra.packName],
                 ['Clases', clases(estado.compra)],
-                ['Vigencia', estado.compra.expiresAt && `Hasta el ${fechaLarga(estado.compra.expiresAt, estado.compra.timeZone)}`],
+                ['Vigencia', vigencia(estado.compra)],
                 ['Folio', estado.compra.ref],
                 ['Total', dinero(estado.compra.amountPaidCents, estado.compra.currency)],
               ] as [string, string | null][]).filter((fila): fila is [string, string] => !!fila[1]).map(([k, v], i) => (

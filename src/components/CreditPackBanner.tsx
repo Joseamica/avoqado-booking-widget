@@ -2,13 +2,14 @@ import { h } from 'preact'
 import type { CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
 import { Spinner } from './ui/Spinner'
+import { textoDeVigencia } from '../lib/credits'
 import { precio } from '../lib/precio'
 import { ordenarPaquetes } from '../lib/paquetes'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 
 interface CreditPackBannerProps {
   packs: CreditPackPublic[]
-  onBuy: (packId: string) => void
+  onBuy: (pack: CreditPackPublic) => void
   buyingPackId: string | null
   t: TFunction
 }
@@ -102,13 +103,11 @@ export function CreditPackBanner({ packs, onBuy, buyingPackId, t }: CreditPackBa
               {/* Validity + Buy */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>
-                  {pack.validityDays
-                    ? t(pack.validityDays === 1 ? 'creditPacks.validityOne' : 'creditPacks.validity', { days: pack.validityDays })
-                    : t('creditPacks.noExpiry')}
+                  {textoDeVigencia(t, pack)}
                 </span>
                 <button
                   type="button"
-                  onClick={() => onBuy(pack.id)}
+                  onClick={() => onBuy(pack)}
                   disabled={isBuying}
                   style={{
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',

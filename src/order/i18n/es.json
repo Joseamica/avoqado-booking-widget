@@ -121,6 +121,8 @@
       "mixed": "{{sesiones}} y otras ilimitadas",
       "validity": "vigencia de {{n}} días",
       "validityOne": "vigencia de 1 día",
+      "validityFromFirst": "{{n}} días desde tu primera clase",
+      "validityFromFirstOne": "1 día desde tu primera clase",
       "noExpiry": "sin expiración"
     },
     "totalShort": "Total",

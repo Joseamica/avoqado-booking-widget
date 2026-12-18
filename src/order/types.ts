@@ -120,7 +120,13 @@ export interface QuoteLine {
   lineIndex?: number
 }
 /** Lo que trae un paquete: `sessions` = las sesiones de los renglones NO ilimitados (`null` si todo es ilimitado); `validityDays` `null` = no vence. */
-export interface PackContents { sessions: number | null; unlimited: boolean; validityDays: number | null }
+export interface PackContents {
+  sessions: number | null
+  unlimited: boolean
+  validityDays: number | null
+  /** hz:79185340:D6: los días se cuentan desde la primera clase reservada. El SERVIDOR sólo lo manda cuando es `true` (uno viejo, nunca). */
+  startsOnFirstClass?: boolean
+}
 /**
  * Un paquete cotizado: su importe cae en el renglón `lineIndex` del carrito. `packVersion` (opaco; cambia si cambia lo que se compra: precio,
  * vigencia o sesiones) regresa tal cual en el pedido: si ya no es el vigente, 409 `PACK_CHANGED`. Opcionales: un SERVIDOR viejo no los manda.
