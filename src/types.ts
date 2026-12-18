@@ -275,6 +275,8 @@ export interface PublicCreateReservationRequest {
    *  server authoritatively adds modifier duration. */
   windowSemantics?: 'base'
   classSessionId?: string
+  /** hz:79185340:D6 (Codex código r2 H3): la hora de la clase que vio la clienta; si recepción la movió, 409 CLASS_TIME_CHANGED. */
+  expectedStartsAt?: string
   spotIds?: string[]
   specialRequests?: string
   creditItemBalanceId?: string

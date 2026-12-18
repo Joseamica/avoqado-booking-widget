@@ -2184,6 +2184,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         ...(selectedStaffId.value ? { staffId: selectedStaffId.value } : {}),
         ...(usesBaseWindow ? { windowSemantics: 'base' as const } : {}),
         classSessionId: slot.classSessionId || undefined,
+        // hz:79185340:D6 (Codex código r2 H3): la hora de la clase que vio la clienta; si recepción la movió, 409 CLASS_TIME_CHANGED.
+        ...(slot.classSessionId ? { expectedStartsAt: slot.startsAt } : {}),
         spotIds: spots.length > 0 ? spots : undefined,
         specialRequests: data.specialRequests || undefined,
         creditItemBalanceId: creditBalanceId || undefined,
@@ -2285,6 +2287,25 @@ export function BookingFlow({ props }: BookingFlowProps) {
           })
         } else showToast(t('entrar.sesionCerradaSigue'))
         expireAfterError = holdHasExpired()
+      } else if (
+        flowType.value === 'classes' &&
+        (err?.data?.code === 'CREDIT_PACK_AFTER_EXPIRY' || err?.data?.code === 'CREDIT_UNLIMITED_AFTER_EXPIRY' ||
+          err?.data?.code === 'CLASS_TIME_CHANGED')
+      ) {
+        // hz:cc60a312:D1 (Codex código r1 #4): el estudio movió la clase a después de que vence su paquete. La pantalla traía la hora
+        // vieja: se vuelve al horario (la clase sale con su hora nueva) con el porqué, en vez de repetir el mismo canje.
+        // hz:79185340:D6 (Codex código r2 H3): igual si el SERVIDOR dice que recepción la movió de hora (409, no se reservó nada); va
+        // antes del 409 de clase, que lo tomaría por «alguien tomó tu lugar».
+        setShowCreditSelector(false)
+        setShowPaymentSelector(false)
+        setPendingFormData(null)
+        setClassDetailActive(false)
+        selectedSlot.value = null
+        selectedSpotIds.value = []
+        selectedProduct.value = null
+        setSeatPickerActive(false)
+        step.value = config.timeStep
+        showToast(err.data.message ?? t('errors.generic'), 'error')
       } else if (err.status === 409 && flowType.value === 'classes' && slot.classSessionId) {
         await resolverConflictoDeClase(err, slot as PublicClassSessionSlot, lugaresMandados)
       } else if (err.status === 409) {
@@ -2298,22 +2319,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
         }
         if (!(await releaseHoldBefore(continueAfterSlotConflict))) return
         continueAfterSlotConflict()
-      } else if (
-        flowType.value === 'classes' &&
-        (err?.data?.code === 'CREDIT_PACK_AFTER_EXPIRY' || err?.data?.code === 'CREDIT_UNLIMITED_AFTER_EXPIRY')
-      ) {
-        // hz:cc60a312:D1 (Codex código r1 #4): el estudio movió la clase a después de que vence su paquete. La pantalla traía la hora
-        // vieja: se vuelve al horario (la clase sale con su hora nueva) con el porqué, en vez de repetir el mismo canje.
-        setShowCreditSelector(false)
-        setShowPaymentSelector(false)
-        setPendingFormData(null)
-        setClassDetailActive(false)
-        selectedSlot.value = null
-        selectedSpotIds.value = []
-        selectedProduct.value = null
-        setSeatPickerActive(false)
-        step.value = config.timeStep
-        showToast(err.data.message ?? t('errors.generic'), 'error')
       } else if (clase && esResultadoIncierto(err)) {
         // Task 13: sin red, tope o 5xx al confirmar: la reserva (y el canje) pudo quedar. Primero se revisa; mientras, el candado
         // sigue puesto y no hay botones.

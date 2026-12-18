@@ -157,6 +157,8 @@ describe('BookingFlow booking repair', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush()
     expect(api.createReservation).toHaveBeenCalledTimes(1)
     expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ guestName: 'Ana Sin Enviar', guestEmail: 'ana@example.test' })
+    // hz:79185340:D6 (Codex código r2 H3): la hora esperada es sólo de las clases; una cita no la manda.
+    expect(vi.mocked(api.createReservation).mock.calls[0][1]).not.toHaveProperty('expectedStartsAt')
   })
 
   it('Task 13: una clase no se aparta ni vence (sin reloj): pasados 10 min, la confirmación sigue con lo escrito, sin apartado ni POST', async () => {
@@ -2609,6 +2611,40 @@ describe('Task 12: entrar en una ventanita sin salir de la clase, y aviso cuando
       expect(boton('Lugar 3, ocupado').disabled).toBe(true)
       expect(state.selectedSpotIds.value).toEqual(['p1'])
       expect(aviso()).toBe('Ese lugar lo acaba de tomar alguien; elige otro')
+    })
+
+    // hz:79185340:D6 (Codex código r2 H3): la reserva viaja con la hora que vio la clienta; si RECEPCIÓN movió la clase mientras
+    // confirmaba, el SERVIDOR contesta 409 CLASS_TIME_CHANGED sin reservar (el mismo contrato que «Cambiar de clase»).
+    it('la reserva de una clase lleva la hora que vio la clienta (expectedStartsAt)', async () => {
+      entrar()
+      vi.mocked(api.createReservation).mockResolvedValueOnce(CONFIRMADA)
+      await abrirClase(lagree)
+      fireEvent.click(boton('Reservar')); await flush(); await flush()
+      await confirmar()
+      expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ classSessionId: 's-15', expectedStartsAt: '2026-10-08T21:00:00Z' })
+    })
+
+    const MOVIDA = 'La clase cambió de hora: revisa el horario y vuelve a intentarlo.'
+    it.each([
+      ['sin mapa', lagree, async () => { fireEvent.click(boton('Reservar')); await flush(); await flush(); await confirmar() }],
+      ['con mapa', conMapa, () => alMapaYContinuar(['3'])],
+    ] as const)('409 CLASS_TIME_CHANGED (%s) ⇒ al horario releído, con el mensaje del SERVIDOR y nada reservado', async (_caso, producto, reservar) => {
+      entrar()
+      vi.mocked(api.createReservation).mockRejectedValueOnce(conflicto({ code: 'CLASS_TIME_CHANGED', message: MOVIDA }))
+      await abrirClase(producto)
+      const lecturas = vi.mocked(api.getClassSessionsRange).mock.calls.length
+      // Recepción la movió de las 15:00 a las 16:00.
+      alReleer([s15({ startsAt: '2026-10-08T22:00:00Z', endsAt: '2026-10-08T22:50:00Z' })])
+      await reservar()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      expect(aviso()).toBe(MOVIDA)
+      expect(state.selectedSlot.value).toBeNull()
+      expect(state.bookingResult.value).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Elige tu lugar' })).toBeNull()
+      // El horario se volvió a pedir: la clase sale con su hora de ahora.
+      expect(vi.mocked(api.getClassSessionsRange).mock.calls.length).toBeGreaterThan(lecturas)
+      expect(screen.getByRole('button', { name: /Lagree.*16:00/ })).toBeTruthy()
+      expect(enElHorario()).toBeNull()
     })
   })
 })
