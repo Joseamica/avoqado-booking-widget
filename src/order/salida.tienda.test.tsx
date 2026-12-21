@@ -1332,6 +1332,19 @@ describe('nunca dos pedidos', () => {
       }
     })
 
+    it('…y «Confirmar» el precio nuevo, sin nada pendiente, tampoco', async () => {
+      adentro()
+      await abrir()
+      await hastaTusDatos()
+      server.orders = () => mal(409, 'PRICE_CHANGED', 'x', { final: true, details: { quote: { ok: true, lines: [], subtotal: 120, total: 120, minOrderAmount: 0, issues: [] } } })
+      await toca(PEDIR)
+      cierraEnOtraPestana()
+      await toca('Confirmar')
+      expect(a(/orders$/)).toHaveLength(1)
+      expect(a(/request$/)).toEqual([])
+      expect(ui().getByText(PUERTA)).toBeTruthy()
+    })
+
     it('entra ella: «Reintentar» manda la MISMA llave y el mismo cuerpo, con la sesión nueva', async () => {
       server.verify = () => ({ status: 200, body: { token: jwt('c1', 2), customer: cliente(), contactos: [contacto('PHONE')] } })
       await cadaPuerta(async como => {

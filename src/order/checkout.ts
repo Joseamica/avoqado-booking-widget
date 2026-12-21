@@ -521,10 +521,10 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
   let attempt = pending
   // codex-w3-r3 #3: en un reintento se lee la sesión de la página para que la pantalla se entere si se perdió («Tu sesión se cerró»,
   // sin premios); lo que se manda es lo guardado. codex-w3-r4 #1: UNA lectura, que también usa un intento viejo sin `token`.
-  const vista = attempt ? sesionDeLaTienda(store) : null
-  // hz:a5bfc2b4:D1: para una salida, sin su sesión no sale nada: el intento espera a que entre (la puerta ya se lo pide). Nunca al código de
-  // WhatsApp: quien toca puede ser otra persona, y le llegaría a la anterior.
-  if (attempt && store.salida && !vista) {
+  const vista = attempt || store.salida ? sesionDeLaTienda(store) : null
+  // hz:a5bfc2b4:D1: para una salida, sin su sesión no sale nada, tampoco «Confirmar» el precio nuevo: el intento, si lo hay, espera a que entre
+  // (la puerta ya se lo pide). Nunca al código de WhatsApp: quien toca puede ser otra persona, y le llegaría a la anterior.
+  if (store.salida && !vista) {
     autorizarIntento(ambito, { requiereEntrar: true })
     return { kind: 'needsSesion' }
   }
