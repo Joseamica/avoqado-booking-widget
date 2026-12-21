@@ -14,7 +14,8 @@
   "common": {
     "offline": "Sin conexión. Revisa tu internet y vuelve a intentar.",
     "retry": "Reintentar",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "loading": "Cargando…"
   },
   "status": {
     "OPEN": "Abierto",
@@ -472,6 +473,7 @@
     "noDisponible": "Ya no puedes pedir para esta salida.",
     "lejos": "Todavía no puedes pedir para esta salida. Vuelve desde 2 días antes de tu clase.",
     "verTienda": "Ver la tienda",
+    "fallo": "No pudimos revisar tu salida",
     "noEsDeEstaCuenta": "Esa reserva no es de esta cuenta",
     "entraConLaOtra": "Si reservaste con otra, entra con ella.",
     "otraCuenta": "Entrar con otra cuenta",

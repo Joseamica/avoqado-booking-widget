@@ -15,12 +15,13 @@ export type Screen = 'menu' | 'product' | 'cart' | 'details' | 'otp' | 'tracking
 export type PaymentReturn = 'returned' | 'cancelled' | null
 
 /**
- * hz:a5bfc2b4:D1: lo que falta antes de la carta de una salida.
+ * hz:a5bfc2b4:D1: lo que va en lugar de la carta de una salida, el carrito o «Tus datos».
+ * - `CARGANDO`: hay sesión y todavía no se sabe nada de su salida (al abrir, o recién entró). `FALLO`: esa pregunta no se pudo.
  * - `ENTRAR`: no hay sesión. `REENTRAR`: la hay, pero no probó ningún contacto (entró con contraseña).
  * - `AJENA`: la reserva no es de esta cuenta. Se dice antes de pedirle su WhatsApp: a una cuenta que no es la dueña no se le cambia el número.
  * - `TELEFONO`: la reserva es suya y todavía se puede; falta su WhatsApp (entró con su correo o con Google).
  */
-export type Puerta = 'ENTRAR' | 'REENTRAR' | 'AJENA' | 'TELEFONO'
+export type Puerta = 'CARGANDO' | 'FALLO' | 'ENTRAR' | 'REENTRAR' | 'AJENA' | 'TELEFONO'
 
 /** hz:a5bfc2b4:D1: la tienda abierta para la salida de una clase (`?salida=`). */
 export interface SalidaDeLaTienda {
@@ -31,7 +32,7 @@ export interface SalidaDeLaTienda {
   puerta: Signal<Puerta | null>
   /** La oferta que vino en un rechazo al pedir: vale desde ya, y una pregunta que salió antes no la pisa. */
   poner(oferta: SalidaDisponible): void
-  /** Desde cero: lo que se sabía ya no vale (cambió la sesión, o canceló su pedido y su lugar es otro). */
+  /** Desde cero, con «Cargando…»: lo que se sabía ya no vale (cambió la sesión, o canceló su pedido y su lugar es otro), o «Reintentar». */
   releer(): void
   /** A la tienda normal, sin `?salida=`. Lo suyo de esta salida se queda guardado. */
   verTienda(): void
@@ -108,7 +109,7 @@ export function createOrderStore(
     ? {
         ...opts.salida,
         oferta: signal<SalidaDisponible | null>(null),
-        puerta: signal<Puerta | null>(null),
+        puerta: signal<Puerta | null>('CARGANDO'),
         poner(oferta) {
           vigenteDesde = lecturas + 1
           pintarSalida(oferta)
@@ -116,7 +117,7 @@ export function createOrderStore(
         },
         releer() {
           vigenteDesde = lecturas + 1
-          this.puerta.value = null
+          this.puerta.value = 'CARGANDO'
           pintarSalida(null)
           void leerSalida(this)
         },
@@ -169,6 +170,8 @@ export function createOrderStore(
       e = null
     }
     if (suya && e?.status === 401) return soltarLaPagina(slug, 'pedidos', suya.token, leer) // y se pide entrar
+    // Sólo la primera pregunta tapa la pantalla: si falla una de las siguientes, se queda lo que ya se veía.
+    if (e && puerta.value === 'CARGANDO') puerta.value = 'FALLO'
     infoError.value = e
     if (!e) infoVieja.value = false
     schedule()

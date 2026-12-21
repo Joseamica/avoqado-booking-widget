@@ -14,7 +14,8 @@
   "common": {
     "offline": "No connection. Check your internet and try again.",
     "retry": "Retry",
-    "close": "Close"
+    "close": "Close",
+    "loading": "Loading…"
   },
   "status": {
     "OPEN": "Open",
@@ -472,6 +473,7 @@
     "noDisponible": "You can no longer order for after this class.",
     "lejos": "You can't order for after this class yet. Come back starting 2 days before it.",
     "verTienda": "Go to the store",
+    "fallo": "We couldn't check your class",
     "noEsDeEstaCuenta": "That booking isn't on this account",
     "entraConLaOtra": "If you booked with another one, sign in with it.",
     "otraCuenta": "Sign in with another account",

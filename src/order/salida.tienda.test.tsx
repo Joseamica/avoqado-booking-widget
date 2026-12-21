@@ -399,6 +399,125 @@ describe('primero, su cuenta con su WhatsApp', () => {
     expect(store().cart.value).toEqual([linea])
   })
 
+  describe('mientras se sabe de quién es la reserva (red lenta)', () => {
+    /** La siguiente pregunta por la salida se queda esperando hasta que la prueba la contesta. */
+    const detenida = () => {
+      let llega!: (r: Respuesta) => void
+      const respuesta = new Promise<Respuesta>(ok => { llega = ok })
+      server.salida = () => respuesta
+      return async (r: Respuesta) => { server.salida = () => r; llega(r); await flush() }
+    }
+    const cargando = () => ui().queryByText('Cargando…')
+    const nadaMas = () => {
+      expect(cargando()?.getAttribute('role')).toBe('status')
+      expect(el.shadowRoot!.querySelector('.avq-o-head')).toBeTruthy() // la cabecera chica
+      expect(el.shadowRoot!.querySelector('.avq-o-hero')).toBeNull()
+      expect(texto()).toBe('SAStudio ACargando…')
+    }
+    /** Su sesión vence con el carrito a la vista. */
+    const venceEnElCarrito = async () => {
+      adentro()
+      await abrir()
+      await conCarrito()
+      await toca(/Ver pedido/)
+      server.salida = () => mal(401, 'CUSTOMER_AUTH_REQUIRED')
+      await vuelveALaPestana()
+    }
+
+    it('entra con su correo por primera vez: «Cargando…», y de ahí a confirmar su WhatsApp', async () => {
+      sessionStorage.setItem(LLAVE_CARRITO, JSON.stringify([linea]))
+      server.verify = () => ({ status: 200, body: { token: jwt('c1'), customer: { ...cliente(), phone: null }, contactos: [contacto('EMAIL')] } })
+      const contesta = detenida()
+      await abrir()
+      await toca('Seguir con correo')
+      fireEvent.input(el.shadowRoot!.querySelector('input[type="email"]')!, { target: { value: 'ana@x.mx' } })
+      await toca('Enviar código')
+      await escribeElCodigo()
+      nadaMas()
+      const anunciado = cargando()
+      await pasan(5000)
+      expect(cargando()).toBe(anunciado) // el mismo renglón: un lector de pantalla lo dice una vez
+      expect(enFoco()).toBeNull()
+      await contesta(bien(permitido()))
+      expect(cargando()).toBeNull()
+      expect(enFoco()).toBe('Confirma tu WhatsApp')
+      expect(store().cart.value).toEqual([linea])
+    })
+
+    it('entra a media compra con una cuenta que no es la dueña: ni el carrito ni la carta asoman antes de decírselo', async () => {
+      await venceEnElCarrito()
+      const contesta = detenida()
+      server.verify = () => ({ status: 200, body: { token: jwt('c2'), customer: cliente('c2'), contactos: [contacto('PHONE')] } })
+      await toca('Seguir con WhatsApp')
+      await escribeSuWhatsApp()
+      nadaMas()
+      await contesta(mal(404, 'SALIDA_NO_ENCONTRADA'))
+      expect(enFoco()).toBe('Esa reserva no es de esta cuenta')
+      expect(store().screen.value).toBe('cart')
+      expect(store().cart.value).toEqual([linea])
+    })
+
+    it('la pregunta falla a media compra: el error ahí mismo, y «Reintentar» la regresa a su carrito', async () => {
+      for (const [falla, dice] of [
+        ['sin red', 'Sin conexión. Revisa tu internet y vuelve a intentar.'],
+        [mal(503, 'PLAN_CHECK_FAILED'), 'Algo falló de nuestro lado. Intenta de nuevo.'],
+      ] as const) {
+        await venceEnElCarrito()
+        const contesta = detenida()
+        await toca('Seguir con WhatsApp')
+        await escribeSuWhatsApp()
+        await contesta(falla)
+        expect(ui().getByText(dice)).toBeTruthy()
+        expect(enFoco()).toBe('No pudimos revisar tu salida')
+        expect(ui().getByRole('button', { name: 'Ver la tienda' })).toBeTruthy()
+        expect(ui().queryByRole('button', { name: /^Continuar/ })).toBeNull()
+
+        const otraVez = detenida()
+        await vuelveALaPestana()
+        expect(ui().getByText(dice)).toBeTruthy() // preguntar solo no lo tapa…
+        await toca('Reintentar')
+        nadaMas() // …pero su toque sí se nota
+        await otraVez(bien(permitido()))
+        expect(ui().getByRole('heading', { name: 'Tu pedido' })).toBeTruthy()
+        expect(enFoco()).toBe('Tu pedido')
+        await pasan(350)
+        expect((ui().getByRole('button', { name: /^Continuar/ }) as HTMLButtonElement).disabled).toBe(false)
+        expect(store().cart.value).toEqual([linea])
+        await act(async () => { document.body.innerHTML = '' })
+        documentoNuevoParaPruebas()
+      }
+    })
+
+    it('al abrir con su sesión también, sin mover el foco; ya con la carta, las preguntas siguientes no la tapan', async () => {
+      adentro()
+      const contesta = detenida()
+      await abrir()
+      expect(cargando()).toBeTruthy()
+      await contesta(bien(permitido()))
+      expect(texto()).toContain('Shake de fresa')
+      expect(enFoco()).toBeNull()
+      const segunda = detenida()
+      await vuelveALaPestana()
+      expect(texto()).toContain('Shake de fresa')
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+      await segunda(bien(permitido()))
+      detenida()
+      await pasan(61_000)
+      expect(texto()).toContain('Shake de fresa')
+    })
+
+    it('lo que ya se le dijo de su cuenta tampoco se tapa al volver a preguntar, ni si esa pregunta falla', async () => {
+      adentro()
+      server.salida = () => mal(404, 'SALIDA_NO_ENCONTRADA')
+      await abrir()
+      const contesta = detenida()
+      await vuelveALaPestana()
+      expect(ui().getByRole('heading', { name: 'Esa reserva no es de esta cuenta' })).toBeTruthy()
+      await contesta('sin red')
+      expect(ui().getByRole('heading', { name: 'Esa reserva no es de esta cuenta' })).toBeTruthy()
+    })
+  })
+
   it('quien no quiere entrar sale a la tienda normal, sin `?salida=` en la barra', async () => {
     await abrir()
     await toca('Ver la tienda')

@@ -16,7 +16,7 @@ import { CambiarNumero } from '../../components/CambiarNumero'
 import { EntrarConCuenta } from '../../components/EntrarConCuenta'
 import { createT } from '../../i18n'
 import { traePaquete } from '../cart'
-import { checkoutOf, entroEnLaTienda, nav, pideRevisar, salioEnLaTienda, soltar401 } from '../checkout'
+import { checkoutOf, entroEnLaTienda, errorText, nav, pideRevisar, salioEnLaTienda, soltar401 } from '../checkout'
 import { guardadoVisible, paginaDe, type ClienteDeSesion } from '../../lib/sesionDeCliente'
 import { CustomerPortal } from '../../components/CustomerPortal'
 import { Back } from './icons'
@@ -29,6 +29,8 @@ import { focusLost, tapTime } from './focus'
 
 /** Las pantallas a las que se llega «hacia adelante»: al cambiar a una de ellas la tienda sube a su inicio y se enfoca su titular. */
 const ARRIVALS: ReadonlySet<string> = new Set(['cart', 'details', 'otp', 'tracking'])
+/** Como los de `EntrarConCuenta` y `CambiarNumero`, que ocupan ese mismo lugar. */
+const tituloDePuerta = { margin: 0, fontSize: '18px', fontWeight: '700', textAlign: 'center' }
 /** Durante cuánto, tras cambiar la vista (la pantalla, o abrir o cerrar la ficha), la tienda ignora los toques: el segundo de un doble toque. */
 const TAP_GUARD_MS = 400
 
@@ -200,16 +202,19 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // iba, con su carrito (de «Tus datos», al carrito: lo cotizado se fue con la sesión). El código y el seguimiento no: el primero también la
   // mete a su cuenta, el segundo no la pide.
   const puerta = screen === 'menu' || screen === 'product' || screen === 'cart' || screen === 'details' ? store.salida?.puerta.value ?? null : null
-  // Una puerta que aparece a media compra (su sesión se cerró), o tras otra puerta, quita la pantalla que tenía el foco: la tienda sube a su
-  // inicio y el foco va al título de la nueva. La primera vista al cargar la página no mueve nada, sea la puerta que sea.
+  // Una puerta que aparece o se va cambia la pantalla que tenía el foco: la tienda sube a su inicio y el foco va al título de la que sigue (en
+  // la carta, el nombre del negocio). «Cargando…» se anuncia solo y no lo toma. La primera vista al cargar la página no mueve nada, sea cual sea.
   const primeraVista = useRef(true)
   useLayoutEffect(() => {
     const el = root.current
-    const alCargar = primeraVista.current && !store.menu.value
-    if (puerta) primeraVista.current = false
-    if (!el || !puerta || alCargar) return
+    if (!el || !store.salida || puerta === 'CARGANDO') return
+    if (primeraVista.current) return void (primeraVista.current = false)
     if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' })
-    if (focusLost(el)) el.querySelector<HTMLElement>('.avq-o-entrar h2')?.focus({ preventScroll: true })
+    const titulo = el.querySelector<HTMLElement>(puerta ? '.avq-o-entrar h2' : '.avq-o-title, .avq-o-hero__name')
+    if (!titulo || !focusLost(el)) return
+    titulo.tabIndex = -1
+    titulo.style.outline = 'none'
+    titulo.focus({ preventScroll: true })
   }, [puerta])
   const pid = store.productId.value
   const changedAt = useRef(-Infinity)
@@ -272,9 +277,17 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
       {puerta && (
         <div class="avq-o-entrar">
           {pasoAtras && <button type="button" class="avq-o-back" aria-label={t('entrar.atras')} onClick={pasoAtras}><Back /></button>}
-          {puerta === 'AJENA' ? (
+          {puerta === 'CARGANDO' ? (
+            <p role="status" class="avq-o-empty">{t('common.loading')}</p>
+          ) : puerta === 'FALLO' ? (
+            <div class="avq-o-why">
+              <h2 style={tituloDePuerta}>{t('salida.fallo')}</h2>
+              <Notice role="alert" tone={store.infoError.value?.network ? 'warn' : 'error'} icon={store.infoError.value?.network ? 'cloudOff' : 'alert'}
+                text={errorText(t, store.infoError.value)} action={{ label: t('common.retry'), onClick: () => store.salida!.releer() }} />
+            </div>
+          ) : puerta === 'AJENA' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', textAlign: 'center' }}>
-              <h2 tabIndex={-1} style={{ margin: 0, fontSize: '18px', fontWeight: '700', outline: 'none' }}>{t('salida.noEsDeEstaCuenta')}</h2>
+              <h2 style={tituloDePuerta}>{t('salida.noEsDeEstaCuenta')}</h2>
               <p style={{ margin: 0 }}>{t('salida.entraConLaOtra')}</p>
               {/* Cierra ésta (su carrito se queda) y pide entrar. */}
               <button type="button" class="avq-o-btn avq-o-btn--primary" onClick={() => salioEnLaTienda(store)}>{t('salida.otraCuenta')}</button>
@@ -290,7 +303,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
               onEntro={r => entroEnLaTienda(store, r, screen === 'details' ? 'cart' : null)}
               introAlInicio={t(puerta === 'REENTRAR' ? 'salida.reentrar' : 'salida.entrar')} />
           )}
-          <div style={{ marginTop: '4px', textAlign: 'center' }}><VerLaTienda salida={store.salida!} /></div>
+          {puerta !== 'CARGANDO' && <div style={{ marginTop: '4px', textAlign: 'center' }}><VerLaTienda salida={store.salida!} /></div>}
         </div>
       )}
       {/* Datos y código pintan el estado del envío junto a su botón; las demás, arriba. */}
