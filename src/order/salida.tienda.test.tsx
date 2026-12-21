@@ -1,7 +1,6 @@
 // La tienda «para mi salida» (hz:a5bfc2b4:D1) de punta a punta: el elemento de verdad, con la barra del navegador, y un SERVIDOR de mentira en
 // `fetch`. Se mira lo que ve la clienta, lo que se manda y lo que queda guardado.
-import { act } from '@testing-library/preact'
-import { fireEvent, within } from '@testing-library/preact'
+import { act, fireEvent, within } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../widget'
 import { documentoNuevoParaPruebas, fijarPagina, guardarSesion, leerSesion, soltarLaPagina } from '../lib/sesionDeCliente'
@@ -28,18 +27,20 @@ type Respuesta = { status: number; body: unknown } | 'sin red'
 interface Peticion { ruta: string; method: string; headers: Record<string, string>; body: any }
 
 /** Lo que contesta cada ruta; cada prueba cambia la suya. */
-let server: Record<'info' | 'salida' | 'menu' | 'quote' | 'orders' | 'tracking' | 'verify', (p: Peticion) => Respuesta | Promise<Respuesta>>
+let server: Record<'info' | 'salida' | 'menu' | 'quote' | 'orders' | 'tracking' | 'cancel' | 'verify' | 'pideNumero' | 'confirmaNumero', (p: Peticion) => Respuesta | Promise<Respuesta>>
 let pedidas: Peticion[]
 const a = (ruta: RegExp) => pedidas.filter(p => ruta.test(p.ruta))
-const LIMONADA = product({ id: 'p1', name: 'Shake de fresa', price: 100 })
+const SHAKE = product({ id: 'p1', name: 'Shake de fresa', price: 100 })
 
 const jwt = (sub: string) => `x.${btoa(JSON.stringify({ sub, v: 1 }))}.y`
 const cliente = (id = 'c1') => ({ id, firstName: 'Ana', lastName: null, email: 'ana@x.mx', phone: TEL })
 const contacto = (tipo: 'PHONE' | 'EMAIL') => ({
   tipo, valor: tipo === 'PHONE' ? TEL : 'ana@x.mx', metodo: tipo === 'PHONE' ? 'WHATSAPP' as const : 'EMAIL_CODE' as const, probadoEn: 1,
 })
-const adentro = (tipo: 'PHONE' | 'EMAIL' = 'PHONE') =>
-  guardarSesion(SLUG, { token: jwt('c1'), customer: cliente(), contactos: [contacto(tipo)], guardadaEn: Date.now() })
+const adentro = () => guardarSesion(SLUG, { token: jwt('c1'), customer: cliente(), contactos: [contacto('PHONE')], guardadaEn: Date.now() })
+/** Entró con su correo; `phone`: el que ya tiene su ficha, sin probar. */
+const adentroConCorreo = (phone: string | null) =>
+  guardarSesion(SLUG, { token: jwt('c1'), customer: { ...cliente(), phone }, contactos: [contacto('EMAIL')], guardadaEn: Date.now() })
 
 /** Cada `act` pinta al cerrar: lo que pide una pantalla nueva se contesta en el siguiente. */
 const flush = async () => {
@@ -124,17 +125,21 @@ beforeEach(() => {
       status: 'CLOSED', reason: 'OUTSIDE_HOURS', requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: true },
     })),
     salida: () => bien(permitido()),
-    menu: () => bien(menuOf(LIMONADA)),
+    menu: () => bien(menuOf(SHAKE)),
     quote: () => bien({ ok: true, lines: [{ productId: 'p1', name: 'Shake de fresa', quantity: 1, unitPrice: 100, modifiers: [], note: null, lineTotal: 100, lineIndex: 0 }], subtotal: 100, total: 100, minOrderAmount: 0, issues: [] }),
     orders: () => ({ status: 201, body: { success: true, data: creado } }),
     tracking: () => bien(guardado()),
+    cancel: () => { server.tracking = () => bien(guardado({ status: 'CANCELADO' })); return bien(guardado({ status: 'CANCELADO' })) },
     verify: () => ({ status: 200, body: { token: jwt('c1'), customer: cliente(), contactos: [contacto('PHONE')] } }),
+    pideNumero: () => ({ status: 200, body: { ok: true } }),
+    confirmaNumero: () => ({ status: 200, body: { token: jwt('c1'), customer: cliente(), contactos: [contacto('EMAIL'), contacto('PHONE')] } }),
   }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const ruta = String(url).replace(/^.*\/venues\/[^/]+/, '')
     const p: Peticion = { ruta, method: init.method ?? 'GET', headers: init.headers as any, body: init.body ? JSON.parse(String(init.body)) : undefined }
     pedidas.push(p)
     const cual = /\/salida\//.test(ruta) ? 'salida' : /\/menu/.test(ruta) ? 'menu' : /\/quote$/.test(ruta) ? 'quote' : /\/orders$/.test(ruta) ? 'orders'
+      : /\/cancel$/.test(ruta) ? 'cancel' : /customer\/phone\/request$/.test(ruta) ? 'pideNumero' : /customer\/phone\/verify$/.test(ruta) ? 'confirmaNumero'
       : /\/orders\//.test(ruta) ? 'tracking' : /ordering\/info$/.test(ruta) ? 'info' : /otp\/verify$/.test(ruta) ? 'verify' : null
     const r = cual ? await server[cual](p) : { status: 200, body: { ok: true } } // pedir el código
     if (r === 'sin red') throw new TypeError('Failed to fetch')
@@ -149,17 +154,22 @@ afterEach(async () => {
 })
 
 describe('primero, su cuenta con su WhatsApp', () => {
-  const escribeSuWhatsApp = async () => {
+  const escribeSuWhatsAppSinCodigo = async () => {
     fireEvent.input(el.shadowRoot!.querySelector('input[type="tel"]')!, { target: { value: '5544422262' } })
     await toca('Enviar código')
+  }
+  const escribeSuWhatsApp = async () => {
+    await escribeSuWhatsAppSinCodigo()
     await escribeElCodigo()
   }
+  const enFoco = () => el.shadowRoot!.activeElement?.textContent ?? null
 
   it('sin sesión: pide entrar antes de la carta, y al entrar está su carta con el carrito que ya traía', async () => {
     sessionStorage.setItem(LLAVE_CARRITO, JSON.stringify([linea]))
     await abrir()
     expect(ui().getByText('Para pedir algo para tu salida. Sin contraseña: te mandamos un código.')).toBeTruthy()
     expect(texto()).not.toMatch(/Cerrado|Shake de fresa|Ver pedido/)
+    expect(enFoco()).toBeNull() // al cargar la página no se le quita a nadie
     expect(a(/salida|menu/)).toEqual([]) // sin cuenta no se pregunta por ninguna reserva
     await toca('Seguir con WhatsApp')
     await escribeSuWhatsApp()
@@ -170,17 +180,98 @@ describe('primero, su cuenta con su WhatsApp', () => {
     expect(a(/menu/)[0]).toMatchObject({ ruta: '/ordering/menu?salida=OK-1', headers: { Authorization: `Bearer ${jwt('c1')}` } })
   })
 
-  it('entró con su correo (sin WhatsApp probado): lo confirma antes de la carta, y no se le ofrece otra vez el correo', async () => {
-    adentro('EMAIL')
-    sessionStorage.setItem(LLAVE_CARRITO, JSON.stringify([linea]))
-    await abrir()
-    expect(ui().getByText('Falta confirmar tu WhatsApp para pedir algo para tu salida. Te mandamos un código.')).toBeTruthy()
-    expect(ui().queryByRole('button', { name: 'Seguir con correo' })).toBeNull()
-    expect(a(/salida|menu/)).toEqual([])
-    await toca('Seguir con WhatsApp')
-    await escribeSuWhatsApp()
-    expect(ui().getByText(FRANJA)).toBeTruthy()
-    expect(store().cart.value).toEqual([linea])
+  describe('entró con su correo: falta su WhatsApp, y se liga a SU cuenta', () => {
+    const campo = () => el.shadowRoot!.querySelector<HTMLInputElement>('input[type="tel"]')!
+    const deOtra = 'Ese WhatsApp ya está en otra cuenta de este negocio. Confirma con otro número.'
+    const sigueEnLaSuya = () => {
+      expect(leerSesion(SLUG)?.token).toBe(jwt('c1'))
+      expect(ui().getByRole('heading', { name: 'Confirma tu WhatsApp' })).toBeTruthy()
+      expect(a(/salida|menu/)).toEqual([])
+    }
+
+    it('su ficha no tiene número: lo agrega con su sesión, y sigue con su carrito', async () => {
+      adentroConCorreo(null)
+      sessionStorage.setItem(LLAVE_CARRITO, JSON.stringify([linea]))
+      await abrir()
+      expect(ui().getByRole('heading', { name: 'Confirma tu WhatsApp' })).toBeTruthy()
+      expect(ui().getByText('Es lo que falta para pedir algo para tu salida. El número que confirmes queda en tu cuenta.')).toBeTruthy()
+      expect(ui().getAllByRole('button').map(b => b.textContent)).not.toContain('Seguir con correo')
+      expect(a(/salida|menu/)).toEqual([])
+      await escribeSuWhatsApp()
+      expect(a(/customer\/phone/).map(p => [p.ruta, p.body, p.headers.Authorization])).toEqual([
+        ['/customer/phone/request', { phone: TEL }, `Bearer ${jwt('c1')}`],
+        ['/customer/phone/verify', { phone: TEL, code: '123456' }, `Bearer ${jwt('c1')}`],
+      ])
+      expect(a(/auth/)).toEqual([]) // nunca entra otra vez: nada que la lleve a otra cuenta
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+      expect(store().cart.value).toEqual([linea])
+    })
+
+    it('su ficha ya lo tiene, sin probar: sale escrito y se prueba con el código de entrar', async () => {
+      adentroConCorreo(TEL)
+      server.pideNumero = () => ({ status: 400, body: { code: 'CUSTOMER_PHONE_SAME', message: 'Ese ya es tu número.' } })
+      await abrir()
+      expect(campo().value.replace(/\D/g, '')).toBe('5544422262')
+      await toca('Enviar código')
+      expect(a(/otp\/request/)[0].body).toEqual({ phone: TEL })
+      await escribeElCodigo()
+      expect(a(/otp\/verify/)[0].body).toMatchObject({ phone: TEL, code: '123456', alNoEncontrar: 'PREGUNTAR' })
+      expect(a(/customer\/phone\/verify/)).toEqual([])
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+    })
+
+    it('…y si «Reenviar código» se queda sin red, el que ya le llegó sigue sirviendo', async () => {
+      adentroConCorreo(TEL)
+      server.pideNumero = () => ({ status: 400, body: { code: 'CUSTOMER_PHONE_SAME', message: 'x' } })
+      await abrir()
+      await toca('Enviar código')
+      for (let i = 0; i < 31; i++) await pasan(1000)
+      server.pideNumero = () => 'sin red'
+      await toca('Reenviar código')
+      await escribeElCodigo()
+      expect(a(/customer\/phone\/verify/)).toEqual([])
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+    })
+
+    it('ese número es de otra cuenta: se le dice y sigue en la suya, venga de donde venga la respuesta', async () => {
+      adentroConCorreo(null)
+      server.pideNumero = () => ({ status: 409, body: { code: 'TELEFONO_DE_OTRA_FICHA', message: 'x' } })
+      await abrir()
+      await escribeSuWhatsAppSinCodigo()
+      expect(ui().getByText(deOtra)).toBeTruthy()
+      sigueEnLaSuya()
+
+      server.pideNumero = () => ({ status: 200, body: { ok: true } })
+      server.confirmaNumero = () => ({ status: 409, body: { code: 'TELEFONO_DE_OTRA_FICHA', message: 'x' } })
+      await toca('Enviar código')
+      await escribeElCodigo()
+      expect(ui().getByText(deOtra)).toBeTruthy()
+      sigueEnLaSuya()
+    })
+
+    it('el código de entrar contesta otra cuenta, o ninguna: no se adopta', async () => {
+      adentroConCorreo(TEL)
+      server.pideNumero = () => ({ status: 400, body: { code: 'CUSTOMER_PHONE_SAME', message: 'x' } })
+      await abrir()
+      for (const otra of [{ token: jwt('c2'), customer: cliente('c2'), contactos: [contacto('PHONE')] }, { fichaNueva: true, pruebaPendiente: 'p' }]) {
+        server.verify = () => ({ status: 200, body: otra })
+        await toca('Enviar código')
+        await escribeElCodigo()
+        expect(ui().getByText(deOtra)).toBeTruthy()
+        sigueEnLaSuya()
+      }
+    })
+
+    it('su sesión no probó ningún contacto (contraseña): entra otra vez', async () => {
+      guardarSesion(SLUG, { token: jwt('c1'), customer: cliente(), contactos: [], guardadaEn: Date.now() })
+      server.pideNumero = () => ({ status: 401, body: { code: 'CUSTOMER_REAUTH_REQUIRED', message: 'x' } })
+      await abrir()
+      await toca('Enviar código')
+      expect(ui().getByRole('heading', { name: 'Entra a tu cuenta' })).toBeTruthy()
+      await toca('Seguir con WhatsApp')
+      await escribeSuWhatsApp()
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+    })
   })
 
   it('su sesión vence a media compra: vuelve a pedir entrar y al entrar sigue donde iba, con su carrito', async () => {
@@ -192,6 +283,7 @@ describe('primero, su cuenta con su WhatsApp', () => {
     server.salida = () => mal(401, 'CUSTOMER_AUTH_REQUIRED')
     await pasan(350)
     expect(ui().getByText('Para pedir algo para tu salida. Sin contraseña: te mandamos un código.')).toBeTruthy()
+    expect(enFoco()).toBe('Entra a tu cuenta') // la pantalla que tenía el foco ya no está
     expect(leerSesion(SLUG)).toBeNull()
     expect(a(/quote/)).toHaveLength(1) // sin su cuenta no se cotiza
     server.salida = () => bien(permitido())
@@ -319,6 +411,22 @@ describe('pedir para su salida', () => {
     expect(texto()).toContain('Cerrado ahora')
   })
 
+  it('si lo cancela, el botón la regresa a pedir para esa salida', async () => {
+    adentro()
+    await abrir()
+    await hastaTusDatos()
+    await toca(PEDIR)
+    await toca('Cancelar pedido')
+    await toca('Sí, cancelar')
+    expect(ui().getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
+    const antes = a(/salida\//).length
+    await toca('Pedir algo más')
+    expect(store().salida?.codigo).toBe('OK-1')
+    expect(a(/salida\//).length).toBeGreaterThan(antes) // su lugar en la barra ya es otro: se pregunta
+    expect(ui().getByText(FRANJA)).toBeTruthy()
+    expect(texto()).toContain('Shake de fresa')
+  })
+
   it('al volver a la pestaña pregunta otra vez: la hora nueva, con la carta y la cotización de esa hora', async () => {
     adentro()
     await abrir()
@@ -372,6 +480,7 @@ describe('pedir para su salida', () => {
     server.salida = () => 'sin red'
     await abrir()
     expect(ui().getByText('Sin conexión. Revisa tu internet y vuelve a intentar.')).toBeTruthy()
+    expect(ui().getByRole('button', { name: 'Ver la tienda' })).toBeTruthy() // si no se compone, no se queda atorada
     server.salida = () => bien(permitido())
     await toca('Reintentar')
     expect(ui().getByText(FRANJA)).toBeTruthy()
@@ -380,6 +489,103 @@ describe('pedir para su salida', () => {
     await vuelveALaPestana()
     expect(ui().getByText(FRANJA)).toBeTruthy()
     expect(ui().getByText('Sin conexión; reintentando…')).toBeTruthy()
+  })
+})
+
+describe('la oferta cambia con la tienda abierta', () => {
+  const alPedir = async () => {
+    adentro()
+    await abrir()
+    await hastaTusDatos()
+  }
+  const AVISO = 'Tu salida cambió: ahora es a las 10:00. Confirma otra vez.'
+
+  it('en «Tus datos» se cierra: al carrito, que se queda, con la razón; nunca la pantalla de pagar en caja', async () => {
+    for (const [oferta, dice, accion] of [
+      [no('LLENO'), 'La barra ya está llena para tu salida. Puedes pedir directo ahí.', null],
+      [no('TARDE'), 'Ya no puedes pedir para esta salida.', 'Ver la tienda'],
+      [no('NO_SE_OFRECE'), 'Ya no puedes pedir para esta salida.', 'Ver la tienda'],
+      [no('YA_PEDISTE', { trackingToken: T }), 'Ya pediste para esta salida.', 'Ver mi pedido'],
+    ] as const) {
+      server.salida = () => bien(permitido())
+      await alPedir()
+      server.salida = () => bien(oferta)
+      await vuelveALaPestana()
+      expect(ui().getByRole('heading', { name: 'Tu pedido' })).toBeTruthy()
+      expect(ui().getByText(dice)).toBeTruthy()
+      if (accion) expect(ui().getByRole('button', { name: accion })).toBeTruthy()
+      expect(store().cart.value).toEqual([linea])
+      await pasan(350)
+      expect((ui().getByRole('button', { name: /^Continuar/ }) as HTMLButtonElement).disabled).toBe(true)
+      await act(async () => { document.body.innerHTML = '' })
+    }
+    expect(a(/orders$/)).toEqual([])
+  })
+
+  it('cambió la hora y luego se cerró: queda sólo la razón, no «Confirma otra vez»', async () => {
+    await alPedir()
+    server.salida = () => bien(permitido({ salida: DIEZ }))
+    await vuelveALaPestana()
+    server.salida = () => bien(no('LLENO'))
+    await vuelveALaPestana()
+    expect(ui().getByText('La barra ya está llena para tu salida. Puedes pedir directo ahí.')).toBeTruthy()
+    expect(ui().queryByText(AVISO)).toBeNull()
+  })
+
+  it('…y si su pedido va en camino, lo espera ahí, sin volverse la de la tienda', async () => {
+    await alPedir()
+    let llega!: (r: Respuesta) => void
+    server.orders = () => new Promise(ok => { llega = ok })
+    await toca(PEDIR)
+    server.salida = () => bien(no('YA_PEDISTE', { trackingToken: T })) // es el suyo: ya se apuntó
+    await vuelveALaPestana()
+    expect(ui().getByRole('heading', { name: 'Tus datos' })).toBeTruthy()
+    expect(texto()).not.toMatch(/caja|Pedir \$/)
+    llega({ status: 201, body: { success: true, data: creado } })
+    await flush()
+    expect(ui().getByText('Apuntado para tu salida de las 09:00')).toBeTruthy()
+  })
+
+  it('en «Tus datos» cambia la hora: se le dice cuál es y tiene que tocar otra vez, sin que cuente un toque que ya venía', async () => {
+    await alPedir()
+    await pasan(450)
+    server.salida = () => bien(permitido({ salida: DIEZ }))
+    await vuelveALaPestana()
+    expect(ui().getByText(AVISO)).toBeTruthy()
+    await act(async () => { fireEvent.click(boton()) })
+    await flush()
+    expect(a(/orders$/)).toEqual([])
+    await toca(PEDIR)
+    expect(a(/orders$/)[0].body).toMatchObject({ salidaVista: DIEZ })
+  })
+
+  it('con un pedido sin resolver, el cambio de hora no tapa «Reintentar»', async () => {
+    await alPedir()
+    server.orders = () => 'sin red'
+    await toca(PEDIR)
+    server.salida = () => bien(permitido({ salida: DIEZ }))
+    await vuelveALaPestana()
+    expect(ui().queryByText(AVISO)).toBeNull()
+    server.orders = () => ({ status: 200, body: { success: true, data: { ...creado, replay: true } } })
+    await toca('Reintentar')
+    const [primero, segundo] = a(/orders$/)
+    expect(segundo.headers['Idempotency-Key']).toBe(primero.headers['Idempotency-Key'])
+    expect(segundo.body).toEqual(primero.body)
+  })
+
+  it('en el carrito, el mismo aviso; en la carta basta la franja, y volver con la misma hora no avisa', async () => {
+    adentro()
+    await abrir()
+    await conCarrito()
+    server.salida = () => bien(permitido({ salida: DIEZ }))
+    await vuelveALaPestana()
+    expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
+    expect(ui().queryByText(/Confirma otra vez/)).toBeNull()
+    await toca(/Ver pedido/)
+    expect(ui().queryByText(/Confirma otra vez/)).toBeNull()
+    server.salida = () => bien(permitido({ salida: '2026-11-12T16:00:00.000Z' }))
+    await vuelveALaPestana()
+    expect(ui().getByText('Tu salida cambió: ahora es mañana a las 10:00. Confirma otra vez.')).toBeTruthy()
   })
 })
 
@@ -402,7 +608,7 @@ describe('cuando ya no se puede', () => {
     rechaza('SALIDA_CAMBIO', permitido({ salida: DIEZ }))
     await pedir()
     expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
-    expect(ui().getByText('Tu salida cambió de hora. Revísala y confirma otra vez.')).toBeTruthy()
+    expect(ui().getByText('Tu salida cambió: ahora es a las 10:00. Confirma otra vez.')).toBeTruthy()
     expect(a(/orders$/).length).toBe(1)
     server.orders = () => ({ status: 201, body: { success: true, data: creado } })
     await toca(PEDIR)
@@ -419,7 +625,7 @@ describe('cuando ya no se puede', () => {
     await toca(PEDIR)
     rechaza('SALIDA_CAMBIO', permitido({ salida: DIEZ }))
     await escribeElCodigo()
-    expect(ui().getByText('Tu salida cambió de hora. Revísala y confirma otra vez.')).toBeTruthy()
+    expect(ui().getByText('Tu salida cambió: ahora es a las 10:00. Confirma otra vez.')).toBeTruthy()
     expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
     await pasan(350)
     server.orders = () => ({ status: 201, body: { success: true, data: creado } })
@@ -483,6 +689,7 @@ describe('cuando ya no se puede', () => {
       [no('LLENO'), 'La barra ya está llena para tu salida. Puedes pedir directo ahí.'],
       [no('YA_PEDISTE', { trackingToken: T }), 'Ya pediste para esta salida.'],
       [no('BARRA_CERRADA'), 'Ya no puedes pedir para esta salida.'],
+      [no('LEJOS'), 'Todavía no puedes pedir para esta salida. Vuelve desde 2 días antes de tu clase.'],
     ] as const) {
       server.salida = () => bien(oferta)
       adentro()

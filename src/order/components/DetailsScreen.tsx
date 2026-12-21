@@ -1,10 +1,10 @@
 import { h } from 'preact'
-import { useContext, useEffect, useId, useState } from 'preact/hooks'
+import { useContext, useEffect, useId, useLayoutEffect, useState } from 'preact/hooks'
 import { esAlLlegar, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
-import { buildOrderBody, checkoutOf, empezarDeNuevo, errorText, medioFijo, send, telefonoDeLaSesion } from '../checkout'
+import { alCarrito, buildOrderBody, checkoutOf, empezarDeNuevo, errorText, medioFijo, send, telefonoDeLaSesion } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { esPack, traePaquete } from '../cart'
 import { formatMXN } from '../money'
@@ -41,7 +41,9 @@ export function DetailsScreen() {
   const info = store.info.value
   const q = store.quote.value
   // Pedir sin caja prendida: «al llegar» pide el teléfono (como «Mi equipo», con su código) y se paga en caja: sin opción de tarjeta.
-  const alLlegar = esAlLlegar(info)
+  // Para la salida de una clase (hz:a5bfc2b4:D1) lo es siempre, también si la oferta se acaba de cerrar: nunca la de pagar en caja.
+  const { salida } = store
+  const alLlegar = !!salida || esAlLlegar(info)
   // Nace con el teléfono de la sesión, si hay y todavía no escribió uno (después de pintar: leer la sesión puede soltarla).
   useEffect(() => {
     const tel = alLlegar && !c.draft.value.national && telefonoDeLaSesion(store)
@@ -72,7 +74,6 @@ export function DetailsScreen() {
 
   // hz:a5bfc2b4:D1: para una salida es el WhatsApp ya probado de su cuenta (la dueña de la reserva): no se escribe aquí, porque otro número la
   // metería a otra cuenta. Se lee al tocar (`confirm`).
-  const { salida } = store
   const phone = phoneE164(d.dial, d.national)
   const name = d.name.trim()
   const email = d.email.trim()
@@ -84,6 +85,10 @@ export function DetailsScreen() {
     : !d.accepted ? t('details.needAccept')
     : null
   const busy = c.busy.value
+  // La barra se llenó, su clase ya empezó, ya pidió…: al carrito, que se queda, con la franja diciendo por qué (como tras el rechazo del
+  // SERVIDOR). Con su pedido en camino se espera la respuesta.
+  const cerrada = salida?.oferta.value?.permitido === false
+  useLayoutEffect(() => { if (cerrada && !busy) alCarrito(store) }, [cerrada, busy])
   const f = c.feedback.value
   // Limpieza final (3): con un pedido pendiente, la línea del radio dice sólo lo que puede hacer: entrar otra vez (su sesión se cerró: no hay
   // «Reintentar»), sólo empezar de nuevo (su cuenta está desactivada: tampoco), o reintentar. Mientras va en camino, nada.

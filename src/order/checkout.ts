@@ -24,7 +24,7 @@ import { toQuoteItems } from './cart'
 import { expectedTotalFromQuote } from './money'
 import { createOrderT } from './i18n'
 import { emitOrderCreated } from './events'
-import type { SalidaDisponible } from './salida'
+import { aQueHora, type SalidaDisponible } from './salida'
 import type { OrderStore } from './store'
 import type {
   BeneficioElegido, CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, PaymentMode, Quote, QuoteIssue, QuoteItem, QuotePack,
@@ -74,9 +74,9 @@ export type SubmitResult =
   | { kind: 'modalidadCambio' }
   /**
    * hz:a5bfc2b4:D1: un `SALIDA_*` definitivo (el intento se borra). `oferta`: cómo quedó su salida. Si todavía puede (cambió de hora, o pidió más
-   * de lo que cabe), `message` dice qué hacer y el siguiente toque es otro pedido; si ya no, lo dice la franja. Su carrito nunca se toca.
+   * de lo que cabe), se le dice qué hacer y el siguiente toque es otro pedido; si ya no, lo dice la franja. Su carrito nunca se toca.
    */
-  | { kind: 'salidaRechazada'; oferta: SalidaDisponible; cambioDeHora: boolean; message: string }
+  | { kind: 'salidaRechazada'; oferta: SalidaDisponible; cambioDeHora: boolean }
   /** …y la reserva no es de esa cuenta (404, no definitivo: el intento se queda): a la tienda normal. */
   | { kind: 'salidaAjena' }
   /**
@@ -216,6 +216,15 @@ export interface Checkout {
   clienta: string | null
 }
 const checkouts = new WeakMap<OrderStore, Checkout>()
+/** Algo que revisar antes de pedir otra vez (`Feedback.tono`). */
+const revisa = (message: string): Feedback => ({ kind: 'error', message, retryable: false, tono: 'warn' })
+/** hz:a5bfc2b4:D1: «Tu salida cambió: ahora es a las 10:00. Confirma otra vez.» */
+const cambioDeSalida = (store: OrderStore, iso: string): Feedback =>
+  revisa(createOrderT(store.locale)('salida.cambio', {
+    cuando: aQueHora(iso, store.info.value?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date()),
+  }))
+/** Al carrito, que conserva lo pedido; vacío, a la carta (sin renglones no enseña la franja). */
+export const alCarrito = (store: OrderStore): void => store.go(store.cart.value.length ? 'cart' : 'menu')
 /** Lo que una clienta escribió en «Tus datos» y eligió usar (premio, puntos, cupón) no se queda para la siguiente; el carrito sí. */
 function vaciarLoSuyo(c: Checkout): void {
   c.draft.value = borradorVacio()
@@ -283,6 +292,21 @@ export function checkoutOf(store: OrderStore): Checkout {
       }
       first = false
     })
+    // hz:a5bfc2b4:D1: su salida cambió de hora con el carrito o «Tus datos» a la vista (un sondeo, o volver a la pestaña): lo que iba a
+    // confirmar ya es otra cosa, igual que tras un 409. Con un pedido sin resolver no: ahí lo que toca es saber si llegó («Reintentar»).
+    let salia: string | null = null
+    store.salida?.oferta.subscribe(o => {
+      if (!o) return
+      if (!o.permitido) {
+        // Ya no hay nada que revisar ni confirmar: lo dice la franja.
+        if (feedback.value?.kind === 'error' && feedback.value.tono) feedback.value = null
+        return
+      }
+      const cambio = !!salia && salia !== o.salida
+      salia = o.salida
+      if (cambio && (store.screen.value === 'cart' || store.screen.value === 'details') && !pendingAttempt(store.ambito))
+        feedback.value = cambioDeSalida(store, o.salida)
+    })
     checkouts.set(store, c)
   }
   return c
@@ -322,7 +346,7 @@ function sesionDeLaTienda(store: OrderStore): OrderingSession | null {
 export const telefonoDeLaSesion = (store: OrderStore): string | null => sesionDeLaTienda(store)?.phone ?? null
 
 /** Un 401 del token con que pidió la tienda: el guardián lo suelta (si es de su sesión, también la renovación) y queda sin sesión. */
-const soltar401 = (store: OrderStore, token: string | undefined) => {
+export const soltar401 = (store: OrderStore, token: string | undefined) => {
   if (token) soltarLaPagina(store.slug, 'pedidos', token, leerPedidos(store.slug))
 }
 
@@ -546,13 +570,7 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
     }
     settleAttempt(ambito)
     const details = (e.details ?? {}) as any
-    if (e.code?.startsWith('SALIDA_')) {
-      const n = details.libres
-      return {
-        kind: 'salidaRechazada', oferta: details, cambioDeHora: e.code === 'SALIDA_CAMBIO',
-        message: e.code === 'SALIDA_CAMBIO' ? t('salida.cambio') : n === 1 ? t('salida.quedaUno') : t('salida.quedan', { n }),
-      }
-    }
+    if (e.code?.startsWith('SALIDA_')) return { kind: 'salidaRechazada', oferta: details, cambioDeHora: e.code === 'SALIDA_CAMBIO' }
     // Paquete en el folio: `PACK_CHANGED` (el dueño cambió las clases, la vigencia o el precio del paquete después de cotizar) es lo mismo que
     // el precio: la cotización nueva, y sólo con el toque se manda otro pedido (otra llave) con la versión que ya se ve.
     if ((e.code === 'PRICE_CHANGED' || e.code === 'PACK_CHANGED') && details.quote) {
@@ -743,13 +761,17 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
       void store.releerTrasCambio()
       store.go('details')
       break
-    case 'salidaRechazada':
-      store.salida?.poner(r.oferta)
-      if (r.oferta.permitido) c.feedback.value = { kind: 'error', message: r.message, retryable: false, tono: 'warn' }
-      // Cambió la hora: ahí mismo, con la nueva a la vista (del código no: ahí ni se ve ni se confirma). Si no cabe o ya no se puede, al carrito
-      // (vacío, a la carta): la franja dice por qué.
-      if (!r.cambioDeHora || store.screen.value === 'otp') store.go(store.cart.value.length ? 'cart' : 'menu')
+    case 'salidaRechazada': {
+      const o = r.oferta
+      const t = createOrderT(store.locale)
+      store.salida?.poner(o)
+      if (o.permitido)
+        c.feedback.value = r.cambioDeHora ? cambioDeSalida(store, o.salida) : revisa(o.libres === 1 ? t('salida.quedaUno') : t('salida.quedan', { n: o.libres }))
+      // Cambió la hora: ahí mismo, con la nueva a la vista (del código no: ahí ni se ve ni se confirma). Si no cabe o ya no se puede, al
+      // carrito: la franja dice por qué.
+      if (!r.cambioDeHora || store.screen.value === 'otp') alCarrito(store)
       break
+    }
     case 'salidaAjena':
       store.salida?.verTienda(createOrderT(store.locale)('salida.ajena'))
       break

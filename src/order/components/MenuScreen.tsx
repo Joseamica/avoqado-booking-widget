@@ -9,7 +9,7 @@ import { createOrderT } from '../i18n'
 import { formatMXN, toCents } from '../money'
 import { formatTime } from '../hours'
 import type { Menu, StoreInfo } from '../types'
-import { ClosingSoonNotice, Notice, StoreStatusBanner } from './StoreStatusBanner'
+import { ClosingSoonNotice, Notice, StoreStatusBanner, VerLaTienda } from './StoreStatusBanner'
 import { ProductSheet } from './ProductSheet'
 import { CartBar } from './CartBar'
 import { TABS_H } from './theme'
@@ -242,7 +242,15 @@ export function MenuScreen() {
   if (err?.status === 403 && err.code === 'PLAN_REQUIRED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
   if (err?.status === 404 && err.code === 'VENUE_NOT_FOUND') return <Notice tone="error" icon="alert" text={t('store.notFound')} />
   // Con la carta ya cargada, un refresco fallido no la reemplaza: sólo un aviso chico.
-  if (err && (!menu || !info)) return <div>{problem(err.network ? t('common.offline') : err.message || t('store.loadFailed'))}{retry()}</div>
+  if (err && (!menu || !info))
+    return (
+      <div>
+        {problem(err.network ? t('common.offline') : err.message || t('store.loadFailed'))}
+        {retry()}
+        {/* hz:a5bfc2b4:D1: si preguntar por su salida no se compone, la tienda normal no depende de eso. */}
+        {store.salida && <VerLaTienda salida={store.salida} />}
+      </div>
+    )
   if (info?.status === 'DISABLED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
   if (!info || !menu) return store.salida && info ? <StoreStatusBanner /> : null
 

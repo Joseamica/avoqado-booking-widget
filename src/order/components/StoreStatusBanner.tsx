@@ -140,7 +140,17 @@ function FranjaDeSalida({ salida }: { salida: SalidaDeLaTienda }) {
     return <Notice tone="neutral" text={t('salida.yaPediste')}
       action={suPedido ? { label: t('salida.verMiPedido'), onClick: () => { store.trackingToken.value = suPedido; store.go('tracking') } } : undefined} />
   if (o.motivo === 'LLENO') return <Notice tone="warn" text={t('salida.llena')} />
-  return <Notice tone="warn" text={t('salida.noDisponible')} action={{ label: t('salida.verTienda'), onClick: () => salida.verTienda() }} />
+  return <Notice tone="warn" text={t(o.motivo === 'LEJOS' ? 'salida.lejos' : 'salida.noDisponible')} action={{ label: t('salida.verTienda'), onClick: () => salida.verTienda() }} />
+}
+
+/** La salida a la tienda normal donde la franja no está: la puerta de entrar y una carga que falló. */
+export function VerLaTienda({ salida }: { salida: SalidaDeLaTienda }) {
+  const store = useContext(OrderStoreContext)!
+  return (
+    <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => salida.verTienda()}>
+      {createOrderT(store.locale)('salida.verTienda')}
+    </button>
+  )
 }
 
 /** Aviso de por qué no se puede pedir ahora. Con la tienda abierta no pinta nada. */

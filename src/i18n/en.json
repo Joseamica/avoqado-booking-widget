@@ -569,7 +569,11 @@
     "pedir": "Order",
     "llena": "The bar is already full for when your class ends. You can order there directly.",
     "yaPediste": "You already ordered for after this class.",
-    "verMiPedido": "View my order"
+    "verMiPedido": "View my order",
+    "confirmaTuWhatsapp": "Confirm your WhatsApp",
+    "confirmaIntro": "It's all that's missing to order something for after class. The number you confirm stays on your account.",
+    "tuWhatsapp": "Your WhatsApp",
+    "deOtraCuenta": "That WhatsApp is already on another account at this business. Confirm with a different number."
   },
   "cambiarNumero": {
     "boton": "Change my number",

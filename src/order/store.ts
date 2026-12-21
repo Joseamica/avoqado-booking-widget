@@ -25,6 +25,8 @@ export interface SalidaDeLaTienda {
   puerta: Signal<'ENTRAR' | 'TELEFONO' | null>
   /** La oferta que vino en un rechazo al pedir: vale desde ya, y una pregunta que salió antes no la pisa. */
   poner(oferta: SalidaDisponible): void
+  /** Desde cero: lo que se sabía ya no vale (cambió la sesión, o canceló su pedido y su lugar es otro). */
+  releer(): void
   /** A la tienda normal, sin `?salida=`. Lo suyo de esta salida se queda guardado. */
   verTienda(aviso?: string): void
 }
@@ -106,6 +108,11 @@ export function createOrderStore(
           pintarSalida(oferta)
           void store.refreshInfo() // la carta de la hora nueva
         },
+        releer() {
+          vigenteDesde = lecturas + 1
+          pintarSalida(null)
+          void leerSalida(this)
+        },
       }
     : null
   /** Lo último de /info (se lee una vez: sólo pone la marca, la zona y el aviso de privacidad) y la hora de la carta que se ve. */
@@ -154,10 +161,7 @@ export function createOrderStore(
   }
   // Entró, salió o entró otra: lo de la sesión anterior ya no vale (ni lo que venga en camino).
   const dejarDeOir = salida && alCambiarLaPagina((s, afecta, misma) => {
-    if (s !== slug || misma || !afecta.includes('pedidos')) return
-    vigenteDesde = lecturas + 1
-    pintarSalida(null)
-    void leerSalida(salida)
+    if (s === slug && !misma && afecta.includes('pedidos')) salida.releer()
   })
   // ¿Hay que preguntar otra vez? Con el seguimiento no (sondea lo suyo). Abierta tampoco, salvo con la carta sin productos.
   // ponytail: una tienda abierta de verdad sin productos sondea /info + /menu cada 60 s mientras se vea la pestaña (la caché del servidor es de 60 s).

@@ -463,16 +463,16 @@
     "para": "Para tu salida {{cuando}} · {{clase}}",
     "paga": "Paga en la barra al llegar, antes de tu clase.",
     "apuntado": "Apuntado para tu salida {{cuando}}",
-    "cambio": "Tu salida cambió de hora. Revísala y confirma otra vez.",
+    "cambio": "Tu salida cambió: ahora es {{cuando}}. Confirma otra vez.",
     "quedan": "Ya sólo quedan {{n}} lugares para tu salida. Quita algo e inténtalo otra vez.",
     "quedaUno": "Ya sólo queda 1 lugar para tu salida. Quita algo e inténtalo otra vez.",
     "llena": "La barra ya está llena para tu salida. Puedes pedir directo ahí.",
     "yaPediste": "Ya pediste para esta salida.",
     "verMiPedido": "Ver mi pedido",
     "noDisponible": "Ya no puedes pedir para esta salida.",
+    "lejos": "Todavía no puedes pedir para esta salida. Vuelve desde 2 días antes de tu clase.",
     "verTienda": "Ver la tienda",
     "ajena": "Esa reserva no es de esta cuenta. Aquí puedes pedir como siempre.",
-    "entrar": "Para pedir algo para tu salida. Sin contraseña: te mandamos un código.",
-    "telefono": "Falta confirmar tu WhatsApp para pedir algo para tu salida. Te mandamos un código."
+    "entrar": "Para pedir algo para tu salida. Sin contraseña: te mandamos un código."
   }
 }

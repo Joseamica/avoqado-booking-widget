@@ -165,16 +165,6 @@ describe('W2: entrar a la cuenta', () => {
     expect(onEntro.mock.calls[0][0]).toMatchObject({ token: 'tok-sesion', contactos: [TEL] })
   })
 
-  it('`soloWhatsapp` (hz:a5bfc2b4:D1): sólo WhatsApp; sin ficha con él y con «Sí», también el correo, para ligarlo a la suya', async () => {
-    vi.mocked(api.verifyOtp).mockResolvedValueOnce({ fichaNueva: true, pruebaPendiente: 'prueba-del-whatsapp' } as any)
-    render(<EntrarConCuenta slug={SLUG} negocio="Studio A" t={createT('es')} onEntro={vi.fn()} soloWhatsapp />)
-    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Seguir con WhatsApp'])
-    await codigoPorWhatsApp()
-    teclearCodigo()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sí, con otro teléfono o correo' }))
-    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Seguir con WhatsApp', 'Seguir con correo'])
-  })
-
   it('sin ficha ⇒ «¿Ya eres cliente…?»; «No» pide su nombre y crea la ficha con la prueba', async () => {
     vi.mocked(api.verifyOtp).mockResolvedValueOnce({ fichaNueva: true, pruebaPendiente: 'prueba-del-whatsapp' } as any)
     vi.mocked(api.crearFichaNueva).mockResolvedValueOnce(sesion() as any)

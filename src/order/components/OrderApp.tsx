@@ -12,16 +12,17 @@ import { MenuScreen } from './MenuScreen'
 import { CartScreen } from './CartScreen'
 import { DetailsScreen } from './DetailsScreen'
 import { OtpScreen } from './OtpScreen'
+import { CambiarNumero } from '../../components/CambiarNumero'
 import { EntrarConCuenta } from '../../components/EntrarConCuenta'
 import { createT } from '../../i18n'
 import { traePaquete } from '../cart'
-import { checkoutOf, entroEnLaTienda, nav, salioEnLaTienda } from '../checkout'
-import { guardadoVisible } from '../../lib/sesionDeCliente'
+import { checkoutOf, entroEnLaTienda, nav, salioEnLaTienda, soltar401 } from '../checkout'
+import { guardadoVisible, paginaDe, type ClienteDeSesion, type SesionEmitida } from '../../lib/sesionDeCliente'
 import { CustomerPortal } from '../../components/CustomerPortal'
 import { Back } from './icons'
 import { CheckoutStatus } from './CheckoutStatus'
 import { TrackingScreen, isLapsedFolio, lateWindowOpen, partialLine, partialOf } from './TrackingScreen'
-import { Notice } from './StoreStatusBanner'
+import { Notice, VerLaTienda } from './StoreStatusBanner'
 import { STORE_CSS, accentFor, loadStoreFonts } from './theme'
 import { VenueMark, logoOf } from './VenueMark'
 import { focusLost, tapTime } from './focus'
@@ -199,6 +200,20 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // iba, con su carrito (de «Tus datos», al carrito: lo cotizado se fue con la sesión). El código y el seguimiento no: el primero también la
   // mete a su cuenta, el segundo no la pide.
   const puerta = screen === 'menu' || screen === 'product' || screen === 'cart' || screen === 'details' ? store.salida?.puerta.value ?? null : null
+  /** Su sesión no probó ningún contacto (contraseña): para ligarle su WhatsApp, primero entra otra vez. */
+  const [reentrar, setReentrar] = useState(false)
+  const alPasarLaPuerta = (r: SesionEmitida) => {
+    setReentrar(false)
+    entroEnLaTienda(store, r, screen === 'details' ? 'cart' : null)
+  }
+  // A media compra (su sesión se cerró) la pantalla que tenía el foco ya no está: la tienda sube a su inicio y el foco va al título de la
+  // puerta. Al cargar la página no se mueve nada.
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el || !puerta || !store.menu.value) return
+    if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' })
+    if (focusLost(el)) el.querySelector<HTMLElement>('.avq-o-entrar h2')?.focus({ preventScroll: true })
+  }, [puerta])
   const pid = store.productId.value
   const changedAt = useRef(-Infinity)
   const mounted = useRef(false)
@@ -260,9 +275,14 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
       {puerta && (
         <div class="avq-o-entrar">
           {pasoAtras && <button type="button" class="avq-o-back" aria-label={t('entrar.atras')} onClick={pasoAtras}><Back /></button>}
-          <EntrarConCuenta key={puerta} slug={store.slug} negocio={name} t={createT(store.locale)} onEntro={r => entroEnLaTienda(store, r, screen === 'details' ? 'cart' : null)}
-            alCambiarAtras={prestarAtras} soloWhatsapp={puerta === 'TELEFONO'} introAlInicio={t(puerta === 'TELEFONO' ? 'salida.telefono' : 'salida.entrar')} />
-          <button type="button" class="avq-o-btn avq-o-btn--quiet" style={{ display: 'flex', margin: '4px auto 0' }} onClick={() => store.salida!.verTienda()}>{t('salida.verTienda')}</button>
+          {/* Con su correo o con Google ya entró: el WhatsApp se liga a ESA cuenta (la dueña de la reserva) con su sesión, sin volver a entrar. */}
+          {puerta === 'TELEFONO' && !reentrar
+            ? <CambiarNumero slug={store.slug} superficie="pedidos" t={createT(store.locale)} confirmar={paginaDe(store.slug, 'pedidos')?.datos as ClienteDeSesion}
+                token={() => paginaDe(store.slug, 'pedidos')?.token ?? null} onListo={alPasarLaPuerta} onReentrar={() => setReentrar(true)}
+                on401={(_e, tkn) => soltar401(store, tkn)} alCambiarAtras={prestarAtras} />
+            : <EntrarConCuenta slug={store.slug} negocio={name} t={createT(store.locale)} onEntro={alPasarLaPuerta} alCambiarAtras={prestarAtras}
+                introAlInicio={t('salida.entrar')} />}
+          <div style={{ marginTop: '4px', textAlign: 'center' }}><VerLaTienda salida={store.salida!} /></div>
         </div>
       )}
       {/* Datos y código pintan el estado del envío junto a su botón; las demás, arriba. */}

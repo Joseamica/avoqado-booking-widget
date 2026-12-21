@@ -463,16 +463,16 @@
     "para": "For when your class ends {{cuando}} · {{clase}}",
     "paga": "Pay at the bar when you arrive, before your class.",
     "apuntado": "Set for when your class ends {{cuando}}",
-    "cambio": "Your class now ends at a different time. Check it and confirm again.",
+    "cambio": "Your class time changed: it now ends {{cuando}}. Confirm again.",
     "quedan": "Only {{n}} spots left for when your class ends. Remove something and try again.",
     "quedaUno": "Only 1 spot left for when your class ends. Remove something and try again.",
     "llena": "The bar is already full for when your class ends. You can order there directly.",
     "yaPediste": "You already ordered for after this class.",
     "verMiPedido": "View my order",
     "noDisponible": "You can no longer order for after this class.",
+    "lejos": "You can't order for after this class yet. Come back starting 2 days before it.",
     "verTienda": "Go to the store",
     "ajena": "That booking isn't on this account. You can order here as usual.",
-    "entrar": "To order something for after class. No password: we'll send you a code.",
-    "telefono": "Confirm your WhatsApp to order something for after class. We'll send you a code."
+    "entrar": "To order something for after class. No password: we'll send you a code."
   }
 }

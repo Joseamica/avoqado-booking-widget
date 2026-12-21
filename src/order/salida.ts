@@ -34,8 +34,12 @@ export function modoDeSalida(url: URL): string | null {
   return (esLaTienda && url.searchParams.get('salida')?.trim()) || null
 }
 
-/** «de las 9:00», «de mañana a las 9:00», «del viernes a las 9:00» («at 9:00 AM»…): sigue a «tu salida», en la zona del negocio. */
+/** «a las 9:00», «mañana a las 9:00», «el viernes a las 9:00» («at 9:00 AM»…), en la zona del negocio. */
+export const aQueHora = (iso: string, timeZone: string, locale: 'es' | 'en', now: Date): string =>
+  cuandoAbrimos(iso, timeZone, locale, now).replace(/^(hoy|today) /, '')
+
+/** Lo mismo después de «tu salida»: «de las 9:00», «de mañana a las 9:00», «del viernes a las 9:00». */
 export function cuandoSales(iso: string, timeZone: string, locale: 'es' | 'en', now: Date): string {
-  const cuando = cuandoAbrimos(iso, timeZone, locale, now)
-  return locale === 'es' ? `de ${cuando}`.replace('de hoy a las', 'de las').replace(/^de el /, 'del ') : cuando.replace(/^today /, '')
+  const hora = aQueHora(iso, timeZone, locale, now)
+  return locale === 'es' ? `de ${hora}`.replace(/^de a las /, 'de las ').replace(/^de el /, 'del ') : hora
 }

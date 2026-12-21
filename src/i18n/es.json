@@ -569,7 +569,11 @@
     "pedir": "Pedir",
     "llena": "La barra ya está llena para tu salida. Puedes pedir directo ahí.",
     "yaPediste": "Ya pediste para esta salida.",
-    "verMiPedido": "Ver mi pedido"
+    "verMiPedido": "Ver mi pedido",
+    "confirmaTuWhatsapp": "Confirma tu WhatsApp",
+    "confirmaIntro": "Es lo que falta para pedir algo para tu salida. El número que confirmes queda en tu cuenta.",
+    "tuWhatsapp": "Tu WhatsApp",
+    "deOtraCuenta": "Ese WhatsApp ya está en otra cuenta de este negocio. Confirma con otro número."
   },
   "cambiarNumero": {
     "boton": "Cambiar mi número",
