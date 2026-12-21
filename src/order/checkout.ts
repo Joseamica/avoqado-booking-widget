@@ -235,6 +235,16 @@ export function horaNueva(store: OrderStore): string | null {
 }
 /** Al carrito, que conserva lo pedido; vacío, a la carta (sin renglones no enseña la franja). */
 export const alCarrito = (store: OrderStore): void => store.go(store.cart.value.length ? 'cart' : 'menu')
+/**
+ * hz:a5bfc2b4:D1: el SERVIDOR ya dijo que para esa salida no se puede: un pedido sin respuesta no decide nada y se suelta con su «Reintentar».
+ * «Ya pediste» se mira antes que todo lo demás: si se hubiera creado, lo diría. Con uno en camino no: manda su respuesta.
+ */
+function soltarSiYaNoSePuede(store: OrderStore, c: Checkout): void {
+  if (c.busy.value || store.salida?.oferta.value?.permitido !== false || !pendingAttempt(store.ambito)) return
+  settleAttempt(store.ambito)
+  c.pending.value = false
+  c.feedback.value = null
+}
 /** Lo que una clienta escribió en «Tus datos» y eligió usar (premio, puntos, cupón) no se queda para la siguiente; el carrito sí. */
 function vaciarLoSuyo(c: Checkout): void {
   c.draft.value = borradorVacio()
@@ -307,7 +317,7 @@ export function checkoutOf(store: OrderStore): Checkout {
     // con la hora de antes se va.
     let salia: string | null = null
     store.salida?.oferta.subscribe(o => {
-      if (!o?.permitido) return
+      if (!o?.permitido) return soltarSiYaNoSePuede(store, c!)
       if (salia && salia !== o.salida) {
         c!.cambioDeHora.value = true
         if (pideRevisar(feedback.value)) feedback.value = null
@@ -813,6 +823,7 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
       c.feedback.value = { kind: 'error', message: r.message, retryable: r.retryable }
       break
   }
+  soltarSiYaNoSePuede(store, c)
   return r
 }
 

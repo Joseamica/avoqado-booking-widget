@@ -1412,6 +1412,16 @@ describe('cuando ya no se puede', () => {
 })
 
 describe('nunca dos pedidos', () => {
+  const pideSinRed = async () => {
+    pedidas = []
+    sessionStorage.clear()
+    adentro()
+    await abrir()
+    await hastaTusDatos()
+    server.orders = () => 'sin red'
+    await toca(PEDIR)
+  }
+
   it('se pierde la respuesta y recarga: conserva el modo y «Reintentar» manda la MISMA llave y el mismo cuerpo', async () => {
     adentro()
     await abrir()
@@ -1445,21 +1455,91 @@ describe('nunca dos pedidos', () => {
     expect(ui().getByText('Apuntado para tu salida de las 09:00')).toBeTruthy()
   })
 
+  // Mientras la oferta diga que sí, «Reintentar» se queda: la primera prueba de este grupo.
+  describe('quedó sin respuesta y el SERVIDOR ya dice que para esa salida no se puede: el intento se suelta', () => {
+    const yaPediste = () => { server.salida = () => bien(no('YA_PEDISTE', { trackingToken: T })) }
+    const sinIntento = () => {
+      expect(texto()).not.toMatch(/Reintentar|no se confirmó|Sin conexión/)
+      expect(sessionStorage.getItem(LLAVE_INTENTO)).toBeNull()
+      expect(localStorage.getItem(`avq_card_attempt:${SLUG}`)).toBeNull() // el compartido entre pestañas
+    }
+    const soloVerMiPedido = () => {
+      expect(ui().getByText('Ya pediste para esta salida.')).toBeTruthy()
+      expect(ui().getByRole('button', { name: 'Ver mi pedido' })).toBeTruthy()
+      sinIntento()
+    }
+    /** De su carrito, que se quedó, a pedir lo mismo: es otro pedido, con otra llave. */
+    const pideLoMismo = async () => {
+      server.orders = () => ({ status: 201, body: { success: true, data: creado } })
+      await pasan(350)
+      await toca(/^Continuar/)
+      await toca(PEDIR)
+      expect(a(/orders$/)).toHaveLength(2)
+      const [primero, segundo] = a(/orders$/)
+      expect(segundo.body).toEqual(primero.body)
+      expect(segundo.headers['Idempotency-Key']).not.toBe(primero.headers['Idempotency-Key'])
+    }
+
+    it('ya había pedido: sólo «Ver mi pedido», al recargar o sin recargar', async () => {
+      for (const seEntera of [() => recargar(), () => pasan(61_000)]) {
+        server.salida = () => bien(permitido())
+        await pideSinRed()
+        expect(ui().getByRole('button', { name: 'Reintentar' })).toBeTruthy()
+        yaPediste()
+        await seEntera()
+        soloVerMiPedido()
+        await act(async () => { document.body.innerHTML = '' })
+        documentoNuevoParaPruebas()
+      }
+    })
+
+    it('se supo con el envío en camino: espera su respuesta, y si se pierde, igual', async () => {
+      adentro()
+      await abrir()
+      await hastaTusDatos()
+      let llega!: (r: Respuesta) => void
+      server.orders = () => new Promise(ok => { llega = ok })
+      await toca(PEDIR)
+      yaPediste()
+      await vuelveALaPestana()
+      expect(sessionStorage.getItem(LLAVE_INTENTO)).not.toBeNull()
+      server.salida = () => 'sin red' // y volver a preguntar tampoco se puede: vale lo que ya se sabía
+      llega('sin red')
+      await flush()
+      soloVerMiPedido()
+    })
+
+    it('lo ve, lo cancela y pide lo mismo: otra llave, nunca la del cancelado', async () => {
+      await pideSinRed()
+      yaPediste()
+      await vuelveALaPestana()
+      await toca('Ver mi pedido')
+      await toca('Cancelar pedido')
+      await toca('Sí, cancelar')
+      server.salida = () => bien(permitido())
+      await toca('Pedir algo más')
+      await toca(/Ver pedido/)
+      await pideLoMismo()
+    })
+
+    it('se llenó: sólo su texto; si se libera un lugar y pide lo mismo, otra llave', async () => {
+      await pideSinRed()
+      server.salida = () => bien(no('LLENO'))
+      await vuelveALaPestana()
+      expect(ui().getByText('La barra ya está llena para tu salida. Puedes pedir directo ahí.')).toBeTruthy()
+      sinIntento()
+      server.salida = () => bien(permitido())
+      await vuelveALaPestana()
+      await pideLoMismo()
+    })
+  })
+
   // La tienda normal sí reenvía lo guardado (W3-r3, a propósito): `checkout.test.ts`, «un reintento reenvía LA MISMA petición».
   describe('su sesión se cerró en otra pestaña y su pedido quedó sin respuesta: sin su sesión no sale nada', () => {
     const PUERTA = 'Para pedir algo para tu salida. Sin contraseña: te mandamos un código.'
     /** Las otras pestañas sólo cambian lo guardado: ésta no se entera hasta que lo lee. */
     const cierraEnOtraPestana = () => { borrarSesion(SLUG); registrarSalida(SLUG) }
     const entraOtraEnOtraPestana = () => guardarSesion(SLUG, { token: jwt('c2'), customer: cliente('c2'), contactos: [contacto('PHONE')], guardadaEn: Date.now() })
-    const pideSinRed = async () => {
-      pedidas = []
-      sessionStorage.clear()
-      adentro()
-      await abrir()
-      await hastaTusDatos()
-      server.orders = () => 'sin red'
-      await toca(PEDIR)
-    }
     /** Por donde se llegue, es la misma puerta. */
     const llegaALaPuerta = { 'al reintentar': () => toca('Reintentar'), 'al volver a la pestaña': vuelveALaPestana, 'al recargar': () => recargar() }
     const cadaPuerta = async (sigue: (como: string) => Promise<void>) => {
