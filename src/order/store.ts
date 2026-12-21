@@ -142,6 +142,9 @@ export function createOrderStore(
     if (n < vigenteDesde) return // ya no estaba guardada: al soltarla se preguntó otra vez
     if (!s) puerta.value = 'ENTRAR'
     const suya = trackingToken.value ? null : s // viendo su pedido ya no se pregunta
+    // La primera carta va a la vez que la oferta: con red lenta se espera una sola vez. Sólo se enseña si la oferta dice que puede pedir.
+    const aLaVez = suya?.phone && !cartaDe && oferta.value?.permitido !== false ? getMenu(slug, { codigo, token: suya.token }) : null
+    aLaVez?.catch(() => {}) // si falla se dice abajo, cuando toque enseñarla
     const [i, o] = await Promise.allSettled([deInfo ?? getInfo(slug), suya && getSalida(slug, codigo, suya.token)])
     if (disposed || n < vigenteDesde) return
     vigenteDesde = n
@@ -152,7 +155,7 @@ export function createOrderStore(
     if (suya && o.status === 'fulfilled') puerta.value = hoy?.permitido && !suya.phone ? 'TELEFONO' : null
     if (!error && suya?.phone && hoy?.permitido && cartaDe !== hoy.salida) {
       try {
-        const carta = await getMenu(slug, { codigo, token: suya.token })
+        const carta = await (aLaVez ?? getMenu(slug, { codigo, token: suya.token }))
         if (disposed || n < vigenteDesde) return
         menu.value = carta
         cartaDe = hoy.salida
@@ -261,7 +264,10 @@ export function createOrderStore(
         await store.refreshInfo()
         return
       }
-      if (salida) return leerSalida(salida)
+      if (salida) {
+        infoError.value = null // «Reintentar» la carta: «Cargando…» en lugar del error
+        return leerSalida(salida)
+      }
       const [i, m] = await Promise.allSettled([getInfo(slug), getMenu(slug)])
       if (i.status === 'fulfilled') {
         info.value = i.value

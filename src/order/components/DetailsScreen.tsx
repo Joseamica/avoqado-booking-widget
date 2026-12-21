@@ -4,7 +4,7 @@ import { esAlLlegar, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
-import { alCarrito, buildOrderBody, checkoutOf, empezarDeNuevo, errorText, medioFijo, send, telefonoDeLaSesion } from '../checkout'
+import { alCarrito, buildOrderBody, checkoutOf, empezarDeNuevo, errorText, llenarConSuCuenta, medioFijo, send, telefonoDeLaSesion } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { esPack, traePaquete } from '../cart'
 import { formatMXN } from '../money'
@@ -45,7 +45,9 @@ export function DetailsScreen() {
   const { salida } = store
   const alLlegar = !!salida || esAlLlegar(info)
   // Nace con el teléfono de la sesión, si hay y todavía no escribió uno (después de pintar: leer la sesión puede soltarla).
+  // Para una salida, el teléfono es el de su cuenta y no se escribe aquí: lo que se llena es su nombre y su correo.
   useEffect(() => {
+    if (salida) return llenarConSuCuenta(store)
     const tel = alLlegar && !c.draft.value.national && telefonoDeLaSesion(store)
     const partes = tel ? detectCountryFromFullNumber(tel) : null
     if (partes) set(partes)

@@ -17,7 +17,7 @@ import { autorizarIntento, beginAttempt, pendingAttempt, reautorizarIntento, set
 import { desdeUnica, loadSession, samePhone, saveLastOrder, type OrderingSession } from './session'
 import {
   abrirPagina, alCambiarLaPagina, clienteDelToken, entrarAqui, epocaDe, epocaDelNegocio, fijarPagina, paginaDe, salidaDe, sesionParaMandar,
-  soltarLaPagina, type SesionEmitida,
+  soltarLaPagina, type ClienteDeSesion, type SesionEmitida,
 } from '../lib/sesionDeCliente'
 import { camposDeModalidad, camposDeSalida } from './alLlegar'
 import { toQuoteItems } from './cart'
@@ -168,6 +168,8 @@ export function buildOrderBody(
  */
 export interface CheckoutDraft {
   note: string; name: string; dial: string; national: string; email: string; accepted: boolean; payment?: PaymentMode
+  /** Ya se llenó con los datos de su cuenta (`llenarConSuCuenta`): lo que cambie o borre después es suyo. */
+  deSuCuenta?: true
 }
 const borradorVacio = (): CheckoutDraft => ({ note: '', name: '', dial: '52', national: '', email: '', accepted: false })
 /**
@@ -343,6 +345,20 @@ function sesionDeLaTienda(store: OrderStore): OrderingSession | null {
 
 /** Pedir sin caja prendida: el teléfono de la sesión de la tienda, para que «Tus datos» nazca con él. */
 export const telefonoDeLaSesion = (store: OrderStore): string | null => sesionDeLaTienda(store)?.phone ?? null
+
+/**
+ * hz:a5bfc2b4:D1: para una salida siempre hay sesión: «Tus datos» nace con el nombre y el correo de su cuenta, y ella los puede cambiar. Una sola
+ * vez por cuenta y sólo lo que esté vacío; si entra otra, el borrador ya nació de nuevo (`vaciarLoSuyo`). En la tienda normal no: ahí el nombre
+ * sólo es el que ella teclea (W2 c, regla de parada).
+ */
+export function llenarConSuCuenta(store: OrderStore): void {
+  const { draft } = checkoutOf(store)
+  const s = sesionDeLaTienda(store)
+  if (!s || draft.value.deSuCuenta) return
+  const cuenta = s.datos as ClienteDeSesion | undefined
+  const nombre = [cuenta?.firstName ?? s.name, cuenta?.lastName].filter(Boolean).join(' ')
+  draft.value = { ...draft.value, name: draft.value.name || nombre, email: draft.value.email || (cuenta?.email ?? ''), deSuCuenta: true }
+}
 
 /** Un 401 del token con que pidió la tienda: el guardián lo suelta (si es de su sesión, también la renovación) y queda sin sesión. */
 export const soltar401 = (store: OrderStore, token: string | undefined) => {

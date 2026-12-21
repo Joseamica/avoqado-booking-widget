@@ -252,7 +252,14 @@ export function MenuScreen() {
       </div>
     )
   if (info?.status === 'DISABLED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
-  if (!info || !menu) return store.salida && info ? <StoreStatusBanner /> : null
+  // Para una salida (hz:a5bfc2b4:D1) la franja sale en cuanto se sabe; la carta, si puede pedir, viene en camino.
+  if (!info || !menu)
+    return store.salida && info ? (
+      <div>
+        <StoreStatusBanner />
+        {puedePedir(info) && <p role="status" class="avq-o-empty">{t('common.loading')}</p>}
+      </div>
+    ) : null
 
   const product = pid ? menu.categories.flatMap(c => c.products).find(p => p.id === pid) : undefined
 

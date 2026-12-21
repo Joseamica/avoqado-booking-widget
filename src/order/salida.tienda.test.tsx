@@ -550,7 +550,7 @@ describe('pedir para su salida', () => {
     expect(otros).toEqual([])
     expect(pedido.body).toEqual({
       items: [{ productId: 'p1', quantity: 1, modifiers: [] }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '100.00',
-      customer: { name: 'Ana López', phone: TEL }, channel: 'LINK', modalidad: 'AL_LLEGAR', salidaCodigo: 'OK-1', salidaVista: NUEVE,
+      customer: { name: 'Ana López', phone: TEL, email: 'ana@x.mx' }, channel: 'LINK', modalidad: 'AL_LLEGAR', salidaCodigo: 'OK-1', salidaVista: NUEVE,
     })
     expect(alSalir).toMatchObject({ key: pedido.headers['Idempotency-Key'], body: pedido.body })
     expect(ui().getByText('Apuntado para tu salida de las 09:00')).toBeTruthy()
@@ -558,6 +558,149 @@ describe('pedir para su salida', () => {
     expect(store().cart.value).toEqual([])
     // El último pedido de la tienda (el que ella recuerda) no es éste: su cuenta lo trae.
     expect(localStorage.getItem(`avq_order_last:${SLUG}`)).toBeNull()
+  })
+
+  describe('«Tus datos» ya trae los de su cuenta', () => {
+    const nombre = () => (ui().getByLabelText('Nombre') as HTMLInputElement).value
+    const correo = () => (ui().getByLabelText('Correo (opcional)') as HTMLInputElement).value
+    const escribe = (campo: string, value: string) => act(async () => { fireEvent.input(ui().getByLabelText(campo), { target: { value } }) })
+    const aTusDatos = async () => {
+      if (store().screen.value === 'menu') await toca(/Ver pedido/)
+      await pasan(350)
+      await toca(/^Continuar/)
+      await pasan(450)
+    }
+    const deCuenta = (sub: string, over: object) =>
+      guardarSesion(SLUG, { token: jwt(sub), customer: { ...cliente(sub), ...over }, contactos: [contacto('PHONE')], guardadaEn: Date.now() })
+
+    it('nombre, apellido y correo; sólo falta la casilla', async () => {
+      deCuenta('c1', { firstName: 'Ana Lucía', lastName: 'Reyes' })
+      await abrir()
+      await conCarrito()
+      await aTusDatos()
+      expect([nombre(), correo()]).toEqual(['Ana Lucía Reyes', 'ana@x.mx'])
+      expect(boton().disabled).toBe(true)
+      expect(ui().getByText('Acepta el aviso de privacidad para continuar.')).toBeTruthy()
+      fireEvent.click(ui().getByLabelText('Acepto el aviso de privacidad'))
+      await flush()
+      await toca(PEDIR)
+      expect(a(/orders$/)[0].body.customer).toEqual({ name: 'Ana Lucía Reyes', phone: TEL, email: 'ana@x.mx' })
+    })
+
+    it('lo que su cuenta no trae se queda vacío', async () => {
+      deCuenta('c1', { firstName: null, lastName: null, email: null })
+      await abrir()
+      await conCarrito()
+      await aTusDatos()
+      expect([nombre(), correo()]).toEqual(['', ''])
+      expect(ui().getByText('Escribe tu nombre (de 2 a 80 caracteres).')).toBeTruthy()
+    })
+
+    it('lo que ella cambia o borra se queda así al ir al carrito y volver', async () => {
+      adentro()
+      await abrir()
+      await conCarrito()
+      await aTusDatos()
+      await escribe('Nombre', 'Lucía')
+      await escribe('Correo (opcional)', '')
+      await toca('Volver al pedido')
+      await aTusDatos()
+      expect([nombre(), correo()]).toEqual(['Lucía', ''])
+    })
+
+    it('si entra otra cuenta, son los de ella: nada de la anterior, haya salido, vencido su sesión o cambiado en otra pestaña', async () => {
+      const deBea = { token: jwt('c2'), customer: { ...cliente('c2'), firstName: 'Bea', email: null }, contactos: [contacto('PHONE')] }
+      for (const como of ['salió', 'venció', 'otra pestaña']) {
+        server.salida = () => bien(permitido())
+        adentro()
+        await abrir()
+        await conCarrito()
+        await aTusDatos()
+        await escribe('Nombre', 'Ana la de antes')
+        if (como === 'otra pestaña') {
+          guardarSesion(SLUG, { ...deBea, guardadaEn: Date.now() })
+          fireEvent.click(ui().getByLabelText('Acepto el aviso de privacidad'))
+          await flush()
+          await toca(PEDIR) // con lo de Ana a la vista no sale nada: su sesión ya no es la guardada
+        } else {
+          server.salida = () => (como === 'salió' ? mal(404, 'SALIDA_NO_ENCONTRADA') : mal(401, 'CUSTOMER_TOKEN_INVALID'))
+          await vuelveALaPestana()
+          if (como === 'salió') await toca('Entrar con otra cuenta')
+        }
+        server.salida = () => bien(permitido())
+        server.verify = () => ({ status: 200, body: deBea })
+        await toca('Seguir con WhatsApp')
+        fireEvent.input(el.shadowRoot!.querySelector('input[type="tel"]')!, { target: { value: '5544422262' } })
+        await toca('Enviar código')
+        await escribeElCodigo()
+        await aTusDatos()
+        expect([nombre(), correo()], como).toEqual(['Bea', ''])
+        await act(async () => { document.body.innerHTML = '' })
+        documentoNuevoParaPruebas()
+      }
+      expect(a(/orders$/)).toEqual([])
+    })
+  })
+
+  describe('la oferta y la carta se piden a la vez (red lenta)', () => {
+    const detenidas = () => {
+      const llega: Record<string, (r: Respuesta) => void> = {}
+      for (const ruta of ['salida', 'menu'] as const) {
+        const respuesta = new Promise<Respuesta>(ok => { llega[ruta] = ok })
+        server[ruta] = () => respuesta
+      }
+      return async (ruta: 'salida' | 'menu', r: Respuesta) => { llega[ruta](r); await flush() }
+    }
+    const conLaCarta = () => bien(menuOf(SHAKE))
+    beforeEach(() => { adentro() })
+
+    it('espera una sola vez; si la oferta llega antes, «Cargando…» debajo de la franja', async () => {
+      const contesta = detenidas()
+      await abrir()
+      expect(a(/salida\/|menu/)).toHaveLength(2)
+      await contesta('salida', bien(permitido()))
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+      expect(ui().getByText('Cargando…').getAttribute('role')).toBe('status')
+      await contesta('menu', conLaCarta())
+      expect(ui().queryByText('Cargando…')).toBeNull()
+      expect(texto()).toContain('Shake de fresa')
+      expect(a(/salida\/|menu/)).toHaveLength(2)
+    })
+
+    it('si la carta llega antes, no se enseña hasta saber que puede pedir; y si no puede, nunca', async () => {
+      for (const [oferta, dice] of [
+        [bien(permitido()), FRANJA],
+        [bien(no('LLENO')), 'La barra ya está llena para tu salida. Puedes pedir directo ahí.'],
+        [mal(404, 'SALIDA_NO_ENCONTRADA'), 'Esa reserva no es de esta cuenta'],
+      ] as const) {
+        const contesta = detenidas()
+        await abrir()
+        await contesta('menu', oferta.status === 404 ? oferta : conLaCarta())
+        expect(texto()).toBe('Cargando…')
+        await contesta('salida', oferta)
+        expect(ui().getByText(dice)).toBeTruthy()
+        expect(texto().includes('Shake de fresa')).toBe(dice === FRANJA)
+        expect(ui().queryByText('Cargando…')).toBeNull()
+        await act(async () => { document.body.innerHTML = '' })
+        documentoNuevoParaPruebas()
+      }
+    })
+
+    it('si la carta falla: el error con «Reintentar», que se nota al tocarlo', async () => {
+      const contesta = detenidas()
+      await abrir()
+      await contesta('menu', 'sin red')
+      await contesta('salida', bien(permitido()))
+      expect(ui().getByText('Sin conexión. Revisa tu internet y vuelve a intentar.')).toBeTruthy()
+      expect(ui().getByRole('button', { name: 'Ver la tienda' })).toBeTruthy()
+      const otraVez = detenidas()
+      await toca('Reintentar')
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+      expect(ui().getByText('Cargando…')).toBeTruthy()
+      await otraVez('salida', bien(permitido()))
+      await otraVez('menu', conLaCarta())
+      expect(texto()).toContain('Shake de fresa')
+    })
   })
 
   it('si cambió su número en «Mi cuenta», va el de ahora, sin pedirle otro código', async () => {
@@ -569,7 +712,7 @@ describe('pedir para su salida', () => {
     await act(async () => fijarPagina(SLUG, 'pedidos', loadSession(SLUG)))
     await flush()
     await toca(PEDIR)
-    expect(a(/orders$/)[0].body.customer).toEqual({ name: 'Ana López', phone: otro.valor })
+    expect(a(/orders$/)[0].body.customer).toEqual({ name: 'Ana López', phone: otro.valor, email: 'ana@x.mx' })
   })
 
   it('con la tienda abierta tampoco hay «para ahora» ni tarjeta', async () => {
@@ -680,7 +823,7 @@ describe('pedir para su salida', () => {
     llega(bien(permitido()))
     await flush()
     expect(store().salida!.oferta.value).toBeNull()
-    expect(a(/menu/)).toEqual([])
+    expect(store().menu.value).toBeNull()
     expect(ui().getByText('Para pedir algo para tu salida. Sin contraseña: te mandamos un código.')).toBeTruthy()
   })
 
@@ -950,7 +1093,6 @@ describe('cuando ya no se puede', () => {
       expect(ui().getByText(dice)).toBeTruthy()
       expect(texto()).not.toMatch(/Cerrado|Shake de fresa/)
     }
-    expect(a(/menu/)).toEqual([])
   })
   const recargarLimpio = () => recargar(`/${SLUG}?app=order&salida=OK-1`)
 
@@ -978,7 +1120,6 @@ describe('cuando ya no se puede', () => {
       esAjena()
       expect(window.location.search).toBe('?app=order&salida=OK-1') // recargar conserva el modo
     }
-    expect(a(/menu/)).toEqual([])
     await toca('Ver la tienda')
     expect(window.location.search).toBe('?app=order')
     expect(store().salida).toBeNull()
