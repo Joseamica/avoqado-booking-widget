@@ -12,6 +12,9 @@ export function packContentsText(t: OrderT, c: PackContents | undefined): string
   const sesiones = n ? t(n === 1 ? 'cart.packContents.sessionsOne' : 'cart.packContents.sessions', { n }) : ''
   const trae = !c.unlimited ? sesiones : sesiones ? t('cart.packContents.mixed', { sesiones }) : t('cart.packContents.unlimited')
   const d = c.validityDays
-  const vigencia = d === null ? t('cart.packContents.noExpiry') : t(d === 1 ? 'cart.packContents.validityOne' : 'cart.packContents.validity', { n: d })
+  // hz:79185340:D6: con el interruptor los días empiezan en la primera clase: «30 días desde tu primera clase».
+  const desdePrimera = c.startsOnFirstClass === true && !!d
+  const clave = desdePrimera ? (d === 1 ? 'validityFromFirstOne' : 'validityFromFirst') : d === 1 ? 'validityOne' : 'validity'
+  const vigencia = d === null ? t('cart.packContents.noExpiry') : t(`cart.packContents.${clave}`, { n: d })
   return [trae, vigencia].filter(Boolean).join(' · ')
 }

@@ -36,11 +36,11 @@ const fn = vi.fn()
 afterEach(() => cleanup())
 
 const pantallas: [string, () => h.JSX.Element][] = [
-  ['selector de crédito, 1 lugar', () => <CreditSelector credits={credits} productId="yoga" seats={1} onSelect={fn} onSkip={fn} t={t} />],
-  ['selector de crédito, 2 lugares', () => <CreditSelector credits={credits} productId="yoga" seats={2} onSelect={fn} onSkip={fn} onBuyMore={fn} t={t} />],
-  ['cómo pagar, 1 lugar', () => <PaymentSelector product={yoga} seats={1} credits={credits} upfrontPolicy="at_venue" onSelectCredits={fn} onSelectCash={fn} onBuyPack={fn} t={t} />],
-  ['cómo pagar, 2 lugares', () => <PaymentSelector product={yoga} seats={2} credits={credits} upfrontPolicy="at_venue" onSelectCredits={fn} onSelectCash={fn} onBuyPack={fn} t={t} />],
-  ['cómo pagar en la cita', () => <PaymentChoiceInline products={[yoga]} seats={1} credits={credits} upfrontPolicy="at_venue" selected={null} onChange={fn} locale="es" t={t} />],
+  ['selector de crédito, 1 lugar', () => <CreditSelector credits={credits} productId="yoga" seats={1} onSelect={fn} onSkip={fn} timezone="America/Mexico_City" t={t} />],
+  ['selector de crédito, 2 lugares', () => <CreditSelector credits={credits} productId="yoga" seats={2} onSelect={fn} onSkip={fn} onBuyMore={fn} timezone="America/Mexico_City" t={t} />],
+  ['cómo pagar, 1 lugar', () => <PaymentSelector product={yoga} seats={1} credits={credits} upfrontPolicy="at_venue" onSelectCredits={fn} onSelectCash={fn} onBuyPack={fn} timezone="America/Mexico_City" t={t} />],
+  ['cómo pagar, 2 lugares', () => <PaymentSelector product={yoga} seats={2} credits={credits} upfrontPolicy="at_venue" onSelectCredits={fn} onSelectCash={fn} onBuyPack={fn} timezone="America/Mexico_City" t={t} />],
+  ['cómo pagar en la cita', () => <PaymentChoiceInline products={[yoga]} seats={1} credits={credits} upfrontPolicy="at_venue" selected={null} onChange={fn} locale="es" timezone="America/Mexico_City" t={t} />],
   ['banner de paquetes', () => <CreditPackBanner packs={[pack]} onBuy={fn} buyingPackId={null} t={t} />],
   ['ventana de paquetes', () => <CreditPacksModal packs={[pack]} buyingPackId={null} onBuy={fn} onClose={fn} locale="es" t={t} />],
   ['pestaña de paquetes', () => <UnifiedLanding products={[yoga]} creditPacks={[pack]} onPickAppointments={fn} onPickClasses={fn} onBuyPack={fn} buyingPackId={null} initialTab="packs" t={t} />],

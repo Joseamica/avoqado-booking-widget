@@ -82,7 +82,7 @@ describe('D1 · la opción en dinero dice lo mismo que cobra Stripe', () => {
   }] }
   const base = {
     product: corte, seats: 1, credits: paquete, upfrontPolicy: 'at_venue' as const,
-    onSelectCredits: vi.fn(), onSelectCash: vi.fn(), onBuyPack: vi.fn(), t: createT('es'),
+    onSelectCredits: vi.fn(), onSelectCash: vi.fn(), onBuyPack: vi.fn(), timezone: 'America/Mexico_City', t: createT('es'),
   }
 
   it('cobro del SERVIDOR $400 hoy y $250 en la cita → «Pagar $400 con tarjeta» y avisa los $250', () => {

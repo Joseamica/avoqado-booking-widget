@@ -146,3 +146,55 @@ describe('Task 15 · «Mi cuenta»: paquetes en venta de menor a mayor, con ahor
     expect(container.querySelector('[data-destacado]')).toBeNull()
   })
 })
+
+describe('hz:79185340:D6 · «Mi cuenta» con vigencia desde la primera clase', () => {
+  const NUEVA = { ...ILIMITADO, expiresAt: null, daysFromFirstClass: 30 }
+  const MENSUAL = {
+    ...ILIMITADO, id: 'p2', creditPack: { name: 'Mensual 8' }, expiresAt: null, daysFromFirstClass: 30,
+    itemBalances: [{ id: 'b2', productId: 'yoga', product: yoga, originalQuantity: 8, remainingQuantity: 8 }],
+  }
+  it.each([
+    ['es', 'Empieza en tu primera clase · 30 días', 'Ilimitado · Empieza en tu primera clase · 30 días'],
+    ['en', 'Starts on your first class · 30 days', 'Unlimited · Starts on your first class · 30 days'],
+  ] as const)('una compra sin estrenar lo dice en su tarjeta y en el renglón del Ilimitado (%s)', async (locale, cabecera, renglon) => {
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([NUEVA]))
+    renderPortal(locale)
+    await screen.findByText(locale === 'es' ? 'Hola, Ana' : 'Hello, Ana')
+    expect(await screen.findByText(renglon)).toBeTruthy()
+    expect(screen.getByText(cabecera)).toBeTruthy()
+    expect(screen.queryByText(/Expira|Expires/)).toBeNull()
+  })
+  it('un paquete normal sin estrenar también dice cuándo empieza, en lugar de «Expira»', async () => {
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([MENSUAL]))
+    renderPortal()
+    await screen.findByText('Hola, Ana')
+    expect(await screen.findByText('Empieza en tu primera clase · 30 días')).toBeTruthy()
+    expect(screen.getByText('8/8')).toBeTruthy()
+  })
+  it('ya estrenada (con fecha y días) se pinta como hoy; sin los días (SERVIDOR viejo) tampoco inventa nada', async () => {
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([{ ...ILIMITADO, daysFromFirstClass: 30 }]))
+    renderPortal()
+    await screen.findByText('Hola, Ana')
+    expect(await screen.findByText('Ilimitado · vence el 22 de diciembre')).toBeTruthy()
+    expect(screen.queryByText(/Empieza en tu primera clase/)).toBeNull()
+    cleanup()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([{ ...ILIMITADO, expiresAt: null }]))
+    renderPortal()
+    await screen.findByText('Hola, Ana')
+    expect(await screen.findByText('Ilimitado')).toBeTruthy()
+    expect(screen.queryByText(/Empieza en tu primera clase/)).toBeNull()
+  })
+  it('el paquete en venta dice «30 días desde tu primera clase» con el interruptor, y «Válido por 30 días» sin él', async () => {
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([ILIMITADO]))
+    vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQUETE_ILIMITADO, validityStartsOnFirstClass: true }] as any)
+    renderPortal()
+    await screen.findByText('Hola, Ana')
+    expect(await screen.findByText('30 días desde tu primera clase')).toBeTruthy()
+    expect(screen.queryByText('Válido por 30 días')).toBeNull()
+    cleanup()
+    vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE_ILIMITADO] as any)
+    renderPortal()
+    await screen.findByText('Hola, Ana')
+    expect(await screen.findByText('Válido por 30 días')).toBeTruthy()
+  })
+})

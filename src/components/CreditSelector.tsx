@@ -3,6 +3,7 @@ import { useMemo, useState } from 'preact/hooks'
 import type { CustomerCreditBalance } from '../types'
 import type { TFunction } from '../i18n'
 import { avisoDelPaquete, cubreLugares, noLoPaga, venceAntes, venceEl } from '../lib/credits'
+import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 
 interface CreditSelectorProps {
   credits: CustomerCreditBalance
@@ -13,8 +14,8 @@ interface CreditSelectorProps {
   onSkip: () => void
   onBuyMore?: () => void
   required?: boolean
-  /** Zona del negocio, para «Ilimitado · vence el …». */
-  timezone?: string
+  /** Zona del negocio, para «Ilimitado · vence el …» y «Tu paquete vencerá el …». */
+  timezone: string
   /** Inicio del horario elegido: un Ilimitado que vence antes no lo paga. */
   startsAt?: string | null
   t: TFunction
@@ -32,7 +33,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
       .flatMap(p =>
         p.itemBalances
           .filter(b => b.productId === productId && b.remainingQuantity > 0)
-          .map(b => ({ ...b, packName: p.creditPack.name, expiresAt: p.expiresAt }))
+          .map(b => ({ ...b, packName: p.creditPack.name, expiresAt: p.expiresAt, diasDesdePrimera: p.daysFromFirstClass }))
       )
     // D679: un Ilimitado cubre 1 lugar (es personal) y sólo horarios antes de que venza; su 99,999 no cuenta.
     const suff = matching.filter(b => cubreLugares(b, seats, 1, startsAt))
@@ -87,7 +88,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
             : seats > 1
               ? t('creditPacks.willUseN', { count: seats })
               : sufficient.every(b => b.unlimited)
-                ? venceEl(t, sufficient[0].expiresAt, timezone)
+                ? venceEl(t, sufficient[0].expiresAt, timezone, sufficient[0].diasDesdePrimera)
                 : t('creditPacks.hasCredits')}
         </span>
       </div>
@@ -99,9 +100,17 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
           const isHov = canUse && hoveredId === balance.id
           const remainingAfter = balance.remainingQuantity - seats
           // Al que además le falta cantidad se le dice «Insuficientes», como el encabezado (Codex código r5 #3).
-          const noAlcanza = noLoPaga(balance, seats, startsAt) && venceAntes(balance, startsAt)
-            ? t('creditPacks.expiresBefore')
-            : !balance.unlimited ? t('creditPacks.notEnough') : t('creditPacks.oneSpotOnly')
+          // hz:79185340:D6: lo que pasa con la fecha de ESTE paquete si reserva este horario; cambia al elegir otro.
+          const vencera = canUse ? lineaDeVencimiento(t, { vence: balance.expiresAt ?? null, diasDesdePrimera: balance.diasDesdePrimera }, startsAt, timezone) : null
+          // hz:79185340:D6 (revisión final): a un normal que sí le alcanza pero que el Ilimitado de su compra deja fuera se le dice
+          // el mismo motivo que el encabezado, nunca «Insuficientes».
+          const noLoPagaEste = noLoPaga(balance, seats, startsAt)
+          const motivoLargo = noLoPagaEste && !balance.unlimited && !venceAntes(balance, startsAt)
+          const noAlcanza = motivoLargo
+            ? avisoDelPaquete(t, balance, startsAt, timezone)
+            : noLoPagaEste && venceAntes(balance, startsAt)
+              ? t('creditPacks.expiresBefore')
+              : !balance.unlimited ? t('creditPacks.notEnough') : t('creditPacks.oneSpotOnly')
 
           return (
             <button
@@ -140,7 +149,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                 <span style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)' }}>
                   {balance.unlimited ? (
                     canUse
-                      ? `${venceEl(t, balance.expiresAt, timezone)} · ${t('creditPacks.inYourName')}`
+                      ? `${venceEl(t, balance.expiresAt, timezone, balance.diasDesdePrimera)} · ${t('creditPacks.inYourName')}`
                       : avisoDelPaquete(t, balance, startsAt, timezone)
                   ) : (
                     <>
@@ -154,6 +163,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                     </>
                   )}
                 </span>
+                {vencera && <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>{vencera}</span>}
               </div>
               <div style={{
                 marginLeft: '12px', flexShrink: 0,
@@ -162,6 +172,8 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                 color: canUse ? 'var(--avq-success-fg)' : 'var(--avq-warning-fg)',
                 fontSize: '12px', fontWeight: '600',
                 whiteSpace: 'nowrap',
+                // El motivo largo del Ilimitado (hz:79185340:D6) se parte en renglones en vez de salirse de la fila.
+                ...(motivoLargo && !canUse ? { whiteSpace: 'normal', maxWidth: '55%', borderRadius: '12px', textAlign: 'right' } : {}),
               }}>
                 {canUse
                   ? (seats > 1 ? t('creditPacks.useN', { count: seats }) : t('creditPacks.useCredit'))

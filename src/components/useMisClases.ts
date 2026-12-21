@@ -336,7 +336,7 @@ export function useMisClases(
     const ahora = new Date().toISOString()
     for (const p of o.productos) {
       if (p.type !== 'CLASS') continue
-      const opciones = opcionesQueCubren(misCreditos, p.id, 1, ahora, { yaUsoIlimitadoEnLaSesion: false })
+      const opciones = opcionesQueCubren(misCreditos, p.id, 1, ahora, { yaUsoIlimitadoEnLaSesion: false, esAhora: true })
       if (opciones.length > 0) return { opciones, nombreClase: p.name }
     }
     return null

@@ -1,6 +1,7 @@
 import { h } from 'preact'
 import type { TFunction } from '../i18n'
 import type { OpcionDePaquete } from '../lib/eleccionDePaquete'
+import { textoSinEstrenar } from '../lib/credits'
 import { unidad } from '../lib/palabras'
 
 /** «11 dic» («Dec 11») en la zona del negocio; `null` si la fecha o la zona no se leen. */
@@ -28,6 +29,8 @@ export function partesDeLaFranja(
   if (a.opciones.length === 0) return null
   const hola = a.nombre?.trim() ? t('reservaClases.franja.hola', { nombre: a.nombre.trim() }) : null
   const fecha = (o: OpcionDePaquete) => (o.vence ? fechaCorta(t, o.vence, a.timeZone) : null)
+  // hz:79185340:D6: sin fecha y con días, el paquete no se ha estrenado: sus días empiezan en la primera clase.
+  const sinEstrenar = (o: OpcionDePaquete) => (!o.vence && typeof o.diasDesdePrimera === 'number' ? textoSinEstrenar(t, o.diasDesdePrimera) : null)
   const ilimitado = a.opciones.find(o => o.ilimitado)
   if (ilimitado) {
     const f = fecha(ilimitado)
@@ -36,7 +39,7 @@ export function partesDeLaFranja(
       tienes: ilimitado.soloEstaClase
         ? t('reservaClases.franja.tienesIlimitadoDe', { clase: a.nombreClase })
         : t('reservaClases.franja.tienesIlimitado'),
-      vence: f ? t('reservaClases.franja.vence', { fecha: f }) : null,
+      vence: f ? t('reservaClases.franja.vence', { fecha: f }) : sinEstrenar(ilimitado),
     }
   }
   const n = a.opciones.reduce((suma, o) => suma + o.restante, 0)
@@ -46,7 +49,21 @@ export function partesDeLaFranja(
   })
   // Las opciones llegan ordenadas: la primera es la que vence primero (sin vencimiento al final).
   const primera = fecha(a.opciones[0])
-  if (!primera) return { hola, tienes, vence: null }
+  if (!primera) {
+    // hz:79185340:D6 (Codex código r1 H5): los días sólo si todas las compras sin estrenar traen los mismos; si no, sin número.
+    const dias = a.opciones.flatMap(o => (!o.vence && typeof o.diasDesdePrimera === 'number' ? [o.diasDesdePrimera] : []))
+    const distintos = new Set(dias)
+    // Codex código r2 R1: si otra compra que paga la clase nunca vence, sus sesiones no «empiezan» en nada: «Algunas empiezan…».
+    const vence =
+      dias.length === 0
+        ? null
+        : dias.length < a.opciones.length
+          ? t('reservaClases.franja.algunasEmpiezan')
+          : distintos.size > 1
+            ? t('reservaClases.franja.empiezan')
+            : textoSinEstrenar(t, dias[0])
+    return { hola, tienes, vence }
+  }
   const mismas = a.opciones.every(o => fecha(o) === primera)
   const vence = !mismas
     ? t('reservaClases.franja.primerasVencen', { fecha: primera })
@@ -60,7 +77,9 @@ export function textoDeTuPaquete(t: TFunction, o: OpcionDePaquete, timeZone: str
     ? t('reservaClases.tuPaquete.ilimitado')
     : t('reservaClases.tuPaquete.sesiones', { restante: o.restante, total: o.original })
   const f = o.vence ? fechaCorta(t, o.vence, timeZone) : null
-  return f ? `${base} · ${t('reservaClases.tuPaquete.vence', { fecha: f })}` : base
+  if (f) return `${base} · ${t('reservaClases.tuPaquete.vence', { fecha: f })}`
+  // hz:79185340:D6: sin estrenar, «· Empieza en tu primera clase · 30 días».
+  return !o.vence && typeof o.diasDesdePrimera === 'number' ? `${base} · ${textoSinEstrenar(t, o.diasDesdePrimera)}` : base
 }
 
 /**
