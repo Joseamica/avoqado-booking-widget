@@ -9,6 +9,8 @@
 //   «Nadie» la exige (D661, abajo). El modo es el del cuerpo que se manda.
 // - D661: en «Nadie» la tarjeta (el cuerpo de tarjeta SIN teléfono) es de la clienta de la sesión: sin sesión se va a entrar, sin mandar
 //   nada ni guardar un intento. Si la tarjeta ya no se acepta o está llena, se dice en una línea y se deja lista «Pagar en caja».
+// - Para la salida de una clase (hz:a5bfc2b4:D1): el camino de «al llegar» con su reserva y la hora que vio. Su intento, su carrito y la petición
+//   en vuelo van por `store.ambito`, no por el negocio: nunca se cruzan con los de la tienda ni con los de otra salida.
 import { signal, type Signal } from '@preact/signals'
 import { ApiError, createOrder, quote, verifyOrderingOtp } from './api'
 import { autorizarIntento, beginAttempt, pendingAttempt, reautorizarIntento, settleAttempt, soltarIntento } from './attempt'
@@ -17,11 +19,12 @@ import {
   abrirPagina, alCambiarLaPagina, clienteDelToken, entrarAqui, epocaDe, epocaDelNegocio, fijarPagina, paginaDe, salidaDe, sesionParaMandar,
   soltarLaPagina, type SesionEmitida,
 } from '../lib/sesionDeCliente'
-import { camposDeModalidad } from './alLlegar'
+import { camposDeModalidad, camposDeSalida } from './alLlegar'
 import { toQuoteItems } from './cart'
 import { expectedTotalFromQuote } from './money'
 import { createOrderT } from './i18n'
 import { emitOrderCreated } from './events'
+import type { SalidaDisponible } from './salida'
 import type { OrderStore } from './store'
 import type {
   BeneficioElegido, CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, PaymentMode, Quote, QuoteIssue, QuoteItem, QuotePack,
@@ -69,6 +72,13 @@ export type SubmitResult =
    * confirmar otra vez (`store.releerTrasCambio`); el siguiente toque es un intento nuevo con lo que ya se ve.
    */
   | { kind: 'modalidadCambio' }
+  /**
+   * hz:a5bfc2b4:D1: un `SALIDA_*` definitivo (el intento se borra). `oferta`: cómo quedó su salida. Si todavía puede (cambió de hora, o pidió más
+   * de lo que cabe), `message` dice qué hacer y el siguiente toque es otro pedido; si ya no, lo dice la franja. Su carrito nunca se toca.
+   */
+  | { kind: 'salidaRechazada'; oferta: SalidaDisponible; cambioDeHora: boolean; message: string }
+  /** …y la reserva no es de esa cuenta (404, no definitivo: el intento se queda): a la tienda normal. */
+  | { kind: 'salidaAjena' }
   /**
    * Pasada por familias (Ruling 84): la respuesta llegó cuando la sesión que la mandó ya no está en la tienda (salió, entró otra, o la
    * página ya es de otra clienta). Lo que toca al intento se hizo igual; la pantalla no la pinta: ni Stripe, ni el seguimiento guardado,
@@ -138,7 +148,7 @@ export function buildOrderBody(
   const beneficios = beneficiosCotizados(store, quote)
   // Pedir sin caja prendida: la modalidad y la ventana que la clienta VE en el toque viajan en este cuerpo (y en `lastBody`): el envío tras
   // el código y cada reintento de la misma llave mandan lo visto, aunque `/info` cambie después. «Al llegar» se paga siempre en caja.
-  const modalidad = camposDeModalidad(store.info.value)
+  const modalidad = store.salida ? camposDeSalida(store.salida) : camposDeModalidad(store.info.value)
   return {
     items: conVersion(toQuoteItems(store.cart.value), quote),
     paymentMode: modalidad.modalidad ? 'PAY_AT_PICKUP' : input.paymentMode ?? 'PAY_AT_PICKUP',
@@ -168,7 +178,8 @@ export type Feedback =
   | { kind: 'sesionParaTerminar'; gen?: Generacion }
   /** `premio`: la etiqueta del premio que ya se usó (para decirlo: «Tu café gratis ya se usó en otro pedido»). `paquetes`: los que cambiaron. */
   | { kind: 'priceChanged'; total: number; body: CreateOrderBody; motivo?: Motivo; premio?: string; paquetes?: QuotePack[]; gen?: Generacion }
-  | { kind: 'error'; message: string; retryable: boolean }
+  /** `tono`: no es un fallo, es algo que revisar antes de pedir otra vez (ámbar); sin él lo decide `CheckoutStatus` por el texto. */
+  | { kind: 'error'; message: string; retryable: boolean; tono?: 'warn' }
 export interface Checkout {
   busy: Signal<boolean>
   feedback: Signal<Feedback | null>
@@ -217,7 +228,7 @@ export function checkoutOf(store: OrderStore): Checkout {
     c = {
       busy: signal(false),
       feedback,
-      pending: signal(!!pendingAttempt(store.slug)),
+      pending: signal(!!pendingAttempt(store.ambito)),
       lastBody: signal(null),
       draft: signal(borradorVacio()),
       otpSentAt: new Map(),
@@ -245,7 +256,7 @@ export function checkoutOf(store: OrderStore): Checkout {
       if (s !== slug) return
       // Ronda 5: «Cerrar sesión» en cualquier superficie del negocio (también reservas, en esta misma página) suelta el intento de la
       // pestaña: el aviso y «Pedir» bloqueado se van con él.
-      c!.pending.value = !!pendingAttempt(slug)
+      c!.pending.value = !!pendingAttempt(store.ambito)
       // Pasada por familias (familia del Ruling 84): un aviso que dejó la respuesta de otra sesión se va con ella.
       const f = c!.feedback.value
       const gen = generacionDe(slug)
@@ -278,7 +289,7 @@ export function checkoutOf(store: OrderStore): Checkout {
 }
 
 export const phoneToVerify = (store: OrderStore): string | null =>
-  (pendingAttempt(store.slug)?.body ?? checkoutOf(store).lastBody.value)?.customer.phone ?? null
+  (pendingAttempt(store.ambito)?.body ?? checkoutOf(store).lastBody.value)?.customer.phone ?? null
 
 /**
  * Verifica el código y guarda la sesión ÚNICA (W2: también abre «Mi cuenta» y reservas). `loadSession` la usa con el teléfono que el
@@ -291,7 +302,7 @@ export async function verifyPhone(store: OrderStore, phone: string, code: string
   if (epocaDelNegocio(store.slug) !== antes) return false
   // Entró aquí: la tienda adopta EXACTAMENTE la que guardó (r11), nunca una que otra pestaña escriba después.
   if (entrarAqui(store.slug, 'pedidos', { token: r.token, customer: r.customer, contactos: r.contactos, guardadaEn: Date.now() }, desdeUnica) !== 'fallo')
-    reautorizarIntento(store.slug, r.token)
+    reautorizarIntento(store.ambito, r.token)
   return true
 }
 
@@ -325,10 +336,11 @@ export async function cotizar(store: OrderStore, items: QuoteItem[]): Promise<Qu
   const epoca = epocaDe(store.slug, 'pedidos')
   let q: Quote
   try {
-    q = await quote(store.slug, items, s ? { token: s.token, beneficios: c.eleccion.value } : {})
+    q = await quote(store.slug, items, s ? { token: s.token, beneficios: c.eleccion.value, ...(store.salida ? { salida: store.salida.codigo } : {}) } : {})
   } catch (e) {
     if (!s || !(e instanceof ApiError) || e.status !== 401) throw e
     soltar401(store, s.token)
+    if (store.salida) throw e // sin su cuenta no hay salida: la tienda ya le pide entrar
     return cotizar(store, items)
   }
   // r12: la sesión de la tienda cambió mientras volaba (se perdió, o entró otra): esa respuesta ya no es de nadie; se cotiza de nuevo.
@@ -343,8 +355,8 @@ export function entroEnLaTienda(store: OrderStore, r: SesionEmitida, volverA: 'c
   const c = checkoutOf(store)
   // r11: adopta la sesión con que entró (`EntrarConCuenta` ya la guardó), sin releer lo guardado.
   fijarPagina(store.slug, 'pedidos', desdeUnica({ token: r.token, customer: r.customer, contactos: r.contactos, guardadaEn: Date.now() }))
-  reautorizarIntento(store.slug, r.token, true) // un intento que esperaba entrar sale con ésta (misma llave y cuerpo), si es de ella
-  c.pending.value = !!pendingAttempt(store.slug) // ronda 5: si entró otra, el de la anterior se soltó
+  reautorizarIntento(store.ambito, r.token, true) // un intento que esperaba entrar sale con ésta (misma llave y cuerpo), si es de ella
+  c.pending.value = !!pendingAttempt(store.ambito) // ronda 5: si entró otra, el de la anterior se soltó
   c.sesionCerrada.value = false
   c.feedback.value = null
   if (volverA) store.go(volverA)
@@ -373,7 +385,7 @@ export function salioEnLaTienda(store: OrderStore): void {
 export function medioFijo(store: OrderStore): PaymentMode | null {
   const c = checkoutOf(store)
   const f = c.feedback.value
-  const guardado = () => pendingAttempt(store.slug)?.body.paymentMode
+  const guardado = () => pendingAttempt(store.ambito)?.body.paymentMode
   return (c.busy.value ? guardado() ?? c.lastBody.value?.paymentMode : null)
     ?? (c.pending.value ? guardado() : null)
     ?? (f?.kind === 'priceChanged' ? f.body.paymentMode : null)
@@ -387,9 +399,9 @@ export function medioFijo(store: OrderStore): PaymentMode | null {
  */
 export function empezarDeNuevo(store: OrderStore): void {
   const c = checkoutOf(store)
-  const a = pendingAttempt(store.slug)
+  const a = pendingAttempt(store.ambito)
   if (a) c.draft.value = { ...c.draft.value, payment: a.body.paymentMode }
-  soltarIntento(store.slug)
+  soltarIntento(store.ambito)
   c.pending.value = false
   c.feedback.value = null
 }
@@ -416,7 +428,7 @@ const sameItems = (a: QuoteItem[], b: QuoteItem[]) => {
   return texto(a) === texto(b)
 }
 
-// Una petición a la vez por negocio (el intento guardado también es por negocio).
+// Una petición a la vez por negocio, o por salida (como el intento guardado: `ambito`).
 const inflight = new Map<string, Promise<SubmitResult>>()
 
 /**
@@ -440,20 +452,20 @@ function esAjena(slug: string, al: Generacion, token: string | undefined): boole
 interface Envio { ajena?: boolean }
 
 export function submitOrder(store: OrderStore, body: CreateOrderBody): Promise<SubmitResult> {
-  const running = inflight.get(store.slug)
+  const running = inflight.get(store.ambito)
   if (running) return running
   const envio: Envio = {}
   const p = doSubmit(store, body, envio)
     .then((r): SubmitResult => (envio.ajena ? { kind: 'ajena' } : r))
-    .finally(() => inflight.delete(store.slug))
-  inflight.set(store.slug, p)
+    .finally(() => inflight.delete(store.ambito))
+  inflight.set(store.ambito, p)
   return p
 }
 
 async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio): Promise<SubmitResult> {
-  const { slug } = store
+  const { slug, ambito } = store
   const t = createOrderT(store.locale)
-  const pending = pendingAttempt(slug)
+  const pending = pendingAttempt(ambito)
   // Con el almacenamiento bloqueado la sesión no se guardaría: se pediría un código tras otro sin poder pedir nunca.
   if (!pending && !storageWorks()) return { kind: 'error', message: t('checkout.noStorage'), retryable: false }
   const card = (pending?.body ?? body).paymentMode === 'CARD_ONLINE'
@@ -478,7 +490,7 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
     // Paquete en el folio: lo mismo para un paquete (el SERVIDOR contestaría `PACK_NEEDS_SESSION`): a entrar, sin mandar ni guardar nada.
     if (!session && body.items.some(i => i.creditPackId)) return { kind: 'entrarParaPaquete' }
     // W3-r3: ANTES de mandar se guarda todo lo que sale: llave, cuerpo y token (o sin sesión).
-    attempt = beginAttempt(slug, body, session?.token ?? null, session?.identidad ?? null)
+    attempt = beginAttempt(ambito, body, session?.token ?? null, session?.identidad ?? null)
     if (!attempt) return { kind: 'error', message: t('checkout.noStorage'), retryable: false }
   }
   // W3-r3: un reintento reenvía EXACTAMENTE lo guardado, nunca la sesión de ahora. codex-w3-r3 #1: un intento de antes de este cambio
@@ -507,13 +519,13 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
       }
       if (e instanceof ApiError && e.status === 401 && e.code === 'PHONE_VERIFICATION_REQUIRED' && anon && !alLlegar) {
         // Nunca llegó a crearse: se suelta el intento y la persona da los datos de «Mi equipo».
-        settleAttempt(slug)
+        settleAttempt(ambito)
         return { kind: 'needsPhone' }
       }
       // Ronda 1 M4: un intento con tarjeta de «Mi equipo» (con teléfono, sin sesión) y el negocio ya en «Nadie», donde la tarjeta pide su
       // cuenta. Nunca se creó: se suelta (si no, «Reintentar» lo repetiría sin fin) y a entrar, de regreso a «Tus datos».
       if (e instanceof ApiError && e.status === 401 && e.code === 'PHONE_VERIFICATION_REQUIRED' && card && !token) {
-        settleAttempt(slug)
+        settleAttempt(ambito)
         return { kind: 'entrarParaPagar' }
       }
       if (e instanceof ApiError && e.status === 401 && (token || alLlegar)) {
@@ -521,9 +533,10 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
         // sólo entrar otra vez lo termina («Mi equipo», con el código): nunca se reintenta con la vieja ni sale sin ella. «Al llegar»
         // (PHONE_VERIFICATION_REQUIRED o el token vencido, con o sin token): igual, al código; al verificar sale la MISMA llave y cuerpo.
         soltar401(store, token)
-        autorizarIntento(slug, { requiereEntrar: true })
+        autorizarIntento(ambito, { requiereEntrar: true })
         return card || anon ? { kind: 'needsSesion' } : { kind: 'needsOtp' }
       }
+      if (e instanceof ApiError && e.code === 'SALIDA_NO_ENCONTRADA') return { kind: 'salidaAjena' }
       const message =
         e instanceof ApiError && e.code === 'VENUE_NOT_FOUND' ? t('store.notFound')
         // 502 de Stripe: no es definitivo, el reintento con la MISMA llave recupera la página de pago.
@@ -531,8 +544,15 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
         : errorText(t, e)
       return { kind: 'error', message, retryable: true }
     }
-    settleAttempt(slug)
+    settleAttempt(ambito)
     const details = (e.details ?? {}) as any
+    if (e.code?.startsWith('SALIDA_')) {
+      const n = details.libres
+      return {
+        kind: 'salidaRechazada', oferta: details, cambioDeHora: e.code === 'SALIDA_CAMBIO',
+        message: e.code === 'SALIDA_CAMBIO' ? t('salida.cambio') : n === 1 ? t('salida.quedaUno') : t('salida.quedan', { n }),
+      }
+    }
     // Paquete en el folio: `PACK_CHANGED` (el dueño cambió las clases, la vigencia o el precio del paquete después de cotizar) es lo mismo que
     // el precio: la cotización nueva, y sólo con el toque se manda otro pedido (otra llave) con la versión que ya se ve.
     if ((e.code === 'PRICE_CHANGED' || e.code === 'PACK_CHANGED') && details.quote) {
@@ -611,12 +631,13 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
   // Primero el pedido guardado y luego borrar el intento: si algo muere en medio, el reintento recupera el mismo pedido.
   const cliente = token ? clienteDelToken(token) : null
   const tardio = !mia && !!cliente && 'guardado' in order && !!order.guardado
-  if (mia || tardio) saveLastOrder(slug, { trackingToken: order.trackingToken, orderNumber, ...(anon ? { name: attempt.body.customer.name } : {}), ...(cliente ? { cliente } : {}) })
+  // El de una salida no ocupa el lugar del último pedido de la tienda: lo trae el SERVIDOR (`YA_PEDISTE`, y «Mi cuenta» en cualquier celular).
+  if ((mia || tardio) && !store.salida) saveLastOrder(slug, { trackingToken: order.trackingToken, orderNumber, ...(anon ? { name: attempt.body.customer.name } : {}), ...(cliente ? { cliente } : {}) })
   if (tardio) checkoutOf(store).referencia.value++
   // Stripe sólo con un borrador que espera el pago y su liga: una repetición que ya avanzó o venció va al seguimiento (`send`). Ronda 2 #1:
   // mientras esa página siga abierta, la misma compra en otra pestaña la reusa (attempt.ts).
   const pagina = 'checkoutUrl' in order && order.status === 'AWAITING_PAYMENT' && /^https:\/\//.test(order.checkoutUrl) ? order.checkoutUrl : null
-  settleAttempt(slug, pagina ? { trackingToken: order.trackingToken } : undefined)
+  settleAttempt(ambito, pagina ? { trackingToken: order.trackingToken } : undefined)
   // Aquí (una vez por respuesta del servidor) y no en `send`: un doble toque comparte esta petición y no repite el evento.
   if (mia && store.host) emitOrderCreated(store.host, slug, { trackingToken: order.trackingToken, orderNumber })
   if (mia && pagina) nav.assign(pagina)
@@ -631,12 +652,12 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
   c.lastBody.value = body
   let r: SubmitResult
   // Lo que de verdad se manda: el intento pendiente si existe (submitOrder hace lo mismo).
-  const sentItems = (pendingAttempt(store.slug)?.body ?? body)?.items
+  const sentItems = (pendingAttempt(store.ambito)?.body ?? body)?.items
   try {
     r = await submitOrder(store, body)
   } finally {
     c.busy.value = false
-    c.pending.value = !!pendingAttempt(store.slug)
+    c.pending.value = !!pendingAttempt(store.ambito)
   }
   // ¿El carrito de la pantalla es el que se mandó? Con un intento viejo (p. ej. tras recargar) puede no serlo.
   const isSentCart = () => sameItems(toQuoteItems(store.cart.value), sentItems)
@@ -722,6 +743,16 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
       void store.releerTrasCambio()
       store.go('details')
       break
+    case 'salidaRechazada':
+      store.salida?.poner(r.oferta)
+      if (r.oferta.permitido) c.feedback.value = { kind: 'error', message: r.message, retryable: false, tono: 'warn' }
+      // Cambió la hora: ahí mismo, con la nueva a la vista (del código no: ahí ni se ve ni se confirma). Si no cabe o ya no se puede, al carrito
+      // (vacío, a la carta): la franja dice por qué.
+      if (!r.cambioDeHora || store.screen.value === 'otp') store.go(store.cart.value.length ? 'cart' : 'menu')
+      break
+    case 'salidaAjena':
+      store.salida?.verTienda(createOrderT(store.locale)('salida.ajena'))
+      break
     case 'error':
       c.feedback.value = { kind: 'error', message: r.message, retryable: r.retryable }
       break
@@ -731,7 +762,7 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
 
 /** «Reintentar»: SÓLO el intento pendiente. Sin intento no se inventa uno (podría duplicar un pedido que sí llegó). */
 export async function retry(store: OrderStore): Promise<SubmitResult | null> {
-  const p = pendingAttempt(store.slug)
+  const p = pendingAttempt(store.ambito)
   if (p) return send(store, p.body)
   checkoutOf(store).feedback.value = null
   checkoutOf(store).pending.value = false

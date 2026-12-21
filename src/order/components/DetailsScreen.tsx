@@ -70,13 +70,16 @@ export function DetailsScreen() {
     if (c.feedback.value?.kind === 'priceChanged') c.feedback.value = null
   }
 
+  // hz:a5bfc2b4:D1: para una salida es el WhatsApp ya probado de su cuenta (la dueña de la reserva): no se escribe aquí, porque otro número la
+  // metería a otra cuenta. Se lee al tocar (`confirm`).
+  const { salida } = store
   const phone = phoneE164(d.dial, d.national)
   const name = d.name.trim()
   const email = d.email.trim()
   const missing =
     name.length < 2 || name.length > 80 ? t('details.needName')
     : nadie ? null
-    : !(d.dial === '52' ? /^\+52\d{10}$/ : /^\+\d{8,15}$/).test(phone) ? t('details.needPhone')
+    : !salida && !(d.dial === '52' ? /^\+52\d{10}$/ : /^\+\d{8,15}$/).test(phone) ? t('details.needPhone')
     : email && (!EMAIL_RE.test(email) || email.length > 120) ? t('details.needEmail')
     : !d.accepted ? t('details.needAccept')
     : null
@@ -87,7 +90,7 @@ export function DetailsScreen() {
   // Ajuste final (Ruling 111): una compra con tarjeta pendiente se recupera con SU llave antes de empezar otra (pudo pagarse en otra pestaña):
   // sin «Empezar de nuevo» mientras «Reintentar» o entrar otra vez la puedan traer. Sólo con la cuenta desactivada (no hay cómo traerla).
   // Pedir sin caja prendida: un intento «al llegar» sigue la misma regla (reintentar o verificar el teléfono lo traen con su llave).
-  const intento = pendingAttempt(store.slug)
+  const intento = pendingAttempt(store.ambito)
   const deTarjeta = intento?.body.paymentMode === 'CARD_ONLINE' || intento?.body.modalidad === 'AL_LLEGAR'
   const sinSalida = f?.kind === 'error' && !f.retryable
   const bloqueo = !pendiente || busy ? null
@@ -107,8 +110,10 @@ export function DetailsScreen() {
     // contando la hora del TOQUE (`tapTime`), no la de atenderlo. La raíz de la tienda (OrderApp) ya descarta los toques de los 400 ms que
     // siguen a un cambio de pantalla; ésta es la guarda propia del botón, medida desde que se pinta esta pantalla.
     if (!canSend || tapTime(e) - shownAt < ENTRY_GUARD_MS) return
+    const tel = salida ? telefonoDeLaSesion(store) : phone
+    if (!tel) return // su sesión se acaba de cerrar: la tienda ya le pide entrar
     void send(store, buildOrderBody(store, {
-      customer: nadie ? { name } : { name, phone, ...(email ? { email } : {}) },
+      customer: nadie ? { name } : { name, phone: tel, ...(email ? { email } : {}) },
       note: d.note || null,
       paymentMode: payment,
     }))
@@ -147,13 +152,13 @@ export function DetailsScreen() {
             </div>
           )}
         </>) : <>
-        <div class="avq-o-field">
+        {!salida && <div class="avq-o-field">
           <label for={`${id}-phone`}>{t('details.phone')}</label>
           <CountryPhoneInput look="tienda" inputId={`${id}-phone`} dialCode={d.dial} nationalNumber={d.national}
             onDialCodeChange={dial => set({ dial })} onNationalNumberChange={national => set({ national })}
             numberPlaceholder={t('details.phonePlaceholder')} searchPlaceholder={t('details.countrySearch')} noResultsText={t('details.countryNoResults')} />
           {!card && <p class="avq-o-help">{t('details.phoneHelp')}</p>}
-        </div>
+        </div>}
         <div class="avq-o-field">
           <label for={`${id}-email`}>{t('details.email')}</label>
           <input id={`${id}-email`} class="avq-o-input" type="email" autoComplete="email" maxLength={120} value={d.email}
@@ -240,9 +245,10 @@ export function DetailsScreen() {
         {/* D661: con «Pagar ahora», antes de pagar, qué pasa con su dinero. Pasada por familias (Ruling 87): sólo lo que la promesa garantiza
             (se cobra al abrirlo; si nadie lo abre a tiempo, no; sin recoger o arrepentida, no se devuelve solo): nunca saldo a favor ni un destino. */}
         {nadie && !pendiente && <p class="avq-o-confirm__pay">{card ? t('details.cardNadieNote', { negocio: venue }) : t('details.payAtCounter')}</p>}
-        {/* «Al llegar»: el total es estimado; lo elegido (cupón, puntos) se aplica al pagar en caja. */}
+        {/* «Al llegar»: el total es estimado; lo elegido (cupón, puntos) se aplica al pagar en caja. Para una salida, dónde y cuándo se paga ya lo
+            dice la franja. */}
         {alLlegar && !pendiente && q && <p class="avq-o-confirm__pay">{t(
-          Object.values(c.eleccion.value).some(Boolean) ? 'checkout.alLlegar.estimado' : 'checkout.alLlegar.estimadoSinBeneficios',
+          Object.values(c.eleccion.value).some(Boolean) ? 'checkout.alLlegar.estimado' : salida ? 'guardado.total' : 'checkout.alLlegar.estimadoSinBeneficios',
           { total: formatMXN(q.total, store.locale) })}</p>}
         <CheckoutStatus />
         {/* La relectura tras el cambio falló: el error de red de siempre y «Reintentar» relee. */}

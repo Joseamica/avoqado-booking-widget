@@ -17,6 +17,10 @@ export interface PendingAttempt {
 }
 
 const KEY_RE = /^[A-Za-z0-9_-]{32,64}$/
+/**
+ * `ambito`: el negocio o, para la salida de una clase, `ambitoDeSalida` (hz:a5bfc2b4:D1). Así recuperar el pendiente de una nunca trae el de la
+ * tienda ni el de otra salida.
+ */
 const storageKey = llaveIntentoDePedido // «Cerrar sesión» lo borra (`soltarLaPagina`, ronda 4)
 
 /**
@@ -36,6 +40,11 @@ const COMPRA_MS = 35 * 60_000
 // ponytail: tope fijo de 5 compras vivas por negocio y navegador, ordenadas por su última actividad; con más en 35 min, la más vieja deja
 // de compartirse (su copia exacta haría otro borrador). Subirlo si alguien de verdad lleva más compras distintas a la vez.
 const COMPRAS_MAX = 5
+/**
+ * La lista compartida es UNA por negocio también con las salidas: se busca por el cuerpo exacto (que trae su `salidaCodigo`), y así se limpia
+ * sola al vencer y al cerrar sesión.
+ */
+const slugDe = (ambito: string) => ambito.split(':')[0]
 const huellaDe = (body: CreateOrderBody, identidad: string | null) => JSON.stringify([identidad, body])
 
 function comprasEnCurso(slug: string): CompraConTarjeta[] {
@@ -80,10 +89,11 @@ export function newAttemptKey(): string {
  * `identidad`: la de la sesión con que sale (sin ella, su token).
  */
 export function beginAttempt(
-  slug: string, body: CreateOrderBody, token: string | null = null, identidad: string | null = token,
+  ambito: string, body: CreateOrderBody, token: string | null = null, identidad: string | null = token,
 ): PendingAttempt | null {
-  const pending = pendingAttempt(slug)
+  const pending = pendingAttempt(ambito)
   if (pending) return pending
+  const slug = slugDe(ambito)
   // Plan 2 r1 #2: «al llegar» se comparte igual (una respuesta perdida + otra pestaña no guarda dos folios); se suelta al resolverse.
   const conTarjeta = body.paymentMode === 'CARD_ONLINE' || body.modalidad === 'AL_LLEGAR'
   const compras = conTarjeta ? comprasEnCurso(slug) : []
@@ -92,7 +102,7 @@ export function beginAttempt(
   try {
     // Dentro del try: sin `crypto` tampoco hay llave, y sin llave no se envía.
     const attempt: PendingAttempt = misma ?? { key: newAttemptKey(), body, startedAt: Date.now(), token }
-    sessionStorage.setItem(storageKey(slug), JSON.stringify(attempt))
+    sessionStorage.setItem(storageKey(ambito), JSON.stringify(attempt))
     if (conTarjeta && !misma) guardarCompras(slug, [...compras, { attempt, huella, hasta: Date.now() + COMPRA_MS }])
     return attempt
   } catch {
@@ -100,9 +110,9 @@ export function beginAttempt(
   }
 }
 
-export function pendingAttempt(slug: string): PendingAttempt | null {
+export function pendingAttempt(ambito: string): PendingAttempt | null {
   try {
-    const a = JSON.parse(sessionStorage.getItem(storageKey(slug)) ?? 'null')
+    const a = JSON.parse(sessionStorage.getItem(storageKey(ambito)) ?? 'null')
     return a && typeof a.key === 'string' && KEY_RE.test(a.key) && a.body ? (a as PendingAttempt) : null
   } catch {
     return null
@@ -110,11 +120,11 @@ export function pendingAttempt(slug: string): PendingAttempt | null {
 }
 
 /** Cambia la autorización del intento pendiente: `requiereEntrar` tras un 401; o, al entrar otra vez, el token nuevo. */
-export function autorizarIntento(slug: string, cambio: { token?: string; requiereEntrar?: boolean; porSesion?: boolean }): void {
-  const a = pendingAttempt(slug)
+export function autorizarIntento(ambito: string, cambio: { token?: string; requiereEntrar?: boolean; porSesion?: boolean }): void {
+  const a = pendingAttempt(ambito)
   if (!a) return
   try {
-    sessionStorage.setItem(storageKey(slug), JSON.stringify({ ...a, ...cambio }))
+    sessionStorage.setItem(storageKey(ambito), JSON.stringify({ ...a, ...cambio }))
   } catch {
     /* sin almacenamiento no hubo intento guardado */
   }
@@ -126,15 +136,15 @@ export function autorizarIntento(slug: string, cambio: { token?: string; requier
  * prueba el teléfono del propio intento, y soltarlo haría otra llave (un segundo pedido si el primero se creó). Sin poder leer alguna de las
  * dos fichas, como antes.
  */
-export function reautorizarIntento(slug: string, token: string, alEntrarConCuenta = false): void {
-  const a = pendingAttempt(slug)
+export function reautorizarIntento(ambito: string, token: string, alEntrarConCuenta = false): void {
+  const a = pendingAttempt(ambito)
   if (!a?.requiereEntrar) return
   const suya = a.token ? clienteDelToken(a.token) : null
   const entra = clienteDelToken(token)
   if (!alEntrarConCuenta || !suya || !entra || suya === entra)
-    return autorizarIntento(slug, { token, requiereEntrar: false, porSesion: true })
+    return autorizarIntento(ambito, { token, requiereEntrar: false, porSesion: true })
   try {
-    sessionStorage.removeItem(storageKey(slug))
+    sessionStorage.removeItem(storageKey(ambito))
   } catch {
     /* sin almacenamiento no hubo intento */
   }
@@ -144,9 +154,9 @@ export function reautorizarIntento(slug: string, token: string, alEntrarConCuent
  * El intento de la pestaña se va SIN resolverse: «Empezar de nuevo» a propósito (pasada por familias, Ruling 83). Su compra con tarjeta
  * compartida se queda: su copia exacta sigue siendo la misma compra (misma llave).
  */
-export function soltarIntento(slug: string): void {
+export function soltarIntento(ambito: string): void {
   try {
-    sessionStorage.removeItem(storageKey(slug))
+    sessionStorage.removeItem(storageKey(ambito))
   } catch {
     /* sin almacenamiento no hubo intento guardado */
   }
@@ -157,9 +167,10 @@ export function soltarIntento(slug: string): void {
  * con tarjeta compartida, también suelta ESA (las demás siguen), salvo `abierta`: su borrador espera el pago con su página (sigue
  * compartida, con su seguimiento, hasta resolverse).
  */
-export function settleAttempt(slug: string, abierta?: { trackingToken: string }): void {
-  const key = pendingAttempt(slug)?.key
-  soltarIntento(slug)
+export function settleAttempt(ambito: string, abierta?: { trackingToken: string }): void {
+  const key = pendingAttempt(ambito)?.key
+  soltarIntento(ambito)
+  const slug = slugDe(ambito)
   const compras = key ? comprasEnCurso(slug) : []
   const suya = compras.find(c => c.attempt.key === key)
   if (!suya) return

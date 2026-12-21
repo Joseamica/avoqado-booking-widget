@@ -1,3 +1,5 @@
+import type { SalidaDisponible } from './salida'
+import type { SalidaDeLaTienda } from './store'
 import type { CreateOrderBody, StoreInfo } from './types'
 
 /** Tienda no abierta y el SERVIDOR permite pedir para pagar al llegar. */
@@ -12,4 +14,20 @@ export function camposDeModalidad(info: StoreInfo | null): Pick<CreateOrderBody,
   const al = info?.alLlegar
   if (modalidadDe(info) !== 'AL_LLEGAR' || !al?.permitido) return {}
   return { modalidad: 'AL_LLEGAR', abrimosVisto: al.abrimos, valeHastaVisto: al.valeHasta }
+}
+
+/**
+ * hz:a5bfc2b4:D1: la tienda vista desde la salida de una clase es la de «al llegar», esté ahora abierta, cerrada o en pausa: la carta, el
+ * carrito, los datos y el envío son los de ese camino. Si todavía se puede pedir lo dice `oferta`, nunca /info.
+ */
+export const infoParaSalida = (info: StoreInfo, oferta: SalidaDisponible | null): StoreInfo => ({
+  ...info,
+  status: 'CLOSED', reason: null, pausedUntil: null, closesAt: null, paymentModes: { payAtPickup: true },
+  alLlegar: oferta?.permitido ? { permitido: true, abrimos: null, valeHasta: oferta.cierre } : { permitido: false, abrimos: null, valeHasta: null },
+})
+
+/** Lo que manda un pedido para la salida: su reserva y la hora que la clienta VE en el toque (si ya es otra, el SERVIDOR no lo guarda). */
+export function camposDeSalida({ codigo, oferta }: SalidaDeLaTienda): Pick<CreateOrderBody, 'modalidad' | 'salidaCodigo' | 'salidaVista'> {
+  if (!oferta.value?.permitido) throw new Error('camposDeSalida sin una salida que se pueda pedir')
+  return { modalidad: 'AL_LLEGAR', salidaCodigo: codigo, salidaVista: oferta.value.salida }
 }

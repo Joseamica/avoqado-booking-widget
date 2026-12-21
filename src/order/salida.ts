@@ -1,6 +1,7 @@
 // «Shake al salir de clase» (hz:a5bfc2b4:D1): ¿se le ofrece pedir algo para cuando termine su clase?
 import { data, ordering, send } from './api'
 import { storefront } from './events'
+import { cuandoAbrimos } from './hours'
 
 /** Lo que contesta `GET …/ordering/salida/:codigo`. `trackingToken` y `folio`, sólo con `YA_PEDISTE`: su propio pedido. */
 export type SalidaDisponible =
@@ -22,3 +23,19 @@ export const getSalida = (slug: string, codigo: string, token: string) =>
 /** La tienda del negocio, para pedir para la salida de esa reserva. */
 export const ligaDeSalida = (slug: string, codigo: string): string =>
   `${storefront()}/${encodeURIComponent(slug)}?salida=${encodeURIComponent(codigo)}`
+
+/**
+ * La tienda abierta con esa liga: el código de su reserva. Sólo en la página de la tienda (la misma regla de `public/index.html`): pegada en
+ * el sitio de un negocio, `?salida=` puede ser de otra cosa.
+ */
+export function modoDeSalida(url: URL): string | null {
+  const esLaTienda = url.hostname.startsWith('pedidos.')
+    || (['localhost', '127.0.0.1'].includes(url.hostname) && url.searchParams.get('app') === 'order')
+  return (esLaTienda && url.searchParams.get('salida')?.trim()) || null
+}
+
+/** «de las 9:00», «de mañana a las 9:00», «del viernes a las 9:00» («at 9:00 AM»…): sigue a «tu salida», en la zona del negocio. */
+export function cuandoSales(iso: string, timeZone: string, locale: 'es' | 'en', now: Date): string {
+  const cuando = cuandoAbrimos(iso, timeZone, locale, now)
+  return locale === 'es' ? `de ${cuando}`.replace('de hoy a las', 'de las').replace(/^de el /, 'del ') : cuando.replace(/^today /, '')
+}

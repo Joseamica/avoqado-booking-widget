@@ -244,7 +244,7 @@ export function MenuScreen() {
   // Con la carta ya cargada, un refresco fallido no la reemplaza: sólo un aviso chico.
   if (err && (!menu || !info)) return <div>{problem(err.network ? t('common.offline') : err.message || t('store.loadFailed'))}{retry()}</div>
   if (info?.status === 'DISABLED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
-  if (!info || !menu) return null
+  if (!info || !menu) return store.salida && info ? <StoreStatusBanner /> : null
 
   const product = pid ? menu.categories.flatMap(c => c.products).find(p => p.id === pid) : undefined
 

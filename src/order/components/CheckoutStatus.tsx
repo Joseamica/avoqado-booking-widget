@@ -77,7 +77,7 @@ export function CheckoutStatus() {
     // pedido» (checkout.ts, un intento viejo con otro carrito) tampoco es un fallo. Los dos van en ámbar; lo demás, en rojo.
     const offline = f.message === t('common.offline')
     // D661: la tarjeta de «Nadie» que no se puede ahora tampoco es un fallo: se paga en caja.
-    const warn = offline
+    const warn = offline || f.tono === 'warn'
       || ['checkout.priceChangedReview', 'checkout.packChangedReview', 'checkout.needsPhone', 'checkout.cardNadieUnavailable', 'checkout.cardNadieBusy',
         'checkout.cardNadiePending', 'checkout.cardNadieAmount', 'checkout.alLlegar.cambio'].some(k => f.message === t(k))
     return (
@@ -88,7 +88,7 @@ export function CheckoutStatus() {
   // En la pantalla del código el intento espera la verificación, no la conexión.
   if (c.pending.value && store.screen.value !== 'otp') {
     // Pulido W5: la causa real. Un 401 de su sesión (el intento espera entrar) o ya entró otra vez tras él: es la sesión, no la red.
-    const a = pendingAttempt(store.slug)
+    const a = pendingAttempt(store.ambito)
     if (a?.requiereEntrar)
       return (
         <Notice role="alert" tone="warn" title={t('cart.benefits.sessionTitle')} text={t('checkout.finishSignedIn')}

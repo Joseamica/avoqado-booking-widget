@@ -191,7 +191,7 @@ export function TrackingScreen() {
     const vanish = () => {
       finished = true
       setGone(true)
-      clearLastOrder(store.slug)
+      clearLastOrder(store.ambito)
     }
     /** `relee` (D661): al volver a la vista, un «Nadie» con tarjeta se lee aunque ya sea final (el negocio pudo devolverlo después). */
     const run = async (relee = false) => {
@@ -322,7 +322,7 @@ export function TrackingScreen() {
   }, [folioMode])
   // El seguimiento no trae el nombre: es el que se guardó al pedir (sin almacenamiento, no se muestra).
   const [who] = useState(() => {
-    const last = loadLastOrder(store.slug)
+    const last = loadLastOrder(store.ambito)
     return last && last.trackingToken === token ? last.name ?? null : null
   })
   // Con «¡Listo!» la pestaña lo dice, para verlo aunque esté en otra app; al salir vuelve su título.
@@ -337,7 +337,12 @@ export function TrackingScreen() {
   // De vuelta a la carta (el aviso «Tienes un pedido en curso · Ver» de OrderApp regresa aquí). Si el pago no se completó, «Volver al menú».
   const orderMore = (
     <div class="avq-o-track__more">
-      <button type="button" class="avq-o-btn avq-o-btn--neutral" onClick={() => { store.trackingToken.value = null; store.go('menu') }}>
+      <button type="button" class="avq-o-btn avq-o-btn--neutral" onClick={() => {
+        // Para esa salida ya no hay nada más que pedir (uno por salida): lo demás es de la tienda normal.
+        if (store.salida) return store.salida.verTienda()
+        store.trackingToken.value = null
+        store.go('menu')
+      }}>
         {t(tracking?.status === 'PAYMENT_NOT_COMPLETED' || (tracking?.status === 'CANCELLED_BY_STAFF' && tracking.requiresAcceptance === false) ? 'tracking.backToMenu' : 'tracking.orderMore')}
       </button>
     </div>

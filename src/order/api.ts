@@ -96,14 +96,22 @@ export const leerMenu = ({ paquetes, ...carta }: MenuDeLaRed): Menu =>
       }
     : carta
 
-export const getMenu = (slug: string) => data(send<{ data: MenuDeLaRed }>(`${ordering(slug)}/menu`)).then(leerMenu)
+/** Con `salida` (hz:a5bfc2b4:D1), la carta de la hora en que sale de esa clase: sólo para la dueña de la reserva. */
+export const getMenu = (slug: string, salida?: { codigo: string; token: string }) =>
+  data(send<{ data: MenuDeLaRed }>(
+    `${ordering(slug)}/menu${salida ? `?salida=${encodeURIComponent(salida.codigo)}` : ''}`,
+    salida && { headers: { Authorization: `Bearer ${salida.token}` }, sesion: { slug, token: salida.token } },
+  )).then(leerMenu)
 
-/** W3 (S10): con la sesión de la página (`token`) la cotización trae sus beneficios y aplica lo elegido. */
-export const quote = (slug: string, items: QuoteItem[], opts: { token?: string | null; beneficios?: EleccionDeBeneficios } = {}) =>
+/** W3 (S10): con la sesión de la página (`token`) la cotización trae sus beneficios y aplica lo elegido. `salida`: el código de su reserva. */
+export const quote = (slug: string, items: QuoteItem[], opts: { token?: string | null; beneficios?: EleccionDeBeneficios; salida?: string } = {}) =>
   data(
     send<{ data: Quote }>(`${ordering(slug)}/quote`, {
       method: 'POST',
-      body: { items, ...(opts.token && opts.beneficios && Object.keys(opts.beneficios).length ? { beneficios: opts.beneficios } : {}) },
+      body: {
+        items, ...(opts.token && opts.beneficios && Object.keys(opts.beneficios).length ? { beneficios: opts.beneficios } : {}),
+        ...(opts.salida ? { salidaCodigo: opts.salida } : {}),
+      },
       ...(opts.token ? { headers: { Authorization: `Bearer ${opts.token}` }, sesion: { slug, token: opts.token } } : {}),
     }),
   )

@@ -101,7 +101,7 @@ export function OtpScreen() {
   }, [phone])
 
   const verify = async (value: string) => {
-    const body = pendingAttempt(store.slug)?.body ?? c.lastBody.value
+    const body = pendingAttempt(store.ambito)?.body ?? c.lastBody.value
     if (verifying || !phone || !body) return
     setVerifying(true)
     setError(null)

@@ -2,18 +2,39 @@
 // nada (a diferencia de `src/state/booking.ts`, que es un singleton de módulo y por eso NO se reutiliza).
 import { createContext } from 'preact'
 import { signal, type Signal } from '@preact/signals'
+import { infoParaSalida } from './alLlegar'
 import { ApiError, getInfo, getMenu } from './api'
 import { loadCart, saveCart, type Cart } from './cart'
+import { createOrderT } from './i18n'
+import { getSalida, type SalidaDisponible } from './salida'
 import { loadSession } from './session'
-import { abrirPagina } from '../lib/sesionDeCliente'
+import { abrirPagina, alCambiarLaPagina, ambitoDeSalida, sesionParaMandar, soltarLaPagina } from '../lib/sesionDeCliente'
 import type { Menu, Quote, StoreInfo } from './types'
 
 /** `entrar` (W3): «Entrar otra vez» dentro de la tienda (`EntrarConCuenta`). `cuenta` (W4): «Mi cuenta» (sin sesión, entrar). */
 export type Screen = 'menu' | 'product' | 'cart' | 'details' | 'otp' | 'tracking' | 'entrar' | 'cuenta'
 export type PaymentReturn = 'returned' | 'cancelled' | null
 
+/** hz:a5bfc2b4:D1: la tienda abierta para la salida de una clase (`?salida=`). */
+export interface SalidaDeLaTienda {
+  /** El `confirmationCode` de su reserva. */
+  codigo: string
+  /** A qué hora sale y si todavía puede pedir, como lo dijo el SERVIDOR la última vez; `null` mientras se pregunta. */
+  oferta: Signal<SalidaDisponible | null>
+  /** Lo que falta antes de la carta: entrar a su cuenta, o confirmar su WhatsApp (entró con su correo o con Google). */
+  puerta: Signal<'ENTRAR' | 'TELEFONO' | null>
+  /** La oferta que vino en un rechazo al pedir: vale desde ya, y una pregunta que salió antes no la pisa. */
+  poner(oferta: SalidaDisponible): void
+  /** A la tienda normal, sin `?salida=`. Lo suyo de esta salida se queda guardado. */
+  verTienda(aviso?: string): void
+}
+
 export interface OrderStore {
   slug: string
+  /** Con qué se guardan el carrito y el intento: el negocio o, para una salida, `ambitoDeSalida`. */
+  ambito: string
+  /** `null`: la tienda normal. */
+  salida: SalidaDeLaTienda | null
   locale: 'es' | 'en'
   /** El elemento `<avoqado-order>`: de ahí salen sus eventos públicos (`events.ts`). */
   host: EventTarget | null
@@ -53,13 +74,17 @@ const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(Str
 
 export function createOrderStore(
   slug: string,
-  opts: { locale: 'es' | 'en'; trackingToken?: string | null; host?: EventTarget; paymentReturn?: PaymentReturn; channel?: 'QR' | 'LINK' },
+  opts: {
+    locale: 'es' | 'en'; trackingToken?: string | null; host?: EventTarget; paymentReturn?: PaymentReturn; channel?: 'QR' | 'LINK'
+    salida?: Pick<SalidaDeLaTienda, 'codigo' | 'verTienda'> | null
+  },
 ): OrderStore {
+  const ambito = opts.salida ? ambitoDeSalida(slug, opts.salida.codigo) : slug
   const trackingToken = signal<string | null>(opts.trackingToken ?? null)
   const info = signal<StoreInfo | null>(null)
   const infoError = signal<ApiError | null>(null)
   const menu = signal<Menu | null>(null)
-  const cart = signal<Cart>(loadCart(slug))
+  const cart = signal<Cart>(loadCart(ambito))
   // W1 (codex-r7 H1): crear la tienda ABRE la página de ese negocio (también si abre directo en el seguimiento), nunca al primer uso.
   abrirPagina(slug, 'pedidos', () => loadSession(slug))
   const screen = signal<Screen>(trackingToken.value ? 'tracking' : 'menu')
@@ -70,7 +95,70 @@ export function createOrderStore(
   let lecturas = 0
   let vigenteDesde = 0
 
-  const unsubscribeCart = cart.subscribe(c => saveCart(slug, c))
+  const unsubscribeCart = cart.subscribe(c => saveCart(ambito, c))
+  const salida: SalidaDeLaTienda | null = opts.salida
+    ? {
+        ...opts.salida,
+        oferta: signal<SalidaDisponible | null>(null),
+        puerta: signal<'ENTRAR' | 'TELEFONO' | null>(null),
+        poner(oferta) {
+          vigenteDesde = lecturas + 1
+          pintarSalida(oferta)
+          void store.refreshInfo() // la carta de la hora nueva
+        },
+      }
+    : null
+  /** Lo último de /info (se lee una vez: sólo pone la marca, la zona y el aviso de privacidad) y la hora de la carta que se ve. */
+  let deInfo: StoreInfo | null = null
+  let cartaDe: string | null = null
+  const pintarSalida = (oferta: SalidaDisponible | null) => {
+    salida!.oferta.value = oferta
+    info.value = deInfo && infoParaSalida(deInfo, oferta)
+  }
+  /**
+   * La tienda para una salida: primero su cuenta con su WhatsApp probado (`puerta`); luego a qué hora sale y si todavía puede; y la carta de
+   * esa hora. Un tropiezo de la red deja lo último que se supo.
+   */
+  async function leerSalida({ codigo, puerta, oferta, verTienda }: SalidaDeLaTienda): Promise<void> {
+    const n = ++lecturas
+    const leer = () => loadSession(slug)
+    const s = sesionParaMandar(slug, 'pedidos', leer)
+    if (n < vigenteDesde) return // ya no estaba guardada: al soltarla se preguntó otra vez
+    puerta.value = !s ? 'ENTRAR' : s.phone ? null : 'TELEFONO'
+    const suya = s?.phone && !trackingToken.value ? s : null // viendo su pedido ya no se pregunta
+    const [i, o] = await Promise.allSettled([deInfo ?? getInfo(slug), suya && getSalida(slug, codigo, suya.token)])
+    if (disposed || n < vigenteDesde) return
+    vigenteDesde = n
+    if (i.status === 'fulfilled') deInfo = i.value
+    pintarSalida(o.status === 'fulfilled' && o.value ? o.value : oferta.value)
+    let error: unknown = o.status === 'rejected' ? o.reason : i.status === 'rejected' ? i.reason : null
+    const hoy = oferta.value
+    if (!error && suya && hoy?.permitido && cartaDe !== hoy.salida) {
+      try {
+        const carta = await getMenu(slug, { codigo, token: suya.token })
+        if (disposed || n < vigenteDesde) return
+        menu.value = carta
+        cartaDe = hoy.salida
+      } catch (e) {
+        if (disposed || n < vigenteDesde) return
+        error = e
+      }
+    }
+    const e = error ? asApiError(error) : null
+    if (suya && e?.status === 401) return soltarLaPagina(slug, 'pedidos', suya.token, leer) // y se pide entrar
+    // Una reserva ajena y una que no existe dicen lo mismo; un código mal escrito es un 400.
+    if (e?.code === 'SALIDA_NO_ENCONTRADA' || e?.status === 400) return verTienda(createOrderT(opts.locale)('salida.ajena'))
+    infoError.value = e
+    if (!e) infoVieja.value = false
+    schedule()
+  }
+  // Entró, salió o entró otra: lo de la sesión anterior ya no vale (ni lo que venga en camino).
+  const dejarDeOir = salida && alCambiarLaPagina((s, afecta, misma) => {
+    if (s !== slug || misma || !afecta.includes('pedidos')) return
+    vigenteDesde = lecturas + 1
+    pintarSalida(null)
+    void leerSalida(salida)
+  })
   // ¿Hay que preguntar otra vez? Con el seguimiento no (sondea lo suyo). Abierta tampoco, salvo con la carta sin productos.
   // ponytail: una tienda abierta de verdad sin productos sondea /info + /menu cada 60 s mientras se vea la pestaña (la caché del servidor es de 60 s).
   const waiting = () => !disposed && !trackingToken.value && !!info.value && (info.value.status !== 'OPEN' || noProducts(menu.value))
@@ -93,6 +181,8 @@ export function createOrderStore(
 
   const store: OrderStore = {
     slug,
+    ambito,
+    salida,
     locale: opts.locale,
     host: opts.host ?? null,
     screen,
@@ -117,6 +207,7 @@ export function createOrderStore(
       await store.refreshInfo()
     },
     async refreshInfo() {
+      if (salida) return leerSalida(salida)
       const n = ++lecturas
       try {
         const wasOpen = info.value?.status === 'OPEN'
@@ -149,6 +240,7 @@ export function createOrderStore(
         await store.refreshInfo()
         return
       }
+      if (salida) return leerSalida(salida)
       const [i, m] = await Promise.allSettled([getInfo(slug), getMenu(slug)])
       if (i.status === 'fulfilled') {
         info.value = i.value
@@ -161,6 +253,7 @@ export function createOrderStore(
     dispose() {
       disposed = true
       unsubscribeCart()
+      dejarDeOir?.()
       document.removeEventListener('visibilitychange', onVisible)
       if (timer) clearTimeout(timer)
       timer = null

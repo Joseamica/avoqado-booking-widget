@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { cuandoAbrimos } from '../hours'
 import { createOrderT } from '../i18n'
 import { formatMXN } from '../money'
+import { cuandoSales } from '../salida'
 import type { GuardadoVista } from '../types'
 import { optionsText } from './lineOptions'
 
@@ -10,6 +11,7 @@ import { optionsText } from './lineOptions'
  * El vale de un pedido guardado (pagar al llegar): todavía no es cuenta ni se prepara. El folio va en grande para dictarlo en caja.
  * «Vale hasta» y «Abrimos» sólo con la zona del negocio (`tz`, de `/info`); sin ella no se pintan horas (nunca la del aparato).
  * «Cancelar pedido» sólo mientras `GUARDADO`, con su confirmación en la misma pantalla.
+ * Para la salida de una clase (`salida`, hz:a5bfc2b4:D1) dice a qué hora sale y que se paga antes de entrar, en lugar de «vale hasta».
  */
 export function GuardadoCard({ guardado: g, tz, locale, onCancel, cancelando, titleRef }: {
   guardado: GuardadoVista
@@ -26,16 +28,19 @@ export function GuardadoCard({ guardado: g, tz, locale, onCancel, cancelando, ti
   useEffect(() => { if (!cancelando) setAsking(false) }, [cancelando])
   useEffect(() => { if (asking) noBtn.current?.focus() }, [asking])
   const vivo = g.status === 'GUARDADO'
+  const deSalida = vivo ? g.salida : undefined
   const now = new Date()
   return (
     <>
       <div class="avq-o-track__intro" role="status">
         <h2 ref={titleRef} class="avq-o-title" tabIndex={-1}>{t('guardado.title', { folio: g.folio })}</h2>
-        <p><strong>{t(vivo ? 'guardado.state' : g.status === 'VENCIDO' ? 'guardado.vencido' : 'guardado.cancelado')}</strong></p>
-        {vivo && <p>{t('guardado.sub')}</p>}
-        {vivo && tz && <p>{t('guardado.valeHasta', { when: cuandoAbrimos(g.valeHasta, tz, locale, now) })}</p>}
+        <p><strong>{deSalida
+          ? t('salida.apuntado', { cuando: tz ? cuandoSales(deSalida.hora, tz, locale, now) : '' }).trim()
+          : t(vivo ? 'guardado.state' : g.status === 'VENCIDO' ? 'guardado.vencido' : 'guardado.cancelado')}</strong></p>
+        {vivo && <p>{t(deSalida ? 'salida.paga' : 'guardado.sub')}</p>}
+        {vivo && !deSalida && tz && <p>{t('guardado.valeHasta', { when: cuandoAbrimos(g.valeHasta, tz, locale, now) })}</p>}
         {/* Plan 2 r1 #5: una apertura que ya pasó (franja que cruza medianoche, visto de madrugada) no se anuncia. */}
-        {vivo && tz && g.abrimos && Date.parse(g.abrimos) > now.getTime() && <p>{t('guardado.abrimos', { when: cuandoAbrimos(g.abrimos, tz, locale, now) })}</p>}
+        {vivo && !deSalida && tz && g.abrimos && Date.parse(g.abrimos) > now.getTime() && <p>{t('guardado.abrimos', { when: cuandoAbrimos(g.abrimos, tz, locale, now) })}</p>}
       </div>
       <div class="avq-o-ticket">
         <div class="avq-o-ticket__folio">

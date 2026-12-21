@@ -1754,6 +1754,27 @@ describe('pedido guardado (pagar al llegar)', () => {
     return s
   }
   const cancelBtn = () => screen.queryByRole('button', { name: 'Cancelar pedido' })
+
+  // hz:a5bfc2b4:D1. La salida es a las 15:00Z = 7:00 en Tijuana; «hoy» son las 5:00 de allá.
+  it('para la salida de una clase: a qué hora sale y que se paga antes; ni «todavía no se prepara» ni «vale hasta»', async () => {
+    await showG({ guardado: gv({ abrimos: null, salida: { hora: '2026-12-05T15:00:00.000Z', clase: 'Lagree' } }) })
+    expect(screen.getByText('Apuntado para tu salida de las 07:00')).toBeTruthy()
+    expect(screen.getByText('Paga en la barra al llegar, antes de tu clase.')).toBeTruthy()
+    expect(screen.queryByText(/Todavía no se prepara|ahí se prepara|Vale hasta/)).toBeNull()
+    expect(cancelBtn()).toBeTruthy()
+  })
+  it('para la salida de mañana, con su día; sin la zona del negocio, sin hora; ya cancelado o vencido, como hoy', async () => {
+    const salida = { hora: '2026-12-06T15:00:00.000Z', clase: 'Lagree' }
+    await showG({ guardado: gv({ salida }) })
+    expect(screen.getByText('Apuntado para tu salida de mañana a las 07:00')).toBeTruthy()
+    cleanup()
+    await showG({ guardado: gv({ salida }) }, null)
+    expect(screen.getByText('Apuntado para tu salida')).toBeTruthy()
+    cleanup()
+    await showG({ guardado: gv({ salida, status: 'CANCELADO' }) })
+    expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
+    expect(screen.queryByText(/Apuntado|Paga en la barra/)).toBeNull()
+  })
   async function confirmCancel(double = false) {
     fireEvent.click(cancelBtn()!)
     expect(screen.getByText('¿Cancelar tu pedido? No se ha cobrado nada.')).toBeTruthy()

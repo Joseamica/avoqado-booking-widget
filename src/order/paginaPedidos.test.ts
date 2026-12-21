@@ -84,6 +84,17 @@ describe('W5b: la liga de seguimiento no lleva canal=qr', () => {
   })
 })
 
+describe('hz:a5bfc2b4:D1: la liga de seguimiento no lleva la reserva', () => {
+  const T = 'T'.repeat(32)
+  it('al abrir, `?salida=` se queda en la barra (recargar conserva el modo); al crear el pedido se quita', () => {
+    window.history.replaceState({}, '', '/studio-a?app=order&salida=OK-1&locale=en')
+    new Function(script())()
+    expect(window.location.search).toBe('?app=order&salida=OK-1&locale=en')
+    document.querySelector('avoqado-order')!.dispatchEvent(new CustomEvent('avoqado:pedido-creado', { detail: { trackingToken: T }, bubbles: true }))
+    expect(window.location.pathname + window.location.search).toBe(`/studio-a/pedido/${T}?app=order&locale=en`)
+  })
+})
+
 describe('página propia de la tienda: de orilla a orilla en el celular y columna de 600 px en computadora', () => {
   const css = /<style>([\s\S]*?)<\/style>/.exec(pagina)![1].replace(/\/\*[\s\S]*?\*\//g, '')
   const rule = (selector: string) => css.match(new RegExp(`${selector.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''

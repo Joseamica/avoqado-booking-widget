@@ -36,6 +36,8 @@ interface Props {
   sinTituloAlInicio?: boolean
   /** La tienda, al comprar un paquete: para qué se entra, en lugar de «Para usar tus premios, puntos y saldo…» (sólo el primer paso). */
   introAlInicio?: string
+  /** hz:a5bfc2b4:D1: ya entró con su correo o con Google y falta probar su WhatsApp: el primer paso sólo ofrece ése. */
+  soloWhatsapp?: boolean
 }
 
 const ESPERA_S = 30
@@ -62,7 +64,7 @@ function correoDe(idToken: string): string | null {
   }
 }
 
-export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sinTituloAlInicio, introAlInicio }: Props) {
+export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sinTituloAlInicio, introAlInicio, soloWhatsapp }: Props) {
   const nombreNegocio = negocio || t('entrar.esteNegocio')
   const [paso, setPaso] = useState<Paso>('inicio')
   const [canal, setCanal] = useState<Canal>('phone')
@@ -105,7 +107,9 @@ export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sin
 
   const idGoogle = import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined
   // Fuera de avoqado.io Google no reconoce el origen (su cliente web sólo autoriza book. y pedidos.): ahí no se ofrece.
-  const google = !idGoogle || !esDeAvoqado() ? null : EN_APP.test(navigator.userAgent) ? 'enApp' : 'boton'
+  // Sin ficha con ese WhatsApp y con «Sí, con otro teléfono o correo» (`prueba`), vuelven todos: así se liga a la suya.
+  const conOtros = !soloWhatsapp || !!prueba
+  const google = !idGoogle || !esDeAvoqado() || !conOtros ? null : EN_APP.test(navigator.userAgent) ? 'enApp' : 'boton'
 
   const destino = () => (canal === 'phone' ? { phone: phoneE164(dial, numero) } : { email: correo.trim() })
   // Como se lee en México: «55 4442 2262»; de otro país, con su lada.
@@ -279,7 +283,7 @@ export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sin
         )}
         <div data-testid="avq-entrar-opciones" style={columna}>
           <Button fullWidth onClick={() => { setCanal('phone'); setError(null); setPaso('contacto') }}>{t('entrar.whatsapp')}</Button>
-          <Button variant="outline" fullWidth onClick={() => { setCanal('email'); setError(null); setPaso('contacto') }}>{t('entrar.correo')}</Button>
+          {conOtros && <Button variant="outline" fullWidth onClick={() => { setCanal('email'); setError(null); setPaso('contacto') }}>{t('entrar.correo')}</Button>}
           {google === 'boton' && <BotonDeGoogle clientId={idGoogle!} onCredencial={c => void conGoogle(c)} />}
           {google === 'enApp' && <p style={{ ...texto, fontSize: '13px', textAlign: 'center' }}>{t('entrar.googleEnApp')}</p>}
         </div>

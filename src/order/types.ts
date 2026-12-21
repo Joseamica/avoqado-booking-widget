@@ -207,6 +207,9 @@ export interface CreateOrderBody {
   modalidad?: Modalidad
   abrimosVisto?: string | null
   valeHastaVisto?: string
+  /** hz:a5bfc2b4:D1: para la salida de qué reserva es y a qué hora sale, como se le enseñó (ISO). Van los dos o ninguno. */
+  salidaCodigo?: string
+  salidaVista?: string
 }
 
 export type OnlineOrderStatus =
@@ -317,6 +320,8 @@ export interface GuardadoVista {
   abrimos: string | null
   total: string
   lines: Array<{ name: string | null; quantity: number; note: string | null; modifiers: Array<{ name: string | null; quantity: number }>; esPaquete?: boolean }>
+  /** hz:a5bfc2b4:D1, opcional: es para la salida de esa clase; `hora` (ISO), la de hoy. */
+  salida?: { hora: string; clase: string }
 }
 export type TrackingResponse = Tracking | { guardado: GuardadoVista }
 
