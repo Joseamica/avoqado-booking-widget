@@ -592,6 +592,8 @@ export interface CustomerPortalData {
   saldoAFavor?: { last4: string; saldo: number; codigo: null; venceEl: string | null; estado: EstadoDeTarjeta; disponible: boolean } | null
   tarjetas?: PaginaDeMiCuenta<MiTarjeta> | null
   pedidos?: PaginaDeMiCuenta<MiPedido> | null
+  /** hz:a5bfc2b4:D1: lo que pidió para la salida de una clase y todavía no es cuenta (lo paga al llegar). Un servidor viejo no lo manda. */
+  apuntados?: Array<{ trackingToken: string; folio: string; total: number; salida: { /** ISO */ hora: string; clase: string } }> | null
   /** R7': el aviso firmado de otra ficha con su contacto (S7). */
   otraFicha?: { contacto: 'PHONE' | 'EMAIL'; enmascarado: string } | null
 }

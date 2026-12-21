@@ -540,6 +540,8 @@
     "deTotal": "{{n}} of {{total}}",
     "errorMas": "We couldn't load more. Check your connection and try again.",
     "pagado": "PAID",
+    "apuntado": "Set for when your class ends, {{hora}}",
+    "apuntadoOtroDia": "Set for when your class ends, {{fecha}} at {{hora}}",
     "estados": {
       "PENDING_ACCEPTANCE": "To pay",
       "ACCEPTED": "Preparing",
@@ -560,6 +562,14 @@
     "vacio": "There's nothing in your account yet. When you order, you'll see it here.",
     "sinCuentaAyuda": "You don't need an account to order: your name is enough.",
     "pedirSinCuenta": "Order without an account"
+  },
+  "salida": {
+    "titulo": "Want something for after class?",
+    "listo": "It'll be ready when your class ends, {{hora}}.",
+    "pedir": "Order",
+    "llena": "The bar is already full for when your class ends. You can order there directly.",
+    "yaPediste": "You already ordered for after this class.",
+    "verMiPedido": "View my order"
   },
   "cambiarNumero": {
     "boton": "Change my number",

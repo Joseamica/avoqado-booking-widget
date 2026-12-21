@@ -3462,6 +3462,68 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(texto()).not.toMatch(/espera la aprobación|Lagree/)
     })
 
+    // hz:a5bfc2b4:D1: «¿Algo para cuando salgas?» sale por los tres caminos (el de Stripe, abajo con los suyos).
+    const conSalida = (status = 200) => {
+      const data = { permitido: true, clase: 'Lagree', salida: '2026-10-08T21:50:00.000Z', cierre: '2026-10-08T22:20:00.000Z', libres: 4 }
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(status === 200 ? { success: true, data } : {}), { status }))
+      vi.stubGlobal('fetch', fetchMock)
+      return fetchMock
+    }
+    afterEach(() => vi.unstubAllGlobals())
+
+    it.each([
+      ['la reserva respondió', 'OK-1', false],
+      ['se perdió la respuesta y «sí quedó»', 'NUEVA', true],
+    ])('pedir para la salida: %s ⇒ pregunta por SU código con la sesión del estudio y la liga lleva ese código', async (_caso, codigo, perdida) => {
+      const fetchMock = conSalida()
+      entrar()
+      if (perdida) respuestaPerdida()
+      await aConfirmar(enEstudio)
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      if (perdida) { await advance(2000); await flush() }
+      await flush()
+      expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+      expect(screen.getByText('Lo tienes listo a tu salida, 15:50.')).toBeTruthy()
+      expect(screen.getByRole('link', { name: 'Pedir' }).getAttribute('href')).toBe(`https://pedidos.avoqado.io/studio-a?salida=${codigo}`)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(fetchMock.mock.calls[0][0]).toContain(`/venues/studio-a/ordering/salida/${codigo}`)
+      expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer tok-ana' })
+    })
+
+    it('pedir para la salida: la invitada no pregunta', async () => {
+      const fetchMock = conSalida()
+      await aConfirmar(enEstudio)
+      datosDeInvitada()
+      fireEvent.click(boton('Confirmar reserva')); await flush(); await flush()
+      expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(screen.queryByRole('link', { name: 'Pedir' })).toBeNull()
+    })
+
+    it('pedir para la salida: un 401 no le cierra la sesión ni le quita su «¡Tu lugar está apartado!»', async () => {
+      const fetchMock = conSalida(401)
+      entrar()
+      await aConfirmar(enEstudio)
+      fireEvent.click(boton('Confirmar reserva')); await flush(); await flush()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+      expect(boton('Ver mis reservas')).toBeTruthy()
+      expect(state.customerToken.value).toBe('tok-ana')
+      expect(screen.queryByText('¿Algo para cuando salgas?')).toBeNull()
+    })
+
+    it('pedir para la salida: entró otra cuenta en otra pestaña ⇒ al volver, desaparece', async () => {
+      const fetchMock = conSalida()
+      entrar()
+      await aConfirmar(enEstudio)
+      fireEvent.click(boton('Confirmar reserva')); await flush(); await flush()
+      expect(screen.getByRole('link', { name: 'Pedir' })).toBeTruthy()
+      guardarSesion('studio-a', { ...SES_BEA, guardadaEn: Date.now() })
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
+      expect(screen.queryByRole('link', { name: 'Pedir' })).toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
     it('«sí quedó» (Task 13) enseña la misma pantalla: sin saldo del SERVIDOR, «Usaste 1 sesión»', async () => {
       entrar()
       respuestaPerdida()
@@ -3498,6 +3560,15 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
         expect(screen.queryByText('Tu Reservación')).toBeNull()
         fireEvent.click(boton('Ver mi reserva')); await flush()
         expect(screen.getByText('Tu Reservación')).toBeTruthy()
+      })
+
+      it('hz:a5bfc2b4:D1: con su cuenta, también ofrece pedir para la salida de ESA reserva', async () => {
+        entrar()
+        const fetchMock = conSalida()
+        await volverDeStripe(pagada); await flush()
+        expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+        expect(screen.getByRole('link', { name: 'Pedir' }).getAttribute('href')).toBe('https://pedidos.avoqado.io/studio-a?salida=OK-9')
+        expect(fetchMock).toHaveBeenCalledTimes(1)
       })
 
       it('el lugar se ve con su número del mapa, no con su id interno (D2: salía «Lugar t9»)', async () => {

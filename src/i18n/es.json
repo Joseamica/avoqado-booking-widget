@@ -540,6 +540,8 @@
     "deTotal": "{{n}} de {{total}}",
     "errorMas": "No pudimos traer más. Revisa tu conexión y vuelve a intentar.",
     "pagado": "PAGADO",
+    "apuntado": "Apuntado para tu salida de las {{hora}}",
+    "apuntadoOtroDia": "Apuntado para tu salida del {{fecha}} a las {{hora}}",
     "estados": {
       "PENDING_ACCEPTANCE": "Por pagar",
       "ACCEPTED": "Preparando",
@@ -560,6 +562,14 @@
     "vacio": "Todavía no hay nada en tu cuenta. Cuando pidas, aquí lo verás.",
     "sinCuentaAyuda": "Para pedir no necesitas cuenta: basta tu nombre.",
     "pedirSinCuenta": "Pedir sin cuenta"
+  },
+  "salida": {
+    "titulo": "¿Algo para cuando salgas?",
+    "listo": "Lo tienes listo a tu salida, {{hora}}.",
+    "pedir": "Pedir",
+    "llena": "La barra ya está llena para tu salida. Puedes pedir directo ahí.",
+    "yaPediste": "Ya pediste para esta salida.",
+    "verMiPedido": "Ver mi pedido"
   },
   "cambiarNumero": {
     "boton": "Cambiar mi número",

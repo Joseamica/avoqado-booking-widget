@@ -6,6 +6,7 @@ import { precio as formatoDePrecio } from '../lib/precio'
 import { fechaDeLaClase, horaDeLaClase } from './ClassDetailView'
 import { idiomaDe } from './ListaDelHorario'
 import { fechaCorta } from './TuPaqueteFranja'
+import { PedirParaLaSalida } from './PedirParaLaSalida'
 import { Icono } from './ui/Icono'
 
 const mayuscula = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1)
@@ -295,6 +296,8 @@ interface ConfirmacionDeClaseProps {
   puedeEscribir: boolean
   /** Con cuenta, «Ver mis reservas» (su «Mi cuenta»); sin cuenta, «Ver mi reserva» (esta, en «Gestionar»). */
   conCuenta: boolean
+  /** Su cuenta de ESTE estudio, para ofrecerle pedir para su salida (hz:a5bfc2b4:D1); sin ella no se pregunta. */
+  cuenta?: { slug: string; token: string } | null
   onVerMisReservas: () => void
   /** Con cuenta, «Ver o cambiar esta reserva»: «Gestionar» de ESTA reserva (sin cuenta ya lo hace «Ver mi reserva»). */
   onVerEstaReserva?: () => void
@@ -321,7 +324,7 @@ const ics = (s: string) => s.replace(/\\/g, '\\\\').replace(/[,;]/g, m => `\\${m
  */
 export function ConfirmacionDeClase({
   clase, startsAt, endsAt, timeZone, coach, lugares, confirmationCode, nombre, canje, pago, politica, negocio, direccion,
-  puedeEscribir, conCuenta, onVerMisReservas, onVerEstaReserva, onVerPaquetes, onOtraClase, cambioDeCuenta = false, onVerMiCuenta, t,
+  puedeEscribir, conCuenta, cuenta, onVerMisReservas, onVerEstaReserva, onVerPaquetes, onOtraClase, cambioDeCuenta = false, onVerMiCuenta, t,
 }: ConfirmacionDeClaseProps) {
   const [conCalendario, setConCalendario] = useState(false)
   const idCalendario = useId()
@@ -456,6 +459,8 @@ export function ConfirmacionDeClase({
         )}
         <p class="avq-ls-codigo">{t(`${L}.codigo`)} <span>{confirmationCode}</span></p>
       </div>
+
+      {cuenta && <PedirParaLaSalida slug={cuenta.slug} codigo={confirmationCode} token={cuenta.token} timeZone={timeZone} t={t} />}
 
       <div class="avq-ls-acciones">
         <button

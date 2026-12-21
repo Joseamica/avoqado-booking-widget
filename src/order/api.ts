@@ -37,7 +37,7 @@ const offline = () => new ApiError('Sin conexión', 0, undefined, undefined, tru
  * Los GET no llevan cabeceras propias (petición simple: sin preflight en cada sondeo); un POST con cuerpo lleva
  * `Content-Type: application/json`. Devuelve el JSON tal cual (sin desenvolver `data`).
  */
-async function send<T>(
+export async function send<T>(
   path: string,
   opts: {
     method?: 'POST'; body?: unknown; headers?: Record<string, string>; sesion?: { slug: string; token: string }
@@ -77,8 +77,8 @@ async function send<T>(
   }
 }
 
-const ordering = (slug: string) => `/venues/${encodeURIComponent(slug)}/ordering`
-const data = <T>(p: Promise<{ data: T }>) => p.then(r => r.data)
+export const ordering = (slug: string) => `/venues/${encodeURIComponent(slug)}/ordering`
+export const data = <T>(p: Promise<{ data: T }>) => p.then(r => r.data)
 
 export const getInfo = (slug: string) => data(send<{ data: StoreInfo }>(`${ordering(slug)}/info`))
 
