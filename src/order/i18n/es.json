@@ -466,7 +466,7 @@
     "para": "Para tu salida {{cuando}} · {{clase}}",
     "paga": "Paga en la barra al llegar, antes de tu clase.",
     "apuntado": "Apuntado para tu salida {{cuando}}",
-    "cambio": "Tu salida cambió: ahora es {{cuando}}. Confirma otra vez.",
+    "cambio": "Tu salida cambió: ahora es {{cuando}}. Confirma tu pedido para esa hora.",
     "quedan": "Ya sólo quedan {{n}} lugares para tu salida. Quita algo e inténtalo otra vez.",
     "quedaUno": "Ya sólo queda 1 lugar para tu salida. Quita algo e inténtalo otra vez.",
     "llena": "La barra ya está llena para tu salida. Puedes pedir directo ahí.",

@@ -6,7 +6,7 @@ import pagina from '../../public/index.html?raw'
 import '../widget'
 import { borrarSesion, documentoNuevoParaPruebas, fijarPagina, guardarSesion, leerSesion, registrarSalida, soltarLaPagina } from '../lib/sesionDeCliente'
 import { infoOf, menuOf, product } from './components/testKit'
-import { submitOrder } from './checkout'
+import { salioEnLaTienda, submitOrder } from './checkout'
 import { loadSession } from './session'
 import type { OrderStore } from './store'
 
@@ -117,6 +117,14 @@ const escribeSuWhatsApp = async () => {
 const PEDIR = 'Pedir y pagar al llegar'
 const boton = () => ui().getByRole('button', { name: PEDIR }) as HTMLButtonElement
 const FRANJA = 'Para tu salida de las 09:00 · Lagree'
+const AVISO = 'Tu salida cambió: ahora es a las 10:00. Confirma tu pedido para esa hora.'
+/** Lo que se le avisa del envío, en el orden en que se ve. */
+const avisos = () => ui().queryAllByRole('alert').map(n => n.querySelector('.avq-o-notice__body')!.textContent)
+/** Su clase se mueve y la tienda se entera (un sondeo, o volver a la pestaña). */
+const cambiaA = async (salida: string) => {
+  server.salida = () => bien(permitido({ salida }))
+  await vuelveALaPestana()
+}
 const guardado = (over = {}) => ({
   guardado: {
     folio: 'W4K7', status: 'GUARDADO', valeHasta: '2026-11-12T03:00:00.000Z', abrimos: null, total: '100.00',
@@ -788,6 +796,8 @@ describe('pedir para su salida', () => {
     await abrir(undefined, { locale: 'en' })
     expect(ui().getByText('For when your class ends at 9:00 AM · Lagree')).toBeTruthy()
     expect(ui().getByText('Pay at the bar when you arrive, before your class.')).toBeTruthy()
+    await cambiaA(DIEZ)
+    expect(avisos()).toEqual(['Your class time changed: it now ends at 10:00 AM. Confirm your order for that time.'])
   })
 
   it('«Pedir algo más» tras apuntarlo regresa a la tienda normal', async () => {
@@ -952,7 +962,9 @@ describe('la oferta cambia con la tienda abierta', () => {
     await abrir()
     await hastaTusDatos()
   }
-  const AVISO = 'Tu salida cambió: ahora es a las 10:00. Confirma otra vez.'
+  const ONCE = '2026-11-11T17:00:00.000Z'
+  const cambioElPrecio = () =>
+    mal(409, 'PRICE_CHANGED', 'x', { final: true, details: { quote: { ok: true, lines: [], subtotal: 120, total: 120, minOrderAmount: 0, issues: [] } } })
 
   it('en «Tus datos» se cierra: al carrito, que se queda, con la razón; nunca la pantalla de pagar en caja', async () => {
     for (const [oferta, dice, accion] of [
@@ -976,34 +988,106 @@ describe('la oferta cambia con la tienda abierta', () => {
     expect(a(/orders$/)).toEqual([])
   })
 
-  it('cambió la hora y luego se cerró: queda sólo la razón, no «Confirma otra vez»', async () => {
+  it('cambió la hora y luego se cerró: queda sólo la razón; si vuelve a poderse, el aviso también', async () => {
     await alPedir()
-    server.salida = () => bien(permitido({ salida: DIEZ }))
-    await vuelveALaPestana()
+    await cambiaA(DIEZ)
     server.salida = () => bien(no('LLENO'))
     await vuelveALaPestana()
     expect(ui().getByText('La barra ya está llena para tu salida. Puedes pedir directo ahí.')).toBeTruthy()
-    expect(ui().queryByText(AVISO)).toBeNull()
+    expect(avisos()).toEqual([])
+    await cambiaA(DIEZ)
+    expect(avisos()).toEqual([AVISO])
   })
 
-  it('el aviso de la hora se va si vuelve a cambiar cuando ya no está en el carrito', async () => {
+  it('si vuelve a cambiar, el aviso sigue y dice la última hora', async () => {
     adentro()
     await abrir()
     await conCarrito()
     await toca(/Ver pedido/)
-    server.salida = () => bien(permitido({ salida: DIEZ }))
-    await vuelveALaPestana()
+    await cambiaA(DIEZ)
     await toca('Volver al menú')
-    expect(ui().getByText(AVISO)).toBeTruthy()
-    server.salida = () => bien(permitido({ salida: '2026-11-11T17:00:00.000Z' }))
-    await vuelveALaPestana()
+    expect(avisos()).toEqual([AVISO])
+    await cambiaA(ONCE)
     expect(ui().getByText('Para tu salida de las 11:00 · Lagree')).toBeTruthy()
-    expect(ui().queryByText(/Confirma otra vez/)).toBeNull()
+    expect(avisos()).toEqual(['Tu salida cambió: ahora es a las 11:00. Confirma tu pedido para esa hora.'])
+  })
+
+  it('cambia con la carta abierta y el carrito vacío: sale en cada pantalla, también junto al botón, hasta que pide con la hora nueva', async () => {
+    adentro()
+    await abrir()
+    await cambiaA(DIEZ)
+    expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
+    expect(avisos()).toEqual([AVISO])
+    await conCarrito()
+    expect(avisos()).toEqual([AVISO])
+    await toca(/Ver pedido/)
+    expect(avisos()).toEqual([AVISO])
+    await toca('Volver al menú')
+    await hastaTusDatos()
+    expect(avisos()).toEqual([AVISO])
+    expect(boton().closest('.avq-o-confirm')!.textContent).toContain(AVISO)
+    await toca(PEDIR)
+    expect(a(/orders$/)[0].body).toMatchObject({ salidaVista: DIEZ })
+    await toca('Cancelar pedido')
+    await toca('Sí, cancelar')
+    await toca('Pedir algo más')
+    expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
+    expect(avisos()).toEqual([])
+  })
+
+  it('sigue ahí si su sesión vence y vuelve a entrar, con su WhatsApp o con su correo; «Cerrar sesión» se lo lleva', async () => {
+    const { verify } = server
+    const entra = async (con: string) => {
+      server.salida = () => bien(permitido({ salida: DIEZ }))
+      server.verify = con !== 'correo' ? verify
+        : () => ({ status: 200, body: { token: jwt('c1'), customer: { ...cliente(), phone: null }, contactos: [contacto('EMAIL')] } })
+      if (con === 'correo') {
+        await toca('Seguir con correo')
+        fireEvent.input(el.shadowRoot!.querySelector('input[type="email"]')!, { target: { value: 'ana@x.mx' } })
+        await toca('Enviar código')
+        await escribeElCodigo()
+      } else await toca('Seguir con WhatsApp')
+      await escribeSuWhatsApp()
+      expect(ui().getByRole('heading', { name: 'Tu pedido' })).toBeTruthy()
+    }
+    for (const con of ['WhatsApp', 'correo', 'Cerrar sesión']) {
+      server.salida = () => bien(permitido())
+      adentro()
+      await abrir()
+      await conCarrito()
+      await toca(/Ver pedido/)
+      await cambiaA(DIEZ)
+      if (con === 'Cerrar sesión') await act(async () => salioEnLaTienda(store()))
+      else {
+        server.salida = () => mal(401, 'CUSTOMER_AUTH_REQUIRED')
+        await vuelveALaPestana()
+      }
+      await entra(con)
+      expect(avisos(), con).toEqual(con === 'Cerrar sesión' ? [] : [AVISO])
+      await act(async () => { document.body.innerHTML = '' })
+      documentoNuevoParaPruebas()
+    }
+  })
+
+  it('la pregunta que se hizo con la hora de antes se va; la que llega después sale con el aviso, que va primero', async () => {
+    await alPedir()
+    server.orders = cambioElPrecio
+    await toca(PEDIR)
+    expect(avisos()).toEqual([expect.stringMatching(/^El precio cambió/)])
+    await cambiaA(DIEZ)
+    expect(avisos()).toEqual([AVISO])
+
+    let llega!: (r: Respuesta) => void
+    server.orders = () => new Promise(ok => { llega = ok })
+    await toca(PEDIR)
+    await cambiaA(ONCE)
+    expect(avisos()).toEqual([]) // mientras se manda, nada
+    llega(cambioElPrecio())
+    await flush()
+    expect(avisos()).toEqual([expect.stringMatching(/^Tu salida cambió: ahora es a las 11:00/), expect.stringMatching(/^El precio cambió/)])
   })
 
   it('«El precio cambió» no se puede confirmar con la oferta cerrada, se haya cerrado antes o después de saberlo', async () => {
-    const quote = { ok: true, lines: [], subtotal: 120, total: 120, minOrderAmount: 0, issues: [] }
-    const cambioElPrecio = () => mal(409, 'PRICE_CHANGED', 'x', { final: true, details: { quote } })
     for (const antes of [true, false]) {
       server.salida = () => bien(permitido())
       await alPedir()
@@ -1046,23 +1130,23 @@ describe('la oferta cambia con la tienda abierta', () => {
 
   it('en «Tus datos» cambia la hora: se le dice cuál es y tiene que tocar otra vez, sin que cuente un toque que ya venía', async () => {
     await alPedir()
-    await pasan(450)
-    server.salida = () => bien(permitido({ salida: DIEZ }))
-    await vuelveALaPestana()
-    expect(ui().getByText(AVISO)).toBeTruthy()
-    await act(async () => { fireEvent.click(boton()) })
-    await flush()
-    expect(a(/orders$/)).toEqual([])
+    for (const hora of [DIEZ, ONCE]) { // y otra vez si vuelve a cambiar
+      await pasan(450)
+      await cambiaA(hora)
+      expect(avisos()).toHaveLength(1)
+      await act(async () => { fireEvent.click(boton()) })
+      await flush()
+      expect(a(/orders$/)).toEqual([])
+    }
     await toca(PEDIR)
-    expect(a(/orders$/)[0].body).toMatchObject({ salidaVista: DIEZ })
+    expect(a(/orders$/)[0].body).toMatchObject({ salidaVista: ONCE })
   })
 
   it('con un pedido sin resolver, el cambio de hora no tapa «Reintentar»', async () => {
     await alPedir()
     server.orders = () => 'sin red'
     await toca(PEDIR)
-    server.salida = () => bien(permitido({ salida: DIEZ }))
-    await vuelveALaPestana()
+    await cambiaA(DIEZ)
     expect(ui().queryByText(AVISO)).toBeNull()
     server.orders = () => ({ status: 200, body: { success: true, data: { ...creado, replay: true } } })
     await toca('Reintentar')
@@ -1071,19 +1155,24 @@ describe('la oferta cambia con la tienda abierta', () => {
     expect(segundo.body).toEqual(primero.body)
   })
 
-  it('en el carrito, el mismo aviso; en la carta basta la franja, y volver con la misma hora no avisa', async () => {
+  it('…y si ése se resuelve sin crearse, el aviso sale, y luego lo que dijo el SERVIDOR', async () => {
+    await alPedir()
+    server.orders = () => 'sin red'
+    await toca(PEDIR)
+    await cambiaA(DIEZ)
+    server.orders = () => mal(409, 'TOO_MANY_UNPAID_FOLIOS', 'x', { final: true })
+    await toca('Reintentar')
+    expect(sessionStorage.getItem(LLAVE_INTENTO)).toBeNull()
+    expect(avisos()).toEqual([AVISO, 'Hay muchos pedidos esperando pago. Pide directo en caja.'])
+  })
+
+  it('volver con la misma hora no avisa; si ahora es mañana, lo dice', async () => {
     adentro()
     await abrir()
-    await conCarrito()
-    server.salida = () => bien(permitido({ salida: DIEZ }))
     await vuelveALaPestana()
-    expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
-    expect(ui().queryByText(/Confirma otra vez/)).toBeNull()
-    await toca(/Ver pedido/)
-    expect(ui().queryByText(/Confirma otra vez/)).toBeNull()
-    server.salida = () => bien(permitido({ salida: '2026-11-12T16:00:00.000Z' }))
-    await vuelveALaPestana()
-    expect(ui().getByText('Tu salida cambió: ahora es mañana a las 10:00. Confirma otra vez.')).toBeTruthy()
+    expect(avisos()).toEqual([])
+    await cambiaA('2026-11-12T16:00:00.000Z')
+    expect(avisos()).toEqual(['Tu salida cambió: ahora es mañana a las 10:00. Confirma tu pedido para esa hora.'])
   })
 })
 
@@ -1106,7 +1195,7 @@ describe('cuando ya no se puede', () => {
     rechaza('SALIDA_CAMBIO', permitido({ salida: DIEZ }))
     await pedir()
     expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
-    expect(ui().getByText('Tu salida cambió: ahora es a las 10:00. Confirma otra vez.')).toBeTruthy()
+    expect(ui().getByText(AVISO)).toBeTruthy()
     expect(a(/orders$/).length).toBe(1)
     server.orders = () => ({ status: 201, body: { success: true, data: creado } })
     await toca(PEDIR)
@@ -1123,7 +1212,7 @@ describe('cuando ya no se puede', () => {
     await toca(PEDIR)
     rechaza('SALIDA_CAMBIO', permitido({ salida: DIEZ }))
     await escribeElCodigo()
-    expect(ui().getByText('Tu salida cambió: ahora es a las 10:00. Confirma otra vez.')).toBeTruthy()
+    expect(ui().getByText(AVISO)).toBeTruthy()
     expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
     await pasan(350)
     server.orders = () => ({ status: 201, body: { success: true, data: creado } })
@@ -1131,6 +1220,17 @@ describe('cuando ya no se puede', () => {
     await toca(PEDIR)
     expect(a(/orders$/).slice(-1)[0].body).toMatchObject({ salidaVista: DIEZ })
     expect(ui().getByText('Apuntado para tu salida de las 09:00')).toBeTruthy()
+  })
+
+  it('SALIDA_CAMBIO al reintentar tras recargar, con la hora nueva ya en la franja: también se le dice', async () => {
+    server.orders = () => 'sin red'
+    await pedir()
+    server.salida = () => bien(permitido({ salida: DIEZ }))
+    await recargar()
+    expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
+    rechaza('SALIDA_CAMBIO', permitido({ salida: DIEZ }))
+    await toca('Reintentar')
+    expect(avisos()).toEqual([AVISO])
   })
 
   it('un doble toque en «Pedir» no contesta la hora nueva sin leerla', async () => {

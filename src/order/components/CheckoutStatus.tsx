@@ -2,9 +2,10 @@ import { h } from 'preact'
 import { useContext } from 'preact/hooks'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
-import { checkoutOf, pideRevisar, retry, send } from '../checkout'
+import { checkoutOf, horaNueva, pideRevisar, retry, send } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { formatMXN } from '../money'
+import { aQueHora } from '../salida'
 import { packContentsText } from './lineOptions'
 import { Notice } from './StoreStatusBanner'
 
@@ -16,7 +17,7 @@ const enFrase = (s: string) => s.charAt(0).toLocaleLowerCase('es') + s.slice(1)
  * sigue vivo, o el aviso de un intento pendiente (también tras recargar). Se pinta en UN lugar por pantalla. Son tarjetas de la
  * tienda (`Notice`): sin red es un estado normal (ámbar, nube tachada), no un fallo en rojo.
  */
-export function CheckoutStatus() {
+function UltimoEnvio() {
   const store = useContext(OrderStoreContext)!
   const t = createOrderT(store.locale)
   const c = checkoutOf(store)
@@ -101,4 +102,20 @@ export function CheckoutStatus() {
       : <Notice tone="warn" icon="cloudOff" text={t('checkout.pending')} action={{ label: t('common.retry'), onClick: () => void retry(store) }} />
   }
   return null
+}
+
+/** Lo del último envío. Para una salida (hz:a5bfc2b4:D1), antes va que su hora cambió. */
+export function CheckoutStatus() {
+  const store = useContext(OrderStoreContext)!
+  const hora = horaNueva(store)
+  return (
+    <>
+      {hora && (
+        <Notice role="alert" tone="warn" text={createOrderT(store.locale)('salida.cambio', {
+          cuando: aQueHora(hora, store.info.value?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date()),
+        })} />
+      )}
+      <UltimoEnvio />
+    </>
+  )
 }

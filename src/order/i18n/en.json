@@ -466,7 +466,7 @@
     "para": "For when your class ends {{cuando}} · {{clase}}",
     "paga": "Pay at the bar when you arrive, before your class.",
     "apuntado": "Set for when your class ends {{cuando}}",
-    "cambio": "Your class time changed: it now ends {{cuando}}. Confirm again.",
+    "cambio": "Your class time changed: it now ends {{cuando}}. Confirm your order for that time.",
     "quedan": "Only {{n}} spots left for when your class ends. Remove something and try again.",
     "quedaUno": "Only 1 spot left for when your class ends. Remove something and try again.",
     "llena": "The bar is already full for when your class ends. You can order there directly.",

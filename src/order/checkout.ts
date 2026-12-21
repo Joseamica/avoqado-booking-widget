@@ -24,7 +24,7 @@ import { toQuoteItems } from './cart'
 import { expectedTotalFromQuote } from './money'
 import { createOrderT } from './i18n'
 import { emitOrderCreated } from './events'
-import { aQueHora, type SalidaDisponible } from './salida'
+import type { SalidaDisponible } from './salida'
 import type { OrderStore } from './store'
 import type {
   BeneficioElegido, CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, PaymentMode, Quote, QuoteIssue, QuoteItem, QuotePack,
@@ -187,6 +187,8 @@ export interface Checkout {
   feedback: Signal<Feedback | null>
   /** Hay un intento sin desenlace (también tras recargar). */
   pending: Signal<boolean>
+  /** hz:a5bfc2b4:D1: la hora de su salida cambió con la tienda abierta y todavía no manda un pedido nuevo (`horaNueva`). */
+  cambioDeHora: Signal<boolean>
   /** El último cuerpo que se pidió mandar: el que se manda tras verificar el código. */
   lastBody: Signal<CreateOrderBody | null>
   draft: Signal<CheckoutDraft>
@@ -218,15 +220,19 @@ export interface Checkout {
   clienta: string | null
 }
 const checkouts = new WeakMap<OrderStore, Checkout>()
-/** ¿Pide leer algo y tocar otra vez? «El precio cambió», «Tu salida cambió», «Ya sólo quedan 2 lugares»… */
+/** ¿Pide leer algo y tocar otra vez? «El precio cambió», «Ya sólo quedan 2 lugares»… */
 export const pideRevisar = (f: Feedback | null): boolean => f?.kind === 'priceChanged' || (f?.kind === 'error' && !!f.tono)
 /** Algo que revisar antes de pedir otra vez (`Feedback.tono`). */
 const revisa = (message: string): Feedback => ({ kind: 'error', message, retryable: false, tono: 'warn' })
-/** hz:a5bfc2b4:D1: «Tu salida cambió: ahora es a las 10:00. Confirma otra vez.» */
-const cambioDeSalida = (store: OrderStore, iso: string): Feedback =>
-  revisa(createOrderT(store.locale)('salida.cambio', {
-    cuando: aQueHora(iso, store.info.value?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date()),
-  }))
+/**
+ * hz:a5bfc2b4:D1: la hora que dice «Tu salida cambió: ahora es a las 10:00…», siempre la de la oferta de AHORA; `null`, no sale: no cambió, ya no
+ * puede pedir (lo dice la franja), se está mandando, o hay un pedido sin resolver (ahí lo que toca es saber si llegó: «Reintentar»).
+ */
+export function horaNueva(store: OrderStore): string | null {
+  const c = checkoutOf(store)
+  const o = store.salida?.oferta.value
+  return c.cambioDeHora.value && o?.permitido && !c.busy.value && !c.pending.value ? o.salida : null
+}
 /** Al carrito, que conserva lo pedido; vacío, a la carta (sin renglones no enseña la franja). */
 export const alCarrito = (store: OrderStore): void => store.go(store.cart.value.length ? 'cart' : 'menu')
 /** Lo que una clienta escribió en «Tus datos» y eligió usar (premio, puntos, cupón) no se queda para la siguiente; el carrito sí. */
@@ -242,6 +248,7 @@ export function checkoutOf(store: OrderStore): Checkout {
       busy: signal(false),
       feedback,
       pending: signal(!!pendingAttempt(store.ambito)),
+      cambioDeHora: signal(false),
       lastBody: signal(null),
       draft: signal(borradorVacio()),
       otpSentAt: new Map(),
@@ -296,17 +303,16 @@ export function checkoutOf(store: OrderStore): Checkout {
       }
       first = false
     })
-    // hz:a5bfc2b4:D1: su salida cambió de hora con el carrito o «Tus datos» a la vista (un sondeo, o volver a la pestaña): lo que iba a
-    // confirmar ya es otra cosa, igual que tras un 409. Con un pedido sin resolver no: ahí lo que toca es saber si llegó («Reintentar»). En
-    // las demás pantallas basta la franja, y lo que se dijo o se preguntó con la hora de antes se va.
+    // hz:a5bfc2b4:D1: su salida cambió de hora con la tienda abierta, en la pantalla que sea: se le dice hasta que pida. Lo que se le preguntó
+    // con la hora de antes se va.
     let salia: string | null = null
     store.salida?.oferta.subscribe(o => {
       if (!o?.permitido) return
-      const cambio = !!salia && salia !== o.salida
+      if (salia && salia !== o.salida) {
+        c!.cambioDeHora.value = true
+        if (pideRevisar(feedback.value)) feedback.value = null
+      }
       salia = o.salida
-      if (!cambio) return
-      if ((store.screen.value === 'cart' || store.screen.value === 'details') && !pendingAttempt(store.ambito)) feedback.value = cambioDeSalida(store, o.salida)
-      else if (pideRevisar(feedback.value)) feedback.value = null
     })
     checkouts.set(store, c)
   }
@@ -414,6 +420,7 @@ export function salioEnLaTienda(store: OrderStore): void {
   soltarLaPagina(store.slug, 'pedidos', undefined, leerPedidos(store.slug))
   c.sesionCerrada.value = false
   c.feedback.value = null
+  c.cambioDeHora.value = false
   vaciarLoSuyo(c)
   c.clienta = null
 }
@@ -540,6 +547,7 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
     // W3-r3: ANTES de mandar se guarda todo lo que sale: llave, cuerpo y token (o sin sesión).
     attempt = beginAttempt(ambito, body, session?.token ?? null, session?.identidad ?? null)
     if (!attempt) return { kind: 'error', message: t('checkout.noStorage'), retryable: false }
+    checkoutOf(store).cambioDeHora.value = false // éste ya contesta «Tu salida cambió»; si no llevaba esa hora, el SERVIDOR lo dice
   }
   // W3-r3: un reintento reenvía EXACTAMENTE lo guardado, nunca la sesión de ahora. codex-w3-r3 #1: un intento de antes de este cambio
   // (sin `token`) sale como en producción: «Nadie» y tarjeta sin sesión; «Mi equipo» al recoger, con la de ahora.
@@ -789,8 +797,8 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
       const o = r.oferta
       const t = createOrderT(store.locale)
       store.salida?.poner(o)
-      if (o.permitido)
-        c.feedback.value = r.cambioDeHora ? cambioDeSalida(store, o.salida) : revisa(o.libres === 1 ? t('salida.quedaUno') : t('salida.quedan', { n: o.libres }))
+      if (r.cambioDeHora) c.cambioDeHora.value = true // también si la tienda ya tenía la nueva: su pedido llevaba la de antes
+      else if (o.permitido) c.feedback.value = revisa(o.libres === 1 ? t('salida.quedaUno') : t('salida.quedan', { n: o.libres }))
       // Cambió la hora: ahí mismo, con la nueva a la vista (del código no: ahí ni se ve ni se confirma). Si no cabe o ya no se puede, al
       // carrito: la franja dice por qué.
       if (!r.cambioDeHora || store.screen.value === 'otp') alCarrito(store)

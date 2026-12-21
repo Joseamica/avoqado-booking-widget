@@ -16,7 +16,7 @@ import { CambiarNumero } from '../../components/CambiarNumero'
 import { EntrarConCuenta } from '../../components/EntrarConCuenta'
 import { createT } from '../../i18n'
 import { traePaquete } from '../cart'
-import { checkoutOf, entroEnLaTienda, errorText, nav, pideRevisar, salioEnLaTienda, soltar401 } from '../checkout'
+import { checkoutOf, entroEnLaTienda, errorText, horaNueva, nav, pideRevisar, salioEnLaTienda, soltar401 } from '../checkout'
 import { guardadoVisible, paginaDe, type ClienteDeSesion } from '../../lib/sesionDeCliente'
 import { CustomerPortal } from '../../components/CustomerPortal'
 import { Back } from './icons'
@@ -225,10 +225,12 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   }, [screen, pid, pasoAtras, puerta]) // pulido W6: un paso atrás dentro de la pantalla también cambia la vista (un doble toque no salta dos)
   // Una pregunta que aparece («El precio cambió», «El paquete de tu pedido cambió») también: el segundo toque de «Pedir» o de «Reintentar»
   // caería en «Confirmar» (o en «Pedir», otra vez activo) y la contestaría sin leerla. Cada pregunta es un objeto nuevo; al irse, nada. Lo
-  // mismo con «Tu salida cambió de hora…» (hz:a5bfc2b4:D1): pide confirmar otra vez.
+  // mismo con «Tu salida cambió…» (hz:a5bfc2b4:D1), y otra vez si la hora vuelve a cambiar.
   const feedback = checkoutOf(store).feedback.value
   const pregunta = pideRevisar(feedback) ? feedback : null
   useLayoutEffect(() => { if (pregunta) changedAt.current = performance.now() }, [pregunta])
+  const hora = horaNueva(store)
+  useLayoutEffect(() => { if (hora) changedAt.current = performance.now() }, [hora])
   const dropEarly = (e: Event) => {
     if (tapTime(e) - changedAt.current >= TAP_GUARD_MS) return
     e.preventDefault()
