@@ -338,10 +338,12 @@ export function TrackingScreen() {
   const orderMore = (
     <div class="avq-o-track__more">
       <button type="button" class="avq-o-btn avq-o-btn--neutral" onClick={() => {
-        // hz:a5bfc2b4:D1: uno por salida: con el suyo vivo, lo demás es de la tienda normal. Si lo canceló, puede pedir otro para esa salida.
+        // hz:a5bfc2b4:D1: uno por salida: con el suyo vivo, lo demás es de la tienda normal. Si lo canceló, puede pedir otro para esa salida; y si
+        // el que veía no es de una salida (lo abrió desde «Mi cuenta»), sigue en la suya.
         const cancelado = cuentaCancelada || guardado?.status === 'CANCELADO' || !!tracking?.status.startsWith('CANCELLED_')
-        if (store.salida && !cancelado) return store.salida.verTienda()
+        if (store.salida && (guardado ?? tracking)?.salida && !cancelado) return store.salida.verTienda()
         store.trackingToken.value = null
+        store.salida?.verSalida()
         store.salida?.releer()
         store.go('menu')
       }}>

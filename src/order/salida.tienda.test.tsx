@@ -2,6 +2,7 @@
 // `fetch`. Se mira lo que ve la clienta, lo que se manda y lo que queda guardado.
 import { act, fireEvent, within } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import pagina from '../../public/index.html?raw'
 import '../widget'
 import { borrarSesion, documentoNuevoParaPruebas, fijarPagina, guardarSesion, leerSesion, registrarSalida, soltarLaPagina } from '../lib/sesionDeCliente'
 import { infoOf, menuOf, product } from './components/testKit'
@@ -62,6 +63,15 @@ async function recargar(ruta = window.location.pathname + window.location.search
   await act(async () => { document.body.innerHTML = '' })
   documentoNuevoParaPruebas()
   await abrir(ruta)
+}
+/** Con la página hospedada de verdad (el script de `public/index.html`): es ella la que cambia la barra al crear el pedido. */
+async function abrirLaPagina(ruta = window.location.pathname + window.location.search) {
+  await act(async () => { document.body.innerHTML = '<main id="mount"></main>' })
+  documentoNuevoParaPruebas()
+  window.history.replaceState({}, '', ruta)
+  await act(async () => { new Function(/<script>([\s\S]*?)<\/script>/.exec(pagina)![1])() })
+  el = document.querySelector('avoqado-order') as HTMLElement
+  await flush()
 }
 const store = () => (el as any).store as OrderStore
 const ui = () => within(el.shadowRoot!.querySelector('.avq-o-root') as HTMLElement)
@@ -804,6 +814,71 @@ describe('pedir para su salida', () => {
     expect(a(/salida\//).length).toBeGreaterThan(antes) // su lugar en la barra ya es otro: se pregunta
     expect(ui().getByText(FRANJA)).toBeTruthy()
     expect(texto()).toContain('Shake de fresa')
+  })
+
+  describe('la barra del navegador, con la página de verdad', () => {
+    const barra = () => [window.location.pathname, Object.fromEntries(new URLSearchParams(window.location.search))]
+    const enSuSalida = () => expect(barra()).toEqual([`/${SLUG}`, { app: 'order', locale: 'es', salida: 'OK-1' }])
+    const pideYCancela = async () => {
+      adentro()
+      await abrirLaPagina(`/${SLUG}?app=order&salida=OK-1&locale=es`)
+      await hastaTusDatos()
+      await toca(PEDIR)
+      expect(barra()).toEqual([`/${SLUG}/pedido/${T}`, { app: 'order', locale: 'es' }])
+      await toca('Cancelar pedido')
+      await toca('Sí, cancelar')
+      await toca('Pedir algo más')
+    }
+
+    it('canceló y va a pedir otro: vuelve a la liga de su salida', async () => {
+      await pideYCancela()
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+      enSuSalida()
+    })
+
+    it('…y si se pierde la respuesta del segundo y recarga, sigue en su salida con «Reintentar» del SEGUNDO', async () => {
+      await pideYCancela()
+      await conCarrito()
+      await toca(/Ver pedido/)
+      await pasan(350)
+      await toca(/^Continuar/)
+      server.orders = () => 'sin red'
+      await toca(PEDIR)
+      await abrirLaPagina()
+      enSuSalida()
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+      await toca('Reintentar')
+      const llaves = a(/orders$/).map(p => p.headers['Idempotency-Key'])
+      expect(llaves).toHaveLength(3)
+      expect(llaves[2]).toBe(llaves[1])
+      expect(llaves[1]).not.toBe(llaves[0])
+    })
+  })
+
+  it('desde «Mi cuenta» abre otro pedido y «Pedir algo más» la regresa a su salida, con su carrito; con uno de una salida, a la tienda normal', async () => {
+    const folio = {
+      orderNumber: 'W1111', status: 'PENDING_ACCEPTANCE', paymentMode: 'PAY_AT_PICKUP', venueName: 'Studio A', venueSlug: SLUG, items: [], total: 100, paid: false,
+      estimatedReadyAt: null, acceptDeadlineAt: NUEVE, rejectReason: null, createdAt: NUEVE, canCancel: false, requiresAcceptance: false,
+    }
+    const abreElPedido = async (respuesta: unknown) => {
+      server.tracking = () => bien(respuesta)
+      await act(async () => { store().trackingToken.value = T; store().go('tracking') }) // lo que hace «Mi cuenta» al tocar un pedido
+      await flush()
+      await toca('Pedir algo más')
+    }
+    adentro()
+    await abrir()
+    await conCarrito()
+    for (const otro of [folio, guardado({ salida: undefined })]) {
+      await abreElPedido(otro)
+      expect(store().salida?.codigo).toBe('OK-1')
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+      expect(store().cart.value).toEqual([linea])
+      expect(window.location.search).toBe('?app=order&salida=OK-1')
+    }
+    await abreElPedido({ ...folio, salida: { hora: NUEVE, clase: 'Lagree' } }) // el suyo, ya cobrándose en la barra
+    expect(store().salida).toBeNull()
+    expect(window.location.search).toBe('?app=order')
   })
 
   it('al volver a la pestaña pregunta otra vez: la hora nueva, con la carta y la cotización de esa hora', async () => {

@@ -36,6 +36,8 @@ export interface SalidaDeLaTienda {
   releer(): void
   /** A la tienda normal, sin `?salida=`. Lo suyo de esta salida se queda guardado. */
   verTienda(): void
+  /** La barra del navegador vuelve a la liga de esta salida (crear el pedido la cambió por la de su seguimiento). */
+  verSalida(): void
 }
 
 export interface OrderStore {
@@ -85,7 +87,7 @@ export function createOrderStore(
   slug: string,
   opts: {
     locale: 'es' | 'en'; trackingToken?: string | null; host?: EventTarget; paymentReturn?: PaymentReturn; channel?: 'QR' | 'LINK'
-    salida?: Pick<SalidaDeLaTienda, 'codigo' | 'verTienda'> | null
+    salida?: Pick<SalidaDeLaTienda, 'codigo' | 'verTienda' | 'verSalida'> | null
   },
 ): OrderStore {
   const ambito = opts.salida ? ambitoDeSalida(slug, opts.salida.codigo) : slug

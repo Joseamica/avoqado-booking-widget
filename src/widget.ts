@@ -212,6 +212,14 @@ class AvoqadoOrderWidget extends HTMLElement {
     this._render()
   }
 
+  /** De regreso en la carta de su salida: la barra deja el seguimiento del pedido que canceló (recargar regresa aquí, no a ése). */
+  private _verSalida = () => {
+    const url = new URL(window.location.href)
+    url.pathname = url.pathname.replace(/^(\/[^/]+)\/pedido\/.*$/, '$1')
+    url.searchParams.set('salida', this.salida!)
+    window.history.replaceState(window.history.state, '', url)
+  }
+
   disconnectedCallback() {
     if (this._container) render(null, this._container)
     this.store?.dispose()
@@ -240,7 +248,7 @@ class AvoqadoOrderWidget extends HTMLElement {
         ? createOrderStore(venue, {
             locale, trackingToken: tracking, host: this, channel,
             paymentReturn: !tracking || !pago ? null : pago === 'cancelado' ? 'cancelled' : 'returned',
-            salida: salida ? { codigo: salida, verTienda: this._verTienda } : null,
+            salida: salida ? { codigo: salida, verTienda: this._verTienda, verSalida: this._verSalida } : null,
           })
         : null
       this.storeKey = key
