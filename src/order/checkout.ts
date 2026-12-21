@@ -14,7 +14,7 @@
 import { signal, type Signal } from '@preact/signals'
 import { ApiError, createOrder, quote, verifyOrderingOtp } from './api'
 import { autorizarIntento, beginAttempt, pendingAttempt, reautorizarIntento, settleAttempt, soltarIntento } from './attempt'
-import { desdeUnica, loadSession, samePhone, saveLastOrder, type OrderingSession } from './session'
+import { desdeUnica, loadSession, recordarSalida, samePhone, saveLastOrder, type OrderingSession } from './session'
 import {
   abrirPagina, alCambiarLaPagina, clienteDelToken, entrarAqui, epocaDe, epocaDelNegocio, fijarPagina, paginaDe, salidaDe, sesionParaMandar,
   soltarLaPagina, type ClienteDeSesion, type SesionEmitida,
@@ -693,6 +693,7 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
   const tardio = !mia && !!cliente && 'guardado' in order && !!order.guardado
   // El de una salida no ocupa el lugar del último pedido de la tienda: lo trae el SERVIDOR (`YA_PEDISTE`, y «Mi cuenta» en cualquier celular).
   if ((mia || tardio) && !store.salida) saveLastOrder(slug, { trackingToken: order.trackingToken, orderNumber, ...(anon ? { name: attempt.body.customer.name } : {}), ...(cliente ? { cliente } : {}) })
+  if (store.salida) recordarSalida(slug, order.trackingToken, store.salida.codigo) // para «Pedir algo más» desde el seguimiento abierto aparte
   if (tardio) checkoutOf(store).referencia.value++
   // Stripe sólo con un borrador que espera el pago y su liga: una repetición que ya avanzó o venció va al seguimiento (`send`). Ronda 2 #1:
   // mientras esa página siga abierta, la misma compra en otra pestaña la reusa (attempt.ts).

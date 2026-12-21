@@ -34,6 +34,14 @@ export function modoDeSalida(url: URL): string | null {
   return (esLaTienda && url.searchParams.get('salida')?.trim()) || null
 }
 
+/** Esta misma página en la carta de esa salida: sin el seguimiento del pedido (`/pedido/…`) y con lo demás como estaba (el idioma…). */
+export function urlDeSalida(codigo: string): URL {
+  const url = new URL(window.location.href)
+  url.pathname = url.pathname.replace(/^(\/[^/]+)\/pedido\/.*$/, '$1')
+  url.searchParams.set('salida', codigo)
+  return url
+}
+
 /** «a las 9:00», «mañana a las 9:00», «el viernes a las 9:00» («at 9:00 AM»…), en la zona del negocio. */
 export const aQueHora = (iso: string, timeZone: string, locale: 'es' | 'en', now: Date): string =>
   cuandoAbrimos(iso, timeZone, locale, now).replace(/^(hoy|today) /, '')

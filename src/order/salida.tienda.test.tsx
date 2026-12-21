@@ -6,7 +6,7 @@ import pagina from '../../public/index.html?raw'
 import '../widget'
 import { borrarSesion, documentoNuevoParaPruebas, fijarPagina, guardarSesion, leerSesion, registrarSalida, soltarLaPagina } from '../lib/sesionDeCliente'
 import { infoOf, menuOf, product } from './components/testKit'
-import { salioEnLaTienda, submitOrder } from './checkout'
+import { nav, salioEnLaTienda, submitOrder } from './checkout'
 import { loadSession } from './session'
 import type { OrderStore } from './store'
 
@@ -130,6 +130,11 @@ const guardado = (over = {}) => ({
     folio: 'W4K7', status: 'GUARDADO', valeHasta: '2026-11-12T03:00:00.000Z', abrimos: null, total: '100.00',
     lines: [{ name: 'Shake de fresa', quantity: 1, note: null, modifiers: [] }], salida: { hora: NUEVE, clase: 'Lagree' }, ...over,
   },
+})
+/** El mismo pedido, ya cobrándose en la barra. */
+const folio = (over = {}) => ({
+  orderNumber: 'W1111', status: 'PENDING_ACCEPTANCE', paymentMode: 'PAY_AT_PICKUP', venueName: 'Studio A', venueSlug: SLUG, items: [], total: 100, paid: false,
+  estimatedReadyAt: null, acceptDeadlineAt: NUEVE, rejectReason: null, createdAt: NUEVE, canCancel: false, requiresAcceptance: false, ...over,
 })
 const creado = { trackingToken: T, orderId: '', onlineOrderId: '', status: 'PENDING_ACCEPTANCE', orderNumber: 'W4K7', total: '100.00', acceptDeadlineAt: NUEVE, replay: false, guardado: { valeHasta: '2026-11-12T03:00:00.000Z', abrimos: null } }
 
@@ -933,13 +938,118 @@ describe('pedir para su salida', () => {
       expect(llaves[2]).toBe(llaves[1])
       expect(llaves[1]).not.toBe(llaves[0])
     })
+
+    // La liga del seguimiento no trae el código de su reserva (se comparte, y con él se hace el check-in): lo recuerda este navegador.
+    describe('el seguimiento abierto aparte (recargó, u otra pestaña): si lo canceló, «Pedir algo más» la regresa a su salida', () => {
+      const salida = { hora: NUEVE, clase: 'Lagree' }
+      beforeEach(() => { vi.spyOn(nav, 'assign').mockImplementation(() => {}) })
+      afterEach(() => { vi.mocked(nav.assign).mockRestore() })
+      const pide = async () => {
+        adentro()
+        await abrirLaPagina(`/${SLUG}?app=order&salida=OK-1&locale=es`)
+        await hastaTusDatos()
+        await toca(PEDIR)
+      }
+      const recargaElSeguimiento = async () => {
+        await abrirLaPagina()
+        expect(barra()).toEqual([`/${SLUG}/pedido/${T}`, { app: 'order', locale: 'es' }])
+        expect(store().salida).toBeNull()
+      }
+      const cancela = async () => {
+        await toca('Cancelar pedido')
+        await toca('Sí, cancelar')
+      }
+      const aSuSalida = () => expect(vi.mocked(nav.assign).mock.calls).toEqual([[`${window.location.origin}/${SLUG}?app=order&locale=es&salida=OK-1`]])
+      const enLaTiendaNormal = () => {
+        expect(nav.assign).not.toHaveBeenCalled()
+        expect(store().salida).toBeNull()
+        expect(store().screen.value).toBe('menu')
+        expect(texto()).toMatch(/Cerrado/)
+      }
+
+      it('recarga, lo cancela y va a pedir otro: su carta, y el nuevo sale para esa salida', async () => {
+        await pide()
+        await recargaElSeguimiento()
+        await cancela()
+        await toca('Pedir algo más')
+        aSuSalida()
+        const { pathname, search } = new URL(vi.mocked(nav.assign).mock.calls[0][0])
+        await abrirLaPagina(pathname + search)
+        expect(ui().getByText(FRANJA)).toBeTruthy()
+        await hastaTusDatos()
+        await toca(PEDIR)
+        expect(a(/orders$/)).toHaveLength(2)
+        expect(a(/orders$/)[1].body).toMatchObject({ modalidad: 'AL_LLEGAR', salidaCodigo: 'OK-1', salidaVista: NUEVE })
+      })
+
+      it('ya venía cancelado al cargar, apuntado o ya cobrándose; o la cuenta nació mientras lo cancelaba', async () => {
+        await pide()
+        // Esa cuenta contesta sólo `{status}`, y la relectura puede fallar.
+        server.cancel = () => { server.tracking = () => 'sin red'; return bien({ status: 'CANCELLED_BY_CUSTOMER' }) }
+        for (const cancelado of [guardado({ status: 'CANCELADO' }), folio({ status: 'CANCELLED_BY_CUSTOMER', salida }), null]) {
+          server.tracking = () => bien(cancelado ?? guardado())
+          await recargaElSeguimiento()
+          if (!cancelado) await cancela()
+          await toca('Pedir algo más')
+          aSuSalida()
+          vi.mocked(nav.assign).mockClear()
+        }
+      })
+
+      it('lo abre desde «Mi cuenta» en la tienda normal: también', async () => {
+        await pide()
+        server.tracking = () => bien(guardado({ status: 'CANCELADO' }))
+        await abrirLaPagina(`/${SLUG}?app=order&locale=es`)
+        await act(async () => { store().trackingToken.value = T; store().go('tracking') })
+        await flush()
+        await toca('Pedir algo más')
+        aSuSalida()
+      })
+
+      it('la respuesta llegó cuando su sesión ya se había cerrado en otra pestaña: también lo recuerda', async () => {
+        adentro()
+        await abrirLaPagina(`/${SLUG}?app=order&salida=OK-1&locale=es`)
+        await hastaTusDatos()
+        let llega!: (r: Respuesta) => void
+        server.orders = () => new Promise(ok => { llega = ok })
+        await toca(PEDIR)
+        await act(async () => soltarLaPagina(SLUG, 'pedidos', undefined, () => loadSession(SLUG)))
+        llega({ status: 201, body: { success: true, data: creado } })
+        await flush()
+        server.tracking = () => bien(guardado({ status: 'CANCELADO' }))
+        await abrirLaPagina(`/${SLUG}/pedido/${T}?app=order&locale=es`)
+        await toca('Pedir algo más')
+        aSuSalida()
+      })
+
+      it('sigue vivo: lo demás es de la tienda normal', async () => {
+        await pide()
+        await recargaElSeguimiento()
+        await toca('Pedir algo más')
+        enLaTiendaNormal()
+      })
+
+      it('en otro navegador: la tienda normal', async () => {
+        await pide()
+        localStorage.clear()
+        adentro()
+        server.tracking = () => bien(guardado({ status: 'CANCELADO' }))
+        await recargaElSeguimiento()
+        await toca('Pedir algo más')
+        enLaTiendaNormal()
+      })
+
+      it('su clase ya no está en pie (el seguimiento llega sin su salida): la tienda normal', async () => {
+        await pide()
+        server.tracking = () => bien(guardado({ status: 'CANCELADO', salida: undefined }))
+        await recargaElSeguimiento()
+        await toca('Pedir algo más')
+        enLaTiendaNormal()
+      })
+    })
   })
 
   it('desde «Mi cuenta» abre otro pedido y «Pedir algo más» la regresa a su salida, con su carrito; con uno de una salida, a la tienda normal', async () => {
-    const folio = {
-      orderNumber: 'W1111', status: 'PENDING_ACCEPTANCE', paymentMode: 'PAY_AT_PICKUP', venueName: 'Studio A', venueSlug: SLUG, items: [], total: 100, paid: false,
-      estimatedReadyAt: null, acceptDeadlineAt: NUEVE, rejectReason: null, createdAt: NUEVE, canCancel: false, requiresAcceptance: false,
-    }
     const abreElPedido = async (respuesta: unknown) => {
       server.tracking = () => bien(respuesta)
       await act(async () => { store().trackingToken.value = T; store().go('tracking') }) // lo que hace «Mi cuenta» al tocar un pedido
@@ -949,14 +1059,14 @@ describe('pedir para su salida', () => {
     adentro()
     await abrir()
     await conCarrito()
-    for (const otro of [folio, guardado({ salida: undefined })]) {
+    for (const otro of [folio(), guardado({ salida: undefined })]) {
       await abreElPedido(otro)
       expect(store().salida?.codigo).toBe('OK-1')
       expect(ui().getByText(FRANJA)).toBeTruthy()
       expect(store().cart.value).toEqual([linea])
       expect(window.location.search).toBe('?app=order&salida=OK-1')
     }
-    await abreElPedido({ ...folio, salida: { hora: NUEVE, clase: 'Lagree' } }) // el suyo, ya cobrándose en la barra
+    await abreElPedido(folio({ salida: { hora: NUEVE, clase: 'Lagree' } })) // el suyo, ya cobrándose en la barra
     expect(store().salida).toBeNull()
     expect(window.location.search).toBe('?app=order')
   })
@@ -1737,6 +1847,16 @@ describe('sin `?salida=`, la tienda de siempre', () => {
     expect(store().salida).toBeNull()
     await conCarrito()
     expect(Object.keys(sessionStorage).filter(k => k.startsWith('avq_order'))).toEqual([`avq_order_cart:${SLUG}`])
+  })
+
+  it('su pedido no recuerda ninguna salida', async () => {
+    adentro()
+    await abrir(`/${SLUG}?app=order`)
+    const r = await submitOrder(store(), {
+      items: [{ productId: 'p1', quantity: 1 }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '100.00', customer: { name: 'Ana López' }, modalidad: 'AL_LLEGAR',
+    })
+    expect(r.kind).toBe('created')
+    expect(Object.keys(localStorage).filter(k => k.includes('salida'))).toEqual([])
   })
 
   it('el seguimiento de un pedido no entra a este modo aunque la liga traiga `salida`', async () => {

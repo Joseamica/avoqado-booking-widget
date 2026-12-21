@@ -1,12 +1,13 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useRef, useState } from 'preact/hooks'
 import { ApiError, abandonPayment, cancelOrder, getTracking } from '../api'
-import { errorText } from '../checkout'
+import { errorText, nav } from '../checkout'
 import { avisarSiCambio } from '../events'
 import { formatTime } from '../hours'
 import { createOrderT } from '../i18n'
 import { formatMXN } from '../money'
-import { abandonPending, clearAbandon, clearLastOrder, loadLastOrder, markAbandon } from '../session'
+import { urlDeSalida } from '../salida'
+import { abandonPending, clearAbandon, clearLastOrder, loadLastOrder, markAbandon, salidaDelPedido } from '../session'
 import { soltarCompraConTarjeta } from '../attempt'
 import { OrderStoreContext } from '../store'
 import { Icono } from '../../components/ui/Icono'
@@ -341,7 +342,11 @@ export function TrackingScreen() {
         // hz:a5bfc2b4:D1: uno por salida: con el suyo vivo, lo demás es de la tienda normal. Si lo canceló, puede pedir otro para esa salida; y si
         // el que veía no es de una salida (lo abrió desde «Mi cuenta»), sigue en la suya.
         const cancelado = cuentaCancelada || guardado?.status === 'CANCELADO' || !!tracking?.status.startsWith('CANCELLED_')
-        if (store.salida && (guardado ?? tracking)?.salida && !cancelado) return store.salida.verTienda()
+        const deSalida = !!(guardado ?? tracking)?.salida
+        if (store.salida && deSalida && !cancelado) return store.salida.verTienda()
+        // El seguimiento abierto aparte (recargó, u otra pestaña) no trae su código: lo recuerda el navegador donde pidió; en otro, la tienda normal.
+        const codigo = !store.salida && deSalida && cancelado && token ? salidaDelPedido(store.slug, token) : null
+        if (codigo) return nav.assign(String(urlDeSalida(codigo)))
         store.trackingToken.value = null
         store.salida?.verSalida()
         store.salida?.releer()

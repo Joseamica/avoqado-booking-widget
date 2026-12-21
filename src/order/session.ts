@@ -85,6 +85,18 @@ export function loadLastOrder(slug: string): LastOrder | null {
 }
 export const clearLastOrder = (slug: string): void => remove(lKey(slug))
 
+// hz:a5bfc2b4:D1: para qué salida se pidió cada pedido, los últimos 5. Sólo lo sabe el navegador donde se pidió: la liga del seguimiento se
+// comparte, y con el código de la reserva se hace el check-in.
+const salidasKey = (slug: string) => `avq_order_salidas:${slug}`
+const salidasDe = (slug: string): Array<{ trackingToken: string; codigo: string }> => {
+  const s = read(salidasKey(slug))
+  return Array.isArray(s) ? s.filter(x => typeof x?.trackingToken === 'string' && typeof x.codigo === 'string') : []
+}
+export const recordarSalida = (slug: string, trackingToken: string, codigo: string): void =>
+  write(salidasKey(slug), [...salidasDe(slug).filter(x => x.trackingToken !== trackingToken), { trackingToken, codigo }].slice(-5))
+export const salidaDelPedido = (slug: string, trackingToken: string): string | null =>
+  salidasDe(slug).find(x => x.trackingToken === trackingToken)?.codigo ?? null
+
 // Fase 2: «cancelar el pago» pendiente (de regreso de Stripe con `?pago=cancelado`, o con el botón del seguimiento). En
 // sessionStorage y por pedido: sobrevive a recargar la pestaña y se borra sólo cuando el servidor contesta el abandono.
 const aKey = (trackingToken: string) => `avq_order_abandon:${trackingToken}`

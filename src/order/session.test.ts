@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearLastOrder, loadLastOrder, loadSession, samePhone, saveLastOrder, saveSession } from './session'
+import { clearLastOrder, loadLastOrder, loadSession, recordarSalida, salidaDelPedido, samePhone, saveLastOrder, saveSession } from './session'
 import { abrirPagina, borrarSesion, guardarSesion, leerSesion, soltarLaPagina, tokenDeLaPagina, type SesionDeCliente } from '../lib/sesionDeCliente'
 
 const s = { token: 't', phone: '+525512345678', name: 'Ana', savedAt: Date.now() }
@@ -55,6 +55,24 @@ describe('sesión de pedidos', () => {
     })
     expect(loadSession('a')).toBeNull()
     expect(loadLastOrder('a')).toBeNull()
+  })
+
+  describe('para qué salida pidió (hz:a5bfc2b4:D1): por negocio, los últimos 5', () => {
+    it('el sexto saca al primero, y el mismo pedido no ocupa dos lugares', () => {
+      for (const n of [1, 2, 3, 3, 4, 5]) recordarSalida('a', `t${n}`, `OK-${n}`)
+      expect(salidaDelPedido('a', 't1')).toBe('OK-1')
+      recordarSalida('a', 't6', 'OK-6')
+      expect([1, 2, 3, 4, 5, 6].map(n => salidaDelPedido('a', `t${n}`))).toEqual([null, 'OK-2', 'OK-3', 'OK-4', 'OK-5', 'OK-6'])
+      expect(salidaDelPedido('b', 't6')).toBeNull()
+    })
+    it('basura guardada ⇒ null, y se puede volver a guardar', () => {
+      for (const basura of ['{no', '7', '{"0":1}', '[null,{"trackingToken":"t1","codigo":7},"x"]']) {
+        localStorage.setItem('avq_order_salidas:a', basura)
+        expect(salidaDelPedido('a', 't1'), basura).toBeNull()
+        recordarSalida('a', 't1', 'OK-1')
+        expect(salidaDelPedido('a', 't1'), basura).toBe('OK-1')
+      }
+    })
   })
 
   describe('W1: la sesión única y la de pedidos de hoy', () => {

@@ -7,7 +7,7 @@ import type { WidgetProps } from './types'
 import { createShadowContainer, readCommonAttrs } from './shared-styles'
 import { OrderApp } from './order/components/OrderApp'
 import { OrderStoreContext, createOrderStore, type OrderStore } from './order/store'
-import { modoDeSalida } from './order/salida'
+import { modoDeSalida, urlDeSalida } from './order/salida'
 import { leerSesion } from './lib/sesionDeCliente'
 import { createT } from './i18n'
 
@@ -213,12 +213,7 @@ class AvoqadoOrderWidget extends HTMLElement {
   }
 
   /** De regreso en la carta de su salida: la barra deja el seguimiento del pedido que canceló (recargar regresa aquí, no a ése). */
-  private _verSalida = () => {
-    const url = new URL(window.location.href)
-    url.pathname = url.pathname.replace(/^(\/[^/]+)\/pedido\/.*$/, '$1')
-    url.searchParams.set('salida', this.salida!)
-    window.history.replaceState(window.history.state, '', url)
-  }
+  private _verSalida = () => window.history.replaceState(window.history.state, '', urlDeSalida(this.salida!))
 
   disconnectedCallback() {
     if (this._container) render(null, this._container)
