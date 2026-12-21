@@ -87,8 +87,9 @@ export interface MenuCategory { id: string; name: string; productCount: number; 
 /**
  * `paquetes` (paquete en el folio), aditivo: los paquetes de clases que se venden en la tienda (la misma forma de `/credit-packs`).
  * Sólo viene en «Nadie» y con paquetes a la venta; un SERVIDOR viejo no lo manda y la tienda sale sin «Paquetes».
+ * `salida` (hz:a5bfc2b4:D1), opcional: la hora (ISO) con que el SERVIDOR calculó la carta de una salida.
  */
-export interface Menu { generatedAt: string; truncated: boolean; categories: MenuCategory[]; paquetes?: CreditPackPublic[] }
+export interface Menu { generatedAt: string; truncated: boolean; categories: MenuCategory[]; paquetes?: CreditPackPublic[]; salida?: string }
 
 type ConPrecioDeRed<T> = Omit<T, 'price'> & { price: string | number }
 type RenglonDePaquete = CreditPackPublic['items'][number]

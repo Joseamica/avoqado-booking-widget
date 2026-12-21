@@ -125,7 +125,7 @@ export function createOrderStore(
         },
       }
     : null
-  /** Lo último de /info (se lee una vez: sólo pone la marca, la zona y el aviso de privacidad) y la hora de la carta que se ve. */
+  /** Lo último de /info (se lee una vez: sólo pone la marca, la zona y el aviso de privacidad) y la hora que dice la carta que se ve. */
   let deInfo: StoreInfo | null = null
   let cartaDe: string | null = null
   const pintarSalida = (oferta: SalidaDisponible | null) => {
@@ -135,9 +135,9 @@ export function createOrderStore(
   /**
    * La tienda para una salida, en este orden: su cuenta; de quién es la reserva, a qué hora sale y si todavía puede; su WhatsApp probado (lo
    * último que se le pide: confirmarlo le cambia el número a esa cuenta); y la carta de esa hora. Un tropiezo de la red deja lo último que
-   * se supo.
+   * se supo. `otraVez`: es la segunda de la misma vuelta.
    */
-  async function leerSalida({ codigo, puerta, oferta }: SalidaDeLaTienda): Promise<void> {
+  async function leerSalida({ codigo, puerta, oferta }: SalidaDeLaTienda, otraVez = false): Promise<void> {
     const n = ++lecturas
     const leer = () => loadSession(slug)
     const s = sesionParaMandar(slug, 'pedidos', leer)
@@ -156,12 +156,17 @@ export function createOrderStore(
     let error: unknown = o.status === 'rejected' ? o.reason : i.status === 'rejected' ? i.reason : null
     const hoy = oferta.value
     if (suya && o.status === 'fulfilled') puerta.value = hoy?.permitido && !suya.phone ? 'TELEFONO' : null
-    if (!error && suya?.phone && hoy?.permitido && cartaDe !== hoy.salida) {
+    // Sin nada que vender también se vuelve a pedir, como en la tienda normal.
+    if (!error && suya?.phone && hoy?.permitido && (cartaDe !== hoy.salida || noProducts(menu.value))) {
       try {
         const carta = await (aLaVez ?? getMenu(slug, { codigo, token: suya.token }))
         if (disposed || n < vigenteDesde) return
+        const deCual = carta.salida ?? hoy.salida
+        // La clase se movió entre la oferta y la carta: se piden otra vez las dos antes de enseñarla, una sola vez. Si tampoco coinciden, se
+        // enseña y la siguiente pregunta la vuelve a pedir.
+        if (deCual !== hoy.salida && !otraVez) return leerSalida(salida!, true)
         menu.value = carta
-        cartaDe = hoy.salida
+        cartaDe = deCual
       } catch (e) {
         if (disposed || n < vigenteDesde) return
         error = e

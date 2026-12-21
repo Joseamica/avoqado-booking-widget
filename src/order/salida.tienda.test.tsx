@@ -151,7 +151,8 @@ beforeEach(() => {
       status: 'CLOSED', reason: 'OUTSIDE_HOURS', requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: true },
     })),
     salida: () => bien(permitido()),
-    menu: () => bien(menuOf(SHAKE)),
+    // La de una salida dice de qué hora es: la de su oferta de ese momento.
+    menu: p => bien({ ...menuOf(SHAKE), salida: /salida=/.test(p.ruta) ? (server.salida(p) as any).body?.data?.salida : undefined }),
     quote: () => bien({ ok: true, lines: [{ productId: 'p1', name: 'Shake de fresa', quantity: 1, unitPrice: 100, modifiers: [], note: null, lineTotal: 100, lineIndex: 0 }], subtotal: 100, total: 100, minOrderAmount: 0, issues: [] }),
     orders: () => ({ status: 201, body: { success: true, data: creado } }),
     tracking: () => bien(guardado()),
@@ -745,6 +746,60 @@ describe('pedir para su salida', () => {
       llega(await laFicha({} as Peticion))
       await flush()
       expect(texto()).toContain('Shake de fresa')
+    })
+  })
+
+  describe('la carta es de la hora que dice la franja', () => {
+    const DE_LAS_9 = product({ id: 'p9', name: 'Avena de las 9', price: 80 })
+    const carta = (salida: string, ...productos: (typeof SHAKE)[]) => bien({ ...menuOf(...productos), salida })
+    const pedidasDeCadaUna = () => [a(/salida\//).length, a(/menu/).length]
+    beforeEach(() => { adentro() })
+
+    it('la clase se movió entre una y otra: se piden otra vez las dos, y la de antes nunca se enseña', async () => {
+      server.salida = () => bien(permitido({ salida: DIEZ }))
+      let llega!: (r: Respuesta) => void
+      const cartas = [carta(NUEVE, DE_LAS_9), new Promise<Respuesta>(ok => { llega = ok })]
+      server.menu = () => cartas.shift()!
+      await abrir()
+      expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
+      expect(texto()).not.toContain('Avena de las 9')
+      expect(ui().getByText('Cargando…')).toBeTruthy()
+      llega(carta(DIEZ, SHAKE))
+      await flush()
+      expect(texto()).toContain('Shake de fresa')
+      expect(pedidasDeCadaUna()).toEqual([2, 2])
+      expect(avisos()).toEqual([])
+    })
+
+    it('al revés, la oferta era la de antes: quedan la franja y la carta de ahora, y se le avisa', async () => {
+      const ofertas = [NUEVE]
+      server.salida = () => bien(permitido({ salida: ofertas.shift() ?? DIEZ }))
+      server.menu = () => carta(DIEZ, SHAKE)
+      await abrir()
+      expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
+      expect(texto()).toContain('Shake de fresa')
+      expect(avisos()).toEqual([AVISO])
+      expect(pedidasDeCadaUna()).toEqual([2, 2])
+    })
+
+    it('un SERVIDOR que nunca coincide: dos cartas por vuelta y se enseña la que hay', async () => {
+      server.menu = () => carta(DIEZ, SHAKE)
+      await abrir()
+      expect(texto()).toContain('Shake de fresa')
+      expect(pedidasDeCadaUna()).toEqual([2, 2])
+      await pasan(61_000)
+      expect(pedidasDeCadaUna()).toEqual([4, 4])
+    })
+
+    it('una carta sin nada que vender se vuelve a pedir en cada vuelta; con productos, ya no', async () => {
+      server.menu = () => carta(NUEVE)
+      await abrir()
+      expect(texto()).not.toContain('Shake de fresa')
+      server.menu = () => carta(NUEVE, SHAKE)
+      await pasan(61_000)
+      expect(texto()).toContain('Shake de fresa')
+      await pasan(61_000)
+      expect(pedidasDeCadaUna()).toEqual([3, 2])
     })
   })
 
