@@ -3,7 +3,7 @@
 import { act, fireEvent, within } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../widget'
-import { documentoNuevoParaPruebas, fijarPagina, guardarSesion, leerSesion, soltarLaPagina } from '../lib/sesionDeCliente'
+import { borrarSesion, documentoNuevoParaPruebas, fijarPagina, guardarSesion, leerSesion, registrarSalida, soltarLaPagina } from '../lib/sesionDeCliente'
 import { infoOf, menuOf, product } from './components/testKit'
 import { submitOrder } from './checkout'
 import { loadSession } from './session'
@@ -32,7 +32,7 @@ let pedidas: Peticion[]
 const a = (ruta: RegExp) => pedidas.filter(p => ruta.test(p.ruta))
 const SHAKE = product({ id: 'p1', name: 'Shake de fresa', price: 100 })
 
-const jwt = (sub: string) => `x.${btoa(JSON.stringify({ sub, v: 1 }))}.y`
+const jwt = (sub: string, v = 1) => `x.${btoa(JSON.stringify({ sub, v }))}.y`
 const cliente = (id = 'c1') => ({ id, firstName: 'Ana', lastName: null, email: 'ana@x.mx', phone: TEL })
 const contacto = (tipo: 'PHONE' | 'EMAIL') => ({
   tipo, valor: tipo === 'PHONE' ? TEL : 'ana@x.mx', metodo: tipo === 'PHONE' ? 'WHATSAPP' as const : 'EMAIL_CODE' as const, probadoEn: 1,
@@ -96,6 +96,14 @@ const escribeElCodigo = async () => {
   await act(async () => { fireEvent.input(ui().getAllByRole('textbox')[0], { target: { value: '123456' } }) })
   await flush()
 }
+const escribeSuWhatsAppSinCodigo = async () => {
+  fireEvent.input(el.shadowRoot!.querySelector('input[type="tel"]')!, { target: { value: '5544422262' } })
+  await toca('Enviar código')
+}
+const escribeSuWhatsApp = async () => {
+  await escribeSuWhatsAppSinCodigo()
+  await escribeElCodigo()
+}
 const PEDIR = 'Pedir y pagar al llegar'
 const boton = () => ui().getByRole('button', { name: PEDIR }) as HTMLButtonElement
 const FRANJA = 'Para tu salida de las 09:00 · Lagree'
@@ -154,14 +162,6 @@ afterEach(async () => {
 })
 
 describe('primero, su cuenta con su WhatsApp', () => {
-  const escribeSuWhatsAppSinCodigo = async () => {
-    fireEvent.input(el.shadowRoot!.querySelector('input[type="tel"]')!, { target: { value: '5544422262' } })
-    await toca('Enviar código')
-  }
-  const escribeSuWhatsApp = async () => {
-    await escribeSuWhatsAppSinCodigo()
-    await escribeElCodigo()
-  }
   const enFoco = () => el.shadowRoot!.activeElement?.textContent ?? null
 
   it('sin sesión: pide entrar antes de la carta, y al entrar está su carta con el carrito que ya traía', async () => {
@@ -1213,6 +1213,76 @@ describe('nunca dos pedidos', () => {
     expect(segundo.headers['Idempotency-Key']).toBe(primero.headers['Idempotency-Key'])
     expect(segundo.body).toEqual(primero.body)
     expect(ui().getByText('Apuntado para tu salida de las 09:00')).toBeTruthy()
+  })
+
+  // La tienda normal sí reenvía lo guardado (W3-r3, a propósito): `checkout.test.ts`, «un reintento reenvía LA MISMA petición».
+  describe('su sesión se cerró en otra pestaña y su pedido quedó sin respuesta: sin su sesión no sale nada', () => {
+    const PUERTA = 'Para pedir algo para tu salida. Sin contraseña: te mandamos un código.'
+    /** Las otras pestañas sólo cambian lo guardado: ésta no se entera hasta que lo lee. */
+    const cierraEnOtraPestana = () => { borrarSesion(SLUG); registrarSalida(SLUG) }
+    const entraOtraEnOtraPestana = () => guardarSesion(SLUG, { token: jwt('c2'), customer: cliente('c2'), contactos: [contacto('PHONE')], guardadaEn: Date.now() })
+    const pideSinRed = async () => {
+      pedidas = []
+      sessionStorage.clear()
+      adentro()
+      await abrir()
+      await hastaTusDatos()
+      server.orders = () => 'sin red'
+      await toca(PEDIR)
+    }
+    /** Por donde se llegue, es la misma puerta. */
+    const llegaALaPuerta = { 'al reintentar': () => toca('Reintentar'), 'al volver a la pestaña': vuelveALaPestana, 'al recargar': () => recargar() }
+    const cadaPuerta = async (sigue: (como: string) => Promise<void>) => {
+      for (const [como, llega] of Object.entries(llegaALaPuerta)) {
+        await pideSinRed()
+        cierraEnOtraPestana()
+        await llega()
+        expect(ui().getByText(PUERTA), como).toBeTruthy()
+        await sigue(como)
+        await act(async () => { document.body.innerHTML = '' })
+        documentoNuevoParaPruebas()
+      }
+    }
+
+    it('«Reintentar» no manda el pedido ni un código: le pide entrar, también si en la otra pestaña entró otra cuenta', async () => {
+      for (const enLaOtraPestana of [cierraEnOtraPestana, entraOtraEnOtraPestana]) {
+        await pideSinRed()
+        enLaOtraPestana()
+        await toca('Reintentar')
+        expect(a(/orders$/)).toHaveLength(1)
+        expect(a(/request$/)).toEqual([]) // quien toca puede ser otra: el código le llegaría a la anterior
+        expect(ui().getByText(PUERTA)).toBeTruthy()
+        await act(async () => { document.body.innerHTML = '' })
+        documentoNuevoParaPruebas()
+      }
+    })
+
+    it('entra ella: «Reintentar» manda la MISMA llave y el mismo cuerpo, con la sesión nueva', async () => {
+      server.verify = () => ({ status: 200, body: { token: jwt('c1', 2), customer: cliente(), contactos: [contacto('PHONE')] } })
+      await cadaPuerta(async como => {
+        await toca('Seguir con WhatsApp')
+        await escribeSuWhatsApp()
+        server.orders = () => ({ status: 200, body: { success: true, data: { ...creado, replay: true } } })
+        await toca('Reintentar')
+        const [primero, segundo] = a(/orders$/)
+        expect(segundo.body, como).toEqual(primero.body)
+        expect(segundo.headers['Idempotency-Key'], como).toBe(primero.headers['Idempotency-Key'])
+        expect(segundo.headers.Authorization, como).toBe(`Bearer ${jwt('c1', 2)}`)
+        expect(ui().getByText('Apuntado para tu salida de las 09:00')).toBeTruthy()
+      })
+    })
+
+    it('entra otra cuenta: ya no hay «Reintentar» ni queda guardado lo de la anterior', async () => {
+      server.verify = () => ({ status: 200, body: { token: jwt('c2'), customer: cliente('c2'), contactos: [contacto('PHONE')] } })
+      await cadaPuerta(async como => {
+        await toca('Seguir con WhatsApp')
+        await escribeSuWhatsApp()
+        expect(ui().getByText(FRANJA)).toBeTruthy()
+        expect(ui().queryByRole('button', { name: 'Reintentar' }), como).toBeNull()
+        expect(sessionStorage.getItem(LLAVE_INTENTO), como).toBeNull()
+        expect(a(/orders$/), como).toHaveLength(1)
+      })
+    })
   })
 
   it('mientras se manda el de la salida, el de la tienda normal no toma su respuesta', async () => {

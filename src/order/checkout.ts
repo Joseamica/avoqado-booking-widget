@@ -394,6 +394,9 @@ export function entroEnLaTienda(store: OrderStore, r: SesionEmitida, volverA: 'c
   const c = checkoutOf(store)
   // r11: adopta la sesión con que entró (`EntrarConCuenta` ya la guardó), sin releer lo guardado.
   fijarPagina(store.slug, 'pedidos', desdeUnica({ token: r.token, customer: r.customer, contactos: r.contactos, guardadaEn: Date.now() }))
+  // hz:a5bfc2b4:D1: para una salida, el intento la esperaba aunque nadie haya tocado «Reintentar» (la puerta salió sola, o recargó): sin esto, el
+  // de la anterior se le quedaba a la que entra.
+  if (store.salida) autorizarIntento(store.ambito, { requiereEntrar: true })
   reautorizarIntento(store.ambito, r.token, true) // un intento que esperaba entrar sale con ésta (misma llave y cuerpo), si es de ella
   c.pending.value = !!pendingAttempt(store.ambito) // ronda 5: si entró otra, el de la anterior se soltó
   c.sesionCerrada.value = false
@@ -519,6 +522,12 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
   // codex-w3-r3 #3: en un reintento se lee la sesión de la página para que la pantalla se entere si se perdió («Tu sesión se cerró»,
   // sin premios); lo que se manda es lo guardado. codex-w3-r4 #1: UNA lectura, que también usa un intento viejo sin `token`.
   const vista = attempt ? sesionDeLaTienda(store) : null
+  // hz:a5bfc2b4:D1: para una salida, sin su sesión no sale nada: el intento espera a que entre (la puerta ya se lo pide). Nunca al código de
+  // WhatsApp: quien toca puede ser otra persona, y le llegaría a la anterior.
+  if (attempt && store.salida && !vista) {
+    autorizarIntento(ambito, { requiereEntrar: true })
+    return { kind: 'needsSesion' }
+  }
   if (attempt?.requiereEntrar) return card || anon ? { kind: 'needsSesion' } : { kind: 'needsOtp' }
   if (!attempt) {
     const session = sesionDeLaTienda(store)
