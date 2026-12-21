@@ -9,7 +9,7 @@ import { optionsText } from './lineOptions'
 
 /**
  * El vale de un pedido guardado (pagar al llegar): todavía no es cuenta ni se prepara. El folio va en grande para dictarlo en caja.
- * «Vale hasta» y «Abrimos» sólo con la zona del negocio (`tz`, de `/info`); sin ella no se pintan horas (nunca la del aparato).
+ * «Vale hasta» y «Abrimos» sólo con la zona del negocio (`tz`); sin ella no se pintan horas (nunca la del aparato).
  * «Cancelar pedido» sólo mientras `GUARDADO`, con su confirmación en la misma pantalla.
  * Para la salida de una clase (`salida`, hz:a5bfc2b4:D1) dice a qué hora sale y que se paga antes de entrar, en lugar de «vale hasta».
  */

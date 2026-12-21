@@ -331,6 +331,8 @@ export interface GuardadoVista {
   lines: Array<{ name: string | null; quantity: number; note: string | null; modifiers: Array<{ name: string | null; quantity: number }>; esPaquete?: boolean }>
   /** hz:a5bfc2b4:D1, opcional: es para la salida de esa clase; `hora` (ISO), la de hoy. */
   salida?: { hora: string; clase: string }
+  /** hz:a5bfc2b4:D1, opcional: la zona del negocio, como en `Tracking` (un SERVIDOR viejo no la manda: la de `/info`). */
+  venueTimezone?: string
 }
 export type TrackingResponse = Tracking | { guardado: GuardadoVista }
 

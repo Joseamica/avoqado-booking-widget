@@ -367,9 +367,8 @@ export function TrackingScreen() {
       </div>
     )
   if (guardado) {
-    // Las horas del vale sólo con la zona del negocio de `/info` (sin ella, sin horas; nunca la del aparato ni una por respaldo).
-    const info = store.info.value
-    const tzG = info?.venue.timezone ?? null
+    // Las horas del vale sólo con la zona del negocio: la que trae o la de `/info` (sin ellas, sin horas; nunca la del aparato ni una por respaldo).
+    const tzG = guardado.venueTimezone ?? store.info.value?.venue.timezone ?? null
     return (
       <div class="avq-o-track">
         {problemNotice}

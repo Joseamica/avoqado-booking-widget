@@ -865,6 +865,21 @@ describe('pedir para su salida', () => {
     expect(texto()).toContain('Cerrado ahora')
   })
 
+  it('su seguimiento dice la hora aunque falle la información de la tienda, y en la zona del negocio', async () => {
+    server.info = () => mal(429, 'RATE_LIMITED')
+    for (const [venueTimezone, dice] of [
+      ['America/Mexico_City', 'Apuntado para tu salida de las 09:00'],
+      ['America/Tijuana', 'Apuntado para tu salida de las 07:00'],
+      [undefined, 'Apuntado para tu salida'], // un SERVIDOR que no la manda: sin hora, nunca la de otra zona
+    ] as const) {
+      server.tracking = () => bien(guardado({ venueTimezone }))
+      await abrir(`/${SLUG}/pedido/${T}?app=order`, { tracking: T })
+      expect(ui().getByText(dice)).toBeTruthy()
+      await act(async () => { document.body.innerHTML = '' })
+      documentoNuevoParaPruebas()
+    }
+  })
+
   it('si lo cancela, el botón la regresa a pedir para esa salida', async () => {
     adentro()
     await abrir()
