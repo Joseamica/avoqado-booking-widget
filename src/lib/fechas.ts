@@ -1,7 +1,7 @@
 /** Encabezado de día de la lista de clases. Puro: la hora de «ahora» y la zona entran como argumentos. */
 import type { TFunction } from "../i18n";
 
-const ymdEn = (ms: number, timeZone: string): string =>
+export const ymdEn = (ms: number, timeZone: string): string =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",

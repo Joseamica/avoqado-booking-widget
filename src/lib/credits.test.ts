@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createT } from '../i18n'
-import { alcanzaLaClase, avisoDelPaquete, cubreLugares, hayIlimitado, noLoPaga, paqueteSirveParaLaReserva, saldoRestante, totalDeSesiones, venceAntes, venceEl } from './credits'
+import { alcanzaLaClase, avisoDelPaquete, cubreLugares, hayIlimitado, noLoPaga, paqueteSirveParaLaReserva, saldoRestante, textoDeVigencia, textoSinEstrenar, totalDeSesiones, venceAntes, venceEl } from './credits'
 
 const ILIMITADO = { unlimited: true, remainingQuantity: 99999 }
 
@@ -140,5 +140,118 @@ describe('hz:58b8415a:D2 · paquetes para 2 lugares (Codex r3 #3, r4 #1)', () =>
     expect(paqueteSirveParaLaReserva({ validityDays: null, items: [{ productId: 'yoga', quantity: 1, unlimited: true }] }, { productId: 'yoga', seats: 2, startsAt: H })).toBe(false)
     expect(paqueteSirveParaLaReserva({ validityDays: null, items: [{ productId: 'yoga', quantity: 1 }] }, { productId: 'yoga', seats: 2, startsAt: H })).toBe(false)
     expect(paqueteSirveParaLaReserva({ validityDays: null, items: [{ productId: 'yoga', quantity: 2 }] }, { productId: 'yoga', seats: 2, startsAt: H })).toBe(true)
+  })
+})
+
+// hz:79185340:D6: «vigencia desde la primera clase». El SERVIDOR calcula las fechas (`expiresAt`, `noAntesDe`); aquí sólo se comparan y se dicen.
+describe('hz:79185340:D6 · textoDeVigencia (las pantallas de venta)', () => {
+  const es = createT('es')
+  const en = createT('en')
+  it('con el interruptor: «30 días desde tu primera clase» (y «1 día desde …»), en es y en', () => {
+    expect(textoDeVigencia(es, { validityDays: 30, validityStartsOnFirstClass: true })).toBe('30 días desde tu primera clase')
+    expect(textoDeVigencia(es, { validityDays: 1, validityStartsOnFirstClass: true })).toBe('1 día desde tu primera clase')
+    expect(textoDeVigencia(en, { validityDays: 30, validityStartsOnFirstClass: true })).toBe('30 days from your first class')
+    expect(textoDeVigencia(en, { validityDays: 1, validityStartsOnFirstClass: true })).toBe('1 day from your first class')
+  })
+  it('sin el interruptor (o un SERVIDOR viejo que no lo manda): los textos de hoy', () => {
+    expect(textoDeVigencia(es, { validityDays: 30 })).toBe('Válido por 30 días')
+    expect(textoDeVigencia(es, { validityDays: 1, validityStartsOnFirstClass: false })).toBe('Válido por 1 día')
+    expect(textoDeVigencia(en, { validityDays: 30 })).toBe('Valid for 30 days')
+    expect(textoDeVigencia(es, { validityDays: null })).toBe('Sin expiración')
+    expect(textoDeVigencia(es, {})).toBe('Sin expiración')
+  })
+  it('el interruptor sin días no inventa una vigencia', () => {
+    expect(textoDeVigencia(es, { validityDays: null, validityStartsOnFirstClass: true })).toBe('Sin expiración')
+  })
+})
+
+describe('hz:79185340:D6 · saldo sin estrenar', () => {
+  const es = createT('es')
+  const en = createT('en')
+  it('textoSinEstrenar: «Empieza en tu primera clase · 30 días» (y 1 día), en es y en', () => {
+    expect(textoSinEstrenar(es, 30)).toBe('Empieza en tu primera clase · 30 días')
+    expect(textoSinEstrenar(es, 1)).toBe('Empieza en tu primera clase · 1 día')
+    expect(textoSinEstrenar(en, 30)).toBe('Starts on your first class · 30 days')
+    expect(textoSinEstrenar(en, 1)).toBe('Starts on your first class · 1 day')
+  })
+  it('venceEl de un Ilimitado sin fecha pero con días: dice que empieza en su primera clase', () => {
+    expect(venceEl(es, null, 'America/Mexico_City', 30)).toBe('Ilimitado · Empieza en tu primera clase · 30 días')
+    expect(venceEl(en, null, 'America/Mexico_City', 1)).toBe('Unlimited · Starts on your first class · 1 day')
+  })
+  it('ya estrenado (con fecha) se pinta como hoy; sin días (SERVIDOR viejo o compra normal) también', () => {
+    expect(venceEl(es, '2026-12-23T05:00:00Z', 'America/Mexico_City', 30)).toBe('Ilimitado · vence el 22 de diciembre')
+    expect(venceEl(es, null, 'America/Mexico_City')).toBe('Ilimitado')
+    expect(venceEl(es, null, 'America/Mexico_City', null)).toBe('Ilimitado')
+  })
+})
+
+describe('hz:79185340:D6 · alcanzaLaClase con el interruptor', () => {
+  const ahora = Date.parse('2027-01-01T15:00:00Z')
+  const en40Dias = new Date(ahora + 40 * 86400000).toISOString()
+  it('un paquete con el interruptor siempre llega; sin él, sólo si su vigencia llega', () => {
+    expect(alcanzaLaClase({ validityDays: 3, validityStartsOnFirstClass: true }, en40Dias, ahora)).toBe(true)
+    expect(alcanzaLaClase({ validityDays: 3 }, en40Dias, ahora)).toBe(false)
+    expect(alcanzaLaClase({ validityDays: 3, validityStartsOnFirstClass: false }, en40Dias, ahora)).toBe(false)
+  })
+  it('lo que dijo el SERVIDOR para ese horario sigue mandando', () => {
+    expect(alcanzaLaClase({ validityDays: 3, validityStartsOnFirstClass: true, llegaAlHorario: false, paraHorario: en40Dias }, en40Dias, ahora)).toBe(false)
+  })
+  it('paqueteSirveParaLaReserva lo hereda: se ofrece para una clase a 40 días', () => {
+    const pack = { validityDays: 3, validityStartsOnFirstClass: true, items: [{ productId: 'yoga', quantity: 5 }] }
+    expect(paqueteSirveParaLaReserva(pack, { productId: 'yoga', seats: 1, startsAt: en40Dias })).toBe(true)
+    expect(paqueteSirveParaLaReserva({ ...pack, validityStartsOnFirstClass: false }, { productId: 'yoga', seats: 1, startsAt: en40Dias })).toBe(false)
+  })
+})
+
+describe('hz:79185340:D6 · Ilimitado y noAntesDe (reservar «al revés»)', () => {
+  const es = createT('es')
+  const en = createT('en')
+  const NO_ANTES = '2027-01-13T06:00:00Z' // 13 de enero, 00:00 en CDMX
+  const DOCE = '2027-01-12T17:00:00Z'
+  const TRECE = '2027-01-13T17:00:00Z'
+  const ili = { ...ILIMITADO, expiresAt: '2027-02-12T06:00:00Z', noAntesDe: NO_ANTES }
+  const TEXTO_ES = 'Con lo que ya reservaste, tu Ilimitado cubre clases desde el 13 de enero. Elige otra fecha o cancela tu última reserva.'
+
+  it('cubreLugares: la clase del 12-ene no la paga; la del 13-ene sí (el límite es la fecha, como expiresAt)', () => {
+    expect(cubreLugares(ili, 1, 1, DOCE)).toBe(false)
+    expect(cubreLugares(ili, 1, 1, TRECE)).toBe(true)
+    expect(cubreLugares(ili, 1, 1, NO_ANTES)).toBe(true)
+    expect(cubreLugares(ili, 1, 1, '2027-01-13T05:59:59Z')).toBe(false)
+  })
+  it('noLoPaga: es un porqué que se dice, sólo para la clase de antes', () => {
+    expect(noLoPaga(ili, 1, DOCE)).toBe(true)
+    expect(noLoPaga(ili, 1, TRECE)).toBe(false)
+  })
+  it('avisoDelPaquete dice el texto del diseño con la fecha del negocio, en es y en', () => {
+    expect(avisoDelPaquete(es, ili, DOCE, 'America/Mexico_City')).toBe(TEXTO_ES)
+    expect(avisoDelPaquete(en, ili, DOCE, 'America/Mexico_City')).toBe(
+      "With what you've already booked, your unlimited pass covers classes from January 13 onward. Choose another date or cancel your last booking.",
+    )
+  })
+  it('el veredicto del SERVIDOR con DEJA_FUERA (para ese horario) dice lo mismo, con la fecha del saldo', () => {
+    const dice = { ...ili, sirve: false, motivo: 'DEJA_FUERA' as const, paraHorario: DOCE, paraLugares: 1 }
+    expect(cubreLugares(dice, 1, 1, DOCE)).toBe(false)
+    expect(noLoPaga(dice, 1, DOCE)).toBe(true)
+    expect(avisoDelPaquete(es, dice, DOCE, 'America/Mexico_City')).toBe(TEXTO_ES)
+  })
+  it('sin noAntesDe (SERVIDOR viejo, compra normal o sin el interruptor) todo sigue como hoy', () => {
+    const sin = { ...ILIMITADO, expiresAt: '2027-02-12T06:00:00Z' }
+    expect(cubreLugares(sin, 1, 1, DOCE)).toBe(true)
+    expect(noLoPaga(sin, 1, DOCE)).toBe(false)
+    expect(cubreLugares({ ...sin, noAntesDe: null }, 1, 1, DOCE)).toBe(true)
+    expect(avisoDelPaquete(es, sin, DOCE, 'America/Mexico_City')).toBe('Tu Ilimitado es personal: cubre 1 lugar a tu nombre')
+  })
+  it('2 lugares siguen siendo «personal», aunque además caiga antes', () => {
+    expect(noLoPaga(ili, 2, TRECE)).toBe(true)
+    expect(avisoDelPaquete(es, ili, TRECE, 'America/Mexico_City')).toBe('Tu Ilimitado es personal: cubre 1 lugar a tu nombre')
+  })
+  // Codex código r1 H2: el SERVIDOR frena con `noAntesDe` TODOS los saldos de la compra (`exigirPeriodo`), no sólo el Ilimitado.
+  it('un saldo NORMAL de esa compra que deja fuera la clase también «no la paga», con el mismo porqué (no «compra otro paquete»)', () => {
+    const normal = { remainingQuantity: 5, expiresAt: '2027-02-12T06:00:00Z', noAntesDe: NO_ANTES }
+    expect(cubreLugares(normal, 1, 1, DOCE)).toBe(false)
+    expect(noLoPaga(normal, 1, DOCE)).toBe(true)
+    expect(avisoDelPaquete(es, normal, DOCE, 'America/Mexico_City')).toBe(TEXTO_ES)
+    expect(noLoPaga(normal, 1, TRECE)).toBe(false) // la del 13 sí la paga
+    expect(noLoPaga({ ...normal, remainingQuantity: 1 }, 2, DOCE)).toBe(false) // no le alcanza: «te faltan» va primero, como el SERVIDOR
   })
 })

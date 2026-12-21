@@ -17,9 +17,9 @@ import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, 
 import { FOLIO_CAMBIO, trackingUrl, type FolioCambioDetail } from '../order/events'
 import { formatTime } from '../order/hours'
 import { precio } from '../lib/precio'
-import { ordenarPaquetes } from '../lib/paquetes'
+import { ordenarPaquetes, queVioAlPagar } from '../lib/paquetes'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
-import { hayIlimitado, saldoRestante, venceEl } from '../lib/credits'
+import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, venceEl } from '../lib/credits'
 import { PedirParaLaSalida } from './PedirParaLaSalida'
 
 interface CustomerPortalProps {
@@ -495,7 +495,8 @@ export function CustomerPortal({
     }
   }
 
-  async function handleBuyPack(packId: string) {
+  async function handleBuyPack(pack: CreditPackPublic) {
+    const packId = pack.id
     const cust = data?.customer
     // D656: el candado no espera al repintado y es de toda la página (dos toques, otro botón u otro portal = un solo pago preparado).
     if (!cust || comprandoPaquete.has(venueSlug)) return
@@ -511,12 +512,16 @@ export function CustomerPortal({
         phone: cust.phone || undefined,
         successUrl: window.location.href,
         cancelUrl: window.location.href,
+        // hz:79185340:D6: lo que vio en ESA tarjeta; si el paquete ya es otro, el SERVIDOR no cobra (409).
+        shown: queVioAlPagar(pack),
       }, customerToken.value)
       // D656: sólo si quien tocó sigue en «Mi cuenta» (otra sesión la vacía al instante; renovar no). Por ficha, no por token.
       if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) return void (window.location.href = result.checkoutUrl)
       setCheckoutLoading(null)
     } catch (err: any) {
       if (err?.status !== 401) setFallaCompra({ packId, msg: err?.data?.message ?? t('errors.generic'), customerId: cust.id })
+      // hz:79185340:D6: el paquete cambió desde que lo vio: el aviso es el mensaje del SERVIDOR y la lista se vuelve a leer.
+      if (err?.data?.code === 'KIOSK_PACK_CHANGED') void loadPacks()
       setCheckoutLoading(null)
     } finally {
       comprandoPaquete.delete(venueSlug)
@@ -1164,11 +1169,14 @@ export function CustomerPortal({
               <div key={purchase.id} style={{ borderRadius: '12px', padding: '14px', border: '1px solid var(--avq-border, #e8eaed)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                   <span style={{ fontSize: '14px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>{purchase.creditPack.name}</span>
-                  {purchase.expiresAt && (
+                  {purchase.expiresAt ? (
                     <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>
                       {/* D679 (Codex pantallas r1 #3): en la zona del negocio, la misma que «Ilimitado · vence el …» del renglón. */}
                       {t('portal.expires', { date: new Intl.DateTimeFormat(intl, { timeZone: timezone }).format(new Date(purchase.expiresAt)) })}
                     </span>
+                  ) : typeof purchase.daysFromFirstClass === 'number' && (
+                    // hz:79185340:D6: sin fecha y con días, todavía no se estrena: sus días empiezan en la primera clase.
+                    <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>{textoSinEstrenar(t, purchase.daysFromFirstClass)}</span>
                   )}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1178,7 +1186,7 @@ export function CustomerPortal({
                       {balance.unlimited ? (
                         // D679: sin barra ni número: «Ilimitado · vence el …».
                         <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-accent, #6366f1)' }}>
-                          {venceEl(t, purchase.expiresAt, timezone)}
+                          {venceEl(t, purchase.expiresAt, timezone, purchase.daysFromFirstClass)}
                         </span>
                       ) : (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1337,12 +1345,14 @@ export function CustomerPortal({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>
                     {pack.validityDays
-                      ? t(pack.validityDays === 1 ? 'portal.packValidityOne' : 'portal.packValidity', { days: String(pack.validityDays) })
+                      ? pack.validityStartsOnFirstClass
+                        ? textoDeVigencia(t, pack)
+                        : t(pack.validityDays === 1 ? 'portal.packValidityOne' : 'portal.packValidity', { days: String(pack.validityDays) })
                       : t('portal.packNoExpiry')}
                   </span>
                   <button
                     type="button"
-                    onClick={() => handleBuyPack(pack.id)}
+                    onClick={() => handleBuyPack(pack)}
                     disabled={!!checkoutLoading}
                     style={{
                       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',

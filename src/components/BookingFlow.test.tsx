@@ -157,6 +157,8 @@ describe('BookingFlow booking repair', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush()
     expect(api.createReservation).toHaveBeenCalledTimes(1)
     expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ guestName: 'Ana Sin Enviar', guestEmail: 'ana@example.test' })
+    // hz:79185340:D6 (Codex código r2 H3): la hora esperada es sólo de las clases; una cita no la manda.
+    expect(vi.mocked(api.createReservation).mock.calls[0][1]).not.toHaveProperty('expectedStartsAt')
   })
 
   it('Task 13: una clase no se aparta ni vence (sin reloj): pasados 10 min, la confirmación sigue con lo escrito, sin apartado ni POST', async () => {
@@ -880,6 +882,68 @@ describe('Founder 18-nov («A», con WhatsApp, correo o Google): «Comprar» un 
     expect(vi.mocked(api.createPackCheckout).mock.calls[0][3]).toBe('tok-G')
     expect(vi.mocked(api.createPackCheckout).mock.calls[0][2].phone).toBeUndefined()
     expect(window.location.hash).toBe('#pago-de-ana')
+  })
+})
+
+describe('hz:79185340:D6 · lo que vio al pagar viaja con el pago (`shown`), sacado de la tarjeta que tocó', () => {
+  afterEach(() => { cleanup(); borrarSesion('studio-a'); state.clearCustomerSession('studio-a'); delete (globalThis as any).__entradaDePrueba })
+  const shownDe = () => vi.mocked(api.createPackCheckout).mock.calls[0][2].shown
+  const conPaquete = (extra: Record<string, unknown>) => {
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true })
+    vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQUETE, ...extra }] as any)
+  }
+
+  it('con sesión: precio en centavos y vigencia; sin el campo nuevo (SERVIDOR viejo) no manda startsOnFirstClass', async () => {
+    await entra('tok-A', ANA)
+    vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+    await comprar()
+    expect(shownDe()).toEqual({ priceCents: 90000, validityDays: 30 })
+    expect('startsOnFirstClass' in shownDe()!).toBe(false)
+  })
+
+  it.each([true, false])('el SERVIDOR mandó validityStartsOnFirstClass=%s: se manda tal cual', async (valor) => {
+    await entra('tok-A', ANA)
+    vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true })
+    vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQUETE, price: 899.5, validityStartsOnFirstClass: valor }] as any)
+    window.history.replaceState({}, '', '/studio-a')
+    render(<BookingFlow props={{ ...props(), flowType: 'unified' }} />); await flush()
+    fireEvent.click(screen.getByRole('tab', { name: 'Comprar paquetes' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Comprar' })); await flush()
+    expect(shownDe()).toEqual({ priceCents: 89950, validityDays: 30, startsOnFirstClass: valor })
+  })
+
+  it('sin sesión: entra primero y el pago sale con lo de la TARJETA que tocó, aunque la lista cambie mientras tanto', async () => {
+    await act(async () => { state.bindCustomerSessionToVenue('studio-a') })
+    ;(globalThis as any).__entradaDePrueba = {
+      token: 'tok-G', customer: { ...ANA, phone: null, email: 'ana@gmail.com' },
+      contactos: [{ tipo: 'EMAIL', valor: 'ana@gmail.com', metodo: 'GOOGLE', probadoEn: 1 }],
+    }
+    vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago-de-ana' })
+    conPaquete({ validityStartsOnFirstClass: true })
+    window.history.replaceState({}, '', '/studio-a')
+    render(<BookingFlow props={{ ...props(), flowType: 'unified' }} />); await flush()
+    fireEvent.click(screen.getByRole('tab', { name: 'Comprar paquetes' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Comprar' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Simular entrar' })); await flush()
+    // Mientras entraba, otra lista trae otro precio y otra vigencia: no es lo que ella vio.
+    await act(async () => { state.creditPacks.value = [{ ...PAQUETE, price: 1000, validityDays: 60, validityStartsOnFirstClass: false } as any] })
+    fireEvent.click(screen.getByRole('button', { name: 'Ir al pago' })); await flush()
+    expect(api.createPackCheckout).toHaveBeenCalledTimes(1)
+    expect(shownDe()).toEqual({ priceCents: 90000, validityDays: 30, startsOnFirstClass: true })
+  })
+
+  it('409 «el paquete cambió»: dice el mensaje del SERVIDOR y vuelve a leer los paquetes (la tarjeta enseña lo nuevo)', async () => {
+    await entra('tok-A', ANA)
+    const MENSAJE = 'El paquete cambió. Revísalo antes de pagar.'
+    vi.mocked(api.createPackCheckout).mockRejectedValue({ status: 409, data: { code: 'KIOSK_PACK_CHANGED', message: MENSAJE } })
+    const boton = await abrirPaquetes()
+    expect(api.getCreditPacks).toHaveBeenCalledTimes(1)
+    vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQUETE, price: 1000 }] as any)
+    fireEvent.click(boton); await flush()
+    expect(state.toastMessage.value?.text).toBe(MENSAJE)
+    expect(api.getCreditPacks).toHaveBeenCalledTimes(2)
+    expect(document.body.textContent).toContain('$1,000')
   })
 })
 
@@ -1913,6 +1977,36 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     expect(fila(/Lagree.*11:00/).textContent).not.toContain('Reservada')
   })
 
+  // hz:79185340:D6: el SERVIDOR manda `noAntesDe` en el saldo del Ilimitado; el horario de la semana lo lee una sola vez y sin horario.
+  it('hz:79185340:D6: un Ilimitado con noAntesDe no marca «Incluida» las clases de antes; la franja lo sigue enseñando aunque hoy sea antes de esa fecha', async () => {
+    entrar('studio-a', SES_ANA)
+    const c = saldo({ id: 'u1', restante: 0, original: 0, ilimitado: true, vence: '2099-12-31T18:00:00Z' })
+    // Hoy es 6-oct. El Ilimitado cubre clases desde el 8-oct 14:00 (CDMX): 11:00 y 12:00 quedan fuera, 15:00 entra.
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({
+      ...c, purchases: c.purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => ({ ...b, noAntesDe: '2026-10-08T20:00:00Z' })) })),
+    })
+    const s12 = clase('s-12', '2026-10-08T18:00:00Z')
+    await horario([s11, s12, s15])
+    expect(fila(/Lagree.*11:00/).textContent).not.toContain('Incluida')
+    expect(fila(/Lagree.*12:00/).textContent).not.toContain('Incluida')
+    expect(within(fila(/Lagree.*15:00/)).getByText('Incluida en tu paquete')).toBeTruthy()
+    // La franja pregunta con «ahora» (6-oct), no con una clase: sigue diciendo que tiene el Ilimitado.
+    expect(franja()).toContain('tienes Ilimitado de Lagree')
+    const costado = document.querySelector('.avq-classes-sidebar') as HTMLElement
+    expect(costado.textContent).toContain('Tu paquete: Ilimitado')
+    // Y todo salió del saldo que ya se había leído, sin pedirle otra cosa al SERVIDOR.
+    expect(api.getCustomerCredits).toHaveBeenCalledTimes(1)
+  })
+
+  it('hz:79185340:D6: una compra sin estrenar se enseña en la franja como «Empieza en tu primera clase · 30 días»', async () => {
+    entrar('studio-a', SES_ANA)
+    const c = saldo({ id: 'b8', restante: 8, original: 8 })
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({ ...c, purchases: c.purchases.map(p => ({ ...p, daysFromFirstClass: 30 })) })
+    await horario()
+    expect(franja()).toBe('Hola, Ana · tienes 8 sesiones de Lagree · Empieza en tu primera clase · 30 días')
+    expect(within(fila(/Lagree.*11:00/)).getByText('Incluida en tu paquete')).toBeTruthy()
+  })
+
   it('con 250 reservas en el rango recorre las tres páginas y marca todas', async () => {
     entrar('studio-a', SES_ANA)
     const relleno = (n: number, desde: number) => Array.from({ length: n }, (_, i) => mia(`otra-${desde + i}`))
@@ -2518,6 +2612,40 @@ describe('Task 12: entrar en una ventanita sin salir de la clase, y aviso cuando
       expect(state.selectedSpotIds.value).toEqual(['p1'])
       expect(aviso()).toBe('Ese lugar lo acaba de tomar alguien; elige otro')
     })
+
+    // hz:79185340:D6 (Codex código r2 H3): la reserva viaja con la hora que vio la clienta; si RECEPCIÓN movió la clase mientras
+    // confirmaba, el SERVIDOR contesta 409 CLASS_TIME_CHANGED sin reservar (el mismo contrato que «Cambiar de clase»).
+    it('la reserva de una clase lleva la hora que vio la clienta (expectedStartsAt)', async () => {
+      entrar()
+      vi.mocked(api.createReservation).mockResolvedValueOnce(CONFIRMADA)
+      await abrirClase(lagree)
+      fireEvent.click(boton('Reservar')); await flush(); await flush()
+      await confirmar()
+      expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ classSessionId: 's-15', expectedStartsAt: '2026-10-08T21:00:00Z' })
+    })
+
+    const MOVIDA = 'La clase cambió de hora: revisa el horario y vuelve a intentarlo.'
+    it.each([
+      ['sin mapa', lagree, async () => { fireEvent.click(boton('Reservar')); await flush(); await flush(); await confirmar() }],
+      ['con mapa', conMapa, () => alMapaYContinuar(['3'])],
+    ] as const)('409 CLASS_TIME_CHANGED (%s) ⇒ al horario releído, con el mensaje del SERVIDOR y nada reservado', async (_caso, producto, reservar) => {
+      entrar()
+      vi.mocked(api.createReservation).mockRejectedValueOnce(conflicto({ code: 'CLASS_TIME_CHANGED', message: MOVIDA }))
+      await abrirClase(producto)
+      const lecturas = vi.mocked(api.getClassSessionsRange).mock.calls.length
+      // Recepción la movió de las 15:00 a las 16:00.
+      alReleer([s15({ startsAt: '2026-10-08T22:00:00Z', endsAt: '2026-10-08T22:50:00Z' })])
+      await reservar()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      expect(aviso()).toBe(MOVIDA)
+      expect(state.selectedSlot.value).toBeNull()
+      expect(state.bookingResult.value).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Elige tu lugar' })).toBeNull()
+      // El horario se volvió a pedir: la clase sale con su hora de ahora.
+      expect(vi.mocked(api.getClassSessionsRange).mock.calls.length).toBeGreaterThan(lecturas)
+      expect(screen.getByRole('button', { name: /Lagree.*16:00/ })).toBeTruthy()
+      expect(enElHorario()).toBeNull()
+    })
   })
 })
 
@@ -3096,6 +3224,101 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(screen.getByText('Tu Ilimitado vence el 8 de octubre, antes de este horario.')).toBeTruthy()
       fireEvent.click(boton('Confirmar reserva')); await flush()
       expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBeUndefined()
+    })
+  })
+
+  describe('hz:79185340:D6 · «Tu paquete vencerá el …» en «Confirma tu reserva»', () => {
+    // La clase es el jueves 8-oct (CDMX). Un paquete sin estrenar (30 días desde la primera clase) vence el 7-nov.
+    const SIN_ESTRENAR = (extra: Record<string, unknown> = {}) => {
+      const c = saldo({ id: 'n1', restante: 8, original: 8, ...extra })
+      return { ...c, purchases: c.purchases.map(p => ({ ...p, daysFromFirstClass: 30 })) }
+    }
+    it('sin estrenar: lo dice antes del botón; con otro que vence después, el default es el que vence primero y no se adelanta', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(SIN_ESTRENAR())
+      await aConfirmar(soloPaquete)
+      const linea = screen.getByText('Tu paquete vencerá el 7 de noviembre')
+      expect(linea.compareDocumentPosition(boton('Confirmar reserva')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBe('n1')
+    })
+    it('un paquete con fecha que esta clase adelanta: «en lugar del …»; si la clase es después, no dice nada', async () => {
+      entrar()
+      const c = saldo({ id: 'v1', restante: 4, original: 8, vence: '2026-11-20T06:00:00Z' })
+      vi.mocked(api.getCustomerCredits).mockResolvedValue({ ...c, purchases: c.purchases.map(p => ({ ...p, daysFromFirstClass: 30 })) })
+      await aConfirmar(soloPaquete)
+      // 8-oct + 30 = 7-nov, antes del 20-nov que ya tenía.
+      expect(screen.getByText('Tu paquete vencerá el 7 de noviembre en lugar del 20 de noviembre')).toBeTruthy()
+      cleanup()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue({ ...c, purchases: c.purchases.map(p => ({ ...p, daysFromFirstClass: 60 })) })
+      await aConfirmar(soloPaquete)
+      expect(texto()).not.toContain('vencerá')
+    })
+    it('sin los días (SERVIDOR viejo o interruptor apagado): ni una palabra de «vencerá»', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo({ id: 'n1', restante: 8, original: 8 }))
+      await aConfirmar(soloPaquete)
+      expect(texto()).not.toContain('vencerá')
+    })
+  })
+
+  describe('hz:79185340:D6 · un Ilimitado que deja fuera esta clase (noAntesDe) no se ofrece', () => {
+    // La clase es el jueves 8 a las 15:00 (CDMX). El Ilimitado cubre clases desde el viernes 9, 00:00 (CDMX).
+    const DEJA_FUERA = (extra: Partial<Parameters<typeof saldo>[0]> = {}) => {
+      const c = saldo({ id: 'u1', restante: 0, original: 0, ilimitado: true, vence: '2026-11-08T06:00:00Z', ...extra })
+      return { ...c, purchases: c.purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => ({ ...b, noAntesDe: '2026-10-09T06:00:00Z' })) })) }
+    }
+    const AVISO = 'Con lo que ya reservaste, tu Ilimitado cubre clases desde el 9 de octubre. Elige otra fecha o cancela tu última reserva.'
+
+    it('con otro paquete normal se usa ése (el saldo trae `noAntesDe`, sin veredicto del SERVIDOR para esta clase)', async () => {
+      entrar()
+      const c = DEJA_FUERA()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue({ ...c, purchases: [...c.purchases, ...saldo(B5).purchases] })
+      await aConfirmar(soloPaquete)
+      expect(texto()).not.toContain('Usa tu Ilimitado')
+      expect(screen.getByText('Usa 1 de tus 4 sesiones de Lagree')).toBeTruthy()
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBe('b5')
+    })
+
+    it('sin ninguno, en una clase que exige paquete: dice el texto del diseño y no sale «Confirmar» ni «Pagar»', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(DEJA_FUERA())
+      vi.mocked(api.getCreditPacks).mockResolvedValue([PAQ_LAGREE] as any)
+      await aConfirmar(soloPaquete)
+      expect(screen.getByText(AVISO)).toBeTruthy()
+      expect(texto()).not.toContain('Usa tu Ilimitado')
+      expect(screen.queryByRole('button', { name: /^(Confirmar reserva|Pagar )/ })).toBeNull()
+      expect(texto()).not.toMatch(/9999/)
+      expect(api.createReservation).not.toHaveBeenCalled()
+    })
+
+    it('en una clase que se paga en el estudio: el aviso y se confirma sin paquete', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(DEJA_FUERA())
+      await aConfirmar(enEstudio)
+      expect(screen.getByText(AVISO)).toBeTruthy()
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBeUndefined()
+    })
+
+    it('la clase del mismo día de noAntesDe sí lo ofrece (el límite es la fecha, como expiresAt)', async () => {
+      entrar()
+      const c = DEJA_FUERA()
+      // La clase empieza el 8-oct 15:00 (CDMX): con noAntesDe justo a esa hora entra.
+      vi.mocked(api.getCustomerCredits).mockResolvedValue({
+        ...c, purchases: c.purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => ({ ...b, noAntesDe: '2026-10-08T21:00:00Z' })) })),
+      })
+      await aConfirmar(soloPaquete)
+      expect(texto()).toContain('Usa tu Ilimitado')
+      expect(texto()).not.toContain('Con lo que ya reservaste')
+    })
+
+    it('sin noAntesDe (SERVIDOR viejo) el Ilimitado se ofrece como hoy', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo({ id: 'u1', restante: 0, original: 0, ilimitado: true, vence: '2026-11-08T06:00:00Z' }))
+      await aConfirmar(soloPaquete)
+      expect(texto()).toContain('Usa tu Ilimitado')
     })
   })
 

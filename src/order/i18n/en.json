@@ -122,6 +122,8 @@
       "mixed": "{{sesiones}} plus other unlimited ones",
       "validity": "valid for {{n}} days",
       "validityOne": "valid for 1 day",
+      "validityFromFirst": "{{n}} days from your first class",
+      "validityFromFirstOne": "1 day from your first class",
       "noExpiry": "no expiration"
     },
     "totalShort": "Total",

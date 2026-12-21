@@ -1858,3 +1858,53 @@ describe('D661 ronda 2 #2 (Ruling 55): «Mi cuenta» nunca manda a pagar en caja
     expect(within(fila()).getByText('You got a refund')).toBeTruthy()
   })
 })
+
+describe('hz:79185340:D6 · comprar desde «Mi cuenta»: lo que vio al pagar (`shown`) sale de la tarjeta que tocó', () => {
+  const PAQUETE = {
+    id: 'pk1', name: 'Mega Pack', price: 900, currency: 'MXN', validityDays: 30,
+    items: [{ id: 'i1', productId: 'p1', product: { id: 'p1', name: 'Clase', type: 'CLASS', price: 150 }, quantity: 10 }],
+  }
+  const SIN_TELEFONO = PORTAL({ customer: { ...CLIENTE, email: 'ana@x.com', phone: null, loyaltyPoints: 0, totalVisits: 0 } })
+  const aComprar = async (paquete: Record<string, unknown>) => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(SIN_TELEFONO)
+    vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQUETE, ...paquete }] as any)
+    renderPortal()
+    fireEvent.click(await screen.findByRole('button', { name: 'Comprar' }))
+    await waitFor(() => expect(api.createPackCheckout).toHaveBeenCalled())
+    return vi.mocked(api.createPackCheckout).mock.calls[0][2].shown
+  }
+
+  it('manda precio en centavos y vigencia; sin el campo nuevo (SERVIDOR viejo) no manda startsOnFirstClass', async () => {
+    vi.mocked(api.createPackCheckout).mockReturnValue(new Promise(() => {}))
+    const shown = await aComprar({})
+    expect(shown).toEqual({ priceCents: 90000, validityDays: 30 })
+    expect('startsOnFirstClass' in shown!).toBe(false)
+  })
+
+  it.each([true, false])('el SERVIDOR mandó validityStartsOnFirstClass=%s: se manda tal cual', async (valor) => {
+    vi.mocked(api.createPackCheckout).mockReturnValue(new Promise(() => {}))
+    expect(await aComprar({ price: 899.5, validityStartsOnFirstClass: valor })).toEqual({ priceCents: 89950, validityDays: 30, startsOnFirstClass: valor })
+  })
+
+  it('un paquete sin vencimiento manda validityDays null', async () => {
+    vi.mocked(api.createPackCheckout).mockReturnValue(new Promise(() => {}))
+    expect(await aComprar({ validityDays: undefined })).toEqual({ priceCents: 90000, validityDays: null })
+  })
+
+  it('409 «el paquete cambió»: el aviso es el mensaje del SERVIDOR y los paquetes se vuelven a leer (la tarjeta enseña el precio nuevo)', async () => {
+    anaAdentro()
+    const MENSAJE = 'El paquete cambió. Revísalo antes de pagar.'
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(SIN_TELEFONO)
+    vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE] as any)
+    vi.mocked(api.createPackCheckout).mockRejectedValue({ status: 409, data: { code: 'KIOSK_PACK_CHANGED', message: MENSAJE } })
+    renderPortal()
+    await screen.findByRole('button', { name: 'Comprar' })
+    expect(api.getCreditPacks).toHaveBeenCalledTimes(1)
+    vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQUETE, price: 1000 }] as any)
+    fireEvent.click(screen.getByRole('button', { name: 'Comprar' }))
+    expect((await screen.findByRole('alert')).textContent).toBe(MENSAJE)
+    await waitFor(() => expect(api.getCreditPacks).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(document.body.textContent).toContain('$1,000'))
+  })
+})

@@ -309,6 +309,12 @@
     "validity": "Válido por {{days}} días",
     "validityOne": "Válido por 1 día",
     "noExpiry": "Sin expiración",
+    "validityFromFirst": "{{days}} días desde tu primera clase",
+    "validityFromFirstOne": "1 día desde tu primera clase",
+    "notStarted": "Empieza en tu primera clase · {{days}} días",
+    "notStartedOne": "Empieza en tu primera clase · 1 día",
+    "willExpire": "Tu paquete vencerá el {{date}}",
+    "willExpireInstead": "Tu paquete vencerá el {{date}} en lugar del {{antes}}",
     "hasCredits": "Tienes créditos disponibles para esta clase",
     "willUseN": "Vas a usar {{count}} créditos en esta reserva",
     "useCredit": "Usar crédito",
@@ -343,6 +349,7 @@
     "inYourName": "a tu nombre",
     "unlimitedPersonal": "Personal: sólo a tu nombre",
     "unlimitedExpiresBefore": "Tu Ilimitado vence el {{date}}, antes de este horario.",
+    "unlimitedLeavesOut": "Con lo que ya reservaste, tu Ilimitado cubre clases desde el {{date}}. Elige otra fecha o cancela tu última reserva.",
     "packExpiresBefore": "Tu paquete vence el {{date}}, antes de este horario.",
     "expiresBefore": "Vence antes"
   },
@@ -657,7 +664,9 @@
       "tienesIlimitadoDe": "tienes Ilimitado de {{clase}}",
       "vence": "vence el {{fecha}}",
       "vencen": "vencen el {{fecha}}",
-      "primerasVencen": "las primeras vencen el {{fecha}}"
+      "primerasVencen": "las primeras vencen el {{fecha}}",
+      "empiezan": "Empiezan en tu primera clase",
+      "algunasEmpiezan": "Algunas empiezan en tu primera clase"
     },
     "tuPaquete": {
       "sesiones": "Tu paquete: {{restante}} de {{total}}",

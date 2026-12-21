@@ -10,7 +10,7 @@ import { textoDeTuPaquete } from './TuPaqueteFranja'
 interface VenueSidebarCardProps {
   info: PublicVenueInfo
   creditPacks: CreditPackPublic[]
-  onBuyPack: (packId: string) => void
+  onBuyPack: (pack: CreditPackPublic) => void
   /** La clienta con sesión en ESTE estudio (no la de las señales compartidas: con dos estudios en la página, cada uno la suya). */
   customerInfo: CustomerInfo | null
   /**
@@ -139,7 +139,7 @@ export function VenueSidebarCard({
       {cheapestPack && (
         <button
           type="button"
-          onClick={() => onBuyPack(cheapestPack.id)}
+          onClick={() => onBuyPack(cheapestPack)}
           style={{
             width: '100%',
             marginTop: '16px',
