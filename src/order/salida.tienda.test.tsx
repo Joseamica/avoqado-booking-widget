@@ -1362,6 +1362,50 @@ describe('cuando ya no se puede', () => {
     expect(a(/salida\//)).toHaveLength(1)
   })
 
+  describe('…y la información de la tienda falla: la franja sale igual', () => {
+    const LLENA = 'La barra ya está llena para tu salida. Puedes pedir directo ahí.'
+    beforeEach(() => { adentro() })
+
+    it('ya pidió: «Ver mi pedido», y abre su seguimiento', async () => {
+      server.salida = () => bien(no('YA_PEDISTE', { trackingToken: T }))
+      for (const falla of [mal(403, 'PLAN_REQUIRED'), mal(429, 'RATE_LIMITED'), 'sin red'] as const) {
+        server.info = () => falla
+        await recargarLimpio()
+        expect(ui().getByText('Ya pediste para esta salida.')).toBeTruthy()
+        expect(ui().queryByRole('button', { name: 'Reintentar' })).toBeNull()
+        await toca('Ver mi pedido')
+        expect(texto()).toContain('W4K7')
+      }
+    })
+
+    it('se llenó: su texto, y sigue preguntando: con lugar otra vez, su carta', async () => {
+      const laFicha = server.info
+      server.info = () => mal(429, 'RATE_LIMITED')
+      server.salida = () => bien(no('LLENO'))
+      await abrir()
+      expect(ui().getByText(LLENA)).toBeTruthy()
+      server.info = laFicha
+      server.salida = () => bien(permitido())
+      await pasan(61_000)
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+      expect(texto()).toContain('Shake de fresa')
+    })
+
+    it('se supo con la tienda bien, y después falla lo que sea: se queda, haya visto la carta o no', async () => {
+      for (const oferta of [no('LLENO'), permitido()]) {
+        server.salida = () => bien(oferta)
+        await recargarLimpio()
+        server.salida = () => bien(no('LLENO'))
+        await vuelveALaPestana()
+        for (const falla of [mal(403, 'PLAN_REQUIRED'), mal(404, 'VENUE_NOT_FOUND'), 'sin red'] as const) {
+          server.salida = () => falla
+          await vuelveALaPestana()
+          expect(ui().getByText(LLENA)).toBeTruthy()
+        }
+      }
+    })
+  })
+
   const esAjena = () => {
     expect(ui().getByRole('heading', { name: 'Esa reserva no es de esta cuenta' })).toBeTruthy()
     expect(ui().getByRole('button', { name: 'Entrar con otra cuenta' })).toBeTruthy()

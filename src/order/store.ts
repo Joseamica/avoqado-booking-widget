@@ -191,9 +191,11 @@ export function createOrderStore(
   const dejarDeOir = salida && alCambiarLaPagina((s, afecta, misma) => {
     if (s === slug && !misma && afecta.includes('pedidos')) salida.releer()
   })
-  // ¿Hay que preguntar otra vez? Con el seguimiento no (sondea lo suyo). Abierta tampoco, salvo con la carta sin productos.
+  // ¿Hay que preguntar otra vez? Con el seguimiento no (sondea lo suyo). Abierta tampoco, salvo con la carta sin productos. Si para su salida
+  // ya no se puede, sí, aunque falte la ficha del negocio: la franja no lleva «Reintentar», y un lugar se puede liberar.
   // ponytail: una tienda abierta de verdad sin productos sondea /info + /menu cada 60 s mientras se vea la pestaña (la caché del servidor es de 60 s).
-  const waiting = () => !disposed && !trackingToken.value && !!info.value && (info.value.status !== 'OPEN' || noProducts(menu.value))
+  const waiting = () => !disposed && !trackingToken.value
+    && (info.value ? info.value.status !== 'OPEN' || noProducts(menu.value) : salida?.oferta.value?.permitido === false)
   // Volver a la pestaña con la tienda no abierta (o sin carta) pregunta en el acto: el comensal no espera hasta un minuto más.
   const onVisible = () => { if (document.visibilityState === 'visible' && waiting()) void store.refreshInfo() }
   document.addEventListener('visibilitychange', onVisible)

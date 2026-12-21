@@ -239,8 +239,11 @@ export function MenuScreen() {
   // Sin red es un estado normal («Sin conexión»), no una falla: tarjeta ámbar con la nube tachada; cualquier otro fallo, roja.
   const problem = (text: string) => <Notice tone={err?.network ? 'warn' : 'error'} icon={err?.network ? 'cloudOff' : 'alert'} text={text} />
 
-  if (err?.status === 403 && err.code === 'PLAN_REQUIRED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
-  if (err?.status === 404 && err.code === 'VENUE_NOT_FOUND') return <Notice tone="error" icon="alert" text={t('store.notFound')} />
+  // hz:a5bfc2b4:D1: si para su salida ya no se puede, la franja (y «Ver mi pedido») sale siempre: ningún error de la tienda la tapa.
+  const cerrada = store.salida?.oferta.value?.permitido === false
+  if (cerrada && !(info && menu)) return <StoreStatusBanner />
+  if (!cerrada && err?.status === 403 && err.code === 'PLAN_REQUIRED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
+  if (!cerrada && err?.status === 404 && err.code === 'VENUE_NOT_FOUND') return <Notice tone="error" icon="alert" text={t('store.notFound')} />
   // Con la carta ya cargada, un refresco fallido no la reemplaza: sólo un aviso chico.
   if (err && (!menu || !info))
     return (
@@ -252,12 +255,12 @@ export function MenuScreen() {
       </div>
     )
   if (info?.status === 'DISABLED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
-  // Para una salida (hz:a5bfc2b4:D1) la franja sale en cuanto se sabe; la carta, si puede pedir, viene en camino.
+  // Para una salida (hz:a5bfc2b4:D1) la franja sale en cuanto se sabe; la carta viene en camino.
   if (!info || !menu)
     return store.salida ? (
       <div>
         {info && <StoreStatusBanner />}
-        {(!info || puedePedir(info)) && <p role="status" class="avq-o-empty">{t('common.loading')}</p>}
+        <p role="status" class="avq-o-empty">{t('common.loading')}</p>
       </div>
     ) : null
 
