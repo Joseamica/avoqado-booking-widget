@@ -3,16 +3,21 @@ import { useEffect, useState } from 'preact/hooks'
 import type { TFunction } from '../i18n'
 import { epocaDe, paginaDe, type Superficie } from '../lib/sesionDeCliente'
 import { trackingUrl } from '../order/events'
+import type { ApiError } from '../order/api'
 import { getSalida, ligaDeSalida, type SalidaDisponible } from '../order/salida'
 import { lectorDe } from '../state/booking'
 import { horaDeLaClase } from './ClassDetailView'
 import { idiomaDe } from './ListaDelHorario'
+import { BOTON_DE_LISTO, BOTON_DE_LISTO_CELULAR } from './ui/botonDeListo'
 
 interface PedirParaLaSalidaProps {
   slug: string
   /** El `confirmationCode` de su reserva. */
   codigo: string
-  /** Su sesión de ESTE negocio en la página; sin ella no se pregunta. */
+  /**
+   * ¿Tiene sesión de ESTE negocio en la página? Sólo cuenta si hay o no: sin ella no se pregunta. Con cuál se pregunta lo dice lo guardado en
+   * ese momento (puede venir ya renovada, o ser de otra cuenta).
+   */
   token: string | null
   /** La zona en que esa pantalla enseña las horas. */
   timeZone: string
@@ -24,8 +29,8 @@ interface PedirParaLaSalidaProps {
 
 /**
  * «¿Algo para cuando salgas?» (hz:a5bfc2b4:D1), en «¡Tu lugar está apartado!» y en sus próximas reservaciones. Nunca estorba: mientras
- * pregunta, con cualquier error o con un motivo que no le sirve saber, no pinta nada. Vuelve a preguntar al regresar a la pestaña (pidió en
- * la tienda, o su cuenta cambió en otra).
+ * pregunta, si no se pudo o con un motivo que no le sirve saber, no pinta nada. Vuelve a preguntar al regresar a la pestaña (pidió en la
+ * tienda, o su cuenta cambió en otra); si ahí hay un tropiezo (sin red, 429, 5xx) se queda lo último que supimos.
  */
 export function PedirParaLaSalida({ slug, codigo, token, timeZone, superficie = 'reservas', onVerPedido, t }: PedirParaLaSalidaProps) {
   const conCuenta = !!token
@@ -35,21 +40,31 @@ export function PedirParaLaSalida({ slug, codigo, token, timeZone, superficie = 
 
   useEffect(() => {
     if (!conCuenta) return
-    let turno = 0
+    let pedida = 0
+    let contestada = 0
     const leer = async () => {
-      const n = ++turno
+      const n = ++pedida
       // UNA lectura de lo guardado, y con ésa se manda: si en otra pestaña salió o entró otra cuenta, no se pregunta. Sin soltar la sesión de
       // la página: eso lo decide lo que sí la necesita.
       const guardada = lectorDe(slug, superficie)()
       const suya = guardada?.identidad === paginaDe(slug, superficie)?.identidad ? guardada : null
-      const oferta = suya ? await getSalida(slug, codigo, suya.token).catch(() => null) : null
-      if (n === turno) setLeida({ clave, oferta })
+      let oferta: SalidaDisponible | null = null
+      try {
+        if (suya) oferta = await getSalida(slug, codigo, suya.token)
+      } catch (e) {
+        // Sólo un 401 o un 404 dicen que ya no hay qué ofrecerle.
+        const { status } = e as ApiError
+        if (status !== 401 && status !== 404) return
+      }
+      if (n <= contestada) return // ya contestó una pregunta más nueva
+      contestada = n
+      setLeida({ clave, oferta })
     }
     const alVolver = () => { if (document.visibilityState === 'visible') void leer() }
     void leer()
     document.addEventListener('visibilitychange', alVolver)
     return () => {
-      turno++ // lo que venga en camino ya no se pinta
+      contestada = Infinity // lo que venga en camino ya no se pinta
       document.removeEventListener('visibilitychange', alVolver)
     }
   }, [clave, conCuenta])
@@ -62,7 +77,7 @@ export function PedirParaLaSalida({ slug, codigo, token, timeZone, superficie = 
   if (oferta.permitido) {
     return (
       <Caja texto={<><b style={titulo}>{t('salida.titulo')}</b><span style={detalle}>{t('salida.listo', { hora: horaDeLaClase(oferta.salida, timeZone, idiomaDe(t)) })}</span></>}>
-        <a href={ligaDeSalida(slug, codigo)} {...destino} style={boton}>{t('salida.pedir')}</a>
+        <a href={ligaDeSalida(slug, codigo)} {...destino} {...boton}>{t('salida.pedir')}</a>
       </Caja>
     )
   }
@@ -76,7 +91,7 @@ export function PedirParaLaSalida({ slug, codigo, token, timeZone, superficie = 
             href={trackingUrl(slug, suPedido)}
             {...destino}
             onClick={onVerPedido && (e => { e.preventDefault(); onVerPedido(suPedido) })}
-            style={boton}
+            {...boton}
           >
             {t('salida.verMiPedido')}
           </a>
@@ -91,6 +106,7 @@ const Caja = ({ texto, children }: { texto: ComponentChildren; children?: Compon
   <div class="avq-animate-in" style={caja}>
     <div style={{ flex: '1 1 140px', minWidth: 0 }}>{texto}</div>
     {children}
+    <style>{ESTILOS}</style>
   </div>
 )
 
@@ -100,8 +116,8 @@ const caja = {
 }
 const titulo = { display: 'block', fontSize: '16px', fontWeight: '700', lineHeight: '1.35', color: 'var(--avq-fg, #111827)' }
 const detalle = { display: 'block', marginTop: '2px', fontSize: '15px', lineHeight: '1.45', color: 'var(--avq-muted-fg, #6b7280)' }
-const boton = {
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', minHeight: '48px', padding: '0 20px', boxSizing: 'border-box',
-  borderRadius: 'var(--avq-btn-radius, 14px)', border: '1px solid var(--avq-border, #dcd8d4)', background: 'var(--avq-bg, #ffffff)',
-  color: 'var(--avq-fg, #111827)', fontSize: '16px', fontWeight: '600', textDecoration: 'none',
-}
+/** El secundario de «¡Tu lugar está apartado!», al lado del texto y no a todo lo ancho. */
+const boton = { class: 'avq-ls-btn avq-ls-btn--sec', style: { flex: 'none', width: 'auto' } }
+const ESTILOS = `${BOTON_DE_LISTO}
+  @media (max-width: 640px) {${BOTON_DE_LISTO_CELULAR}}
+`

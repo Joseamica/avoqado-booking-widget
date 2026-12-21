@@ -41,7 +41,11 @@ describe('PedirParaLaSalida (hz:a5bfc2b4:D1)', () => {
     expect(pedir.getAttribute('href')).toBe('https://pedidos.avoqado.io/studio-a?salida=OK-1')
     // La confirmación no se vuelve a abrir: la tienda va en otra pestaña.
     expect(pedir.getAttribute('target')).toBe('_blank')
-    expect(parseInt(pedir.style.minHeight, 10)).toBeGreaterThanOrEqual(44)
+    // Trae los estilos del botón consigo: «Mi cuenta» no tiene los de la confirmación.
+    const css = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n')
+    expect(css).toMatch(/\.avq-ls-btn \{[^}]*min-height: 52px/)
+    expect(css).toMatch(/@media \(max-width: 640px\) \{[^@]*\.avq-ls-btn--sec \{[^}]*min-height: 54px/)
+    expect(css).toMatch(/\.avq-ls-btn:focus-visible \{[^}]*outline: 2px solid/)
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/venues\/studio-a\/ordering\/salida\/OK-1$/)
     expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ Authorization: 'Bearer tok-ana' })
   })
@@ -141,6 +145,30 @@ describe('PedirParaLaSalida (hz:a5bfc2b4:D1)', () => {
     await vuelveALaPestana()
     expect(screen.queryByRole('link', { name: 'Pedir' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Ver mi pedido' })).toBeTruthy()
+  })
+
+  it.each([
+    ['sin red', () => { throw new TypeError('Failed to fetch') }, true],
+    ['429', () => no(429), true],
+    ['503', () => no(503), true],
+    ['401', () => no(401, 'CUSTOMER_AUTH_REQUIRED'), false],
+    ['404', () => no(404, 'SALIDA_NO_ENCONTRADA'), false],
+  ])('al volver a la pestaña contesta %s: ¿se queda lo último bueno? %#', async (_caso, responde, seQueda) => {
+    fetchMock.mockResolvedValueOnce(si(LIBRE)).mockImplementation(async () => responde())
+    const r = pinta(); await flush()
+    await vuelveALaPestana()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    if (seQueda) expect(screen.getByRole('link', { name: 'Pedir' })).toBeTruthy()
+    else expect(r.container.innerHTML).toBe('')
+  })
+
+  it('la segunda pregunta falla sin red y después llega la primera: se pinta', async () => {
+    let primera: (x: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise(ok => { primera = ok })).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    pinta(); await flush()
+    await vuelveALaPestana()
+    await act(async () => { primera(si(LIBRE)) }); await flush()
+    expect(screen.getByRole('link', { name: 'Pedir' })).toBeTruthy()
   })
 
   it('la primera respuesta llega después de la segunda: manda la última que se pidió', async () => {

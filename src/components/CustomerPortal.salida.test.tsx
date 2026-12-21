@@ -88,15 +88,30 @@ describe('hz:a5bfc2b4:D1: lo apuntado para su salida de clase', () => {
   it.each([
     ['tal cual en este aparato', 'c1'],
     ['pero este aparato lo guardó con otra ficha', 'c2'],
-  ])('tienda: el que también está guardado %s sale una sola vez', async (_caso, cliente) => {
+  ])('tienda: el que también está guardado %s sale una sola vez, con lo que dice el SERVIDOR', async (_caso, cliente) => {
     anaEnLaTienda()
     vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ apuntados: [APUNTADO()] }))
     renderPortal('es', {
       superficie: 'pedidos',
       pedidoDeHoy: { folio: 'W8G2D', estado: 'GUARDADO', pagado: false, linea: 'Paga en caja cuando llegues: ahí se prepara.', trackingToken: 'sal-1', cliente },
     })
-    await screen.findByText('Hola, Ana')
+    // Para su salida no se prepara al llegar: el renglón del aparato mentiría y le quitaría la hora y el total.
+    expect(await screen.findByText('W8G2D · $100.00')).toBeTruthy()
+    expect(screen.getByText('Apuntado para tu salida de las 09:00')).toBeTruthy()
     expect(screen.getAllByText(/W8G2D/)).toHaveLength(1)
+    expect(screen.queryByText(/ahí se prepara|se prepara al llegar/)).toBeNull()
+  })
+
+  it('tienda: lo guardado en este aparato que NO viene en `apuntados` (pagar al llegar, o un SERVIDOR viejo) sigue en «Tu pedido de hoy»', async () => {
+    anaEnLaTienda()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ apuntados: [APUNTADO()] }))
+    renderPortal('es', {
+      superficie: 'pedidos',
+      pedidoDeHoy: { folio: 'W1C3N', estado: 'GUARDADO', pagado: false, linea: 'Paga en caja cuando llegues: ahí se prepara.', trackingToken: 'otro', cliente: 'c1' },
+    })
+    expect(await screen.findByText('Tu pedido de hoy')).toBeTruthy()
+    expect(screen.getByText('W1C3N · se prepara al llegar')).toBeTruthy()
+    expect(screen.getByText('W8G2D · $100.00')).toBeTruthy()
   })
 
   it('un SERVIDOR que no manda `apuntados` ni conoce la ruta: la pantalla sale como antes', async () => {

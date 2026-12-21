@@ -765,7 +765,11 @@ export function CustomerPortal({
   const suyoDelAparato = pedidoDeHoy && pedidos.find(p => p.trackingToken === pedidoDeHoy.trackingToken)
   // Plan 2 r1 #3: un folio guardado (pagar al llegar) todavía no es cuenta y el SERVIDOR no lo lista: sale tal cual lo da este aparato,
   // r2 #2: SÓLO a la ficha que lo pidió (otra cuenta en el mismo navegador cae a la regla de siempre: que su cuenta lo liste).
+  // hz:a5bfc2b4:D1: el de su salida de clase sí lo lista el SERVIDOR (`apuntados`, también a otro celular) y ése manda: trae su hora y su
+  // total, y «se prepara al llegar» no es cierto para él. Así sale una sola vez.
+  const apuntados = data.apuntados ?? []
   const guardadoSuyo = pedidoDeHoy?.estado === 'GUARDADO' && guardadoVisible(pedidoDeHoy.cliente, true, data.customer?.id)
+    && !apuntados.some(a => a.trackingToken === pedidoDeHoy.trackingToken)
   const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, enLinea: false }
     : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
     ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true }
@@ -786,8 +790,6 @@ export function CustomerPortal({
           : t('cuenta.lineaPreparando')
         return { folio: p.folio, estado: p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken, enLinea }
       })()
-  // hz:a5bfc2b4:D1: lo apuntado para su salida lo da el SERVIDOR (también a otro celular); el que ya sale en «Tu pedido de hoy» no se repite.
-  const apuntados = (data.apuntados ?? []).filter(a => a.trackingToken !== deHoy?.trackingToken)
   const paraTuSalida = (iso: string) => {
     const hora = formatTime(iso, timezone, intl === 'en-US' ? 'en' : 'es')
     return new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso)) === hoy

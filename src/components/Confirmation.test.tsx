@@ -301,6 +301,9 @@ describe('pedir para la salida, en «¡Tu lugar está apartado!» (hz:a5bfc2b4:D
     const orden = [container.querySelector('.avq-ls-uso')!, screen.getByRole('link', { name: 'Pedir' }), container.querySelector('.avq-ls-acciones')!]
     expect(orden[0].compareDocumentPosition(orden[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(orden[1].compareDocumentPosition(orden[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // El mismo botón que los secundarios de esta pantalla (alto, letra y anillo de foco).
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar a mi calendario' }))
+    expect(screen.getByRole('link', { name: 'Pedir' }).className).toBe(screen.getByRole('link', { name: 'Google Calendar' }).className)
   })
 
   it('si no se puede (404 de un SERVIDOR viejo), la pantalla queda igual que hoy', async () => {
