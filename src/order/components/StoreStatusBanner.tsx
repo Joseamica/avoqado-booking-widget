@@ -5,6 +5,7 @@ import { createOrderT } from '../i18n'
 import { cuandoAbrimos, formatTime, todayRanges } from '../hours'
 import { esAlLlegar, puedePedir } from '../alLlegar'
 import { cuandoSales } from '../salida'
+import { recordarSalida } from '../session'
 import type { SalidaDeLaTienda } from '../store'
 import type { StoreInfo } from '../types'
 
@@ -138,7 +139,11 @@ function FranjaDeSalida({ salida }: { salida: SalidaDeLaTienda }) {
   const suPedido = o.trackingToken
   if (o.motivo === 'YA_PEDISTE')
     return <Notice tone="neutral" text={t('salida.yaPediste')}
-      action={suPedido ? { label: t('salida.verMiPedido'), onClick: () => { store.trackingToken.value = suPedido; store.go('tracking') } } : undefined} />
+      action={suPedido ? { label: t('salida.verMiPedido'), onClick: () => {
+        recordarSalida(store.slug, suPedido, salida.codigo) // como al crearlo: pudo perderse la respuesta, o pidió en otro celular
+        store.trackingToken.value = suPedido
+        store.go('tracking')
+      } } : undefined} />
   if (o.motivo === 'LLENO') return <Notice tone="warn" text={t('salida.llena')} />
   return <Notice tone="warn" text={t(o.motivo === 'LEJOS' ? 'salida.lejos' : 'salida.noDisponible')} action={{ label: t('salida.verTienda'), onClick: () => salida.verTienda() }} />
 }

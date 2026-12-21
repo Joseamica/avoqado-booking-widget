@@ -85,8 +85,8 @@ export function loadLastOrder(slug: string): LastOrder | null {
 }
 export const clearLastOrder = (slug: string): void => remove(lKey(slug))
 
-// hz:a5bfc2b4:D1: para qué salida se pidió cada pedido, los últimos 5. Sólo lo sabe el navegador donde se pidió: la liga del seguimiento se
-// comparte, y con el código de la reserva se hace el check-in.
+// hz:a5bfc2b4:D1: para qué salida se pidió cada pedido, los últimos 5. Sólo lo sabe el navegador donde lo pidió o lo vio desde su salida: la liga
+// del seguimiento se comparte, y con el código de la reserva se hace el check-in.
 const salidasKey = (slug: string) => `avq_order_salidas:${slug}`
 const salidasDe = (slug: string): Array<{ trackingToken: string; codigo: string }> => {
   const s = read(salidasKey(slug))

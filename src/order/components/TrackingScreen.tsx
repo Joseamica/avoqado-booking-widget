@@ -344,7 +344,8 @@ export function TrackingScreen() {
         const cancelado = cuentaCancelada || guardado?.status === 'CANCELADO' || !!tracking?.status.startsWith('CANCELLED_')
         const deSalida = !!(guardado ?? tracking)?.salida
         if (store.salida && deSalida && !cancelado) return store.salida.verTienda()
-        // El seguimiento abierto aparte (recargó, u otra pestaña) no trae su código: lo recuerda el navegador donde pidió; en otro, la tienda normal.
+        // El seguimiento abierto aparte (recargó, u otra pestaña) no trae su código: lo recuerda el navegador donde lo pidió o lo vio desde
+        // su salida; en otro, la tienda normal.
         const codigo = !store.salida && deSalida && cancelado && token ? salidaDelPedido(store.slug, token) : null
         if (codigo) return nav.assign(String(urlDeSalida(codigo)))
         store.trackingToken.value = null

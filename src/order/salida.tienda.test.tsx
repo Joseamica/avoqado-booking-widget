@@ -28,7 +28,7 @@ type Respuesta = { status: number; body: unknown } | 'sin red'
 interface Peticion { ruta: string; method: string; headers: Record<string, string>; body: any }
 
 /** Lo que contesta cada ruta; cada prueba cambia la suya. */
-let server: Record<'info' | 'salida' | 'menu' | 'quote' | 'orders' | 'tracking' | 'cancel' | 'verify' | 'pideNumero' | 'confirmaNumero', (p: Peticion) => Respuesta | Promise<Respuesta>>
+let server: Record<'info' | 'salida' | 'menu' | 'quote' | 'orders' | 'tracking' | 'cancel' | 'verify' | 'pideNumero' | 'confirmaNumero' | 'cuenta', (p: Peticion) => Respuesta | Promise<Respuesta>>
 let pedidas: Peticion[]
 const a = (ruta: RegExp) => pedidas.filter(p => ruta.test(p.ruta))
 const SHAKE = product({ id: 'p1', name: 'Shake de fresa', price: 100 })
@@ -165,6 +165,7 @@ beforeEach(() => {
     verify: () => ({ status: 200, body: { token: jwt('c1'), customer: cliente(), contactos: [contacto('PHONE')] } }),
     pideNumero: () => ({ status: 200, body: { ok: true } }),
     confirmaNumero: () => ({ status: 200, body: { token: jwt('c1'), customer: cliente(), contactos: [contacto('EMAIL'), contacto('PHONE')] } }),
+    cuenta: () => 'sin red',
   }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const ruta = String(url).replace(/^.*\/venues\/[^/]+/, '')
@@ -172,7 +173,8 @@ beforeEach(() => {
     pedidas.push(p)
     const cual = /\/salida\//.test(ruta) ? 'salida' : /\/menu/.test(ruta) ? 'menu' : /\/quote$/.test(ruta) ? 'quote' : /\/orders$/.test(ruta) ? 'orders'
       : /\/cancel$/.test(ruta) ? 'cancel' : /customer\/phone\/request$/.test(ruta) ? 'pideNumero' : /customer\/phone\/verify$/.test(ruta) ? 'confirmaNumero'
-      : /\/orders\//.test(ruta) ? 'tracking' : /ordering\/info$/.test(ruta) ? 'info' : /otp\/verify$/.test(ruta) ? 'verify' : null
+      : /\/orders\//.test(ruta) ? 'tracking' : /ordering\/info$/.test(ruta) ? 'info' : /otp\/verify$/.test(ruta) ? 'verify'
+      : /customer\/portal$/.test(ruta) ? 'cuenta' : null
     const r = cual ? await server[cual](p) : { status: 200, body: { ok: true } } // pedir el código
     if (r === 'sin red') throw new TypeError('Failed to fetch')
     return { ok: r.status < 300, status: r.status, headers: new Headers(), json: async () => JSON.parse(JSON.stringify(r.body)) }
@@ -1154,6 +1156,32 @@ describe('pedir para su salida', () => {
         await abrirLaPagina(`/${SLUG}/pedido/${T}?app=order&locale=es`)
         await toca('Pedir algo más')
         aSuSalida()
+      })
+
+      it('se perdió la respuesta, o pidió en otro celular: desde que lo ve en su salida («Ver mi pedido») también lo recuerda', async () => {
+        adentro()
+        server.salida = () => bien(no('YA_PEDISTE', { trackingToken: T }))
+        await abrirLaPagina(`/${SLUG}?app=order&salida=OK-1&locale=es`)
+        await toca('Ver mi pedido')
+        enSuSalida() // verlo no cambia la barra: recargar aquí la deja en su salida
+        server.tracking = () => bien(guardado({ status: 'CANCELADO' }))
+        await abrirLaPagina(`/${SLUG}/pedido/${T}?app=order&locale=es`) // más tarde, por la liga de su pedido
+        await toca('Pedir algo más')
+        aSuSalida()
+      })
+
+      it('desde su salida abre en «Mi cuenta» el de otra clase: de ése no guarda nada', async () => {
+        adentro()
+        server.cuenta = () => ({ status: 200, body: {
+          customer: cliente(), credits: { purchases: [] }, reservations: { upcoming: [], past: [] },
+          apuntados: [{ trackingToken: 'O'.repeat(32), folio: 'X9Z1', total: 100, salida: { hora: DIEZ, clase: 'Yoga' } }],
+        } })
+        await abrirLaPagina(`/${SLUG}?app=order&salida=OK-1&locale=es`)
+        await toca('Mi cuenta')
+        await toca(/^X9Z1/)
+        expect(store().screen.value).toBe('tracking')
+        expect(store().trackingToken.value).toBe('O'.repeat(32))
+        expect(localStorage.getItem(`avq_order_salidas:${SLUG}`)).toBeNull()
       })
 
       it('sigue vivo: lo demás es de la tienda normal', async () => {
