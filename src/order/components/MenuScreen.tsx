@@ -254,10 +254,10 @@ export function MenuScreen() {
   if (info?.status === 'DISABLED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
   // Para una salida (hz:a5bfc2b4:D1) la franja sale en cuanto se sabe; la carta, si puede pedir, viene en camino.
   if (!info || !menu)
-    return store.salida && info ? (
+    return store.salida ? (
       <div>
-        <StoreStatusBanner />
-        {puedePedir(info) && <p role="status" class="avq-o-empty">{t('common.loading')}</p>}
+        {info && <StoreStatusBanner />}
+        {(!info || puedePedir(info)) && <p role="status" class="avq-o-empty">{t('common.loading')}</p>}
       </div>
     ) : null
 

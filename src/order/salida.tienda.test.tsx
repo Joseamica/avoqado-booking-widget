@@ -701,6 +701,33 @@ describe('pedir para su salida', () => {
       await otraVez('menu', conLaCarta())
       expect(texto()).toContain('Shake de fresa')
     })
+
+    it('con la reserva de otra cuenta, o si la oferta falla, las preguntas siguientes no vuelven a pedir la carta', async () => {
+      for (const oferta of [mal(404, 'SALIDA_NO_ENCONTRADA'), mal(500, 'X')]) {
+        server.salida = () => oferta
+        server.menu = () => oferta
+        await abrir()
+        pedidas = []
+        await vuelveALaPestana()
+        await vuelveALaPestana()
+        expect([a(/salida\//).length, a(/menu/).length]).toEqual([2, 0])
+        await act(async () => { document.body.innerHTML = '' })
+        documentoNuevoParaPruebas()
+      }
+    })
+
+    it('si sólo falló la ficha del negocio, «Reintentar» dice «Cargando…»: nunca una página vacía', async () => {
+      const laFicha = server.info
+      server.info = () => mal(429, 'RATE_LIMITED')
+      await abrir()
+      let llega!: (r: Respuesta) => void
+      server.info = () => new Promise<Respuesta>(ok => { llega = ok })
+      await toca('Reintentar')
+      expect(ui().getByText('Cargando…').getAttribute('role')).toBe('status')
+      llega(await laFicha({} as Peticion))
+      await flush()
+      expect(texto()).toContain('Shake de fresa')
+    })
   })
 
   it('si cambió su número en «Mi cuenta», va el de ahora, sin pedirle otro código', async () => {

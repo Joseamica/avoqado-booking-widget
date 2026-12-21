@@ -142,8 +142,9 @@ export function createOrderStore(
     if (n < vigenteDesde) return // ya no estaba guardada: al soltarla se preguntó otra vez
     if (!s) puerta.value = 'ENTRAR'
     const suya = trackingToken.value ? null : s // viendo su pedido ya no se pregunta
-    // La primera carta va a la vez que la oferta: con red lenta se espera una sola vez. Sólo se enseña si la oferta dice que puede pedir.
-    const aLaVez = suya?.phone && !cartaDe && oferta.value?.permitido !== false ? getMenu(slug, { codigo, token: suya.token }) : null
+    // La primera carta va a la vez que la oferta: con red lenta se espera una sola vez. Sólo se enseña si la oferta dice que puede pedir, y si
+    // no se supo (otra cuenta, un tropiezo), las preguntas siguientes ya no la adelantan: el límite de lecturas es de todo el WiFi del negocio.
+    const aLaVez = suya?.phone && !cartaDe && (oferta.value?.permitido ?? puerta.value === 'CARGANDO') ? getMenu(slug, { codigo, token: suya.token }) : null
     aLaVez?.catch(() => {}) // si falla se dice abajo, cuando toque enseñarla
     const [i, o] = await Promise.allSettled([deInfo ?? getInfo(slug), suya && getSalida(slug, codigo, suya.token)])
     if (disposed || n < vigenteDesde) return
