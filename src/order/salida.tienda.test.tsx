@@ -842,22 +842,23 @@ describe('pedir para su salida', () => {
     describe('cambia la hora con la carta de antes a la vista: ya no se puede agregar de ella', () => {
       const cargando = () => {
         expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
-        expect(texto()).not.toMatch(/Avena|Agregar|Reintentar/)
+        expect(texto()).not.toMatch(/Avena|Shake|Agregar|Reintentar/)
         expect(ui().getByText('Cargando…')).toBeTruthy()
         expect(avisos()).toEqual([AVISO])
         expect(store().cart.value).toEqual([linea])
       }
       const conLaDeLas9 = async () => {
-        server.menu = () => carta(NUEVE, DE_LAS_9)
+        server.menu = () => carta(NUEVE, DE_LAS_9, SHAKE)
         await abrir()
         await conCarrito()
         expect(texto()).toContain('Avena de las 9')
       }
 
-      it('mientras llega la nueva: la franja y «Cargando…», también con la ficha de un producto abierta o tras un tropiezo', async () => {
+      it('mientras llega la nueva: la franja y «Cargando…», también tras un tropiezo o con una ficha abierta, que no vuelve sin lo que eligió', async () => {
         await conLaDeLas9()
-        await toca(/Avena de las 9/)
-        expect(ui().getByRole('button', { name: /^Agregar/ })).toBeTruthy()
+        await toca(/Shake de fresa/)
+        const enSuFicha = { name: /^Agregar \$/ }
+        expect(ui().getByRole('button', enSuFicha)).toBeTruthy()
         server.salida = () => 'sin red'
         await vuelveALaPestana()
         expect(ui().getByText('Sin conexión; reintentando…')).toBeTruthy()
@@ -868,6 +869,7 @@ describe('pedir para su salida', () => {
         llega(carta(DIEZ, SHAKE))
         await flush()
         expect(texto()).toContain('Shake de fresa')
+        expect(ui().queryByRole('button', enSuFicha)).toBeNull()
         expect(ui().getByRole('button', { name: /Ver pedido/ })).toBeTruthy()
       })
 
@@ -916,11 +918,15 @@ describe('pedir para su salida', () => {
           server.salida = () => bien(permitido({ salida: DIEZ }))
           return mal(409, 'SALIDA_CAMBIO', 'x', { final: true, details: permitido({ salida: DIEZ }) })
         }
-        server.menu = () => new Promise(() => {})
+        let llega!: (r: Respuesta) => void
+        server.menu = () => new Promise(ok => { llega = ok })
         await toca(PEDIR)
         await toca('Volver al pedido')
         await toca('Volver al menú')
         cargando()
+        llega(carta(DIEZ, SHAKE))
+        await flush()
+        expect(texto()).toContain('Shake de fresa')
       })
     })
 

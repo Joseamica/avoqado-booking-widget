@@ -133,10 +133,12 @@ export function createOrderStore(
     info.value = deInfo && infoParaSalida(deInfo, oferta)
     if (!cartaDe || !oferta?.permitido || cartaDe === oferta.salida) return
     // La carta de otra hora no se enseña: «Cargando…» hasta que llegue la suya, sin el error de una pregunta anterior. Se olvida también de
-    // qué hora era: si la hora regresa antes de que llegue la nueva, hay que volver a pedirla.
+    // qué hora era: si la hora regresa antes de que llegue la nueva, hay que volver a pedirla. La ficha abierta se cierra: si no, volvería a
+    // abrirse sola con la carta nueva y sin las opciones que ya había elegido.
     menu.value = null
     cartaDe = null
     infoError.value = null
+    store.productId.value = null
   }
   /**
    * La tienda para una salida, en este orden: su cuenta; de quién es la reserva, a qué hora sale y si todavía puede; su WhatsApp probado (lo
