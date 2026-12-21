@@ -131,6 +131,12 @@ export function createOrderStore(
   const pintarSalida = (oferta: SalidaDisponible | null) => {
     salida!.oferta.value = oferta
     info.value = deInfo && infoParaSalida(deInfo, oferta)
+    if (!cartaDe || !oferta?.permitido || cartaDe === oferta.salida) return
+    // La carta de otra hora no se enseña: «Cargando…» hasta que llegue la suya, sin el error de una pregunta anterior. Se olvida también de
+    // qué hora era: si la hora regresa antes de que llegue la nueva, hay que volver a pedirla.
+    menu.value = null
+    cartaDe = null
+    infoError.value = null
   }
   /**
    * La tienda para una salida, en este orden: su cuenta; de quién es la reserva, a qué hora sale y si todavía puede; su WhatsApp probado (lo
@@ -162,9 +168,12 @@ export function createOrderStore(
         const carta = await (aLaVez ?? getMenu(slug, { codigo, token: suya.token }))
         if (disposed || n < vigenteDesde) return
         const deCual = carta.salida ?? hoy.salida
-        // La clase se movió entre la oferta y la carta: se piden otra vez las dos antes de enseñarla, una sola vez. Si tampoco coinciden, se
-        // enseña y la siguiente pregunta la vuelve a pedir.
-        if (deCual !== hoy.salida && !otraVez) return leerSalida(salida!, true)
+        // La clase se movió entre la oferta y la carta: se piden otra vez las dos, una sola vez. Si tampoco coinciden, es una carta que no
+        // cargó («Reintentar», y la siguiente vuelta la vuelve a pedir).
+        if (deCual !== hoy.salida) {
+          if (!otraVez) return leerSalida(salida!, true)
+          throw new ApiError('', 0)
+        }
         menu.value = carta
         cartaDe = deCual
       } catch (e) {

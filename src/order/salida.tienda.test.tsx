@@ -787,13 +787,104 @@ describe('pedir para su salida', () => {
       expect(pedidasDeCadaUna()).toEqual([2, 2])
     })
 
-    it('un SERVIDOR que nunca coincide: dos cartas por vuelta y se enseña la que hay', async () => {
+    it('un SERVIDOR que nunca coincide: dos cartas por vuelta y «Reintentar»; la de otra hora nunca se enseña', async () => {
       server.menu = () => carta(DIEZ, SHAKE)
       await abrir()
-      expect(texto()).toContain('Shake de fresa')
-      expect(pedidasDeCadaUna()).toEqual([2, 2])
+      for (const cuantas of [2, 4]) {
+        expect(texto()).not.toContain('Shake de fresa')
+        expect(ui().getByText('No pudimos cargar la tienda.')).toBeTruthy()
+        expect(ui().getByRole('button', { name: 'Reintentar' })).toBeTruthy()
+        expect(pedidasDeCadaUna()).toEqual([cuantas, cuantas])
+        await pasan(61_000)
+      }
+      server.menu = () => carta(NUEVE, SHAKE)
       await pasan(61_000)
-      expect(pedidasDeCadaUna()).toEqual([4, 4])
+      expect(texto()).toContain('Shake de fresa')
+    })
+
+    describe('cambia la hora con la carta de antes a la vista: ya no se puede agregar de ella', () => {
+      const cargando = () => {
+        expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
+        expect(texto()).not.toMatch(/Avena|Agregar|Reintentar/)
+        expect(ui().getByText('Cargando…')).toBeTruthy()
+        expect(avisos()).toEqual([AVISO])
+        expect(store().cart.value).toEqual([linea])
+      }
+      const conLaDeLas9 = async () => {
+        server.menu = () => carta(NUEVE, DE_LAS_9)
+        await abrir()
+        await conCarrito()
+        expect(texto()).toContain('Avena de las 9')
+      }
+
+      it('mientras llega la nueva: la franja y «Cargando…», también con la ficha de un producto abierta o tras un tropiezo', async () => {
+        await conLaDeLas9()
+        await toca(/Avena de las 9/)
+        expect(ui().getByRole('button', { name: /^Agregar/ })).toBeTruthy()
+        server.salida = () => 'sin red'
+        await vuelveALaPestana()
+        expect(ui().getByText('Sin conexión; reintentando…')).toBeTruthy()
+        let llega!: (r: Respuesta) => void
+        server.menu = () => new Promise(ok => { llega = ok })
+        await cambiaA(DIEZ)
+        cargando()
+        llega(carta(DIEZ, SHAKE))
+        await flush()
+        expect(texto()).toContain('Shake de fresa')
+        expect(ui().getByRole('button', { name: /Ver pedido/ })).toBeTruthy()
+      })
+
+      it('si la nueva falla: «Reintentar», que no parpadea en cada vuelta; llega al tocarlo o sola', async () => {
+        for (const llega of [() => toca('Reintentar'), () => pasan(61_000)]) {
+          server.salida = () => bien(permitido())
+          await conLaDeLas9()
+          server.menu = () => 'sin red'
+          await cambiaA(DIEZ)
+          const conReintentar = () => {
+            expect(texto()).not.toMatch(/Avena|Agregar|Cargando/)
+            expect(ui().getByText('Sin conexión. Revisa tu internet y vuelve a intentar.')).toBeTruthy()
+            expect(ui().getByRole('button', { name: 'Reintentar' })).toBeTruthy()
+            expect(store().cart.value).toEqual([linea])
+          }
+          conReintentar()
+          let contesta!: (r: Respuesta) => void
+          server.menu = () => new Promise(ok => { contesta = ok })
+          await pasan(61_000)
+          conReintentar()
+          contesta('sin red')
+          await flush()
+          server.menu = () => carta(DIEZ, SHAKE)
+          await llega()
+          expect(texto()).toContain('Shake de fresa')
+          await act(async () => { document.body.innerHTML = '' })
+          documentoNuevoParaPruebas()
+          sessionStorage.clear()
+        }
+      })
+
+      it('la nueva falla y la hora regresa a la de antes: sale su carta, no «Cargando…» para siempre', async () => {
+        await conLaDeLas9()
+        server.menu = () => 'sin red'
+        await cambiaA(DIEZ)
+        server.menu = () => carta(NUEVE, DE_LAS_9)
+        await cambiaA(NUEVE)
+        expect(ui().getByText(FRANJA)).toBeTruthy()
+        expect(texto()).toContain('Avena de las 9')
+      })
+
+      it('lo supo al pedir (SALIDA_CAMBIO): de «Tus datos» a su carrito y a la carta, igual', async () => {
+        await conLaDeLas9()
+        await hastaTusDatos()
+        server.orders = () => {
+          server.salida = () => bien(permitido({ salida: DIEZ }))
+          return mal(409, 'SALIDA_CAMBIO', 'x', { final: true, details: permitido({ salida: DIEZ }) })
+        }
+        server.menu = () => new Promise(() => {})
+        await toca(PEDIR)
+        await toca('Volver al pedido')
+        await toca('Volver al menú')
+        cargando()
+      })
     })
 
     it('una carta sin nada que vender se vuelve a pedir en cada vuelta; con productos, ya no', async () => {
