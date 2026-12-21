@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { useContext } from 'preact/hooks'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
-import { checkoutOf, retry, send } from '../checkout'
+import { checkoutOf, pideRevisar, retry, send } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { formatMXN } from '../money'
 import { packContentsText } from './lineOptions'
@@ -20,7 +20,9 @@ export function CheckoutStatus() {
   const store = useContext(OrderStoreContext)!
   const t = createOrderT(store.locale)
   const c = checkoutOf(store)
-  const f = c.feedback.value
+  // hz:a5bfc2b4:D1: con la oferta de su salida cerrada no hay nada que confirmar (lo dice la franja), aunque la pregunta llegue después.
+  const cerrada = store.salida?.oferta.value?.permitido === false
+  const f = cerrada && pideRevisar(c.feedback.value) ? null : c.feedback.value
   if (c.busy.value) return null
   // codex-w3-r1 #1: el pedido anterior salió con su sesión y quizá ya se creó: sólo se termina entrando otra vez (nunca se repite sin ella).
   if (f?.kind === 'sesionParaTerminar')

@@ -472,6 +472,10 @@
     "noDisponible": "You can no longer order for after this class.",
     "lejos": "You can't order for after this class yet. Come back starting 2 days before it.",
     "verTienda": "Go to the store",
+    "noEsDeEstaCuenta": "That booking isn't on this account",
+    "entraConLaOtra": "If you booked with another one, sign in with it.",
+    "otraCuenta": "Sign in with another account",
+    "reentrar": "You signed in with a password: to order something for after class, sign in again with a code.",
     "ajena": "That booking isn't on this account. You can order here as usual.",
     "entrar": "To order something for after class. No password: we'll send you a code."
   }

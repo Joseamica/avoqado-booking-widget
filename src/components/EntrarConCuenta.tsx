@@ -36,6 +36,11 @@ interface Props {
   sinTituloAlInicio?: boolean
   /** La tienda, al comprar un paquete: para qué se entra, en lugar de «Para usar tus premios, puntos y saldo…» (sólo el primer paso). */
   introAlInicio?: string
+  /**
+   * hz:a5bfc2b4:D1: se entra por algo que ya es de una cuenta (su reserva). Si ese contacto no tiene ficha no se pregunta «¿Ya eres cliente…?»:
+   * sólo se sigue con el otro, que lo liga a la suya.
+   */
+  sinCuentaNueva?: boolean
 }
 
 const ESPERA_S = 30
@@ -62,7 +67,7 @@ function correoDe(idToken: string): string | null {
   }
 }
 
-export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sinTituloAlInicio, introAlInicio }: Props) {
+export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sinTituloAlInicio, introAlInicio, sinCuentaNueva }: Props) {
   const nombreNegocio = negocio || t('entrar.esteNegocio')
   const [paso, setPaso] = useState<Paso>('inicio')
   const [canal, setCanal] = useState<Canal>('phone')
@@ -351,10 +356,13 @@ export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sin
     return (
       <div class="avq-animate-in" style={columna}>
         {atras()}
-        {cabeza(t('entrar.yaEresCliente', { negocio: nombreNegocio }), `${t(llave, { contacto: de.contacto })} ${t('entrar.siVienes')}`)}
+        {cabeza(
+          sinCuentaNueva ? t('entrar.tituloOtro') : t('entrar.yaEresCliente', { negocio: nombreNegocio }),
+          `${t(llave, { contacto: de.contacto })} ${t('entrar.siVienes')}`,
+        )}
         {/* Los dos pesan igual a propósito: un «No» por prisa le crea una ficha en cero. Llenos en gris neutro (mockup 1l, `btn neu`). */}
-        <Button variant="secondary" fullWidth onClick={() => { setTampoco(null); setError(null); setPaso('inicio') }}>{t('entrar.si')}</Button>
-        <Button variant="secondary" fullWidth onClick={() => { setError(null); setPaso('nombre') }}>{t('entrar.no')}</Button>
+        <Button variant="secondary" fullWidth onClick={() => { setTampoco(null); setError(null); setPaso('inicio') }}>{t(sinCuentaNueva ? 'entrar.seguir' : 'entrar.si')}</Button>
+        {!sinCuentaNueva && <Button variant="secondary" fullWidth onClick={() => { setError(null); setPaso('nombre') }}>{t('entrar.no')}</Button>}
         {avisoDeError}
       </div>
     )

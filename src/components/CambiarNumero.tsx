@@ -77,9 +77,12 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
     const id = setTimeout(() => setEspera(s => s - 1), 1000)
     return () => clearTimeout(id)
   }, [espera])
-  // Cada paso nuevo lleva el foco a su título; al abrirse, también (se llegó tocando «Cambiar mi número»).
+  // Cada paso nuevo lleva el foco a su título; al abrirse, también (se llegó tocando «Cambiar mi número»). Con `confirmar` puede ser lo primero
+  // que se ve al cargar la página: ahí, si lo mueve, lo decide quien la monta.
+  const alAbrir = useRef(true)
   useEffect(() => {
-    encabezado.current?.focus({ preventScroll: true })
+    if (!alAbrir.current || !confirmar) encabezado.current?.focus({ preventScroll: true })
+    alAbrir.current = false
   }, [paso])
   const alNumero = () => { setError(null); setPaso('numero') }
   useLayoutEffect(() => {

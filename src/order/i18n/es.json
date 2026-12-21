@@ -472,6 +472,10 @@
     "noDisponible": "Ya no puedes pedir para esta salida.",
     "lejos": "Todavía no puedes pedir para esta salida. Vuelve desde 2 días antes de tu clase.",
     "verTienda": "Ver la tienda",
+    "noEsDeEstaCuenta": "Esa reserva no es de esta cuenta",
+    "entraConLaOtra": "Si reservaste con otra, entra con ella.",
+    "otraCuenta": "Entrar con otra cuenta",
+    "reentrar": "Entraste con contraseña: para pedir algo para tu salida, entra otra vez con un código.",
     "ajena": "Esa reserva no es de esta cuenta. Aquí puedes pedir como siempre.",
     "entrar": "Para pedir algo para tu salida. Sin contraseña: te mandamos un código."
   }

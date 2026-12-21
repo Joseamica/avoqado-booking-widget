@@ -216,6 +216,8 @@ export interface Checkout {
   clienta: string | null
 }
 const checkouts = new WeakMap<OrderStore, Checkout>()
+/** ¿Pide leer algo y tocar otra vez? «El precio cambió», «Tu salida cambió», «Ya sólo quedan 2 lugares»… */
+export const pideRevisar = (f: Feedback | null): boolean => f?.kind === 'priceChanged' || (f?.kind === 'error' && !!f.tono)
 /** Algo que revisar antes de pedir otra vez (`Feedback.tono`). */
 const revisa = (message: string): Feedback => ({ kind: 'error', message, retryable: false, tono: 'warn' })
 /** hz:a5bfc2b4:D1: «Tu salida cambió: ahora es a las 10:00. Confirma otra vez.» */
@@ -293,19 +295,16 @@ export function checkoutOf(store: OrderStore): Checkout {
       first = false
     })
     // hz:a5bfc2b4:D1: su salida cambió de hora con el carrito o «Tus datos» a la vista (un sondeo, o volver a la pestaña): lo que iba a
-    // confirmar ya es otra cosa, igual que tras un 409. Con un pedido sin resolver no: ahí lo que toca es saber si llegó («Reintentar»).
+    // confirmar ya es otra cosa, igual que tras un 409. Con un pedido sin resolver no: ahí lo que toca es saber si llegó («Reintentar»). En
+    // las demás pantallas basta la franja, y lo que se dijo o se preguntó con la hora de antes se va.
     let salia: string | null = null
     store.salida?.oferta.subscribe(o => {
-      if (!o) return
-      if (!o.permitido) {
-        // Ya no hay nada que revisar ni confirmar: lo dice la franja.
-        if (feedback.value?.kind === 'error' && feedback.value.tono) feedback.value = null
-        return
-      }
+      if (!o?.permitido) return
       const cambio = !!salia && salia !== o.salida
       salia = o.salida
-      if (cambio && (store.screen.value === 'cart' || store.screen.value === 'details') && !pendingAttempt(store.ambito))
-        feedback.value = cambioDeSalida(store, o.salida)
+      if (!cambio) return
+      if ((store.screen.value === 'cart' || store.screen.value === 'details') && !pendingAttempt(store.ambito)) feedback.value = cambioDeSalida(store, o.salida)
+      else if (pideRevisar(feedback.value)) feedback.value = null
     })
     checkouts.set(store, c)
   }

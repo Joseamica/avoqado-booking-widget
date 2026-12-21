@@ -16,8 +16,8 @@ import { CambiarNumero } from '../../components/CambiarNumero'
 import { EntrarConCuenta } from '../../components/EntrarConCuenta'
 import { createT } from '../../i18n'
 import { traePaquete } from '../cart'
-import { checkoutOf, entroEnLaTienda, nav, salioEnLaTienda, soltar401 } from '../checkout'
-import { guardadoVisible, paginaDe, type ClienteDeSesion, type SesionEmitida } from '../../lib/sesionDeCliente'
+import { checkoutOf, entroEnLaTienda, nav, pideRevisar, salioEnLaTienda, soltar401 } from '../checkout'
+import { guardadoVisible, paginaDe, type ClienteDeSesion } from '../../lib/sesionDeCliente'
 import { CustomerPortal } from '../../components/CustomerPortal'
 import { Back } from './icons'
 import { CheckoutStatus } from './CheckoutStatus'
@@ -200,17 +200,14 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // iba, con su carrito (de «Tus datos», al carrito: lo cotizado se fue con la sesión). El código y el seguimiento no: el primero también la
   // mete a su cuenta, el segundo no la pide.
   const puerta = screen === 'menu' || screen === 'product' || screen === 'cart' || screen === 'details' ? store.salida?.puerta.value ?? null : null
-  /** Su sesión no probó ningún contacto (contraseña): para ligarle su WhatsApp, primero entra otra vez. */
-  const [reentrar, setReentrar] = useState(false)
-  const alPasarLaPuerta = (r: SesionEmitida) => {
-    setReentrar(false)
-    entroEnLaTienda(store, r, screen === 'details' ? 'cart' : null)
-  }
-  // A media compra (su sesión se cerró) la pantalla que tenía el foco ya no está: la tienda sube a su inicio y el foco va al título de la
-  // puerta. Al cargar la página no se mueve nada.
+  // Una puerta que aparece a media compra (su sesión se cerró), o tras otra puerta, quita la pantalla que tenía el foco: la tienda sube a su
+  // inicio y el foco va al título de la nueva. La primera vista al cargar la página no mueve nada, sea la puerta que sea.
+  const primeraVista = useRef(true)
   useLayoutEffect(() => {
     const el = root.current
-    if (!el || !puerta || !store.menu.value) return
+    const alCargar = primeraVista.current && !store.menu.value
+    if (puerta) primeraVista.current = false
+    if (!el || !puerta || alCargar) return
     if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' })
     if (focusLost(el)) el.querySelector<HTMLElement>('.avq-o-entrar h2')?.focus({ preventScroll: true })
   }, [puerta])
@@ -225,7 +222,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // caería en «Confirmar» (o en «Pedir», otra vez activo) y la contestaría sin leerla. Cada pregunta es un objeto nuevo; al irse, nada. Lo
   // mismo con «Tu salida cambió de hora…» (hz:a5bfc2b4:D1): pide confirmar otra vez.
   const feedback = checkoutOf(store).feedback.value
-  const pregunta = feedback?.kind === 'priceChanged' || (feedback?.kind === 'error' && feedback.tono) ? feedback : null
+  const pregunta = pideRevisar(feedback) ? feedback : null
   useLayoutEffect(() => { if (pregunta) changedAt.current = performance.now() }, [pregunta])
   const dropEarly = (e: Event) => {
     if (tapTime(e) - changedAt.current >= TAP_GUARD_MS) return
@@ -275,13 +272,24 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
       {puerta && (
         <div class="avq-o-entrar">
           {pasoAtras && <button type="button" class="avq-o-back" aria-label={t('entrar.atras')} onClick={pasoAtras}><Back /></button>}
-          {/* Con su correo o con Google ya entró: el WhatsApp se liga a ESA cuenta (la dueña de la reserva) con su sesión, sin volver a entrar. */}
-          {puerta === 'TELEFONO' && !reentrar
-            ? <CambiarNumero slug={store.slug} superficie="pedidos" t={createT(store.locale)} confirmar={paginaDe(store.slug, 'pedidos')?.datos as ClienteDeSesion}
-                token={() => paginaDe(store.slug, 'pedidos')?.token ?? null} onListo={alPasarLaPuerta} onReentrar={() => setReentrar(true)}
-                on401={(_e, tkn) => soltar401(store, tkn)} alCambiarAtras={prestarAtras} />
-            : <EntrarConCuenta slug={store.slug} negocio={name} t={createT(store.locale)} onEntro={alPasarLaPuerta} alCambiarAtras={prestarAtras}
-                introAlInicio={t('salida.entrar')} />}
+          {puerta === 'AJENA' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', textAlign: 'center' }}>
+              <h2 tabIndex={-1} style={{ margin: 0, fontSize: '18px', fontWeight: '700', outline: 'none' }}>{t('salida.noEsDeEstaCuenta')}</h2>
+              <p style={{ margin: 0 }}>{t('salida.entraConLaOtra')}</p>
+              {/* Cierra ésta (su carrito se queda) y pide entrar. */}
+              <button type="button" class="avq-o-btn avq-o-btn--primary" onClick={() => salioEnLaTienda(store)}>{t('salida.otraCuenta')}</button>
+            </div>
+          ) : puerta === 'TELEFONO' ? (
+            // Con su correo o con Google ya entró: el WhatsApp se liga a ESA cuenta (la dueña de la reserva) con su sesión, sin volver a entrar.
+            <CambiarNumero slug={store.slug} superficie="pedidos" t={createT(store.locale)} confirmar={paginaDe(store.slug, 'pedidos')?.datos as ClienteDeSesion}
+              token={() => paginaDe(store.slug, 'pedidos')?.token ?? null} onListo={r => entroEnLaTienda(store, r, screen === 'details' ? 'cart' : null)}
+              onReentrar={() => { store.salida!.puerta.value = 'REENTRAR' }} on401={(_e, tkn) => soltar401(store, tkn)} alCambiarAtras={prestarAtras} />
+          ) : (
+            // La reserva ya es de una cuenta: crear otra aquí nunca sirve.
+            <EntrarConCuenta key={puerta} slug={store.slug} negocio={name} t={createT(store.locale)} sinCuentaNueva alCambiarAtras={prestarAtras}
+              onEntro={r => entroEnLaTienda(store, r, screen === 'details' ? 'cart' : null)}
+              introAlInicio={t(puerta === 'REENTRAR' ? 'salida.reentrar' : 'salida.entrar')} />
+          )}
           <div style={{ marginTop: '4px', textAlign: 'center' }}><VerLaTienda salida={store.salida!} /></div>
         </div>
       )}

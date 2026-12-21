@@ -15,14 +15,21 @@ import type { Menu, Quote, StoreInfo } from './types'
 export type Screen = 'menu' | 'product' | 'cart' | 'details' | 'otp' | 'tracking' | 'entrar' | 'cuenta'
 export type PaymentReturn = 'returned' | 'cancelled' | null
 
+/**
+ * hz:a5bfc2b4:D1: lo que falta antes de la carta de una salida.
+ * - `ENTRAR`: no hay sesión. `REENTRAR`: la hay, pero no probó ningún contacto (entró con contraseña).
+ * - `AJENA`: la reserva no es de esta cuenta, que tampoco ha probado su WhatsApp: no se le pide ni se le cambia ningún número.
+ * - `TELEFONO`: la reserva es suya y todavía se puede; falta su WhatsApp (entró con su correo o con Google).
+ */
+export type Puerta = 'ENTRAR' | 'REENTRAR' | 'AJENA' | 'TELEFONO'
+
 /** hz:a5bfc2b4:D1: la tienda abierta para la salida de una clase (`?salida=`). */
 export interface SalidaDeLaTienda {
   /** El `confirmationCode` de su reserva. */
   codigo: string
   /** A qué hora sale y si todavía puede pedir, como lo dijo el SERVIDOR la última vez; `null` mientras se pregunta. */
   oferta: Signal<SalidaDisponible | null>
-  /** Lo que falta antes de la carta: entrar a su cuenta, o confirmar su WhatsApp (entró con su correo o con Google). */
-  puerta: Signal<'ENTRAR' | 'TELEFONO' | null>
+  puerta: Signal<Puerta | null>
   /** La oferta que vino en un rechazo al pedir: vale desde ya, y una pregunta que salió antes no la pisa. */
   poner(oferta: SalidaDisponible): void
   /** Desde cero: lo que se sabía ya no vale (cambió la sesión, o canceló su pedido y su lugar es otro). */
@@ -102,7 +109,7 @@ export function createOrderStore(
     ? {
         ...opts.salida,
         oferta: signal<SalidaDisponible | null>(null),
-        puerta: signal<'ENTRAR' | 'TELEFONO' | null>(null),
+        puerta: signal<Puerta | null>(null),
         poner(oferta) {
           vigenteDesde = lecturas + 1
           pintarSalida(oferta)
@@ -110,6 +117,7 @@ export function createOrderStore(
         },
         releer() {
           vigenteDesde = lecturas + 1
+          this.puerta.value = null
           pintarSalida(null)
           void leerSalida(this)
         },
@@ -123,16 +131,17 @@ export function createOrderStore(
     info.value = deInfo && infoParaSalida(deInfo, oferta)
   }
   /**
-   * La tienda para una salida: primero su cuenta con su WhatsApp probado (`puerta`); luego a qué hora sale y si todavía puede; y la carta de
-   * esa hora. Un tropiezo de la red deja lo último que se supo.
+   * La tienda para una salida, en este orden: su cuenta; de quién es la reserva, a qué hora sale y si todavía puede; su WhatsApp probado (lo
+   * último que se le pide: confirmarlo le cambia el número a esa cuenta); y la carta de esa hora. Un tropiezo de la red deja lo último que
+   * se supo.
    */
   async function leerSalida({ codigo, puerta, oferta, verTienda }: SalidaDeLaTienda): Promise<void> {
     const n = ++lecturas
     const leer = () => loadSession(slug)
     const s = sesionParaMandar(slug, 'pedidos', leer)
     if (n < vigenteDesde) return // ya no estaba guardada: al soltarla se preguntó otra vez
-    puerta.value = !s ? 'ENTRAR' : s.phone ? null : 'TELEFONO'
-    const suya = s?.phone && !trackingToken.value ? s : null // viendo su pedido ya no se pregunta
+    if (!s) puerta.value = 'ENTRAR'
+    const suya = trackingToken.value ? null : s // viendo su pedido ya no se pregunta
     const [i, o] = await Promise.allSettled([deInfo ?? getInfo(slug), suya && getSalida(slug, codigo, suya.token)])
     if (disposed || n < vigenteDesde) return
     vigenteDesde = n
@@ -140,7 +149,8 @@ export function createOrderStore(
     pintarSalida(o.status === 'fulfilled' && o.value ? o.value : oferta.value)
     let error: unknown = o.status === 'rejected' ? o.reason : i.status === 'rejected' ? i.reason : null
     const hoy = oferta.value
-    if (!error && suya && hoy?.permitido && cartaDe !== hoy.salida) {
+    if (suya && o.status === 'fulfilled') puerta.value = hoy?.permitido && !suya.phone ? 'TELEFONO' : null
+    if (!error && suya?.phone && hoy?.permitido && cartaDe !== hoy.salida) {
       try {
         const carta = await getMenu(slug, { codigo, token: suya.token })
         if (disposed || n < vigenteDesde) return
@@ -151,7 +161,11 @@ export function createOrderStore(
         error = e
       }
     }
-    const e = error ? asApiError(error) : null
+    let e = error ? asApiError(error) : null
+    if (suya && !suya.phone && (e?.code === 'SALIDA_NO_ENCONTRADA' || e?.code === 'CUSTOMER_AUTH_REQUIRED')) {
+      puerta.value = e.code === 'SALIDA_NO_ENCONTRADA' ? 'AJENA' : 'REENTRAR'
+      e = null
+    }
     if (suya && e?.status === 401) return soltarLaPagina(slug, 'pedidos', suya.token, leer) // y se pide entrar
     // Una reserva ajena y una que no existe dicen lo mismo; un código mal escrito es un 400.
     if (e?.code === 'SALIDA_NO_ENCONTRADA' || e?.status === 400) return verTienda(createOrderT(opts.locale)('salida.ajena'))
