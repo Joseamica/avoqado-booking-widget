@@ -42,6 +42,23 @@ export function urlDeSalida(codigo: string): URL {
   return url
 }
 
+// La hora con que llenó su carrito, guardada con él (`ambito`): si su clase cambia con la página cerrada o al recargar, también se le dice.
+const horaKey = (ambito: string) => `avq_order_hora:${ambito}`
+export function horaVista(ambito: string): string | null {
+  try {
+    return sessionStorage.getItem(horaKey(ambito))
+  } catch {
+    return null
+  }
+}
+export function guardarHoraVista(ambito: string, iso: string): void {
+  try {
+    sessionStorage.setItem(horaKey(ambito), iso)
+  } catch {
+    /* sin almacenamiento tampoco hay carrito que sobreviva */
+  }
+}
+
 /** «a las 9:00», «mañana a las 9:00», «el viernes a las 9:00» («at 9:00 AM»…), en la zona del negocio. */
 export const aQueHora = (iso: string, timeZone: string, locale: 'es' | 'en', now: Date): string =>
   cuandoAbrimos(iso, timeZone, locale, now).replace(/^(hoy|today) /, '')

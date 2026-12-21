@@ -1354,6 +1354,58 @@ describe('la oferta cambia con la tienda abierta', () => {
     await cambiaA('2026-11-12T16:00:00.000Z')
     expect(avisos()).toEqual(['Tu salida cambió: ahora es mañana a las 10:00. Confirma tu pedido para esa hora.'])
   })
+
+  // La hora con que llenó su carrito se guarda con él, y sólo cambia cuando pide.
+  describe('…o cambió con la página cerrada: se compara con la hora con que llenó su carrito', () => {
+    const recargaALas = async (salida: string, ruta?: string) => {
+      server.salida = () => bien(permitido({ salida }))
+      await recargar(ruta)
+    }
+    const conSuCarrito = async () => {
+      adentro()
+      await abrir()
+      expect(avisos()).toEqual([]) // la primera vez no hay con qué comparar
+      await conCarrito()
+    }
+
+    it('al volver, el aviso con la hora de ahora y su carrito; recargar no lo quita, pedir con esa hora sí', async () => {
+      await conSuCarrito()
+      for (const vez of ['al volver', 'recargó con el aviso a la vista']) {
+        await recargaALas(DIEZ)
+        expect(avisos(), vez).toEqual([AVISO])
+        expect(store().cart.value).toEqual([linea])
+      }
+      await hastaTusDatos()
+      expect(avisos()).toEqual([AVISO])
+      await toca(PEDIR)
+      expect(a(/orders$/).map(p => p.body.salidaVista)).toEqual([DIEZ])
+      await recargaALas(DIEZ)
+      expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
+      expect(avisos()).toEqual([])
+    })
+
+    it('el SERVIDOR contestó SALIDA_CAMBIO y recarga: sigue ahí', async () => {
+      await alPedir()
+      server.orders = () => {
+        server.salida = () => bien(permitido({ salida: DIEZ }))
+        return mal(409, 'SALIDA_CAMBIO', 'x', { final: true, details: permitido({ salida: DIEZ }) })
+      }
+      await toca(PEDIR)
+      expect(avisos()).toEqual([AVISO])
+      await recargaALas(DIEZ)
+      expect(avisos()).toEqual([AVISO])
+      expect(store().cart.value).toEqual([linea])
+    })
+
+    it('con la misma hora, nada; y otra de sus salidas no hereda la de ésta', async () => {
+      await conSuCarrito()
+      await recargaALas(NUEVE)
+      expect(avisos()).toEqual([])
+      await recargaALas(DIEZ, `/${SLUG}?app=order&salida=OK-2`)
+      expect(ui().getByText('Para tu salida de las 10:00 · Lagree')).toBeTruthy()
+      expect(avisos()).toEqual([])
+    })
+  })
 })
 
 describe('cuando ya no se puede', () => {

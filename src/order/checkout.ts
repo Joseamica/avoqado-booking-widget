@@ -24,7 +24,7 @@ import { toQuoteItems } from './cart'
 import { expectedTotalFromQuote } from './money'
 import { createOrderT } from './i18n'
 import { emitOrderCreated } from './events'
-import type { SalidaDisponible } from './salida'
+import { guardarHoraVista, horaVista, type SalidaDisponible } from './salida'
 import type { OrderStore } from './store'
 import type {
   BeneficioElegido, CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, PaymentMode, Quote, QuoteIssue, QuoteItem, QuotePack,
@@ -313,12 +313,14 @@ export function checkoutOf(store: OrderStore): Checkout {
       }
       first = false
     })
-    // hz:a5bfc2b4:D1: su salida cambió de hora con la tienda abierta, en la pantalla que sea: se le dice hasta que pida. Lo que se le preguntó
+    // hz:a5bfc2b4:D1: su salida ya no es a la hora con que llenó su carrito, haya cambiado con la tienda abierta o cerrada: se le dice, en la
+    // pantalla que sea, hasta que pida. La guardada no se cambia aquí: si recarga con el aviso a la vista, vuelve a salir. Lo que se le preguntó
     // con la hora de antes se va.
-    let salia: string | null = null
+    let salia = store.salida && horaVista(store.ambito)
     store.salida?.oferta.subscribe(o => {
       if (!o?.permitido) return soltarSiYaNoSePuede(store, c!)
-      if (salia && salia !== o.salida) {
+      if (!salia) guardarHoraVista(store.ambito, o.salida)
+      else if (salia !== o.salida) {
         c!.cambioDeHora.value = true
         if (pideRevisar(feedback.value)) feedback.value = null
       }
@@ -558,6 +560,7 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
     attempt = beginAttempt(ambito, body, session?.token ?? null, session?.identidad ?? null)
     if (!attempt) return { kind: 'error', message: t('checkout.noStorage'), retryable: false }
     checkoutOf(store).cambioDeHora.value = false // éste ya contesta «Tu salida cambió»; si no llevaba esa hora, el SERVIDOR lo dice
+    if (body.salidaVista) guardarHoraVista(ambito, body.salidaVista)
   }
   // W3-r3: un reintento reenvía EXACTAMENTE lo guardado, nunca la sesión de ahora. codex-w3-r3 #1: un intento de antes de este cambio
   // (sin `token`) sale como en producción: «Nadie» y tarjeta sin sesión; «Mi equipo» al recoger, con la de ahora.
