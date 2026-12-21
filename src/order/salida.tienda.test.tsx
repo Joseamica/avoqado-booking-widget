@@ -844,22 +844,53 @@ describe('cuando ya no se puede', () => {
     expect(a(/salida\//)).toHaveLength(1)
   })
 
-  it('la reserva no es de esta cuenta: la tienda normal con un aviso, y sin `?salida=` en la barra', async () => {
-    server.salida = () => mal(404, 'SALIDA_NO_ENCONTRADA')
+  const esAjena = () => {
+    expect(ui().getByRole('heading', { name: 'Esa reserva no es de esta cuenta' })).toBeTruthy()
+    expect(ui().getByRole('button', { name: 'Entrar con otra cuenta' })).toBeTruthy()
+    expect(ui().getByRole('button', { name: 'Ver la tienda' })).toBeTruthy()
+    expect(texto()).not.toMatch(/Tu pedido|Tus datos|Shake de fresa/)
+  }
+
+  it('la reserva no es de esta cuenta, con su WhatsApp ya probado: el mismo trato, y «Ver la tienda» quita `?salida=`', async () => {
     adentro()
-    await abrir()
-    expect(ui().getByText('Esa reserva no es de esta cuenta. Aquí puedes pedir como siempre.')).toBeTruthy()
+    for (const respuesta of [mal(404, 'SALIDA_NO_ENCONTRADA'), mal(400, 'VALIDATION_ERROR')]) {
+      server.salida = () => respuesta // una liga mal copiada (400) dice lo mismo
+      await recargarLimpio()
+      esAjena()
+      expect(window.location.search).toBe('?app=order&salida=OK-1') // recargar conserva el modo
+    }
+    expect(a(/menu/)).toEqual([])
+    await toca('Ver la tienda')
     expect(window.location.search).toBe('?app=order')
     expect(store().salida).toBeNull()
     expect(texto()).toContain('Shake de fresa') // la carta de siempre
-    expect(a(/menu/).map(p => p.ruta)).toEqual(['/ordering/menu'])
   })
 
-  it('…también si se sabe hasta el pedido (404 sin `final`): nada de eso suelta la llave', async () => {
-    server.orders = () => mal(404, 'SALIDA_NO_ENCONTRADA')
-    await pedir()
-    expect(ui().getByText('Esa reserva no es de esta cuenta. Aquí puedes pedir como siempre.')).toBeTruthy()
-    expect(sessionStorage.getItem(LLAVE_INTENTO)).not.toBeNull()
+  it('…y si se sabe hasta el pedido (404 sin `final`), también tras el código: la llave no se suelta, y con la cuenta dueña sigue en su carrito', async () => {
+    for (const conCodigo of [false, true]) {
+      server.salida = () => bien(permitido())
+      server.orders = () => mal(404, 'SALIDA_NO_ENCONTRADA')
+      if (conCodigo) {
+        server.orders = () => mal(401, 'PHONE_VERIFICATION_REQUIRED')
+        await pedir()
+        server.orders = () => mal(404, 'SALIDA_NO_ENCONTRADA')
+        await escribeElCodigo()
+      } else await pedir()
+      esAjena()
+      expect(sessionStorage.getItem(LLAVE_INTENTO)).not.toBeNull()
+      await toca('Entrar con otra cuenta')
+      server.verify = () => ({ status: 200, body: { token: jwt('c2'), customer: cliente('c2'), contactos: [contacto('PHONE')] } })
+      await toca('Seguir con WhatsApp')
+      fireEvent.input(el.shadowRoot!.querySelector('input[type="tel"]')!, { target: { value: '5544422262' } })
+      await toca('Enviar código')
+      await escribeElCodigo()
+      expect(ui().getByText(FRANJA)).toBeTruthy()
+      expect(ui().getByRole('heading', { name: 'Tu pedido' })).toBeTruthy()
+      expect(store().cart.value).toEqual([linea])
+      await act(async () => { document.body.innerHTML = '' })
+      documentoNuevoParaPruebas()
+      server.verify = () => ({ status: 200, body: { token: jwt('c1'), customer: cliente(), contactos: [contacto('PHONE')] } })
+    }
   })
 })
 

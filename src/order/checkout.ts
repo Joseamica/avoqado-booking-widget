@@ -77,7 +77,7 @@ export type SubmitResult =
    * de lo que cabe), se le dice qué hacer y el siguiente toque es otro pedido; si ya no, lo dice la franja. Su carrito nunca se toca.
    */
   | { kind: 'salidaRechazada'; oferta: SalidaDisponible; cambioDeHora: boolean }
-  /** …y la reserva no es de esa cuenta (404, no definitivo: el intento se queda): a la tienda normal. */
+  /** …y la reserva no es de esa cuenta (404, no definitivo: el intento se queda): la misma puerta que al abrir (`AJENA`). */
   | { kind: 'salidaAjena' }
   /**
    * Pasada por familias (Ruling 84): la respuesta llegó cuando la sesión que la mandó ya no está en la tienda (salió, entró otra, o la
@@ -772,7 +772,9 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
       break
     }
     case 'salidaAjena':
-      store.salida?.verTienda(createOrderT(store.locale)('salida.ajena'))
+      // Debajo de la puerta queda su carrito: ahí sigue si entra con la cuenta dueña.
+      if (store.salida) store.salida.puerta.value = 'AJENA'
+      alCarrito(store)
       break
     case 'error':
       c.feedback.value = { kind: 'error', message: r.message, retryable: r.retryable }

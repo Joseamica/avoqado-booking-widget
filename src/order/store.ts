@@ -5,7 +5,6 @@ import { signal, type Signal } from '@preact/signals'
 import { infoParaSalida } from './alLlegar'
 import { ApiError, getInfo, getMenu } from './api'
 import { loadCart, saveCart, type Cart } from './cart'
-import { createOrderT } from './i18n'
 import { getSalida, type SalidaDisponible } from './salida'
 import { loadSession } from './session'
 import { abrirPagina, alCambiarLaPagina, ambitoDeSalida, sesionParaMandar, soltarLaPagina } from '../lib/sesionDeCliente'
@@ -18,7 +17,7 @@ export type PaymentReturn = 'returned' | 'cancelled' | null
 /**
  * hz:a5bfc2b4:D1: lo que falta antes de la carta de una salida.
  * - `ENTRAR`: no hay sesión. `REENTRAR`: la hay, pero no probó ningún contacto (entró con contraseña).
- * - `AJENA`: la reserva no es de esta cuenta, que tampoco ha probado su WhatsApp: no se le pide ni se le cambia ningún número.
+ * - `AJENA`: la reserva no es de esta cuenta. Se dice antes de pedirle su WhatsApp: a una cuenta que no es la dueña no se le cambia el número.
  * - `TELEFONO`: la reserva es suya y todavía se puede; falta su WhatsApp (entró con su correo o con Google).
  */
 export type Puerta = 'ENTRAR' | 'REENTRAR' | 'AJENA' | 'TELEFONO'
@@ -35,7 +34,7 @@ export interface SalidaDeLaTienda {
   /** Desde cero: lo que se sabía ya no vale (cambió la sesión, o canceló su pedido y su lugar es otro). */
   releer(): void
   /** A la tienda normal, sin `?salida=`. Lo suyo de esta salida se queda guardado. */
-  verTienda(aviso?: string): void
+  verTienda(): void
 }
 
 export interface OrderStore {
@@ -135,7 +134,7 @@ export function createOrderStore(
    * último que se le pide: confirmarlo le cambia el número a esa cuenta); y la carta de esa hora. Un tropiezo de la red deja lo último que
    * se supo.
    */
-  async function leerSalida({ codigo, puerta, oferta, verTienda }: SalidaDeLaTienda): Promise<void> {
+  async function leerSalida({ codigo, puerta, oferta }: SalidaDeLaTienda): Promise<void> {
     const n = ++lecturas
     const leer = () => loadSession(slug)
     const s = sesionParaMandar(slug, 'pedidos', leer)
@@ -162,13 +161,14 @@ export function createOrderStore(
       }
     }
     let e = error ? asApiError(error) : null
-    if (suya && !suya.phone && (e?.code === 'SALIDA_NO_ENCONTRADA' || e?.code === 'CUSTOMER_AUTH_REQUIRED')) {
-      puerta.value = e.code === 'SALIDA_NO_ENCONTRADA' ? 'AJENA' : 'REENTRAR'
+    // Una reserva ajena y una que no existe dicen lo mismo; una liga mal copiada es un 400.
+    const cual = !suya ? null : e?.code === 'SALIDA_NO_ENCONTRADA' || e?.status === 400 ? 'AJENA'
+      : e?.code === 'CUSTOMER_AUTH_REQUIRED' && !suya.phone ? 'REENTRAR' : null
+    if (cual) {
+      puerta.value = cual
       e = null
     }
     if (suya && e?.status === 401) return soltarLaPagina(slug, 'pedidos', suya.token, leer) // y se pide entrar
-    // Una reserva ajena y una que no existe dicen lo mismo; un código mal escrito es un 400.
-    if (e?.code === 'SALIDA_NO_ENCONTRADA' || e?.status === 400) return verTienda(createOrderT(opts.locale)('salida.ajena'))
     infoError.value = e
     if (!e) infoVieja.value = false
     schedule()

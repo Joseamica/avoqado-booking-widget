@@ -204,13 +204,12 @@ class AvoqadoOrderWidget extends HTMLElement {
   }
 
   /** La tienda normal, sin `?salida=` en la barra (recargar ya no regresa a la salida). */
-  private _verTienda = (aviso?: string) => {
+  private _verTienda = () => {
     this.salida = null
     const url = new URL(window.location.href)
     url.searchParams.delete('salida')
     window.history.replaceState(window.history.state, '', url)
     this._render()
-    if (aviso && this.store) this.store.notice.value = aviso
   }
 
   disconnectedCallback() {
