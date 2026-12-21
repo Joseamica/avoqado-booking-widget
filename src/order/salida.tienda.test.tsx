@@ -259,6 +259,43 @@ describe('primero, su cuenta con su WhatsApp', () => {
       expect(ui().getByText(FRANJA)).toBeTruthy()
     })
 
+    describe('mientras contesta que ese número ya era el suyo, algo cambia en otra pestaña', () => {
+      const conRespuestaTardia = async (enLaOtra: () => unknown, vuelve = false) => {
+        adentroConCorreo(TEL)
+        let llega!: (r: Respuesta) => void
+        server.pideNumero = () => new Promise(ok => { llega = ok })
+        await abrir()
+        await toca('Enviar código')
+        enLaOtra()
+        if (vuelve) await vuelveALaPestana()
+        llega({ status: 400, body: { code: 'CUSTOMER_PHONE_SAME', message: 'x' } })
+        await flush()
+      }
+
+      it('cerró sesión, o entró otra cuenta: no sale ningún código y se le pide entrar', async () => {
+        const salio = () => { borrarSesion(SLUG); registrarSalida(SLUG) }
+        const entroOtra = () => guardarSesion(SLUG, { token: jwt('c2'), customer: cliente('c2'), contactos: [contacto('PHONE')], guardadaEn: Date.now() })
+        for (const [enLaOtra, queda] of [[salio, undefined], [entroOtra, 'c2']] as const) for (const vuelve of [false, true]) {
+          await conRespuestaTardia(enLaOtra, vuelve)
+          expect(a(/customer\/phone\/request/)).toHaveLength(1)
+          expect(a(/otp\/request/)).toEqual([])
+          expect(ui().getByText('Para pedir algo para tu salida. Sin contraseña: te mandamos un código.')).toBeTruthy()
+          expect(leerSesion(SLUG)?.customer.id).toBe(queda) // la de la otra cuenta no se toca
+          await act(async () => { document.body.innerHTML = '' })
+          documentoNuevoParaPruebas()
+          localStorage.clear()
+          pedidas = []
+        }
+      })
+
+      it('su sesión sólo se renovó: el código sale y con él sigue', async () => {
+        await conRespuestaTardia(() => guardarSesion(SLUG, { ...leerSesion(SLUG)!, token: `${jwt('c1')}-renovada` }))
+        expect(a(/otp\/request/).map(p => p.body)).toEqual([{ phone: TEL }])
+        await escribeElCodigo()
+        expect(ui().getByText(FRANJA)).toBeTruthy()
+      })
+    })
+
     it('ese número es de otra cuenta: se le dice y sigue en la suya, venga de donde venga la respuesta', async () => {
       adentroConCorreo(null)
       server.pideNumero = () => ({ status: 409, body: { code: 'TELEFONO_DE_OTRA_FICHA', message: 'x' } })

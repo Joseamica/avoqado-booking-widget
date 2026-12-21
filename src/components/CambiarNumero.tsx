@@ -151,6 +151,8 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
     const pedido = api.pedirCambioDeNumero(slug, tkn, tel, superficie)
     return !confirmar ? pedido : pedido.then(() => { esElSuyo.current = false }, async e => {
       if (e?.data?.code !== 'CUSTOMER_PHONE_SAME') throw e
+      // Esta segunda petición sale sin sesión: si mientras tanto cerró la suya o entró otra cuenta (en otra pestaña), no se manda y se pide entrar.
+      if (leerSesion(slug)?.customer.id !== confirmar.id) throw Object.assign(new Error(), { status: 401 })
       await api.requestOtp(slug, { phone: tel })
       esElSuyo.current = true
     })
