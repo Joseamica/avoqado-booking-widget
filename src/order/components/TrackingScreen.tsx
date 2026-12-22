@@ -224,8 +224,8 @@ export function TrackingScreen() {
           /* respuesta vieja: se descarta */
         } else if (e instanceof ApiError && e.status === 404) vanish()
         // Un vale ya final (vencido o cancelado; `lastValid` sólo guarda el seguimiento de hoy) es la verdad: una relectura que falla no
-        // deja «reintentando…» pegado (ya no se reintenta).
-        else if (finished && !lastValid) { /* nada que avisar */ }
+        // deja «reintentando…» pegado (ya no se reintenta). La cuenta ya final de una salida (hz:a5bfc2b4:D1), igual.
+        else if (finished && (!lastValid || lastValid.salida)) { /* nada que avisar */ }
         else setProblem(e instanceof ApiError && e.network ? 'store.reconnecting' : 'tracking.updateFailed')
       } finally {
         inflight = false
@@ -277,6 +277,8 @@ export function TrackingScreen() {
       epoch++
       if (stopped) return
       if (r && 'guardado' in r) apply(r)
+      // hz:a5bfc2b4:D1: la cuenta de una salida, con el estado que contestó: ya no le pide pagar, aunque falle la lectura siguiente.
+      else if (r && lastValid?.salida) apply({ ...lastValid, status: r.status as OnlineOrderStatus, canCancel: false })
       else {
         setTrasCancelar(r ? 'CANCELADA' : 'EN_DUDA')
         every = POLL_MS // mientras no se sabe cómo quedó no espera el minuto de un guardado (`apply` lo regresa)
@@ -349,9 +351,9 @@ export function TrackingScreen() {
 
   // De vuelta a la carta (el aviso «Tienes un pedido en curso · Ver» de OrderApp regresa aquí). Si el pago no se completó, «Volver al menú».
   // hz:a5bfc2b4:D1: uno por salida, así que a dónde va lo decide ESTE pedido. De una salida y vivo (lo dice su última lectura, y llegó): lo demás es de la
-  // tienda normal. De una salida y ya no, o no se sabe: a pedir otra vez para SU clase; sin el atajo que recuerda cuál es, «Mi cuenta» las tiene
-  // todas. Si no es de una salida (lo abrió desde «Mi cuenta»), sigue en la carta donde estaba; con una salida abierta y sin ninguna lectura buena,
-  // no se sabe si es de ella o de otra: cuenta como de otra.
+  // tienda normal; vencido también, a propósito: vence cuando su clase ya pasó. De una salida y ya no, o no se sabe: a pedir otra vez para SU clase; sin
+  // el atajo que recuerda cuál es, «Mi cuenta» las tiene todas. Si no es de una salida (lo abrió desde «Mi cuenta»), sigue en la carta donde estaba; con
+  // una salida abierta y sin ninguna lectura buena, no se sabe si es de ella o de otra: cuenta como de otra.
   const codigo = token ? salidaDelPedido(store.slug, token) : null
   const deSalida = !!codigo || !!(resp ? (guardado ?? tracking)?.salida : store.salida)
   const pedirMas = () => {

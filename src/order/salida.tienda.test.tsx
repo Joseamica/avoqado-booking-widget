@@ -1200,6 +1200,60 @@ describe('pedir para su salida', () => {
         }
       })
 
+      it('ya se está cobrando y lo cancela: lo que contestó el SERVIDOR se ve aunque falle la lectura siguiente', async () => {
+        const cobrandose = (over = {}) => bien(folio({ canCancel: true, salida, ...over }))
+        const loCancela = async (contesta: Respuesta, luego: Respuesta) => {
+          server.cancel = () => { server.tracking = () => luego; return contesta }
+          await toca('Cancelar mi pedido')
+          await toca('Sí, cancelar')
+        }
+        await pide()
+        // Con su hora de pagar ya muy pasada no se vuelve a leer: el «Sin conexión…» se quedaría para siempre. Si no, se sigue leyendo y se quita solo.
+        for (const [falla, acceptDeadlineAt, avisa] of [
+          ['sin red', NUEVE, /Sin conexión: te enseñamos/], [mal(503, 'X'), NUEVE, /No pudimos actualizar/],
+          ['sin red', '2026-11-11T10:00:00.000Z', null], [mal(503, 'X'), '2026-11-11T10:00:00.000Z', null],
+        ] as const) {
+          server.tracking = () => cobrandose({ acceptDeadlineAt })
+          await recargaElSeguimiento()
+          expect(texto()).toContain('Pasa a pagar en caja')
+          await loCancela(bien({ status: 'CANCELLED_BY_CUSTOMER' }), falla)
+          for (const ms of [0, 125_000]) {
+            await pasan(ms)
+            expect(texto()).toContain('Cancelaste tu pedido.')
+            expect(texto()).not.toMatch(/Pasa a pagar|Se cancela solo/)
+            if (avisa) expect(texto()).toMatch(avisa)
+            else expect(texto()).not.toMatch(/Sin conexión|No pudimos/)
+            expect(ui().queryByRole('button', { name: 'Cancelar mi pedido' })).toBeNull()
+          }
+          server.tracking = () => cobrandose({ acceptDeadlineAt, status: 'CANCELLED_BY_CUSTOMER', canCancel: false })
+          await pasan(10_000)
+          expect(texto()).toContain('Cancelaste tu pedido.')
+          expect(texto()).not.toMatch(/Sin conexión|No pudimos/)
+          await toca('Pedir algo más')
+          aSuSalida()
+          vi.mocked(nav.assign).mockClear()
+        }
+        // Sin respuesta no se sabe: como siempre, hasta la siguiente lectura buena.
+        server.tracking = () => cobrandose()
+        await recargaElSeguimiento()
+        await loCancela('sin red', 'sin red')
+        expect(texto()).toContain('Pasa a pagar en caja')
+        expect(ui().getByText('Sin conexión. Revisa tu internet y vuelve a intentar.')).toBeTruthy()
+        server.tracking = () => cobrandose({ status: 'CANCELLED_BY_CUSTOMER', canCancel: false })
+        await pasan(10_000)
+        expect(texto()).toContain('Cancelaste tu pedido.')
+        // Uno de la tienda normal, igual que en producción: espera la lectura.
+        server.tracking = () => cobrandose({ salida: undefined })
+        await recargaElSeguimiento()
+        await loCancela(bien({ status: 'CANCELLED_BY_CUSTOMER' }), 'sin red')
+        expect(texto()).toContain('Pasa a pagar en caja')
+        server.tracking = () => bien(folio({ status: 'REJECTED', paymentMode: 'CARD_ONLINE', cardStatus: 'RELEASED' }))
+        await recargaElSeguimiento()
+        server.tracking = () => 'sin red'
+        await vuelveALaPestana()
+        expect(ui().getByText('Sin conexión; reintentando…')).toBeTruthy()
+      })
+
       it('lo abre desde «Mi cuenta» en la tienda normal: también', async () => {
         await pide()
         server.tracking = () => bien(guardado({ status: 'CANCELADO' }))
