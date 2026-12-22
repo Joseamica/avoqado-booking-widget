@@ -109,10 +109,14 @@ function fechaLarga(iso: string, timeZone: string | null | undefined): string {
     return fmt('America/Mexico_City')
   }
 }
-/** #15: el total lo calcula el SERVIDOR con todos los renglones; aquí no se suman. Sin `totalClasses` no se enseña el renglón. */
-function clases(c: Purchase): string | null {
-  if (c.unlimited || c.items.some(i => i.unlimited)) return 'Ilimitado'
-  return typeof c.totalClasses === 'number' ? `${c.totalClasses} ${c.totalClasses === 1 ? 'clase' : 'clases'}` : null
+/**
+ * #15: el total lo calcula el SERVIDOR con todos los renglones; aquí no se suman. Sin `totalClasses` no se enseña el renglón.
+ * hz:cf6cbc51:D5: «Créditos» si un renglón sirve para varias cosas y no todas son clases.
+ */
+function clases(c: Purchase): [string, string | null] {
+  if (c.unlimited || c.items.some(i => i.unlimited)) return ['Clases', 'Ilimitado']
+  const [fila, una, varias] = c.items.some(i => i.unidad === 'créditos') ? ['Créditos', 'crédito', 'créditos'] : ['Clases', 'clase', 'clases']
+  return [fila, typeof c.totalClasses === 'number' ? `${c.totalClasses} ${c.totalClasses === 1 ? una : varias}` : null]
 }
 
 const TEXTOS: Record<Exclude<Estado['fase'], 'pagada' | 'enRevision'>, [string, string | null]> = {
@@ -162,7 +166,7 @@ export function CompraConfirmada({ venue, sesion }: { venue: string; sesion: str
             <dl style={{ margin: 0, borderRadius: '14px', border: '1px solid var(--avq-border, #e8eaed)', background: 'var(--avq-muted, #f8f9fb)', padding: '4px 16px' }}>
               {([
                 ['Paquete', estado.compra.packName],
-                ['Clases', clases(estado.compra)],
+                clases(estado.compra),
                 ['Vigencia', vigencia(estado.compra)],
                 ['Folio', estado.compra.ref],
                 ['Total', dinero(estado.compra.amountPaidCents, estado.compra.currency)],

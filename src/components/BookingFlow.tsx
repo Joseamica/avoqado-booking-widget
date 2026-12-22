@@ -107,8 +107,9 @@ interface ComoSePago {
   pagaCon: PagaCon
   /** Los lugares: las sesiones que se descuentan (1 por lugar). */
   sesiones: number
-  /** El paquete elegido es sólo de esta clase («sesión») o de varias («crédito»); `null` sin paquete. */
+  /** El paquete elegido es sólo de esta clase («sesión») o de varias («clase» si `sonClases`; si no, «crédito»); `null` sin paquete. */
   soloEstaClase: boolean | null
+  sonClases?: boolean
   /** Lo que cuesta sin paquete (precio × lugares); `null` sin precio o con los precios apagados. */
   precio: number | null
 }
@@ -1622,7 +1623,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const montoVisible = (monto: number | null | undefined) => (monto != null && branding.value.showPrices !== false ? Number(monto) : null)
   /** Lo que se usó del paquete según el pedido (tras «sí quedó» no hay saldo del SERVIDOR: como uno viejo). */
   const canjeDelPedido = (c: ComoSePago, saldo?: CanjeDeLaReserva['saldo'], usadas?: number): CanjeDeLaReserva => ({
-    usadas: usadas || c.sesiones, saldo: saldo ?? null, ilimitado: c.pagaCon === 'ilimitado', soloEstaClase: c.soloEstaClase,
+    usadas: usadas || c.sesiones, saldo: saldo ?? null, ilimitado: c.pagaCon === 'ilimitado', soloEstaClase: c.soloEstaClase, sonClases: c.sonClases,
   })
 
   if (!info.publicBooking.enabled) {
@@ -2789,6 +2790,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         pagaCon: opcion ? (opcion.ilimitado ? 'ilimitado' : 'paquete') : p.pago,
         sesiones: Math.max(selectedSpotIds.value.length, 1),
         soloEstaClase: opcion ? opcion.soloEstaClase : null,
+        sonClases: opcion?.sonClases,
         precio: p.precio,
       },
     }

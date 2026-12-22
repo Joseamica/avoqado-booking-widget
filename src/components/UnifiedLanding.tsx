@@ -5,7 +5,7 @@ import type { TFunction } from '../i18n'
 import { textoDeVigencia, totalDeSesiones } from '../lib/credits'
 import { Spinner } from './ui/Spinner'
 import { precio } from '../lib/precio'
-import { ordenarPaquetes } from '../lib/paquetes'
+import { ordenarPaquetes, renglonEnVenta } from '../lib/paquetes'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, bordeDePaquete } from './ui/PaqueteExtras'
 
 interface UnifiedLandingProps {
@@ -246,9 +246,10 @@ function PackCard({
   const totalSessions = totalDeSesiones(pack.items)
   const productNames = Array.from(new Set(pack.items.map(i => i.product.name)))
   // D679: un paquete con renglón Ilimitado dice «Ilimitado», nunca 99,999. D687: un renglón por clase («Ilimitado · Yoga»).
+  // hz:cf6cbc51:D5: también si alguno sirve para varias («8 clases · Sirve para Hatha y Yin»).
   const summary =
-    totalSessions === 'ilimitado'
-      ? pack.items.map(i => i.unlimited ? `${t('creditPacks.unlimited')} · ${i.product.name}` : `${i.quantity} × ${i.product.name}`)
+    totalSessions === 'ilimitado' || pack.items.some(i => i.covers)
+      ? pack.items.map(i => i.unlimited || i.covers ? `${renglonEnVenta(t, i).cuanto} · ${renglonEnVenta(t, i).para}` : `${i.quantity} × ${i.product.name}`)
       : [productNames.length === 1
           ? `${totalSessions} × ${productNames[0]}`
           : t('landing.packSummary', { count: totalSessions })]

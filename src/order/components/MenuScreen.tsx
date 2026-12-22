@@ -5,6 +5,7 @@ import { OrderStoreContext } from '../store'
 import { addPack, esPack, MAX_LINES } from '../cart'
 import { checkoutOf } from '../checkout'
 import { ordenarPaquetes, precioPorSesion } from '../../lib/paquetes'
+import { listaDeNombres } from '../../lib/palabras'
 import { createOrderT } from '../i18n'
 import { formatMXN, toCents } from '../money'
 import { formatTime } from '../hours'
@@ -178,6 +179,10 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
                     {porSesion !== null && toCents(porSesion) !== toCents(p.price) && (
                       <span class="avq-o-row__desc">{t('menu.packPerSession', { precio: formatMXN(porSesion, store.locale) })}</span>
                     )}
+                    {/* hz:cf6cbc51:D5: la lista completa, es lo que compra: sin el tope de dos renglones de `__desc`. */}
+                    {p.items.map(i => i.covers && (
+                      <span key={i.id} class="avq-o-line__sub">{t('menu.packGoodFor', { clases: listaDeNombres(i.covers.map(c => c.name), store.locale) })}</span>
+                    ))}
                     {p.description && <span class="avq-o-row__desc">{p.description}</span>}
                     {enCarrito && <span class="avq-o-row__tag">{t('menu.packInCart')}</span>}
                   </span>

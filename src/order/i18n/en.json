@@ -84,6 +84,7 @@
     "addAria": "Add {{name}}",
     "packs": "Packs",
     "packPerSession": "{{precio}} per session",
+    "packGoodFor": "Good for {{clases}}",
     "packInCart": "In your order",
     "orderFrom": "You can order from {{time}}",
     "categories": "Menu categories"
@@ -119,6 +120,7 @@
       "sessionsOne": "1 session",
       "unlimited": "Unlimited sessions",
       "mixed": "{{sesiones}} plus other unlimited ones",
+      "goodFor": "good for {{clases}}",
       "validity": "valid for {{n}} days",
       "validityOne": "valid for 1 day",
       "validityFromFirst": "{{n}} days from your first class",

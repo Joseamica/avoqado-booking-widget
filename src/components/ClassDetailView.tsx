@@ -17,8 +17,9 @@ export interface CubreLaClase {
   /** La suma de sus sesiones que pagan la clase. En un Ilimitado es 0: nunca se enseña su número interno. */
   restante: number
   nombreClase: string
-  /** Sus paquetes son sólo de esta clase («sesiones de Lagree»); si cubren varias, «créditos». */
+  /** Sus paquetes son sólo de esta clase («sesiones de Lagree»); si cubren varias, «clases» (`sonClases`: todo lo que cubren lo es) o «créditos». */
   soloEstaClase: boolean
+  sonClases?: boolean
   ilimitado?: boolean
   /** El vencimiento de cada paquete que la paga, el que se usaría primero al principio (`null` = no vence). */
   vencimientos?: Array<string | null>
@@ -35,6 +36,7 @@ export function cubreDe(opciones: OpcionDePaquete[], nombreClase: string): Cubre
     restante: opciones.reduce((suma, o) => suma + o.restante, 0),
     nombreClase,
     soloEstaClase: opciones.every(o => o.soloEstaClase),
+    sonClases: opciones.every(o => o.soloEstaClase || o.sonClases),
     ilimitado: false,
     vencimientos: opciones.map(o => o.vence),
   }
@@ -53,7 +55,7 @@ export function textoDeCubre(t: TFunction, c: CubreLaClase, timeZone: string): s
   const una = c.restante === 1
   const base = t(una ? `${K}.teQueda` : `${K}.teQuedan`, {
     n: c.restante,
-    unidad: unidad(t, { cantidad: c.restante, nombreClase: c.nombreClase, soloEstaClase: c.soloEstaClase }),
+    unidad: unidad(t, { cantidad: c.restante, nombreClase: c.nombreClase, soloEstaClase: c.soloEstaClase, sonClases: c.sonClases }),
   })
   if (!primera) return base
   const vence = fechas.every(f => f === primera)

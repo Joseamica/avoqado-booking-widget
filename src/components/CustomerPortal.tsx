@@ -7,6 +7,7 @@ import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 import { EntrarConCuenta } from './EntrarConCuenta'
+import { textoDeCubre } from './ClassDetailView'
 import { CambiarNumero, comoSeLee } from './CambiarNumero'
 import * as api from '../api/booking'
 import {
@@ -17,7 +18,8 @@ import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, 
 import { FOLIO_CAMBIO, trackingUrl, type FolioCambioDetail } from '../order/events'
 import { formatTime } from '../order/hours'
 import { precio } from '../lib/precio'
-import { ordenarPaquetes, queVioAlPagar } from '../lib/paquetes'
+import { ordenarPaquetes, queVioAlPagar, renglonEnVenta } from '../lib/paquetes'
+import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, venceEl } from '../lib/credits'
 
@@ -1157,8 +1159,15 @@ export function CustomerPortal({
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   {purchase.itemBalances.map(balance => (
-                    <div key={balance.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '13px', color: 'var(--avq-fg, #111827)' }}>{balance.product.name}</span>
+                    <div key={balance.id} style={{ display: 'flex', flexWrap: balance.covers ? 'wrap' : 'nowrap', alignItems: 'center', justifyContent: 'space-between' }}>
+                      {/* hz:cf6cbc51:D5: el que sirve para varias dice «Te quedan 5 clases» y, abajo, para cuáles; su Ilimitado ya lo dice la derecha. */}
+                      {!(balance.covers && balance.unlimited) && (
+                        <span style={{ fontSize: '13px', color: 'var(--avq-fg, #111827)' }}>
+                          {balance.covers
+                            ? textoDeCubre(t, { restante: balance.remainingQuantity, nombreClase: '', soloEstaClase: false, sonClases: balance.covers.every(c => c.type === 'CLASS') }, timezone)
+                            : balance.product.name}
+                        </span>
+                      )}
                       {balance.unlimited ? (
                         // D679: sin barra ni número: «Ilimitado · vence el …».
                         <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-accent, #6366f1)' }}>
@@ -1173,6 +1182,11 @@ export function CustomerPortal({
                             {balance.remainingQuantity}/{balance.originalQuantity}
                           </span>
                         </div>
+                      )}
+                      {balance.covers && (
+                        <span style={{ width: '100%', fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)' }}>
+                          {t('creditPacks.goodFor', { clases: listaDeNombres(balance.covers.map(c => c.name), intl) })}
+                        </span>
                       )}
                     </div>
                   ))}
@@ -1303,12 +1317,12 @@ export function CustomerPortal({
                   {pack.items.map(item => (
                     <span key={item.id} style={{
                       display: 'inline-flex', alignItems: 'center', gap: '5px',
-                      padding: '3px 9px', borderRadius: '999px',
+                      ...(item.covers ? { padding: '6px 10px', borderRadius: '12px', flexWrap: 'wrap' } : { padding: '3px 9px', borderRadius: '999px' }),
                       background: 'var(--avq-muted, #f8f9fb)',
                       fontSize: '12px', color: 'var(--avq-fg, #111827)',
                     }}>
-                      <strong style={{ fontWeight: '700', color: 'var(--avq-accent, #6366f1)' }}>{item.unlimited ? t('creditPacks.unlimited') : `${item.quantity}×`}</strong>
-                      <span>{item.product.name}</span>
+                      <strong style={{ fontWeight: '700', color: 'var(--avq-accent, #6366f1)' }}>{renglonEnVenta(t, item).cuanto}</strong>
+                      <span>{renglonEnVenta(t, item).para}</span>
                     </span>
                   ))}
                   {/* D687: el Ilimitado es personal. */}

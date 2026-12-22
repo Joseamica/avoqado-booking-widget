@@ -901,6 +901,16 @@ describe('hz:79185340:D6 · lo que vio al pagar viaja con el pago (`shown`), sac
     expect('startsOnFirstClass' in shownDe()!).toBe(false)
   })
 
+  it('hz:cf6cbc51:D5: la `version` del paquete viaja si el SERVIDOR la mandó', async () => {
+    await entra('tok-A', ANA)
+    vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+    conPaquete({ version: 'v1' })
+    render(<BookingFlow props={{ ...props(), flowType: 'unified' }} />); await flush()
+    fireEvent.click(screen.getByRole('tab', { name: 'Comprar paquetes' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Comprar' })); await flush()
+    expect(shownDe()).toEqual({ priceCents: 90000, validityDays: 30, version: 'v1' })
+  })
+
   it.each([true, false])('el SERVIDOR mandó validityStartsOnFirstClass=%s: se manda tal cual', async (valor) => {
     await entra('tok-A', ANA)
     vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
@@ -1995,6 +2005,18 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     // Las clases que su paquete paga dicen «Incluida en tu paquete», no el precio suelto.
     expect(within(fila(/Lagree.*11:00/)).getByText('Incluida en tu paquete')).toBeTruthy()
     expect(fila(/Lagree.*11:00/).textContent).not.toContain('$325')
+  })
+
+  it('hz:cf6cbc51:D5: un total para varias: la franja dice «clases» y la que no es la primera también dice «Incluida»', async () => {
+    entrar('studio-a', SES_ANA)
+    const c = saldo({ id: 's', restante: 5, original: 8, vence: '2026-12-11T18:00:00Z' })
+    const covers = [{ id: 'class-b', name: 'Hatha', type: 'CLASS' }, { id: 'class-a', name: 'Lagree', type: 'CLASS' }]
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({
+      ...c, purchases: c.purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => ({ ...b, productId: 'class-b', covers })) })),
+    })
+    await horario()
+    expect(franja()).toBe('Hola, Ana · tienes 5 clases · vencen el 11 dic')
+    expect(within(fila(/Lagree.*11:00/)).getByText('Incluida en tu paquete')).toBeTruthy()
   })
 
   it('una sesión: «tienes 1 sesión de Lagree · vence el …»; un Ilimitado nunca enseña su número', async () => {
@@ -3320,6 +3342,22 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       await aConfirmar(soloPaquete)
       fireEvent.click(boton('Confirmar reserva')); await flush()
       expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBe('s')
+    })
+
+    it.each([
+      [3, 'Usaste 1 clase · te quedan 3 de 8'],
+      [0, 'Usaste tu última clase de este paquete'],
+    ])('dice «clases» al confirmar y al terminar (le quedan %i)', async (remaining, listo) => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(enTotal('2026-12-11T18:00:00Z'))
+      vi.mocked(api.createReservation).mockResolvedValueOnce({
+        ...CONFIRMADA, creditRedeemed: true, creditsUsed: 1,
+        creditBalance: { balanceId: 's', packName: 'Paquete de 8', remaining, original: 8, unlimited: false, expiresAt: null },
+      })
+      await aConfirmar(soloPaquete)
+      expect(screen.getByText('Usa 1 de tus 4 clases')).toBeTruthy()
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(screen.getByText(listo)).toBeTruthy()
     })
 
     it('si vence antes de la clase, dice por qué no la paga', async () => {

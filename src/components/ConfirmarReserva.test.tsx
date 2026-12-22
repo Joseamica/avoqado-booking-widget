@@ -148,6 +148,20 @@ describe('ConfirmarReserva', () => {
     expect(screen.getByText('Usa 1 de tus 4 créditos')).toBeTruthy()
   })
 
+  it.each([
+    [5, true, ['3'], 'Usa 1 de tus 5 clases', 'Uses 1 of your 5 classes'],
+    [1, true, ['3'], 'Usa tu última clase', 'Uses your last class'],
+    [2, true, ['1', '3'], 'Usa tus últimas 2 clases', 'Uses your last 2 classes'],
+    [1, false, ['3'], 'Usa tu último crédito', 'Uses your last credit'],
+  ])('hz:cf6cbc51:D5: un total para varias, con %i (¿todo es clase? %s), lugares %o: «%s»', (restante, sonClases, lugares, es, en) => {
+    const opciones = [paquete({ soloEstaClase: false, sonClases, restante, original: 8 })]
+    pinta({ opciones, lugares })
+    expect(screen.getByText(es)).toBeTruthy()
+    cleanup()
+    pinta({ opciones, lugares, t: createT('en') })
+    expect(screen.getByText(en)).toBeTruthy()
+  })
+
   it('un paquete de varias clases con su último crédito: «Usa tu último crédito» / «Usa tus últimos 2 créditos», en masculino', () => {
     const { unmount } = pinta({ opciones: [paquete({ restante: 1, soloEstaClase: false })] })
     expect(screen.getByText('Usa tu último crédito')).toBeTruthy()

@@ -6,6 +6,8 @@ import {
   etiquetaDePrecio,
   ordenarPaquetes,
   precioPorSesion,
+  queVioAlPagar,
+  renglonEnVenta,
 } from "./paquetes";
 
 const t = createT("es");
@@ -42,6 +44,21 @@ const P12 = pack("12", 2750, 12);
 const P25 = pack("25", 4600, 25);
 const ILI = pack("Ilimitado", 3900, 99999, true);
 const TODOS = [P5, P1, P8, P12, P25, ILI];
+
+// hz:cf6cbc51:D5: un renglón que sirve para varias clases con un solo total. `covers` llega en orden y puede no traer su `productId`.
+const YOGA = ["Hatha", "Vinyasa", "Yin"].map((name) => ({
+  id: name,
+  name,
+  type: "CLASS",
+}));
+const compartido = (
+  quantity: number,
+  covers = YOGA,
+  unlimited = false,
+): CreditPackPublic => {
+  const p = pack(`${quantity} de yoga`, 1000, quantity, unlimited);
+  return { ...p, items: [{ ...p.items[0], covers }] };
+};
 
 describe("ordenarPaquetes", () => {
   it("por sesiones, Ilimitado al final, sin mutar", () => {
@@ -107,6 +124,54 @@ describe("ahorroFrenteAUnaSesion", () => {
   it("el paquete de 1 sesión de OTRA clase no es referencia", () => {
     const otra = pack("1b", 100, 1, false, "p2");
     expect(ahorroFrenteAUnaSesion(P5, [P5, otra], ref)).toBeNull();
+  });
+});
+
+describe("hz:cf6cbc51:D5 · un renglón para varias clases", () => {
+  const MASAJE = { id: "m", name: "Masaje", type: "APPOINTMENTS_SERVICE" };
+  const dice = (p: CreditPackPublic, locale: "es" | "en" = "es") =>
+    renglonEnVenta(createT(locale), p.items[0]);
+
+  it("cuántas y para cuáles; con algo que no es clase, créditos", () => {
+    const para = "Sirve para Hatha, Vinyasa y Yin";
+    expect(dice(compartido(8))).toEqual({ cuanto: "8 clases", para });
+    expect(dice(compartido(1))).toEqual({ cuanto: "1 clase", para });
+    expect(dice(compartido(99999, YOGA, true))).toEqual({
+      cuanto: "Ilimitado",
+      para,
+    });
+    expect(dice(compartido(8, [YOGA[0], MASAJE]))).toEqual({
+      cuanto: "8 créditos",
+      para: "Sirve para Hatha y Masaje",
+    });
+    expect(dice(compartido(8), "en")).toEqual({
+      cuanto: "8 classes",
+      para: "Good for Hatha, Vinyasa, and Yin",
+    });
+  });
+  it("uno de una sola clase, como siempre", () => {
+    expect(dice(P8)).toEqual({ cuanto: "8×", para: "Lagree" });
+    expect(dice(ILI)).toEqual({ cuanto: "Ilimitado", para: "Lagree" });
+  });
+  it("no presume ahorro (cada clase puede costar distinto) ni sirve de sesión suelta", () => {
+    const ref = { precioClase: 325, showPrices: true };
+    expect(ahorroFrenteAUnaSesion(compartido(8), TODOS, ref)).toBeNull();
+    // Mezclado con un renglón de la MISMA clase: tampoco.
+    const mixto = { ...P5, items: [P5.items[0], compartido(3).items[0]] };
+    expect(ahorroFrenteAUnaSesion(mixto, TODOS, ref)).toBeNull();
+    expect(
+      ahorroFrenteAUnaSesion(P5, [compartido(1), P5], {
+        precioClase: null,
+        showPrices: false,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("queVioAlPagar", () => {
+  it("hz:cf6cbc51:D5: `version` sólo si el SERVIDOR la mandó", () => {
+    expect(queVioAlPagar({ ...P5, version: "v1" }).version).toBe("v1");
+    expect("version" in queVioAlPagar(P5)).toBe(false);
   });
 });
 

@@ -673,7 +673,8 @@ export interface CompraDelKiosco {
     ref: string
     firstName?: string | null
     packName: string
-    items: { name: string; qty: number; unlimited?: boolean }[]
+    /** hz:cf6cbc51:D5: `unidad` sólo en un renglón que sirve para varias clases (`name` trae todas); un SERVIDOR anterior no la manda. */
+    items: { name: string; qty: number; unlimited?: boolean; unidad?: 'clases' | 'créditos' }[]
     /** Calculado por el SERVIDOR con todos los renglones; `unlimited` si alguno lo es. */
     totalClasses?: number | null
     unlimited?: boolean
