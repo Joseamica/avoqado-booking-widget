@@ -2767,6 +2767,33 @@ describe('sin `?salida=`, la tienda de siempre', () => {
     }))
   })
 
+  // hz:a5bfc2b4:D1: lo de un pedido no pasa a otro en el seguimiento.
+  it('mientras se manda uno, ve el anterior y lo cancela; llega el nuevo y se pierde la respuesta de cancelar: el nuevo no queda en duda', async () => {
+    const B = 'B'.repeat(32)
+    localStorage.setItem(`avq_order_last:${SLUG}`, JSON.stringify({ trackingToken: T, orderNumber: 'W4K7', cliente: 'c1' }))
+    server.tracking = p => bien(guardado({ salida: undefined, folio: p.ruta.includes(B) ? 'B222' : 'W4K7' }))
+    adentro()
+    await abrir(`/${SLUG}?app=order`)
+    let llega!: (r: Respuesta) => void
+    let falla!: (r: Respuesta) => void
+    server.orders = () => new Promise(ok => { llega = ok })
+    server.cancel = () => new Promise(ok => { falla = ok })
+    void send(store(), { items: [{ productId: 'p1', quantity: 1 }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '100.00', customer: { name: 'Ana López' } })
+    await toca('Ver')
+    await toca('Cancelar pedido')
+    await toca('Sí, cancelar')
+    llega({ status: 201, body: { success: true, data: { ...creado, trackingToken: B, orderNumber: 'B222' } } })
+    await flush()
+    expect(ui().getByRole('heading', { name: 'Tu pedido B222' })).toBeTruthy()
+    server.tracking = () => 'sin red'
+    falla('sin red')
+    await flush()
+    expect(ui().getByRole('heading', { name: 'Tu pedido B222' })).toBeTruthy()
+    expect(texto()).not.toMatch(/Estamos revisando|Sin conexión/)
+    expect(ui().getByRole('button', { name: 'Cancelar pedido' })).toBeTruthy()
+    expect(a(/cancel$/).map(p => p.ruta.includes(T))).toEqual([true])
+  })
+
   it('el seguimiento de un pedido no entra a este modo aunque la liga traiga `salida`', async () => {
     adentro()
     await abrir(`/${SLUG}/pedido/${T}?app=order&salida=OK-1`, { tracking: T })

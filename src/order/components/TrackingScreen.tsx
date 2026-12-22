@@ -275,7 +275,7 @@ export function TrackingScreen() {
       epoch++
       if (stopped) return
       if (r && 'guardado' in r) apply(r)
-      else {
+      else if (!finished) { // si la última lectura ya dijo que terminó, eso se queda
         setTrasCancelar(r ? 'CANCELADA' : 'EN_DUDA')
         every = POLL_MS // mientras no se sabe cómo quedó no espera el minuto de un guardado (`apply` lo regresa)
       }

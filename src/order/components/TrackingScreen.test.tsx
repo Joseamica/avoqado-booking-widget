@@ -1954,6 +1954,35 @@ describe('pedido guardado (pagar al llegar)', () => {
     expect(cancelBtn()).toBeTruthy()
     expect(screen.queryByText(/Sin conexión/)).toBeNull()
   })
+  it('mientras se cancela llega que ya terminó, y luego la respuesta se pierde: se queda lo que dijo el SERVIDOR', async () => {
+    for (const [status, dice] of [['CANCELADO', 'Pedido cancelado. No se cobró nada.'], ['VENCIDO', 'Este pedido venció: no se preparó y no se cobró nada.']] as const) {
+      for (const error of [offline(), new ApiError('x', 503)]) for (const oculta of [false, true]) {
+        const como = `${status}, ${error.status}, ${oculta ? 'en otra pestaña' : 'a la vista'}`
+        const sigue = () => {
+          expect(screen.getByText(dice), como).toBeTruthy()
+          expect(screen.queryByText(/Estamos revisando|reintentando/), como).toBeNull()
+          expect(cancelBtn(), como).toBeNull()
+        }
+        let falla!: (e: unknown) => void
+        vi.mocked(cancelOrder).mockReset().mockReturnValue(new Promise((_, no) => { falla = no }))
+        await showG({ guardado: gv() })
+        await confirmCancel()
+        vi.mocked(getTracking).mockResolvedValue({ guardado: gv({ status }) })
+        await tick(60_000)
+        sigue()
+        vi.mocked(getTracking).mockRejectedValue(error)
+        if (oculta) visibility = 'hidden'
+        falla(error)
+        await flush()
+        sigue()
+        visibility = 'visible'
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+        await tick(125_000)
+        sigue()
+        cleanup()
+      }
+    }
+  })
   it('409 y se pierde la relectura: la duda, con lo que contestó el SERVIDOR', async () => {
     for (const [code, dice] of [
       ['ORDER_STATE_CHANGED', 'Tu pedido ya no se puede cancelar.'],

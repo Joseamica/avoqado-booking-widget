@@ -351,7 +351,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
           />
         </div>
       )}
-      {screen === 'tracking' && <TrackingScreen />}
+      {screen === 'tracking' && <TrackingScreen key={store.trackingToken.value} />}
     </div>
   )
 }
