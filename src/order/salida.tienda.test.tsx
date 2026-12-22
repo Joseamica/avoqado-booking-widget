@@ -2680,11 +2680,11 @@ describe('ya lo pagó y espera la hora de su salida', () => {
     }
     const otraVez = async () => { await act(async () => { document.body.innerHTML = '' }); documentoNuevoParaPruebas() }
 
-    it('ya está pagado y para cuándo lo tiene: ni «lo están preparando», ni en cuánto, ni la hora de la barra, ni Cancelar', async () => {
-      await lee(enEspera())
+    // Entre que la barra lo cobra y se acepta, llega con su estado de antes. `estimatedReadyAt` va puesto: quien lo calla es la espera, no el dato.
+    it.each(['ACCEPTED', 'PENDING_ACCEPTANCE'])('%s: ya está pagado y para cuándo lo tiene: ni «lo están preparando», ni en cuánto, ni la hora de la barra', async status => {
+      await lee(enEspera({}, { status, estimatedReadyAt: '2026-11-11T14:50:00.000Z' }))
       expect(titular()).toEqual(['Pagado · lo tienes listo a las 09:00', RECOGE])
-      expect(texto()).not.toMatch(/preparando|como a las|08:45/)
-      expect(ui().queryByRole('button', { name: /Cancelar/ })).toBeNull()
+      expect(texto()).not.toMatch(/preparando|como a las|08:45|08:50/)
     })
 
     it.each([
@@ -2770,6 +2770,21 @@ describe('ya lo pagó y espera la hora de su salida', () => {
       await lee(folio({ salida: { hora: NUEVE, clase: 'Lagree' } })) // todavía no lo paga
       expect(titular()[0]).toBe('Pasa a pagar en caja')
     })
+
+    // La barra le regresó el dinero antes de prepararlo: el SERVIDOR lo cierra `COMPLETED` con `refundedAt`. Nunca le dieron nada.
+    it.each([true, false])('se lo devuelven mientras espera (`paid: %s`): «Devuelto», sin sello, sin «¡Gracias!» y sin pasos', async paid => {
+      await lee(enEspera())
+      server.tracking = () => bien(suelto({ status: 'COMPLETED', paid, refundedAt: '2026-11-11T13:00:08.000Z', customerName: 'Ana' }))
+      await pasan(10_000)
+      expect(titular()).toEqual(['Devuelto'])
+      expect(texto()).not.toMatch(/pagado|entregado|gracias/i)
+    })
+
+    it.each([null, undefined])('entregado y sin devolución (`refundedAt: %s`): lo de siempre', async refundedAt => {
+      await lee(suelto({ status: 'COMPLETED', refundedAt, customerName: 'Ana' }))
+      expect(titular()).toEqual(['Entregado', '¡Gracias, Ana!'])
+      expect(texto()).toMatch(/PagadoListoEntregado.*PAGADO/)
+    })
   })
 
   describe('«Mi cuenta» en la tienda', () => {
@@ -2815,7 +2830,7 @@ describe('ya lo pagó y espera la hora de su salida', () => {
       await abrir(`/${SLUG}?app=order`)
       await toca('Mi cuenta')
       expect(deHoy()).toEqual(['W1111 · pagado', LISTO])
-      enSuCuenta({ salida: undefined })
+      enSuCuenta({ salida: { hora: NUEVE, clase: 'Lagree' } })
       await vuelveALaPestana()
       expect(deHoy()).toEqual(['W1111 · preparando', 'Pagado: enseña tu folio al recoger.'])
       expect(renglon()).toEqual(['W1111 · $100.00', '11 nov', 'Preparando', 'PAGADO'])

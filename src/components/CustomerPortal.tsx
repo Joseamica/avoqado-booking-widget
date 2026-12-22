@@ -784,8 +784,10 @@ export function CustomerPortal({
     : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
     ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true, espera: false }
     : (() => {
+        // hz:a5bfc2b4:D1: el de una salida también es de hoy si su clase termina hoy (lo pudo pagar la víspera).
         const p = suyoDelAparato && !FINALES.has(suyoDelAparato.estado) ? suyoDelAparato
-          : pedidos.find(x => !FINALES.has(x.estado) && new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(x.creadoEl)) === hoy)
+          : pedidos.find(x => !FINALES.has(x.estado) && [x.creadoEl, x.salida?.hora].some(iso =>
+              iso && new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso)) === hoy))
         if (!p) return null
         const enLinea = p.pagoEnLinea === true
         const espera = esperaDe(p)
@@ -1125,9 +1127,10 @@ export function CustomerPortal({
           ))}
           {pedidos.map(p => {
             // Con tarjeta en línea (Ruling 55): una marca se dice sola (su estado la contradiría: «Entregado» de uno que no recogió);
-            // si no, su estado, «Pagado con tarjeta» sólo si se cobró y la tarjeta apartada en su línea. Sin `pagoEnLinea`, como hoy.
+            // si no, su estado, «Pagado con tarjeta» sólo si se cobró y la tarjeta apartada en su línea. Sin `pagoEnLinea`, como hoy, salvo
+            // «Devuelto»: el de una salida que la barra devolvió antes de prepararlo (hz:a5bfc2b4:D1).
             const enLinea = p.pagoEnLinea === true
-            const marca = enLinea ? marcaDe(p) : null
+            const marca = enLinea || p.refundedAt ? marcaDe(p) : null
             const espera = esperaDe(p)
             const linea = marca ?? espera ?? (enLinea && p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada') : null)
             const pagado = enLinea ? p.tarjeta === 'COBRADA' : p.pagado

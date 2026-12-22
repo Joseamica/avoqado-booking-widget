@@ -69,9 +69,12 @@ const FOLIO_VOID: ReadonlySet<OnlineOrderStatus> = new Set(['CANCELLED_BY_CUSTOM
 export const partialOf = (r: Tracking) => isFolioOf(r) && r.status === 'PENDING_ACCEPTANCE' && !r.paid && (r.amountPaid ?? 0) > 0 && r.remaining != null
 export const partialLine = (r: Tracking, t: ReturnType<typeof createOrderT>, locale: 'es' | 'en') =>
   t('tracking.folio.partial', { paid: formatMXN(r.amountPaid ?? 0, locale), left: formatMXN(r.remaining ?? 0, locale) })
-/** D661: un «Nadie» con tarjeta ya cobrado (y todavía para recoger) se ve como el folio pagado: «¡Pagado!», PAGADO y «En vivo». */
+/**
+ * D661: un «Nadie» con tarjeta ya cobrado (y todavía para recoger) se ve como el folio pagado: «¡Pagado!», PAGADO y «En vivo».
+ * hz:a5bfc2b4:D1: un folio con `refundedAt` no: es el de una salida que la barra devolvió antes de prepararlo (cierra `COMPLETED`).
+ */
 const folioPaidOf = (r: Tracking) =>
-  (isFolioOf(r) && !FOLIO_VOID.has(r.status) && (r.paid || FOLIO_PAID.has(r.status)))
+  (isFolioOf(r) && !r.refundedAt && !FOLIO_VOID.has(r.status) && (r.paid || FOLIO_PAID.has(r.status)))
   || (isNadieCard(r) && FOLIO_PAID.has(r.status) && (r.paid || r.cardStatus === 'CAPTURED') && !nadieCardClosedOut(r))
 
 // Íconos de «Cómo llegar» y «Llamar» (de la maqueta; sólo se usan aquí).
@@ -461,6 +464,7 @@ export function TrackingScreen() {
           : [f('head.espera', { cuando: aQueHora(salida.hora, tz, store.locale, new Date(now)) }), f('sub.paid')]
       return [f('head.paid'), tracking.estimatedReadyAt ? f('sub.paidEta', { time: time(tracking.estimatedReadyAt) }) : f('sub.paid')]
     }
+    if (tracking.refundedAt) return [t('tracking.nadie.head.refunded'), null]
     if (tracking.status === 'PENDING_ACCEPTANCE') return [f('head.pay'), partialOf(tracking) ? partialLine(tracking, t, store.locale) : f('sub.pay', { time: time(tracking.acceptDeadlineAt) })]
     if (tracking.status === 'EXPIRED') return [f('head.expired'), f('sub.expired')]
     if (tracking.status === 'CANCELLED_BY_STAFF') return [f('head.staff'), f('sub.staff')]

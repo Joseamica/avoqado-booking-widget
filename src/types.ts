@@ -658,7 +658,7 @@ export interface MiPedido {
   refundRequestedAt?: string | null
   refundedAt?: string | null
   refund?: { status: 'PENDING' | 'DONE' | 'REVERSED'; medio: 'TARJETA' | 'SALDO' | 'EFECTIVO' | 'TRANSFERENCIA' } | null
-  /** Sólo mientras espera la hora de su salida. */
+  /** hz:a5bfc2b4:D1: sólo en uno de salida sin terminar, espere o ya se haya soltado. */
   salida?: SalidaDePedido
 }
 /** `vigenteHasta` ISO o `null` (sin vencimiento). */

@@ -165,19 +165,22 @@ describe('hz:a5bfc2b4:D1: lo apuntado para su salida de clase', () => {
       else anaAdentro()
       vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ pedidos: { items: [pedido], total: 1, nextCursor: null } }))
       renderPortal(locale, extra)
-      const deHoy = (await screen.findByText(locale === 'es' ? 'Tu pedido de hoy' : "Today's order")).parentElement!
-      const renglon = screen.getByRole('button', { name: /^W8G2D/ })
+      const renglon = await screen.findByRole('button', { name: /^W8G2D/ })
+      const deHoy = screen.queryByText(locale === 'es' ? 'Tu pedido de hoy' : "Today's order")?.parentElement
       return {
-        deHoy: [...deHoy.children].slice(1).map(n => n.textContent),
+        deHoy: deHoy ? [...deHoy.children].slice(1).map(n => n.textContent) : null,
         renglon: [...renglon.querySelectorAll('b, small, span span')].map(n => n.textContent),
       }
     }
 
+    // Entre que la barra lo cobra y se acepta, llega con su estado de antes.
     it.each([
-      ['la página de reservas', {}],
-      ['la tienda', { superficie: 'pedidos' }],
-    ])('en %s: ya está pagado y para cuándo lo tiene, sin «Preparando»', async (_donde, extra) => {
-      expect(await ve(PEDIDO(), 'es', extra)).toEqual({
+      ['la página de reservas', 'ACCEPTED', {}],
+      ['la página de reservas', 'PENDING_ACCEPTANCE', {}],
+      ['la tienda', 'ACCEPTED', { superficie: 'pedidos' }],
+      ['la tienda', 'PENDING_ACCEPTANCE', { superficie: 'pedidos' }],
+    ])('en %s (%s): ya está pagado y para cuándo lo tiene, sin «Preparando»', async (_donde, estado, extra) => {
+      expect(await ve(PEDIDO({ estado }), 'es', extra)).toEqual({
         deHoy: ['W8G2D · pagado', 'Lo tienes listo a las 09:00'],
         renglon: ['W8G2D · $100.00', '11 nov', 'Lo tienes listo a las 09:00', 'PAGADO'],
       })
@@ -202,7 +205,7 @@ describe('hz:a5bfc2b4:D1: lo apuntado para su salida de clase', () => {
       vi.setSystemTime(new Date('2026-11-12T07:00:00.000Z'))
       const { deHoy, renglon } = await ve(
         PEDIDO({ creadoEl: '2026-11-12T06:50:00.000Z', salida: { ...SALIDA, hora: '2026-11-12T08:30:00.000Z' } }), 'es', { timezone: 'America/Tijuana' })
-      expect(deHoy[1]).toBe('Lo tienes listo mañana a las 00:30')
+      expect(deHoy![1]).toBe('Lo tienes listo mañana a las 00:30')
       expect(renglon).toEqual(['W8G2D · $100.00', '11 nov', 'Lo tienes listo mañana a las 00:30', 'PAGADO'])
     })
 
@@ -214,6 +217,28 @@ describe('hz:a5bfc2b4:D1: lo apuntado para su salida de clase', () => {
       cleanup()
       cuentasNuevasParaPruebas()
       expect(await ve(PEDIDO({ salida: { ...SALIDA, sale: undefined, motivo: 'BARRA_CERRADA' } }))).toEqual(deSiempre)
+    })
+
+    // Su cuenta nació ayer (en UTC ya era hoy) y su clase termina hoy a las 19:00 (en UTC ya es mañana): manda el día del negocio.
+    const HOY_19 = '2026-11-12T01:00:00.000Z'
+    it.each([
+      ['espera', ['W8G2D · pagado', 'Lo tienes listo a las 19:00'], { ...SALIDA, hora: HOY_19 }],
+      ['ya se soltó', ['W8G2D · preparando', 'Pagado: enseña tu folio al recoger.'], { hora: HOY_19, clase: 'Lagree' }],
+      ['pero su clase es mañana', null, { ...SALIDA, hora: '2026-11-12T15:00:00.000Z' }],
+      ['y no es de una salida', null, undefined],
+    ])('lo pagó la víspera, %s: en «Tu pedido de hoy», %j', async (_caso, dice, salida) => {
+      expect((await ve(PEDIDO({ creadoEl: '2026-11-11T02:00:00.000Z', salida }))).deHoy).toEqual(dice)
+    })
+
+    // El SERVIDOR cierra `COMPLETED` con `refundedAt` el que la barra devolvió antes de prepararlo: nunca le dieron nada.
+    it.each([
+      ['2026-11-11T13:00:08.000Z', ['Devuelto']],
+      [null, ['Entregado', 'PAGADO']],
+      [undefined, ['Entregado', 'PAGADO']],
+    ])('ya cerrado, con `refundedAt: %s`: %j', async (refundedAt, dice) => {
+      expect(await ve(PEDIDO({ estado: 'COMPLETED', salida: undefined, refundedAt }))).toEqual({
+        deHoy: null, renglon: ['W8G2D · $100.00', '11 nov', ...dice],
+      })
     })
   })
 
