@@ -270,7 +270,8 @@ export function checkoutOf(store: OrderStore): Checkout {
       cambioDeHora: signal(false),
       cambio: false,
       lastBody: signal(null),
-      draft: signal(borradorVacio()),
+      // hz:a5bfc2b4:D1: recargó con un pedido sin respuesta: la nota que ya iba se ve, y no se pierde si aquél se suelta.
+      draft: signal({ ...borradorVacio(), note: pendingAttempt(store.ambito)?.body.note ?? '' }),
       otpSentAt: new Map(),
       otpNoSalio: signal(new Set<string>()),
       otpPeticion: new Map(),

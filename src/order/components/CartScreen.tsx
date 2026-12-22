@@ -152,7 +152,7 @@ export function CartScreen() {
   const store = useContext(OrderStoreContext)!
   const t = createOrderT(store.locale)
   const noteId = useId()
-  const draft = checkoutOf(store).draft
+  const { draft, busy, pending } = checkoutOf(store)
   const cart = store.cart.value
   const q = store.quote.value
   // W3: lo elegido también vuelve a cotizar (con la sesión de la página).
@@ -305,11 +305,13 @@ export function CartScreen() {
         })}
       </ul>
       <button ref={addMore} type="button" class="avq-o-btn avq-o-btn--quiet avq-o-more" onClick={() => store.go('menu')}><Plus />{t('cart.addMore')}</button>
-      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). */}
+      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). Con un pedido en camino o sin respuesta sólo se lee: «Reintentar» manda la que
+          ya iba. Para una salida sí se cambia, y lo suelta (`soltarSiYaNoCuenta`). */}
       {!esNadie(store) && (
         <div class="avq-o-cart__note">
           <label for={noteId}>{t('cart.note')}</label>
           <textarea id={noteId} class="avq-o-input" rows={2} maxLength={300} value={draft.value.note}
+            readOnly={!store.salida && (busy.value || pending.value)}
             onInput={(e: any) => { draft.value = { ...draft.value, note: e.currentTarget.value } }} />
         </div>
       )}
