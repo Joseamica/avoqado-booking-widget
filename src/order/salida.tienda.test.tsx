@@ -6,7 +6,7 @@ import pagina from '../../public/index.html?raw'
 import '../widget'
 import { borrarSesion, documentoNuevoParaPruebas, fijarPagina, guardarSesion, leerSesion, registrarSalida, soltarLaPagina } from '../lib/sesionDeCliente'
 import { infoOf, menuOf, product } from './components/testKit'
-import { nav, salioEnLaTienda, submitOrder } from './checkout'
+import { checkoutOf, nav, salioEnLaTienda, send, submitOrder } from './checkout'
 import { loadSession } from './session'
 import type { OrderStore } from './store'
 
@@ -1326,12 +1326,18 @@ describe('pedir para su salida', () => {
           aSuSalida()
         })
 
-        it('el SERVIDOR ya no lo encuentra (404): a su salida', async () => {
+        it('el SERVIDOR ya no lo encuentra (404), al abrirlo o después de haberlo visto: a su salida', async () => {
           await pide()
-          server.tracking = () => mal(404, 'ORDER_NOT_FOUND')
-          await recargaElSeguimiento()
-          await toca('Pedir algo más')
-          aSuSalida()
+          for (const visto of [false, true]) {
+            server.tracking = () => (visto ? bien(guardado()) : mal(404, 'ORDER_NOT_FOUND'))
+            await recargaElSeguimiento()
+            server.tracking = () => mal(404, 'ORDER_NOT_FOUND')
+            await pasan(60_000)
+            expect(texto()).not.toContain('W4K7')
+            await toca('Pedir algo más')
+            aSuSalida()
+            vi.mocked(nav.assign).mockClear()
+          }
         })
       })
     })
@@ -2040,6 +2046,178 @@ describe('nunca dos pedidos', () => {
       server.salida = () => bien(permitido())
       await vuelveALaPestana()
       await pideLoMismo()
+    })
+  })
+
+  it('en otra pestaña lo cancela y arma lo mismo: otra llave (con la primera, el SERVIDOR le contestaría el cancelado)', async () => {
+    await pideSinRed()
+    await act(async () => { document.body.innerHTML = '' })
+    documentoNuevoParaPruebas()
+    sessionStorage.clear() // la otra pestaña
+    server.orders = () => ({ status: 201, body: { success: true, data: creado } })
+    await abrir()
+    await hastaTusDatos()
+    await toca(PEDIR)
+    const [primero, segundo] = a(/orders$/)
+    expect(segundo.body).toEqual(primero.body)
+    expect(segundo.headers['Idempotency-Key']).not.toBe(primero.headers['Idempotency-Key'])
+  })
+
+  describe('quedó sin respuesta y ella cambia lo que mandaría: «Pedir» manda lo que ve, con otra llave', () => {
+    const reintentar = () => ui().queryByRole('button', { name: 'Reintentar' })
+    const alCarrito = () => toca('Volver al pedido')
+    const aTusDatos = async () => {
+      await pasan(350)
+      if (store().screen.value === 'cart') await toca(/^Continuar/)
+    }
+    const escribe = async (campo: string, value: string) => {
+      fireEvent.input(ui().getByLabelText(campo), { target: { value } })
+      await flush()
+    }
+    const PREMIO = { premio: { id: 'pr1', etiqueta: 'Café gratis' }, puntos: null, cupon: false }
+    const cambios: Record<string, [cambia: () => Promise<void>, sale: object]> = {
+      'otra cantidad': [
+        async () => { await alCarrito(); await toca('Más Shake de fresa') },
+        { items: [expect.objectContaining({ productId: 'p1', quantity: 2 })] },
+      ],
+      'otro producto en su lugar': [
+        async () => {
+          await alCarrito()
+          await toca('Quitar Shake de fresa')
+          await act(async () => { store().cart.value = [{ ...linea, lineId: 'l2', note: 'Sin azúcar' }] })
+          if (store().screen.value !== 'cart') await toca(/Ver pedido/)
+        },
+        { items: [expect.objectContaining({ productId: 'p1', quantity: 1, note: 'Sin azúcar' })] },
+      ],
+      'una nota, que se escribe en el carrito': [
+        async () => { await alCarrito(); await escribe('Nota para el negocio', 'Sin azúcar') },
+        { note: 'Sin azúcar' },
+      ],
+      'su nombre': [() => escribe('Nombre', 'Ana Lopez'), { customer: { name: 'Ana Lopez', phone: TEL, email: 'ana@x.mx' } }],
+      'su correo': [() => escribe('Correo (opcional)', 'otra@x.mx'), { customer: { name: 'Ana López', phone: TEL, email: 'otra@x.mx' } }],
+      'un beneficio': [async () => { await alCarrito(); await pasan(350); await toca('Sí') }, { beneficios: { premioId: 'pr1' } }],
+    }
+    const abreConTodo = async () => {
+      pedidas = []
+      sessionStorage.clear()
+      const { info, quote } = server
+      server.info = p => { const r: any = info(p); r.body.data.requiresAcceptance = true; return r } // su nota se escribe en el carrito
+      server.quote = p => { const r: any = quote(p); r.body.data.oferta = PREMIO; return r }
+      adentro()
+      await abrir()
+      await hastaTusDatos()
+    }
+    const saleLoNuevo = async (sale: object, como: string) => {
+      expect(reintentar(), como).toBeNull()
+      expect(texto(), como).not.toContain('no se confirmó')
+      expect(sessionStorage.getItem(LLAVE_INTENTO), como).toBeNull()
+      server.orders = () => ({ status: 201, body: { success: true, data: creado } })
+      await aTusDatos()
+      expect(boton().disabled, como).toBe(false)
+      await toca(PEDIR)
+      const [primero, segundo] = a(/orders$/)
+      expect(segundo.body, como).toEqual({ ...primero.body, ...sale })
+      expect(segundo.headers['Idempotency-Key'], como).not.toBe(primero.headers['Idempotency-Key'])
+      expect(ui().getByText('Apuntado para tu salida de las 09:00'), como).toBeTruthy()
+    }
+    const otraVez = async () => {
+      await act(async () => { document.body.innerHTML = '' })
+      documentoNuevoParaPruebas()
+    }
+
+    it('un producto, la nota, su nombre, su correo o un beneficio', async () => {
+      const { info, quote } = server
+      for (const [como, [cambia, sale]] of Object.entries(cambios)) {
+        Object.assign(server, { info, quote, orders: () => 'sin red' })
+        await abreConTodo()
+        await toca(PEDIR)
+        expect(reintentar(), como).toBeTruthy()
+        expect(boton().disabled, como).toBe(true)
+        await cambia()
+        await saleLoNuevo(sale, como)
+        await otraVez()
+      }
+    })
+
+    it('…también si lo cambia con el envío en camino y su respuesta se pierde: se le dice, y pide lo nuevo', async () => {
+      const { info, quote } = server
+      for (const [como, [cambia, sale]] of Object.entries(cambios)) {
+        let llega!: (r: Respuesta) => void
+        Object.assign(server, { info, quote, orders: () => new Promise(ok => { llega = ok }) })
+        await abreConTodo()
+        await toca(PEDIR)
+        await cambia()
+        expect(sessionStorage.getItem(LLAVE_INTENTO), como).not.toBeNull() // en camino no se suelta: manda su respuesta
+        llega('sin red')
+        await flush()
+        expect(ui().getByText('Sin conexión. Revisa tu internet y vuelve a intentar.'), como).toBeTruthy()
+        await saleLoNuevo(sale, como)
+        await otraVez()
+      }
+    })
+
+    it('…y si la respuesta sí llega, ése es su pedido', async () => {
+      let llega!: (r: Respuesta) => void
+      server.orders = () => new Promise(ok => { llega = ok })
+      await abreConTodo()
+      await toca(PEDIR)
+      await escribe('Nombre', 'Ana Lopez')
+      llega({ status: 201, body: { success: true, data: creado } })
+      await flush()
+      expect(ui().getByText('Apuntado para tu salida de las 09:00')).toBeTruthy()
+      expect(a(/orders$/)).toHaveLength(1)
+    })
+
+    it('el anterior sí había llegado: el SERVIDOR lo dice, y sólo queda «Ver mi pedido»', async () => {
+      await pideSinRed()
+      await escribe('Nombre', 'Ana Lopez')
+      server.orders = () => mal(409, 'SALIDA_YA_PEDISTE', 'x', { final: true, details: no('YA_PEDISTE', { trackingToken: T }) })
+      server.salida = () => bien(no('YA_PEDISTE', { trackingToken: T }))
+      await toca(PEDIR)
+      expect(ui().getByText('Ya pediste para esta salida.')).toBeTruthy()
+      expect(ui().getByRole('button', { name: 'Ver mi pedido' })).toBeTruthy()
+      expect(reintentar()).toBeNull()
+      expect(store().cart.value).toEqual([linea])
+    })
+
+    it('recarga y «Tus datos» se llena con los de su cuenta: eso no lo cambió ella, «Reintentar» sigue con el mismo', async () => {
+      await pideSinRed()
+      await recargar()
+      await toca(/Ver pedido/)
+      await pasan(350)
+      await toca(/^Continuar/)
+      expect((ui().getByLabelText('Nombre') as HTMLInputElement).value).toBe('Ana')
+      server.orders = () => ({ status: 200, body: { success: true, data: { ...creado, replay: true } } })
+      await toca('Reintentar')
+      const [primero, segundo] = a(/orders$/)
+      expect(segundo.body).toEqual(primero.body)
+      expect(segundo.headers['Idempotency-Key']).toBe(primero.headers['Idempotency-Key'])
+    })
+
+    it('en la tienda normal, igual que siempre: «Reintentar» sigue, con su llave y su cuerpo (ahí no hay «uno por reserva»)', async () => {
+      const cuerpo = { items: [{ productId: 'p1', quantity: 1 }], paymentMode: 'PAY_AT_PICKUP' as const, expectedTotal: '100.00', customer: { name: 'Ana López' } }
+      for (const modo of [{}, { modalidad: 'AL_LLEGAR' as const }]) {
+        pedidas = []
+        sessionStorage.clear()
+        adentro()
+        await abrir(`/${SLUG}?app=order`)
+        await conCarrito()
+        server.orders = () => 'sin red'
+        await act(async () => { await send(store(), { ...cuerpo, ...modo, ...(modo.modalidad ? { customer: { name: 'Ana López', phone: TEL } } : {}) }) })
+        await act(async () => {
+          const { draft, eleccion } = checkoutOf(store())
+          store().cart.value = [{ ...linea, quantity: 2 }]
+          draft.value = { ...draft.value, name: 'Ana Lopez', email: 'otra@x.mx', note: 'Sin azúcar' }
+          eleccion.value = { premioId: 'pr1' }
+        })
+        await flush()
+        server.orders = () => ({ status: 200, body: { success: true, data: { ...creado, replay: true } } })
+        await toca('Reintentar')
+        const [primero, segundo] = a(/orders$/)
+        expect(segundo.body).toEqual(primero.body)
+        expect(segundo.headers['Idempotency-Key']).toBe(primero.headers['Idempotency-Key'])
+        await otraVez()
+      }
     })
   })
 

@@ -106,12 +106,14 @@ describe('el intento de una salida, aparte del de la tienda y del de otra salida
     expect(pendingAttempt('studio-a')?.key).toBe(tienda.key)
   })
 
-  it('una respuesta perdida y la misma salida abierta en otra pestaña: la misma llave; ya resuelta, otra', () => {
-    const a = beginAttempt(UNA, cuerpo(), 'tok', 'id-ana')!
+  it('no se comparte entre pestañas (el SERVIDOR ya admite uno por reserva); «al llegar» sin salida, sí', () => {
+    const { salidaCodigo, salidaVista, ...sinSalida } = cuerpo()
+    const una = beginAttempt(UNA, cuerpo(), 'tok', 'id-ana')!
+    const tienda = beginAttempt('studio-a', sinSalida, 'tok', 'id-ana')!
+    expect(beginAttempt(UNA, cuerpo(), 'tok', 'id-ana')!.key).toBe(una.key) // en su pestaña, el mismo
     sessionStorage.clear() // otra pestaña del mismo navegador
-    expect(beginAttempt(UNA, cuerpo(), 'tok-renovado', 'id-ana')!.key).toBe(a.key)
-    settleAttempt(UNA)
-    expect(beginAttempt(UNA, cuerpo(), 'tok', 'id-ana')!.key).not.toBe(a.key)
+    expect(beginAttempt(UNA, cuerpo(), 'tok', 'id-ana')!.key).not.toBe(una.key)
+    expect(beginAttempt('studio-a', sinSalida, 'tok-renovado', 'id-ana')!.key).toBe(tienda.key)
   })
 
   it('«Cerrar sesión» se lleva los de todas las salidas de ese negocio (sus datos y su sesión), no los de otro', () => {

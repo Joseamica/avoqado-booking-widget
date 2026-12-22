@@ -11,7 +11,7 @@
 //   nada ni guardar un intento. Si la tarjeta ya no se acepta o está llena, se dice en una línea y se deja lista «Pagar en caja».
 // - Para la salida de una clase (hz:a5bfc2b4:D1): el camino de «al llegar» con su reserva y la hora que vio. Su intento, su carrito y la petición
 //   en vuelo van por `store.ambito`, no por el negocio: nunca se cruzan con los de la tienda ni con los de otra salida.
-import { signal, type Signal } from '@preact/signals'
+import { effect, signal, type Signal } from '@preact/signals'
 import { ApiError, createOrder, quote, verifyOrderingOtp } from './api'
 import { autorizarIntento, beginAttempt, pendingAttempt, reautorizarIntento, settleAttempt, soltarIntento } from './attempt'
 import { desdeUnica, loadSession, recordarSalida, samePhone, saveLastOrder, type OrderingSession } from './session'
@@ -189,6 +189,8 @@ export interface Checkout {
   pending: Signal<boolean>
   /** hz:a5bfc2b4:D1: la hora de su salida cambió con la tienda abierta y todavía no manda un pedido nuevo (`horaNueva`). */
   cambioDeHora: Signal<boolean>
+  /** hz:a5bfc2b4:D1: ella cambió algo de lo que mandaría para su salida desde el último envío. */
+  cambio: boolean
   /** El último cuerpo que se pidió mandar: el que se manda tras verificar el código. */
   lastBody: Signal<CreateOrderBody | null>
   draft: Signal<CheckoutDraft>
@@ -235,15 +237,22 @@ export function horaNueva(store: OrderStore): string | null {
 }
 /** Al carrito, que conserva lo pedido; vacío, a la carta (sin renglones no enseña la franja). */
 export const alCarrito = (store: OrderStore): void => store.go(store.cart.value.length ? 'cart' : 'menu')
+/** hz:a5bfc2b4:D1: lo que ella decide de su pedido, lo escriba en la pantalla que sea (la nota va en el carrito). */
+const loSuyo = (store: OrderStore, { draft: { value: d }, eleccion }: Checkout): string =>
+  JSON.stringify([toQuoteItems(store.cart.value), d.name.trim(), d.email.trim(), d.note.trim(), eleccion.value])
 /**
- * hz:a5bfc2b4:D1: el SERVIDOR ya dijo que para esa salida no se puede: un pedido sin respuesta no decide nada y se suelta con su «Reintentar».
- * «Ya pediste» se mira antes que todo lo demás: si se hubiera creado, lo diría. Con uno en camino no: manda su respuesta.
+ * hz:a5bfc2b4:D1: un pedido para una salida que quedó sin respuesta se suelta, con su «Reintentar», cuando ya no decide nada: el SERVIDOR dijo que
+ * para esa salida no se puede, o ella cambió algo y «Pedir» manda lo que ve. Si aquél sí se creó, el SERVIDOR lo dice («Ya pediste»: uno por
+ * reserva; en la tienda normal no lo hay, y ahí se queda). Con uno en camino no: manda su respuesta.
  */
-function soltarSiYaNoSePuede(store: OrderStore, c: Checkout): void {
-  if (c.busy.value || store.salida?.oferta.value?.permitido !== false || !pendingAttempt(store.ambito)) return
+function soltarSiYaNoCuenta(store: OrderStore, c: Checkout): void {
+  const cerrada = store.salida?.oferta.value?.permitido === false
+  if (c.busy.peek() || !(cerrada || c.cambio) || !pendingAttempt(store.ambito)) return
   settleAttempt(store.ambito)
   c.pending.value = false
-  c.feedback.value = null
+  // Lo que falló se queda dicho (si no, tras «Pedir» no pasaría nada), sin su «Reintentar»; cerrada, lo dice la franja.
+  const f = c.feedback.peek()
+  c.feedback.value = !cerrada && f?.kind === 'error' ? { ...f, retryable: false } : null
 }
 /** Lo que una clienta escribió en «Tus datos» y eligió usar (premio, puntos, cupón) no se queda para la siguiente; el carrito sí. */
 function vaciarLoSuyo(c: Checkout): void {
@@ -259,6 +268,7 @@ export function checkoutOf(store: OrderStore): Checkout {
       feedback,
       pending: signal(!!pendingAttempt(store.ambito)),
       cambioDeHora: signal(false),
+      cambio: false,
       lastBody: signal(null),
       draft: signal(borradorVacio()),
       otpSentAt: new Map(),
@@ -318,7 +328,7 @@ export function checkoutOf(store: OrderStore): Checkout {
     // con la hora de antes se va.
     let salia = store.salida && horaVista(store.ambito)
     store.salida?.oferta.subscribe(o => {
-      if (!o?.permitido) return soltarSiYaNoSePuede(store, c!)
+      if (!o?.permitido) return
       if (!salia) guardarHoraVista(store.ambito, o.salida)
       else if (salia !== o.salida) {
         c!.cambioDeHora.value = true
@@ -326,6 +336,19 @@ export function checkoutOf(store: OrderStore): Checkout {
       }
       salia = o.salida
     })
+    if (store.salida) {
+      let antes = loSuyo(store, c)
+      let deSuCuenta = c.draft.value.deSuCuenta
+      effect(() => {
+        const ahora = loSuyo(store, c!)
+        const d = c!.draft.value
+        // Lo que llenó la tienda con los datos de su cuenta (`llenarConSuCuenta`) no lo cambió ella.
+        if (ahora !== antes && d.deSuCuenta === deSuCuenta) c!.cambio = true
+        antes = ahora
+        deSuCuenta = d.deSuCuenta
+        soltarSiYaNoCuenta(store, c!)
+      })
+    }
     checkouts.set(store, c)
   }
   return c
@@ -712,6 +735,7 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
 export async function send(store: OrderStore, body: CreateOrderBody): Promise<SubmitResult> {
   const c = checkoutOf(store)
   c.busy.value = true
+  c.cambio = false
   c.feedback.value = null
   c.lastBody.value = body
   let r: SubmitResult
@@ -827,7 +851,7 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
       c.feedback.value = { kind: 'error', message: r.message, retryable: r.retryable }
       break
   }
-  soltarSiYaNoSePuede(store, c)
+  soltarSiYaNoCuenta(store, c)
   return r
 }
 

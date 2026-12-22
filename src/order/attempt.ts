@@ -40,11 +40,6 @@ const COMPRA_MS = 35 * 60_000
 // ponytail: tope fijo de 5 compras vivas por negocio y navegador, ordenadas por su última actividad; con más en 35 min, la más vieja deja
 // de compartirse (su copia exacta haría otro borrador). Subirlo si alguien de verdad lleva más compras distintas a la vez.
 const COMPRAS_MAX = 5
-/**
- * La lista compartida es UNA por negocio también con las salidas: se busca por el cuerpo exacto (que trae su `salidaCodigo`), y así se limpia
- * sola al vencer y al cerrar sesión.
- */
-const slugDe = (ambito: string) => ambito.split(':')[0]
 const huellaDe = (body: CreateOrderBody, identidad: string | null) => JSON.stringify([identidad, body])
 
 function comprasEnCurso(slug: string): CompraConTarjeta[] {
@@ -93,17 +88,17 @@ export function beginAttempt(
 ): PendingAttempt | null {
   const pending = pendingAttempt(ambito)
   if (pending) return pending
-  const slug = slugDe(ambito)
-  // Plan 2 r1 #2: «al llegar» se comparte igual (una respuesta perdida + otra pestaña no guarda dos folios); se suelta al resolverse.
-  const conTarjeta = body.paymentMode === 'CARD_ONLINE' || body.modalidad === 'AL_LLEGAR'
-  const compras = conTarjeta ? comprasEnCurso(slug) : []
+  // Plan 2 r1 #2: «al llegar» se comparte igual (una respuesta perdida + otra pestaña no guarda dos folios); se suelta al resolverse. El de la
+  // salida de una clase no (hz:a5bfc2b4:D1): el SERVIDOR ya admite uno por reserva, y a la llave de uno cancelado le contesta el cancelado.
+  const conTarjeta = body.paymentMode === 'CARD_ONLINE' || (body.modalidad === 'AL_LLEGAR' && !body.salidaCodigo)
+  const compras = conTarjeta ? comprasEnCurso(ambito) : []
   const huella = huellaDe(body, identidad)
   const misma = compras.find(c => c.huella === huella)?.attempt ?? null
   try {
     // Dentro del try: sin `crypto` tampoco hay llave, y sin llave no se envía.
     const attempt: PendingAttempt = misma ?? { key: newAttemptKey(), body, startedAt: Date.now(), token }
     sessionStorage.setItem(storageKey(ambito), JSON.stringify(attempt))
-    if (conTarjeta && !misma) guardarCompras(slug, [...compras, { attempt, huella, hasta: Date.now() + COMPRA_MS }])
+    if (conTarjeta && !misma) guardarCompras(ambito, [...compras, { attempt, huella, hasta: Date.now() + COMPRA_MS }])
     return attempt
   } catch {
     return null
@@ -170,11 +165,10 @@ export function soltarIntento(ambito: string): void {
 export function settleAttempt(ambito: string, abierta?: { trackingToken: string }): void {
   const key = pendingAttempt(ambito)?.key
   soltarIntento(ambito)
-  const slug = slugDe(ambito)
-  const compras = key ? comprasEnCurso(slug) : []
+  const compras = key ? comprasEnCurso(ambito) : []
   const suya = compras.find(c => c.attempt.key === key)
   if (!suya) return
   const otras = compras.filter(c => c !== suya)
   // Su página sigue abierta (un reintento puede renovarla en el SERVIDOR): los 35 min vuelven a contar (ronda 3, Minor 3) y pasa al final.
-  guardarCompras(slug, abierta ? [...otras, { ...suya, trackingToken: abierta.trackingToken, hasta: Date.now() + COMPRA_MS }] : otras)
+  guardarCompras(ambito, abierta ? [...otras, { ...suya, trackingToken: abierta.trackingToken, hasta: Date.now() + COMPRA_MS }] : otras)
 }
