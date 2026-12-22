@@ -120,6 +120,8 @@ export function TrackingScreen() {
   const [busy, setBusy] = useState(false)
   const [cancelMsg, setCancelMsg] = useState<{ text: string; tone: 'neutral' | 'warn' | 'error'; icon?: NoticeIcon } | null>(null)
   const refresh = useRef<(relee?: boolean) => Promise<void>>(async () => {})
+  /** Mientras se cancela un guardado no se lee, como en el abandono del pago: una lectura de media cancelación ya no diría cómo quedó. */
+  const pausar = useRef<(si: boolean) => void>(() => {})
   /** Lo que el sondeo hace al terminar un intento de cancelar (con su respuesta, o `null` si falló): ver el efecto. */
   const afterCancel = useRef<(r: { guardado: GuardadoVista } | { status: string } | null) => void>(() => {})
   const cancelling = useRef(false)
@@ -275,10 +277,14 @@ export function TrackingScreen() {
       epoch++
       if (stopped) return
       if (r && 'guardado' in r) apply(r)
-      else if (!finished) { // si la última lectura ya dijo que terminó, eso se queda
+      else {
         setTrasCancelar(r ? 'CANCELADA' : 'EN_DUDA')
         every = POLL_MS // mientras no se sabe cómo quedó no espera el minuto de un guardado (`apply` lo regresa)
       }
+    }
+    pausar.current = si => {
+      epoch++
+      cancelling = si
     }
     retryAbandon.current = () => void abandon()
     startAbandon.current = () => {
@@ -561,6 +567,7 @@ export function TrackingScreen() {
     cancelling.current = true
     setBusy(true)
     setCancelMsg(null)
+    if (guardado) pausar.current(true)
     try {
       afterCancel.current(await cancelOrder(store.slug, token))
     } catch (e) {
@@ -579,7 +586,10 @@ export function TrackingScreen() {
       setAsking(false)
     }
     // Un guardado se queda sin su botón, o vuelve otro: el foco pasa a su titular ya, sin esperar una relectura lenta.
-    if (guardado) setSettled(n => n + 1)
+    if (guardado) {
+      pausar.current(false)
+      setSettled(n => n + 1)
+    }
     // Se relee aunque lo pintado ya sea final (un vale cancelado): una relectura que falla no regresa el botón.
     await refresh.current(true)
     setSettled(n => n + 1)

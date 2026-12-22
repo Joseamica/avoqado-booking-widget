@@ -1428,6 +1428,22 @@ describe('pedir para su salida', () => {
           }
         })
 
+        it('vence mientras lo cancela, y se pierden la respuesta y la relectura: no se sabe, y va a su salida', async () => {
+          await pide()
+          await recargaElSeguimiento()
+          let falla!: (r: Respuesta) => void
+          server.cancel = () => new Promise(ok => { falla = ok })
+          await cancela()
+          server.tracking = () => bien(guardado({ status: 'VENCIDO' }))
+          await pasan(60_000)
+          server.tracking = () => 'sin red'
+          falla('sin red')
+          await flush()
+          expect(texto()).toMatch(/Estamos revisando si se canceló/)
+          await toca('Pedir algo más')
+          aSuSalida()
+        })
+
         it('ni la primera lectura del seguimiento llega: a su salida', async () => {
           await pide()
           server.tracking = () => 'sin red'
