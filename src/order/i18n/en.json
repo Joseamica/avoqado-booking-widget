@@ -475,6 +475,7 @@
     "noDisponible": "You can no longer order for after this class.",
     "lejos": "You can't order for after this class yet. Come back starting 2 days before it.",
     "verTienda": "Go to the store",
+    "otraVez": "To order again, find your class and tap “Order”.",
     "fallo": "We couldn't check your class",
     "noEsDeEstaCuenta": "That booking isn't on this account",
     "entraConLaOtra": "If you booked with another one, sign in with it.",

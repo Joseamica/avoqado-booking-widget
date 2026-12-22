@@ -1102,6 +1102,31 @@ describe('pedir para su salida', () => {
         expect(store().screen.value).toBe('menu')
         expect(texto()).toMatch(/Cerrado/)
       }
+      /** Sin el atajo: sus clases, que las trae el SERVIDOR, y qué hacer ahí. */
+      const aMiCuenta = () => {
+        expect(nav.assign).not.toHaveBeenCalled()
+        expect(store().screen.value).toBe('cuenta')
+        expect(store().trackingToken.value).toBeNull()
+        expect(ui().getByText('Para pedir otra vez, busca tu clase y toca «Pedir».')).toBeTruthy()
+      }
+      const OTRO = 'O'.repeat(32)
+      /** Con su salida de las 9 abierta, abre desde «Mi cuenta» su pedido para la clase de las 10. */
+      const abreElDeOtraClase = async () => {
+        adentro()
+        server.cuenta = () => ({ status: 200, body: {
+          customer: cliente(), credits: { purchases: [] },
+          reservations: { past: [], upcoming: [{
+            confirmationCode: 'OK-2', cancelSecret: 's-2', startsAt: NUEVE, endsAt: DIEZ, status: 'CONFIRMED', product: { name: 'Yoga' },
+          }] },
+          apuntados: [{ trackingToken: OTRO, folio: 'X9Z1', total: 100, salida: { hora: DIEZ, clase: 'Yoga' } }],
+        } })
+        server.tracking = () => bien(guardado({ folio: 'X9Z1', salida: { hora: DIEZ, clase: 'Yoga' } }))
+        await abrirLaPagina(`/${SLUG}?app=order&salida=OK-1&locale=es`)
+        await conCarrito()
+        await toca('Mi cuenta')
+        await toca(/^X9Z1/)
+        expect(store().trackingToken.value).toBe(OTRO)
+      }
 
       it('recarga, lo cancela y va a pedir otro: su carta, y el nuevo sale para esa salida', async () => {
         await pide()
@@ -1171,16 +1196,8 @@ describe('pedir para su salida', () => {
       })
 
       it('desde su salida abre en «Mi cuenta» el de otra clase: de ése no guarda nada', async () => {
-        adentro()
-        server.cuenta = () => ({ status: 200, body: {
-          customer: cliente(), credits: { purchases: [] }, reservations: { upcoming: [], past: [] },
-          apuntados: [{ trackingToken: 'O'.repeat(32), folio: 'X9Z1', total: 100, salida: { hora: DIEZ, clase: 'Yoga' } }],
-        } })
-        await abrirLaPagina(`/${SLUG}?app=order&salida=OK-1&locale=es`)
-        await toca('Mi cuenta')
-        await toca(/^X9Z1/)
+        await abreElDeOtraClase()
         expect(store().screen.value).toBe('tracking')
-        expect(store().trackingToken.value).toBe('O'.repeat(32))
         expect(localStorage.getItem(`avq_order_salidas:${SLUG}`)).toBeNull()
       })
 
@@ -1191,22 +1208,131 @@ describe('pedir para su salida', () => {
         enLaTiendaNormal()
       })
 
-      it('en otro navegador: la tienda normal', async () => {
+      it('en otro navegador: «Mi cuenta», y le dice qué hacer ahí', async () => {
         await pide()
         localStorage.clear()
         adentro()
-        server.tracking = () => bien(guardado({ status: 'CANCELADO' }))
         await recargaElSeguimiento()
+        await cancela()
         await toca('Pedir algo más')
-        enLaTiendaNormal()
+        aMiCuenta()
       })
 
-      it('su clase ya no está en pie (el seguimiento llega sin su salida): la tienda normal', async () => {
+      it('su clase ya no está en pie (el seguimiento llega sin su salida): también a su salida, que le dice por qué no', async () => {
         await pide()
         server.tracking = () => bien(guardado({ status: 'CANCELADO', salida: undefined }))
         await recargaElSeguimiento()
         await toca('Pedir algo más')
-        enLaTiendaNormal()
+        aSuSalida()
+      })
+
+      describe('con la salida de otra clase abierta', () => {
+        it('cancela el de las 10: a la salida de las 10, nunca a la carta de las 9', async () => {
+          localStorage.setItem(`avq_order_salidas:${SLUG}`, JSON.stringify([{ trackingToken: OTRO, codigo: 'OK-2' }]))
+          await abreElDeOtraClase()
+          await cancela()
+          await toca('Pedir algo más')
+          expect(vi.mocked(nav.assign).mock.calls).toEqual([[`${window.location.origin}/${SLUG}?app=order&salida=OK-2&locale=es`]])
+          expect(store().screen.value).toBe('tracking')
+        })
+
+        it('…sin el atajo, a «Mi cuenta», con esa clase y su «Pedir»; la de las 9 sigue abierta, con su carrito', async () => {
+          await abreElDeOtraClase()
+          await cancela()
+          await toca('Pedir algo más')
+          aMiCuenta()
+          expect(ui().getByRole('link', { name: 'Pedir' }).getAttribute('href')).toMatch(/\?salida=OK-2$/)
+          enSuSalida()
+          await toca('Volver al menú')
+          expect(ui().getByText(FRANJA)).toBeTruthy()
+          expect(store().cart.value).toEqual([linea])
+        })
+
+        it('uno normal, también cancelado: sigue en la carta de las 9', async () => {
+          await abreElDeOtraClase()
+          server.tracking = () => bien(folio({ status: 'CANCELLED_BY_CUSTOMER' }))
+          await pasan(60_000)
+          expect(ui().getByText('Cancelaste tu pedido.')).toBeTruthy()
+          await toca('Pedir algo más')
+          expect(nav.assign).not.toHaveBeenCalled()
+          expect(store().screen.value).toBe('menu')
+          expect(ui().getByText(FRANJA)).toBeTruthy()
+        })
+      })
+
+      describe('no se sabe si se canceló', () => {
+        const masBoton = () => ui().getByRole('button', { name: 'Pedir algo más' }) as HTMLButtonElement
+
+        it('mientras dice «Cancelando…», no se toca', async () => {
+          await pide()
+          let llega!: (r: Respuesta) => void
+          server.cancel = () => new Promise(ok => { llega = ok })
+          expect(masBoton().disabled).toBe(false)
+          await cancela()
+          expect(ui().getByRole('button', { name: 'Cancelando…' })).toBeTruthy()
+          expect(masBoton().disabled).toBe(true)
+          llega(bien(guardado({ status: 'CANCELADO' })))
+          await flush()
+          expect(masBoton().disabled).toBe(false)
+        })
+
+        it('se perdió la respuesta, falló el SERVIDOR o ya había cambiado: a su salida; sin el atajo, a «Mi cuenta»', async () => {
+          for (const falla of ['sin red', mal(500, 'X'), mal(409, 'ORDER_STATE_CHANGED')] as const) for (const conAtajo of [true, false]) {
+            server.tracking = () => bien(guardado())
+            await pide()
+            if (!conAtajo) localStorage.removeItem(`avq_order_salidas:${SLUG}`)
+            await recargaElSeguimiento()
+            server.cancel = () => { server.tracking = () => 'sin red'; return falla }
+            await cancela()
+            await toca('Pedir algo más')
+            if (conAtajo) aSuSalida()
+            else aMiCuenta()
+            vi.mocked(nav.assign).mockClear()
+            localStorage.clear()
+            sessionStorage.clear()
+          }
+        })
+
+        it('…hasta que su seguimiento se vuelve a leer: si sigue vivo, lo demás es de la tienda normal', async () => {
+          await pide()
+          server.cancel = () => { server.tracking = () => 'sin red'; return 'sin red' }
+          await cancela()
+          server.tracking = () => bien(guardado())
+          await pasan(60_000)
+          await toca('Pedir algo más')
+          enLaTiendaNormal()
+        })
+
+        it('…y una lectura que salió antes de cancelar no cuenta', async () => {
+          await pide()
+          await recargaElSeguimiento()
+          let llega!: (r: Respuesta) => void
+          server.tracking = () => new Promise(ok => { llega = ok })
+          await pasan(60_000)
+          server.cancel = () => 'sin red'
+          await cancela()
+          server.tracking = () => 'sin red'
+          llega(bien(guardado()))
+          await flush()
+          await toca('Pedir algo más')
+          aSuSalida()
+        })
+
+        it('ni la primera lectura del seguimiento llega: a su salida', async () => {
+          await pide()
+          server.tracking = () => 'sin red'
+          await recargaElSeguimiento()
+          await toca('Pedir algo más')
+          aSuSalida()
+        })
+
+        it('el SERVIDOR ya no lo encuentra (404): a su salida', async () => {
+          await pide()
+          server.tracking = () => mal(404, 'ORDER_NOT_FOUND')
+          await recargaElSeguimiento()
+          await toca('Pedir algo más')
+          aSuSalida()
+        })
       })
     })
   })

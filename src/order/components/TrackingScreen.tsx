@@ -106,8 +106,11 @@ export function TrackingScreen() {
   const [resp, setResp] = useState<TrackingResponse | null>(null)
   const tracking: Tracking | null = resp && !('guardado' in resp) ? resp : null
   const guardado: GuardadoVista | null = resp && 'guardado' in resp ? resp.guardado : null
-  /** Cancelar un guardado respondió sólo `{status}` (la cuenta ya había nacido y se canceló): «Cancelaste tu pedido.» hasta una relectura buena. */
-  const [cuentaCancelada, setCuentaCancelada] = useState(false)
+  /**
+   * Lo que dejó «Sí, cancelar», hasta la siguiente lectura buena. `CANCELADA`: respondió sólo `{status}` (la cuenta ya había nacido y se canceló):
+   * «Cancelaste tu pedido.». `EN_DUDA`: falló, por lo que sea: puede que sí se haya cancelado (hz:a5bfc2b4:D1).
+   */
+  const [trasCancelar, setTrasCancelar] = useState<'CANCELADA' | 'EN_DUDA' | null>(null)
   /** Ronda 2 #3: la hora de la última lectura buena («Actualizado a las HH:MM» bajo el dinero de un pedido con tarjeta ya final). */
   const [readAt, setReadAt] = useState<number | null>(null)
   /** Llave del aviso de la última consulta fallida: sin red, o el servidor falló (no es lo mismo). */
@@ -167,7 +170,7 @@ export function TrackingScreen() {
       else if (vigilaDevuelto()) timer = setTimeout(() => void run(true), REFUNDED_POLL_MS)
     }
     const apply = (r: TrackingResponse) => {
-      setCuentaCancelada(false)
+      setTrasCancelar(null)
       setResp(r)
       setProblem(null)
       if ('guardado' in r) {
@@ -270,9 +273,9 @@ export function TrackingScreen() {
     // el POST ya es la verdad; `{status}` dice que la cuenta ya nacida se canceló.
     afterCancel.current = r => {
       epoch++
-      if (stopped || !r) return
-      if ('guardado' in r) apply(r)
-      else setCuentaCancelada(true)
+      if (stopped) return
+      if (r && 'guardado' in r) apply(r)
+      else setTrasCancelar(r ? 'CANCELADA' : 'EN_DUDA')
     }
     retryAbandon.current = () => void abandon()
     startAbandon.current = () => {
@@ -336,23 +339,28 @@ export function TrackingScreen() {
   }, [readyTab])
 
   // De vuelta a la carta (el aviso «Tienes un pedido en curso · Ver» de OrderApp regresa aquí). Si el pago no se completó, «Volver al menú».
+  // hz:a5bfc2b4:D1: uno por salida, así que a dónde va lo decide ESTE pedido. De una salida y vivo (lo acaba de decir el SERVIDOR): lo demás es de la
+  // tienda normal. De una salida y ya no, o no se sabe: a pedir otra vez para SU clase; sin el atajo que recuerda cuál es, «Mi cuenta» las tiene
+  // todas. Si no es de una salida (lo abrió desde «Mi cuenta»), sigue en la carta donde estaba.
+  const codigo = token ? salidaDelPedido(store.slug, token) : null
+  const deSalida = !!codigo || !!(guardado ?? tracking)?.salida
+  const pedirMas = () => {
+    const sigue = !!resp && !gone && !trasCancelar && guardado?.status !== 'CANCELADO' && !tracking?.status.startsWith('CANCELLED_')
+    if (deSalida && sigue && store.salida) return store.salida.verTienda()
+    const otraVez = deSalida && !sigue
+    if (otraVez && codigo && codigo !== store.salida?.codigo) return nav.assign(String(urlDeSalida(codigo)))
+    store.trackingToken.value = null
+    store.salida?.verSalida()
+    store.salida?.releer()
+    if (otraVez && !codigo) {
+      store.notice.value = t('salida.otraVez')
+      return store.go('cuenta')
+    }
+    store.go('menu')
+  }
   const orderMore = (
     <div class="avq-o-track__more">
-      <button type="button" class="avq-o-btn avq-o-btn--neutral" onClick={() => {
-        // hz:a5bfc2b4:D1: uno por salida: con el suyo vivo, lo demás es de la tienda normal. Si lo canceló, puede pedir otro para esa salida; y si
-        // el que veía no es de una salida (lo abrió desde «Mi cuenta»), sigue en la suya.
-        const cancelado = cuentaCancelada || guardado?.status === 'CANCELADO' || !!tracking?.status.startsWith('CANCELLED_')
-        const deSalida = !!(guardado ?? tracking)?.salida
-        if (store.salida && deSalida && !cancelado) return store.salida.verTienda()
-        // El seguimiento abierto aparte (recargó, u otra pestaña) no trae su código: lo recuerda el navegador donde lo pidió o lo vio desde
-        // su salida; en otro, la tienda normal.
-        const codigo = !store.salida && deSalida && cancelado && token ? salidaDelPedido(store.slug, token) : null
-        if (codigo) return nav.assign(String(urlDeSalida(codigo)))
-        store.trackingToken.value = null
-        store.salida?.verSalida()
-        store.salida?.releer()
-        store.go('menu')
-      }}>
+      <button type="button" class="avq-o-btn avq-o-btn--neutral" disabled={busy && deSalida} onClick={pedirMas}>
         {t(tracking?.status === 'PAYMENT_NOT_COMPLETED' || (tracking?.status === 'CANCELLED_BY_STAFF' && tracking.requiresAcceptance === false) ? 'tracking.backToMenu' : 'tracking.orderMore')}
       </button>
     </div>
@@ -378,7 +386,7 @@ export function TrackingScreen() {
     return (
       <div class="avq-o-track">
         {problemNotice}
-        {cuentaCancelada ? (
+        {trasCancelar === 'CANCELADA' ? (
           <div class="avq-o-track__intro" role="status">
             <h2 ref={titleRef} class="avq-o-title" tabIndex={-1}>{t('tracking.cancelledByCustomer')}</h2>
           </div>
