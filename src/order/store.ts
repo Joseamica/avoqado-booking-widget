@@ -307,6 +307,8 @@ export function createOrderStore(
       timer = null
     },
   }
+  // Lo que ya eligió en una ficha vive en ella: si una puerta la tapa, no vuelve a abrirse sola y sin eso.
+  salida?.puerta.subscribe(p => { if (p) store.productId.value = null })
   return store
 }
 

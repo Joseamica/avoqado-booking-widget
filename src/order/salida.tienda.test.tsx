@@ -448,6 +448,33 @@ describe('primero, su cuenta con su WhatsApp', () => {
     expect(store().cart.value).toEqual([linea])
   })
 
+  it('…y si vence con una ficha a medio llenar, al entrar está la carta: la ficha no vuelve sin lo que eligió', async () => {
+    adentro()
+    await abrir()
+    await toca(/Shake de fresa/)
+    fireEvent.input(ui().getByLabelText('Indicaciones para el negocio'), { target: { value: 'Sin azúcar' } })
+    server.salida = () => mal(401, 'CUSTOMER_AUTH_REQUIRED')
+    await vuelveALaPestana()
+    server.salida = () => bien(permitido())
+    await toca('Seguir con WhatsApp')
+    await escribeSuWhatsApp()
+    expect(ui().getByText(FRANJA)).toBeTruthy()
+    expect(ui().getByRole('button', { name: /Shake de fresa/ })).toBeTruthy()
+    expect(ui().queryByLabelText('Indicaciones para el negocio')).toBeNull()
+  })
+
+  it('…la tape la pantalla que la tape', async () => {
+    adentro()
+    await abrir()
+    for (const puerta of ['CARGANDO', 'FALLO', 'ENTRAR', 'REENTRAR', 'AJENA', 'TELEFONO'] as const) {
+      await act(async () => { store().productId.value = 'p1' })
+      expect(ui().getByLabelText('Indicaciones para el negocio'), puerta).toBeTruthy()
+      await act(async () => { store().salida!.puerta.value = puerta })
+      await act(async () => { store().salida!.puerta.value = null })
+      expect(ui().queryByLabelText('Indicaciones para el negocio'), puerta).toBeNull()
+    }
+  })
+
   it('…y si vence en «Tus datos», al entrar regresa a su carrito, que se cotiza otra vez con su sesión', async () => {
     adentro()
     await abrir()
