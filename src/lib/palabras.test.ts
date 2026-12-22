@@ -42,6 +42,9 @@ describe("listaDeNombres", () => {
     expect(listaDeNombres(tres, "en-US")).toBe("Hatha, Vinyasa, and Yin");
     expect(listaDeNombres(["Hatha"], "es")).toBe("Hatha");
   });
+  it("dos clases que se llaman igual se dicen una sola vez, como en el SERVIDOR", () => {
+    expect(listaDeNombres(["Hatha", "Hatha", "Yin"], "es")).toBe("Hatha y Yin");
+  });
   it("un navegador sin Intl.ListFormat: con comas", () => {
     vi.stubGlobal("Intl", { ...Intl, ListFormat: undefined });
     try {

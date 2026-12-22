@@ -21,8 +21,12 @@ export function unidad(
   });
 }
 
-/** hz:cf6cbc51:D5: «Hatha, Vinyasa y Yin», en el orden en que llegan; en un navegador sin `Intl.ListFormat`, con comas. */
+/**
+ * hz:cf6cbc51:D5: «Hatha, Vinyasa y Yin», en el orden en que llegan; dos clases que se llaman igual, una sola vez (como en el SERVIDOR).
+ * En un navegador sin `Intl.ListFormat`, con comas.
+ */
 export function listaDeNombres(nombres: string[], locale: string): string {
   const { ListFormat } = Intl as any; // los tipos de este repo (ES2020) no lo traen
-  return ListFormat ? new ListFormat(locale).format(nombres) : nombres.join(", ");
+  const unicos = [...new Set(nombres)];
+  return ListFormat ? new ListFormat(locale).format(unicos) : unicos.join(", ");
 }
