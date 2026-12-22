@@ -341,9 +341,10 @@ export function TrackingScreen() {
   // De vuelta a la carta (el aviso «Tienes un pedido en curso · Ver» de OrderApp regresa aquí). Si el pago no se completó, «Volver al menú».
   // hz:a5bfc2b4:D1: uno por salida, así que a dónde va lo decide ESTE pedido. De una salida y vivo (lo acaba de decir el SERVIDOR): lo demás es de la
   // tienda normal. De una salida y ya no, o no se sabe: a pedir otra vez para SU clase; sin el atajo que recuerda cuál es, «Mi cuenta» las tiene
-  // todas. Si no es de una salida (lo abrió desde «Mi cuenta»), sigue en la carta donde estaba.
+  // todas. Si no es de una salida (lo abrió desde «Mi cuenta»), sigue en la carta donde estaba; con una salida abierta y sin ninguna lectura buena,
+  // no se sabe si es de ella o de otra: cuenta como de otra.
   const codigo = token ? salidaDelPedido(store.slug, token) : null
-  const deSalida = !!codigo || !!(guardado ?? tracking)?.salida
+  const deSalida = !!codigo || !!(resp ? (guardado ?? tracking)?.salida : store.salida)
   const pedirMas = () => {
     const sigue = !!resp && !gone && !trasCancelar && guardado?.status !== 'CANCELADO' && !tracking?.status.startsWith('CANCELLED_')
     if (deSalida && sigue && store.salida) return store.salida.verTienda()

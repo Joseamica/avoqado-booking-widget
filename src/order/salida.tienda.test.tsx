@@ -1154,7 +1154,7 @@ describe('pedir para su salida', () => {
       }
       const OTRO = 'O'.repeat(32)
       /** Con su salida de las 9 abierta, abre desde «Mi cuenta» su pedido para la clase de las 10. */
-      const abreElDeOtraClase = async () => {
+      const abreElDeOtraClase = async (lee: Respuesta = bien(guardado({ folio: 'X9Z1', salida: { hora: DIEZ, clase: 'Yoga' } }))) => {
         adentro()
         server.cuenta = () => ({ status: 200, body: {
           customer: cliente(), credits: { purchases: [] },
@@ -1163,7 +1163,7 @@ describe('pedir para su salida', () => {
           }] },
           apuntados: [{ trackingToken: OTRO, folio: 'X9Z1', total: 100, salida: { hora: DIEZ, clase: 'Yoga' } }],
         } })
-        server.tracking = () => bien(guardado({ folio: 'X9Z1', salida: { hora: DIEZ, clase: 'Yoga' } }))
+        server.tracking = () => lee
         await abrirLaPagina(`/${SLUG}?app=order&salida=OK-1&locale=es`)
         await conCarrito()
         await toca('Mi cuenta')
@@ -1289,6 +1289,34 @@ describe('pedir para su salida', () => {
           await toca('Volver al menú')
           expect(ui().getByText(FRANJA)).toBeTruthy()
           expect(store().cart.value).toEqual([linea])
+        })
+
+        it('ni la primera lectura llega: a la suya; sin el atajo no se sabe cuál es, y va a «Mi cuenta», nunca a la carta de las 9', async () => {
+          for (const falla of ['sin red', mal(503, 'X'), mal(404, 'ORDER_NOT_FOUND')] as const) for (const conAtajo of [true, false]) {
+            if (conAtajo) localStorage.setItem(`avq_order_salidas:${SLUG}`, JSON.stringify([{ trackingToken: OTRO, codigo: 'OK-2' }]))
+            await abreElDeOtraClase(falla)
+            await toca('Pedir algo más')
+            if (conAtajo) {
+              expect(vi.mocked(nav.assign).mock.calls).toEqual([[`${window.location.origin}/${SLUG}?app=order&salida=OK-2&locale=es`]])
+              expect(store().screen.value).toBe('tracking')
+            } else {
+              aMiCuenta()
+              enSuSalida()
+            }
+            vi.mocked(nav.assign).mockClear()
+            localStorage.clear()
+            sessionStorage.clear()
+          }
+        })
+
+        it('en la tienda normal no cambia: si la primera lectura no llega, al menú', async () => {
+          for (const falla of ['sin red', mal(503, 'X')] as const) {
+            server.tracking = () => falla
+            await abrirLaPagina(`/${SLUG}/pedido/${OTRO}?app=order&locale=es`)
+            await toca('Pedir algo más')
+            enLaTiendaNormal()
+            expect(store().notice.value).toBeNull()
+          }
         })
 
         it('uno normal, también cancelado: sigue en la carta de las 9', async () => {
