@@ -263,16 +263,18 @@ export function checkoutOf(store: OrderStore): Checkout {
   let c = checkouts.get(store)
   if (!c) {
     const feedback = signal<Feedback | null>(null)
+    const deSalida = store.salida && pendingAttempt(store.ambito)
     c = {
       busy: signal(false),
       feedback,
       pending: signal(!!pendingAttempt(store.ambito)),
       cambioDeHora: signal(false),
-      cambio: false,
+      // Pudo cambiar su carrito y recargar con el envío todavía en camino: se nota comparándolo con lo que ése lleva.
+      cambio: !!deSalida && !sameItems(toQuoteItems(store.cart.value), deSalida.body.items),
       lastBody: signal(null),
       // hz:a5bfc2b4:D1: para una salida, la nota del pedido sin respuesta vuelve a su borrador al recargar (su reserva es de una sola cuenta). En la
       // tienda normal no: quien sigue puede ser otra.
-      draft: signal({ ...borradorVacio(), note: (store.salida && pendingAttempt(store.ambito)?.body.note) || '' }),
+      draft: signal({ ...borradorVacio(), note: deSalida?.body.note || '' }),
       otpSentAt: new Map(),
       otpNoSalio: signal(new Set<string>()),
       otpPeticion: new Map(),

@@ -2393,6 +2393,71 @@ describe('nunca dos pedidos', () => {
       expect(a(/orders$/)[1].body.note).toBe('Sin azúcar')
     })
 
+    describe('…y recarga con el envío todavía en camino', () => {
+      let llega!: (r: Respuesta) => void
+      /** Pide 2, cambia (o no) su carrito con el envío en camino, y recarga. */
+      const pideDosYRecarga = async (cambia?: () => Promise<void>) => {
+        server.orders = () => new Promise(ok => { llega = ok })
+        await abreConTodo()
+        await cambios['otra cantidad'][0]()
+        await aTusDatos()
+        await toca(PEDIR)
+        expect(a(/orders$/)[0].body.items).toEqual([expect.objectContaining({ quantity: 2 })])
+        await cambia?.()
+        await recargar()
+      }
+      const quitaUno = async () => { await alCarrito(); await toca('Menos Shake de fresa') }
+      const quitaTodo = async () => { await quitaUno(); await toca('Quitar Shake de fresa') }
+      const elAnteriorSePierde = async () => { llega('sin red'); await flush() }
+
+      it('quitó uno, o lo quitó y lo agregó con otra indicación: sale lo que ve, con otra llave', async () => {
+        const { quote } = server
+        const quita: Record<string, [() => Promise<void>, object]> = {
+          'quitó uno': [quitaUno, { items: [{ productId: 'p1', quantity: 1, modifiers: [] }] }],
+          'otra indicación': [
+            async () => { await quitaTodo(); await act(async () => { store().cart.value = [{ ...linea, lineId: 'l2', quantity: 2, note: 'Sin azúcar' }] }) },
+            { items: [{ productId: 'p1', quantity: 2, modifiers: [], note: 'Sin azúcar' }] },
+          ],
+        }
+        for (const [como, [cambia, sale]] of Object.entries(quita)) {
+          server.quote = quote
+          await pideDosYRecarga(cambia)
+          expect(reintentar(), como).toBeNull()
+          expect(sessionStorage.getItem(LLAVE_INTENTO), como).toBeNull()
+          await elAnteriorSePierde()
+          await toca(/Ver pedido/)
+          await aTusDatos()
+          await pasan(450)
+          fireEvent.click(ui().getByLabelText('Acepto el aviso de privacidad'))
+          await saleLoNuevo({ ...sale, customer: expect.objectContaining({ phone: TEL }) }, como)
+          await otraVez()
+        }
+      })
+
+      it('vació el carrito: ya no hay nada que reintentar', async () => {
+        await pideDosYRecarga(quitaTodo)
+        expect(store().cart.value).toEqual([])
+        expect(reintentar()).toBeNull()
+        expect(texto()).not.toContain('no se confirmó')
+        expect(sessionStorage.getItem(LLAVE_INTENTO)).toBeNull()
+      })
+
+      it('no cambió nada: «Reintentar» sigue, con la MISMA llave y el mismo cuerpo, las veces que falle', async () => {
+        await pideDosYRecarga()
+        await elAnteriorSePierde()
+        server.orders = () => 'sin red'
+        await toca('Reintentar')
+        await toca('Reintentar')
+        const [primero, ...otros] = a(/orders$/)
+        expect(otros).toHaveLength(2)
+        for (const otro of otros) {
+          expect(otro.body).toEqual(primero.body)
+          expect(otro.headers['Idempotency-Key']).toBe(primero.headers['Idempotency-Key'])
+        }
+        expect(reintentar()).toBeTruthy()
+      })
+    })
+
     it('…y si la respuesta sí llega, ése es su pedido', async () => {
       let llega!: (r: Respuesta) => void
       server.orders = () => new Promise(ok => { llega = ok })
@@ -2448,11 +2513,17 @@ describe('nunca dos pedidos', () => {
           eleccion.value = { premioId: 'pr1' }
         })
         await flush()
+        await toca('Reintentar')
+        await recargar()
+        await toca('Reintentar')
         server.orders = () => ({ status: 200, body: { success: true, data: { ...creado, replay: true } } })
         await toca('Reintentar')
-        const [primero, segundo] = a(/orders$/)
-        expect(segundo.body).toEqual(primero.body)
-        expect(segundo.headers['Idempotency-Key']).toBe(primero.headers['Idempotency-Key'])
+        const [primero, ...otros] = a(/orders$/)
+        expect(otros).toHaveLength(3)
+        for (const otro of otros) {
+          expect(otro.body).toEqual(primero.body)
+          expect(otro.headers['Idempotency-Key']).toBe(primero.headers['Idempotency-Key'])
+        }
         await otraVez()
       }
     })
