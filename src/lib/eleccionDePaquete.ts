@@ -33,7 +33,7 @@ const comparar = (a: number | string, b: number | string) =>
 const vencimiento = (o: OpcionDePaquete) =>
   o.vence ? new Date(o.vence).getTime() : Number.POSITIVE_INFINITY;
 /** hz:cf6cbc51:D5: para cuántas clases sirve un saldo (sin `covers`, sólo la suya). */
-const cuantasCubre = (b: { covers?: unknown[] }) => b.covers?.length ?? 1;
+export const cuantasCubre = (b: { covers?: unknown[] }) => b.covers?.length ?? 1;
 
 /**
  * Los saldos de compras `ACTIVE` que pagan `lugares` lugares de la clase `productId` que empieza en `startsAt`, ordenados para

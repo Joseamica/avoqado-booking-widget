@@ -116,7 +116,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
             <button
               key={balance.id}
               type="button"
-              onClick={() => canUse && onSelect(balance.id, balance.productId)}
+              onClick={() => canUse && onSelect(balance.id, productId)}
               disabled={!canUse}
               onMouseEnter={() => canUse && setHoveredId(balance.id)}
               onMouseLeave={() => canUse && setHoveredId(null)}

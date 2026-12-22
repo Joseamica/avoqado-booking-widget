@@ -79,6 +79,18 @@ describe('PaymentChoiceInline · un saldo que sirve para varios servicios (hz:cf
     expect(container.textContent).toBe('')
   })
 
+  it('si vence antes de la cita dice por qué, aunque su primer servicio no esté en ella', () => {
+    pintar([servicio('facial')], [compra('s', 'masaje', VENCE_ANTES, 3, { covers: [{ id: 'facial', name: 'facial', type: 'SERVICE' }] })])
+    expect(screen.getByText('Tu paquete vence el 3 de enero, antes de este horario.')).toBeTruthy()
+  })
+
+  it('no culpa al vencido de un servicio que el compartido sí cubre', () => {
+    pintar([servicio('masaje'), servicio('facial')], [
+      compra('s', 'corporal', VIGENTE, 3, { covers: [{ id: 'masaje', name: 'masaje', type: 'SERVICE' }] }), compra('b2', 'masaje', VENCE_ANTES),
+    ])
+    expect(screen.queryByText(/vence el/)).toBeNull()
+  })
+
   it('lo que dijo el SERVIDOR para este horario manda, aunque le sobren créditos', () => {
     pintar([servicio('masaje')], [compra('b1', 'masaje', VIGENTE, 8, { sirve: false, motivo: 'VENCE_ANTES', paraHorario: CITA, paraLugares: 1 })])
     expect(opcion()).toBeNull()

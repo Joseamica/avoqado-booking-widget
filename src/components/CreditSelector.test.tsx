@@ -149,6 +149,6 @@ describe('hz:cf6cbc51:D5 · un saldo que sirve para varias clases', () => {
     const p = props(1, compartido)
     render(<CreditSelector {...p} />)
     fireEvent.click(screen.getByRole('button', { name: /8 en total/ }))
-    expect(p.onSelect.mock.calls[0][0]).toBe('s')
+    expect(p.onSelect).toHaveBeenCalledWith('s', 'yoga') // el servicio que se reserva, no la primera clase del saldo
   })
 })
