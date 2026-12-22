@@ -3,7 +3,7 @@ import { useMemo } from 'preact/hooks'
 import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
-import { avisoDelPaquete, cubreLugares, noLoPaga, venceEl } from '../lib/credits'
+import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga, venceEl } from '../lib/credits'
 import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 import { Icono } from './ui/Icono'
 
@@ -97,7 +97,7 @@ export function PaymentSelector({
           totalNeeded,
         })),
       )
-      .filter(b => b.productId === product.id && b.remainingQuantity > 0)
+      .filter(b => cubreLaClase(b, product.id) && b.remainingQuantity > 0)
       .sort((a, b) => b.remainingQuantity - a.remainingQuantity)
   }, [credits, product.id, seats, creditCost, startsAt])
 

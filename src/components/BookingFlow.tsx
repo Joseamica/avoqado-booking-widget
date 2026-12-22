@@ -20,10 +20,10 @@ import {
 } from '../state/booking'
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
-import { alcanzaLaClase, avisoDelPaquete, cubreLugares, noLoPaga, paqueteSirveParaLaReserva } from '../lib/credits'
+import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva } from '../lib/credits'
 import { lineaDePolitica } from '../lib/politica'
 import { queVioAlPagar } from '../lib/paquetes'
-import { pagoDeLaClase, type OpcionDePaquete } from '../lib/eleccionDePaquete'
+import { pagoDeLaClase, saldosDeLaCita, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { decidirConflicto } from '../lib/conflictoDeClase'
 import { esResultadoIncierto, revisarSiQuedo, type Intento, type ReservaPropia } from '../lib/revisarSiQuedo'
 
@@ -2103,8 +2103,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
 
   // Submit reservation. `creditPayload` accepts either a single balance ID
-  // (legacy single-service path) or a list (Square multi-service redemption,
-  // where each selected service consumes its own balance).
+  // (legacy single-service path) or a list (Square multi-service redemption:
+  // one ID per selected service, repeated when a balance pays several).
   async function submitReservation(
     data: GuestFormData,
     creditPayload?: string | string[],
@@ -2508,7 +2508,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const matching = credits.purchases
           .filter(p => p.status === 'ACTIVE')
           .flatMap(p => p.itemBalances)
-          .filter(b => b.productId === productId && b.remainingQuantity > 0)
+          .filter(b => cubreLaClase(b, productId) && b.remainingQuantity > 0)
 
         const hasAnyCredits = matching.length > 0
 
@@ -2646,7 +2646,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const productoDeLaClase = flowType.value === 'classes' ? selectedProduct.value : null
   const ofreceEntrarConPaquete = Boolean(
     productoDeLaClase && !customerToken.value && !productoDeLaClase.requireCreditForBooking && (productoDeLaClase.price ?? 0) > 0
-      && creditPacks.value.some(pack => pack.items?.some(item => item.productId === productoDeLaClase.id)),
+      && creditPacks.value.some(pack => pack.items?.some(item => cubreLaClase(item, productoDeLaClase.id))),
   )
   // Task 13: «Confirma tu reserva» de la clase elegida.
   const claseAConfirmar = enConfirmacionDeClase && selectedSlot.value?.classSessionId && selectedProduct.value
@@ -2705,7 +2705,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       for (const compra of misClases.creditos?.purchases ?? []) {
         if (compra.status !== 'ACTIVE') continue
         // hz:cc60a312:D1: también un paquete normal que vence antes de esta clase dice por qué (no «Compra un paquete»).
-        const b = compra.itemBalances.find(x => x.productId === slot.productId && (x.unlimited || noLoPaga({ ...x, expiresAt: compra.expiresAt ?? null }, n, slot.startsAt)) && x.remainingQuantity > 0)
+        const b = compra.itemBalances.find(x => cubreLaClase(x, slot.productId) && (x.unlimited || noLoPaga({ ...x, expiresAt: compra.expiresAt ?? null }, n, slot.startsAt)) && x.remainingQuantity > 0)
         if (b) { avisoIlimitado = avisoDelPaquete(t, { ...b, expiresAt: compra.expiresAt ?? null }, slot.startsAt, info.timezone); break }
       }
     }
@@ -3835,26 +3835,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 : 'Esta cita incluye un servicio con un precio variable. El precio se determinará en la cita y no se incluye en el total.')
             : undefined
 
-          // Whether PaymentChoiceInline will render: matches the component's
-          // internal multi-product viability check exactly so the sidebar can
-          // gate Reserva cita until the customer commits a choice.
-          const paymentPickerVisible = (() => {
-            const products = selectedProducts.value.length > 0
-              ? selectedProducts.value
-              : (selectedProduct.value ? [selectedProduct.value] : [])
-            if (products.length === 0) return false
-            // Cash viable: every product accepts cash (no credit-only).
-            const acceptsCash = products.every(p => (p.price ?? 0) > 0 && p.requireCreditForBooking !== true)
-            if (!acceptsCash) return false
-            // Credits viable: every product has a covering balance.
-            const credits = customerCredits.value
-            if (!credits) return false
-            const allBalances = credits.purchases
-              .filter(p => p.status === 'ACTIVE')
-              .flatMap(p => p.itemBalances.map(b => ({ ...b, expiresAt: p.expiresAt })))
-            // D679: un Ilimitado cubre 1 lugar (es personal) y sólo antes de vencer — la misma cuenta que PaymentChoiceInline.
-            return products.every(p => allBalances.some(b => b.productId === p.id && cubreLugares(b, creditSeats, p.creditCost ?? 1, slotStartsAt)))
-          })()
+          // Whether PaymentChoiceInline will render: same products and same
+          // questions as the component (every product accepts cash and
+          // saldosDeLaCita covers them all), so the sidebar can gate Reserva
+          // cita until the customer commits a choice.
+          const paymentPickerVisible = sidebarProducts.every(p => (p.price ?? 0) > 0 && p.requireCreditForBooking !== true)
+            && saldosDeLaCita(sidebarProducts, customerCredits.value, creditSeats, slotStartsAt) !== null
 
           return (
             <div class="avq-appts-layout">

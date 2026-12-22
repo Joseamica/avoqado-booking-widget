@@ -129,3 +129,19 @@ describe('hz:cc60a312:D1 · Codex código r4 #3', () => {
     expect(container.textContent).not.toContain('antes de este horario')
   })
 })
+
+describe('hz:cf6cbc51:D5 · un saldo que sirve para varias clases', () => {
+  it('se ofrece también para una que no es la primera del paquete', () => {
+    const compartido: CustomerCreditBalance = { customer: { id: 'c1' }, purchases: [{
+      id: 'p8', creditPack: { name: '8 en total' }, expiresAt: VENCE, status: 'ACTIVE',
+      itemBalances: [{
+        id: 's', productId: 'barre', product: { id: 'barre', name: 'Barre', type: 'CLASS' }, originalQuantity: 8, remainingQuantity: 5,
+        covers: [{ id: 'barre', name: 'Barre', type: 'CLASS' }, { id: 'yoga', name: 'Yoga', type: 'CLASS' }],
+      }],
+    }] }
+    const p = props('2026-12-20T16:00:00Z')
+    render(<PaymentSelector {...p} credits={compartido} />)
+    fireEvent.click(screen.getByRole('button', { name: /8 en total/ }))
+    expect(p.onSelectCredits).toHaveBeenCalledWith('s')
+  })
+})

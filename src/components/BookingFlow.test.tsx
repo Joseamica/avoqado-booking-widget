@@ -1642,6 +1642,17 @@ describe('D683: volvió de Stripe sin pagar', () => {
   })
 })
 
+function anaConCreditos(purchases: unknown[]) {
+  guardarSesion('studio-a', {
+    token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
+    contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
+  })
+  state.bindCustomerSessionToVenue('studio-a')
+  state.entroAqui('studio-a', leerSesion('studio-a')!)
+  vi.mocked(api.getCustomerCredits).mockResolvedValue({ customer: { id: 'c1' }, purchases } as any)
+  vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
+}
+
 describe('D679 · pagar una cita con un Ilimitado (Codex pantallas r1 #1 y #2)', () => {
   const saldo = (id: string, extra: Record<string, unknown>) => ({
     id, productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, ...extra,
@@ -1651,16 +1662,6 @@ describe('D679 · pagar una cita con un Ilimitado (Codex pantallas r1 #1 y #2)',
     itemBalances: [saldo('b-ili', { originalQuantity: 99999, remainingQuantity: 99999, unlimited: true })],
   })
   const normal = { id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE', itemBalances: [saldo('b-5', { originalQuantity: 5, remainingQuantity: 3 })] }
-  function anaConCreditos(purchases: unknown[]) {
-    guardarSesion('studio-a', {
-      token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
-      contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
-    })
-    state.bindCustomerSessionToVenue('studio-a')
-    state.entroAqui('studio-a', leerSesion('studio-a')!)
-    vi.mocked(api.getCustomerCredits).mockResolvedValue({ customer: { id: 'c1' }, purchases } as any)
-    vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
-  }
   afterEach(() => state.clearCustomerSession('studio-a'))
 
   it('#1: «Número de personas: 2» cuenta como 2 lugares: el Ilimitado deja de ofrecerse, sale su aviso y no se manda con él', async () => {
@@ -1690,6 +1691,77 @@ describe('D679 · pagar una cita con un Ilimitado (Codex pantallas r1 #1 y #2)',
     const opcion = screen.getByRole('button', { name: /Pagar con créditos/ })
     expect(opcion.textContent).toContain('Paquete 5')
     expect(opcion.textContent).not.toContain('Mensual Ilimitado')
+  })
+})
+
+describe('hz:cf6cbc51:D5 · una cita con un saldo que sirve para varios servicios', () => {
+  const facial = { ...venue.products[0], id: 'service-b', name: 'Facial' }
+  // Su primer servicio (`productId`) no está en la cita: manda `covers`.
+  const compartido = (remainingQuantity: number, extra: Record<string, unknown> = {}) => ({
+    id: 'p-8', creditPack: { name: '8 en total' }, expiresAt: '2026-11-05T06:00:00Z', status: 'ACTIVE',
+    itemBalances: [{
+      id: 's', productId: 'service-c', product: { id: 'service-c', name: 'Masaje', type: 'APPOINTMENTS_SERVICE' },
+      covers: [venue.products[0], facial].map(({ id, name, type }) => ({ id, name, type })), originalQuantity: 8, remainingQuantity, ...extra,
+    }],
+  })
+  const conCreditos = () => screen.queryByRole('button', { name: /Pagar con créditos/ })
+  const reservar = () => screen.getByRole('button', { name: 'Reserva cita' }) as HTMLButtonElement
+  const mandado = () => vi.mocked(api.createReservation).mock.calls[0][1]
+  async function citaDeDosServicios() {
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [venue.products[0], facial] })
+    render(<BookingFlow props={props()} />); await flush()
+    for (const nombre of [/Servicio propio/, /Facial/]) {
+      fireEvent.click(screen.getByRole('button', { name: nombre })); await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Añadir' })); await flush()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+  }
+  afterEach(() => state.clearCustomerSession('studio-a'))
+
+  describe('PaymentChoiceInline y el botón «Reserva cita» contestan lo mismo', () => {
+    it('1 crédito y 2 servicios: sin opción de paquete y botón prendido', async () => {
+      anaConCreditos([compartido(1)])
+      await citaDeDosServicios()
+      expect(conCreditos()).toBeNull()
+      expect(reservar().disabled).toBe(false)
+    })
+
+    it('2 créditos y 2 servicios: con opción de paquete, y el botón espera a que elija', async () => {
+      anaConCreditos([compartido(2)])
+      await citaDeDosServicios()
+      expect(conCreditos()).toBeTruthy()
+      expect(reservar().disabled).toBe(true)
+    })
+
+    it('el SERVIDOR dijo que un saldo de una sola clase no paga ese horario: sin opción de paquete y botón prendido', async () => {
+      const veredicto = { sirve: false, motivo: 'VENCE_ANTES', paraHorario: '2026-10-08T16:00:00Z', paraLugares: 1 }
+      anaConCreditos([compartido(8, { productId: 'service-a', covers: undefined, ...veredicto })])
+      await openAppointmentForm()
+      expect(conCreditos()).toBeNull()
+      expect(reservar().disabled).toBe(false)
+    })
+  })
+
+  // No cambia: una cita a medio cubrir es de hz:58b8415a:D1.
+  it('enviar esa cita sin elegir: el selector de hoy ofrece el paquete, se manda UN id y el otro servicio queda por cobrar', async () => {
+    anaConCreditos([compartido(1)])
+    await citaDeDosServicios()
+    fireEvent.click(reservar()); await flush()
+    expect(api.createReservation).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Usar 1 crédito \(8 en total\)/ })); await flush()
+    expect(mandado()).toMatchObject({ productIds: ['service-a', 'service-b'], creditItemBalanceId: 's' })
+    expect(mandado().creditItemBalanceIds).toBeUndefined()
+  })
+
+  it('al reservar manda un id por servicio aunque se repita', async () => {
+    anaConCreditos([compartido(2)])
+    await citaDeDosServicios()
+    fireEvent.click(screen.getByRole('button', { name: /Pagar con créditos/ })); await flush()
+    fireEvent.click(reservar()); await flush()
+    expect(mandado()).toMatchObject({ productIds: ['service-a', 'service-b'], creditItemBalanceIds: ['s', 's'] })
+    expect(mandado().creditItemBalanceId).toBeUndefined()
   })
 })
 
@@ -2423,6 +2495,14 @@ describe('Task 12: entrar en una ventanita sin salir de la clase, y aviso cuando
       fireEvent.click(boton('¿Ya tienes paquete? Entra para usarlo')); await flush()
       expect(dialogo()).toBeTruthy()
       expect(state.showPortal.value).toBe(false)
+    })
+
+    it('hz:cf6cbc51:D5: también con un paquete que sirve para varias clases, aunque ésta no sea la primera', async () => {
+      const enTotal = { ...PAQUETE, items: [{ ...PAQUETE.items[0], covers: [{ id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, { id: 'class-a', name: 'Lagree', type: 'CLASS' }] }] }
+      vi.mocked(api.getCreditPacks).mockResolvedValue([enTotal] as any)
+      await abrirClase(lagree)
+      fireEvent.click(boton('Reservar')); await flush()
+      expect(boton('¿Ya tienes paquete? Entra para usarlo')).toBeTruthy()
     })
 
     it('sin un paquete que pague la clase, el formulario no lo ofrece', async () => {
@@ -3224,6 +3304,30 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(screen.getByText('Tu Ilimitado vence el 8 de octubre, antes de este horario.')).toBeTruthy()
       fireEvent.click(boton('Confirmar reserva')); await flush()
       expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBeUndefined()
+    })
+  })
+
+  describe('hz:cf6cbc51:D5 · un paquete que sirve para varias clases, aunque ésta no sea la primera', () => {
+    const enTotal = (vence: string): CustomerCreditBalance => {
+      const c = saldo({ id: 's', restante: 4, original: 8, vence })
+      const covers = [{ id: 'class-b', name: 'Barre', type: 'CLASS' }, { id: 'class-a', name: 'Lagree', type: 'CLASS' }]
+      return { ...c, purchases: c.purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => ({ ...b, productId: 'class-b', covers })) })) }
+    }
+
+    it('paga la clase: se manda su id', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(enTotal('2026-12-11T18:00:00Z'))
+      await aConfirmar(soloPaquete)
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBe('s')
+    })
+
+    it('si vence antes de la clase, dice por qué no la paga', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(enTotal('2026-10-08T20:00:00Z')) // jueves 8, 14:00
+      await aConfirmar(soloPaquete)
+      expect(screen.getByText('Tu paquete vence el 8 de octubre, antes de este horario.')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /^(Confirmar reserva|Pagar )/ })).toBeNull()
     })
   })
 

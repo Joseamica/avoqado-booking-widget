@@ -133,3 +133,22 @@ describe('hz:79185340:D6 · saldo normal que el Ilimitado de su compra deja fuer
     expect(container.textContent).not.toContain('Insuficientes')
   })
 })
+
+describe('hz:cf6cbc51:D5 · un saldo que sirve para varias clases', () => {
+  it('se ofrece también para una que no es la primera del paquete', () => {
+    const compartido: CustomerCreditBalance = {
+      customer: { id: 'c1', firstName: 'Ana' },
+      purchases: [{
+        id: 'p8', creditPack: { name: '8 en total' }, status: 'ACTIVE',
+        itemBalances: [{
+          id: 's', productId: 'barre', product: { id: 'barre', name: 'Barre', type: 'CLASS' }, originalQuantity: 8, remainingQuantity: 5,
+          covers: [{ id: 'barre', name: 'Barre', type: 'CLASS' }, { id: 'yoga', name: 'Yoga', type: 'CLASS' }],
+        }],
+      }],
+    }
+    const p = props(1, compartido)
+    render(<CreditSelector {...p} />)
+    fireEvent.click(screen.getByRole('button', { name: /8 en total/ }))
+    expect(p.onSelect.mock.calls[0][0]).toBe('s')
+  })
+})
