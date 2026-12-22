@@ -146,18 +146,20 @@ describe('hz:cf6cbc51:D5 · un saldo que sirve para varias clases', () => {
   })
 
   const barreYYoga = ['barre', 'yoga'].map(id => ({ id, name: id, type: 'CLASS' }))
-  const saldo = (id: string, quedan: number, covers?: typeof barreYYoga) => ({
+  const saldo = (id: string, quedan: number, covers?: typeof barreYYoga, unlimited?: boolean) => ({
     id, creditPack: { name: id }, expiresAt: VENCE, status: 'ACTIVE',
-    itemBalances: [{ id, productId: 'yoga', product: { id: 'yoga', name: 'Yoga', type: 'CLASS' }, originalQuantity: 8, remainingQuantity: quedan, covers }],
+    itemBalances: [{ id, productId: 'yoga', product: { id: 'yoga', name: 'Yoga', type: 'CLASS' }, originalQuantity: 8, remainingQuantity: quedan, covers, unlimited }],
   })
 
   it.each([
+    ['un Ilimitado antes que gastar un crédito, aunque sirva para más clases', [saldo('propio', 3), saldo('pase', 99999, [...barreYYoga, { id: 'pilates', name: 'pilates', type: 'CLASS' }], true)], 'pase'],
     ['el de sólo esta clase aunque tenga menos: deja libre el flexible', [saldo('compartido', 8, barreYYoga), saldo('propio', 3)], 'propio'],
     ['entre iguales, el que más tiene, como siempre', [saldo('tres', 3), saldo('cinco', 5)], 'cinco'],
   ])('ofrece %s', (_n, purchases, id) => {
     const p = props('2026-12-20T16:00:00Z')
     render(<PaymentSelector {...p} credits={{ customer: { id: 'c1' }, purchases }} />)
-    fireEvent.click(screen.getByRole('button', { name: /Usar 1 crédito/ }))
+    // Por el nombre del paquete: lo que se ve es lo que se manda.
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`\\(${id}\\)`) }))
     expect(p.onSelectCredits).toHaveBeenCalledWith(id)
   })
 

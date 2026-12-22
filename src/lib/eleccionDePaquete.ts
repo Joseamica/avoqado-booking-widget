@@ -108,9 +108,9 @@ export type SaldoElegido = {
 };
 
 /**
- * hz:cf6cbc51:D5: el saldo que paga cada servicio de la cita; `null` si alguno se queda sin saldo. Va de corrido: primero el que
- * sirve para menos clases (deja libre el flexible) y luego el que más tiene. Si así no encuentra la combinación, sólo deja de
- * ofrecer el paquete: nunca cobra de más.
+ * hz:cf6cbc51:D5: el saldo que paga cada servicio de la cita; `null` si alguno se queda sin saldo. Va de corrido:
+ * primero un Ilimitado (no gasta nada), luego el que sirve para menos clases (deja libre el flexible), luego el que más tiene.
+ * Si así no encuentra la combinación, sólo deja de ofrecer el paquete: nunca cobra de más.
  */
 export function saldosDeLaCita(
   products: Product[],
@@ -130,7 +130,12 @@ export function saldosDeLaCita(
         diasDesdePrimera: p.daysFromFirstClass,
       })),
     )
-    .sort((a, b) => cuantasCubre(a) - cuantasCubre(b) || b.remainingQuantity - a.remainingQuantity);
+    .sort(
+      (a, b) =>
+        Number(!!b.unlimited) - Number(!!a.unlimited) ||
+        cuantasCubre(a) - cuantasCubre(b) ||
+        b.remainingQuantity - a.remainingQuantity,
+    );
   const apartado = new Map<string, number>();
   const elegidos: SaldoElegido[] = [];
   for (const product of products) {

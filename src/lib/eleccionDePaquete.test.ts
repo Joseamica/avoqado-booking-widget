@@ -378,6 +378,11 @@ describe("hz:cf6cbc51:D5 · saldosDeLaCita", () => {
     }
   });
 
+  it("un Ilimitado antes que gastar un crédito, aunque sirva para más clases que el paquete normal", () => {
+    const pase = compra("c-pase", "Pase", [saldo("pase", 99999, { ...sirvePara("hatha", "yin", "prenatal"), unlimited: true })]);
+    expect(saldosDeLaCita([HATHA], cuenta(suelto("h", "hatha", 3), pase), 1)).toMatchObject([{ id: "pase", packName: "Pase" }]);
+  });
+
   it("cada servicio gasta personas × su costo en créditos, todo del mismo saldo", () => {
     const DOBLE = clase({ id: "hatha", name: "Hatha", creditCost: 2 });
     expect(quienPaga([DOBLE, YIN], compartido(2))).toBeNull();

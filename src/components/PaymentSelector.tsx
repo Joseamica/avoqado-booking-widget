@@ -102,9 +102,10 @@ export function PaymentSelector({
       .sort((a, b) => b.remainingQuantity - a.remainingQuantity)
   }, [credits, product.id, seats, creditCost, startsAt])
 
-  // hz:cf6cbc51:D5: como `saldosDeLaCita`: primero el que sirve para menos clases (deja libre el flexible) y luego el que más tiene.
+  // hz:cf6cbc51:D5: como `saldosDeLaCita`: primero un Ilimitado (no gasta nada), luego el que sirve para menos clases, luego el que más tiene.
   // Sólo aquí y no en la lista: «solo tienes N» sigue diciendo el saldo más grande.
-  const sufficientBalance = creditBalances.filter(b => b.sufficient).sort((a, b) => cuantasCubre(a) - cuantasCubre(b))[0] ?? null
+  const sufficientBalance = creditBalances.filter(b => b.sufficient)
+    .sort((a, b) => Number(!!b.unlimited) - Number(!!a.unlimited) || cuantasCubre(a) - cuantasCubre(b))[0] ?? null
   // hz:79185340:D6 (Codex código r1 H4): esta opción confirma directo, así que dice antes la fecha en que vencerá el paquete si la
   // reserva lo estrena o lo adelanta (la misma línea que «Confirma tu reserva»).
   const vencera = sufficientBalance
