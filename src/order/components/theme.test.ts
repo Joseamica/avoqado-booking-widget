@@ -133,6 +133,27 @@ describe('STORE_CSS', () => {
       document.body.innerHTML = ''
     }
   })
+  it('hz:a5bfc2b4:D1: un campo de sólo lectura se ve apagado, y su texto se lee (4.5:1); el que se puede escribir no cambia', () => {
+    const style = document.createElement('style')
+    style.textContent = STORE_CSS
+    document.head.appendChild(style)
+    const colores = (readOnly: boolean) => {
+      const nota = document.createElement('textarea')
+      nota.className = 'avq-o-input'
+      nota.readOnly = readOnly
+      document.body.appendChild(nota)
+      const { color, backgroundColor } = getComputedStyle(nota)
+      return [color, backgroundColor].map(c => '#' + c.match(/\d+/g)!.map(n => (+n).toString(16).padStart(2, '0')).join('').toUpperCase())
+    }
+    try {
+      expect(colores(false)).toEqual([T.ink, '#FFFFFF'])
+      expect(colores(true)).toEqual([T.muted, T.surface])
+      expect(ratio(T.muted, T.surface)).toBeGreaterThanOrEqual(4.5)
+    } finally {
+      style.remove()
+      document.body.innerHTML = ''
+    }
+  })
   it('W7: los botones y campos de las pantallas de reservas que viven en la tienda («Entra a tu cuenta», «Mi cuenta», «Cambiar mi número») usan la letra de la tienda, no la del navegador (Arial)', () => {
     // Medido en el navegador a 360 px (W7): «Seguir con WhatsApp», «Usar en caja», «Cerrar sesión»… salían en Arial: un <button> no hereda
     // la letra sola y esos componentes (de reservas) no traen la clase `.avq-o-btn`, que sí la hereda.

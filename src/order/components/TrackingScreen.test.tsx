@@ -1942,12 +1942,37 @@ describe('pedido guardado (pagar al llegar)', () => {
     expect(screen.queryByText(/Sin conexión/)).toBeNull()
   })
   it('409 y se pierde la relectura: la duda, con lo que contestó el SERVIDOR', async () => {
-    vi.mocked(cancelOrder).mockRejectedValue(new ApiError('x', 409, 'ORDER_STATE_CHANGED'))
+    for (const [code, dice] of [
+      ['ORDER_STATE_CHANGED', 'Tu pedido ya no se puede cancelar.'],
+      ['ORDER_HAS_PAYMENTS', 'Este pedido ya tiene un pago; llama al negocio.'],
+      ['ORDER_NOT_FOUND', 'No encontramos ese pedido.'],
+    ] as const) {
+      vi.mocked(cancelOrder).mockReset().mockRejectedValue(new ApiError('x', 409, code))
+      await showG({ guardado: gv() })
+      vi.mocked(getTracking).mockRejectedValue(offline())
+      await confirmCancel()
+      expect(screen.getByText('Estamos revisando si se canceló.'), code).toBeTruthy()
+      expect(screen.getByText(dice), code).toBeTruthy()
+      cleanup()
+    }
+  })
+  it('cancelar falla con un 5xx y se pierde la relectura: la duda sola, y ese aviso no vuelve con la red', async () => {
+    vi.mocked(cancelOrder).mockRejectedValue(new ApiError('x', 503))
     await showG({ guardado: gv() })
-    vi.mocked(getTracking).mockRejectedValue(offline())
+    let falla!: (e: unknown) => void
+    vi.mocked(getTracking).mockReturnValueOnce(new Promise((_, no) => { falla = no }))
+    const sola = () => {
+      expect(screen.getByText('Estamos revisando si se canceló.')).toBeTruthy()
+      expect(screen.queryByText(/No pudimos enviar tu pedido/)).toBeNull()
+    }
     await confirmCancel()
-    expect(screen.getByText('Estamos revisando si se canceló.')).toBeTruthy()
-    expect(screen.getByText('Tu pedido ya no se puede cancelar.')).toBeTruthy()
+    sola() // la relectura sigue en camino (red lenta)
+    falla(new ApiError('x', 503))
+    await flush()
+    sola()
+    await tick(10_000)
+    expect(screen.getByText('Todavía no se prepara')).toBeTruthy()
+    expect(screen.queryByText(/No pudimos enviar tu pedido/)).toBeNull()
   })
   it('(d4) responde el vale CANCELADO y la relectura falla por red: «Pedido cancelado…» y NO vuelve «Cancelar pedido»', async () => {
     vi.mocked(cancelOrder).mockResolvedValue({ guardado: gv({ status: 'CANCELADO' }) })

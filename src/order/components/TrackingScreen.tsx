@@ -226,8 +226,8 @@ export function TrackingScreen() {
         else if (finished && !lastValid) { /* nada que avisar */ }
         else {
           setProblem(e instanceof ApiError && e.network ? 'store.reconnecting' : 'tracking.updateFailed')
-          // El de cancelar sin red un guardado ya lo dice éste: si se quedara, volvería a salir cuando ya hay red.
-          if (!lastValid) setCancelMsg(m => (m?.icon === 'cloudOff' ? null : m))
+          // De cancelar un guardado sólo se queda lo que contestó el SERVIDOR: «sin conexión» o «intenta de nuevo» volvería a salir ya con red.
+          if (!lastValid) setCancelMsg(m => (m?.tone === 'neutral' ? m : null))
         }
       } finally {
         inflight = false
@@ -402,8 +402,8 @@ export function TrackingScreen() {
           <GuardadoCard guardado={guardado} tz={tzG} locale={store.locale} onCancel={() => void doCancel()} cancelando={busy}
             enDuda={trasCancelar === 'EN_DUDA'} titleRef={titleRef} />
         )}
-        {/* Sin red y sin saber cómo quedó, lo dice la tarjeta. */}
-        {cancelMsg && !(trasCancelar === 'EN_DUDA' && cancelMsg.icon === 'cloudOff') && <Notice tone={cancelMsg.tone} icon={cancelMsg.icon} text={cancelMsg.text} />}
+        {/* Sin saber cómo quedó, lo dice la tarjeta; aquí sólo lo que contestó el SERVIDOR. */}
+        {cancelMsg && (trasCancelar !== 'EN_DUDA' || cancelMsg.tone === 'neutral') && <Notice tone={cancelMsg.tone} icon={cancelMsg.icon} text={cancelMsg.text} />}
         {orderMore}
       </div>
     )

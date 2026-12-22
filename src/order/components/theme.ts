@@ -162,6 +162,7 @@ export const STORE_CSS = `
 .avq-o-input{width:100%;min-height:52px;padding:0 14px;border:1px solid ${T.fieldBorder};border-radius:12px;background:#FFFFFF;color:${T.ink};font:inherit;font-size:16px}
 textarea.avq-o-input{min-height:0;padding:12px 14px;resize:none}
 .avq-o-input::placeholder{color:${T.muted};opacity:1}
+.avq-o-input[readonly]{background:${T.surface};color:${T.muted}}
 .avq-o-stepper{display:inline-flex;align-items:center;height:52px;border-radius:999px;background:${T.surface}}
 .avq-o-stepper button{display:flex;align-items:center;justify-content:center;width:48px;height:52px;padding:0;border:0;background:transparent;color:${T.ink};font:inherit;cursor:pointer}
 .avq-o-stepper button:disabled,.avq-o-stepper button[aria-disabled=true]{color:${T.control};cursor:not-allowed}
