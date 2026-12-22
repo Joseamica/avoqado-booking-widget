@@ -2664,6 +2664,165 @@ describe('aparte de la tienda normal y de otra salida', () => {
   })
 })
 
+// La barra ya lo cobró y se prepara solo, unos minutos antes de que termine su clase. `sale` sólo viene mientras espera.
+describe('ya lo pagó y espera la hora de su salida', () => {
+  const SALE = '2026-11-11T14:45:00.000Z' // cuándo empieza la barra: a ella nunca se le dice
+  const salida = (over = {}) => ({ hora: NUEVE, clase: 'Lagree', sale: SALE, ...over })
+  const enEspera = (suSalida = {}, over = {}) => folio({ status: 'ACCEPTED', paid: true, salida: salida(suSalida), ...over })
+  const suelto = (over = {}) => folio({ status: 'ACCEPTED', paid: true, salida: { hora: NUEVE, clase: 'Lagree' }, ...over })
+  const RECOGE = 'Enseña esta pantalla al recoger.'
+
+  describe('el seguimiento', () => {
+    const titular = () => [...el.shadowRoot!.querySelector('.avq-o-track__intro')!.children].map(n => n.textContent)
+    const lee = async (data: unknown, attrs: Record<string, string> = {}) => {
+      server.tracking = () => bien(data)
+      await abrir(`/${SLUG}/pedido/${T}?app=order`, { tracking: T, ...attrs })
+    }
+    const otraVez = async () => { await act(async () => { document.body.innerHTML = '' }); documentoNuevoParaPruebas() }
+
+    it('ya está pagado y para cuándo lo tiene: ni «lo están preparando», ni en cuánto, ni la hora de la barra, ni Cancelar', async () => {
+      await lee(enEspera())
+      expect(titular()).toEqual(['Pagado · lo tienes listo a las 09:00', RECOGE])
+      expect(texto()).not.toMatch(/preparando|como a las|08:45/)
+      expect(ui().queryByRole('button', { name: /Cancelar/ })).toBeNull()
+    })
+
+    it.each([
+      ['mañana', '2026-11-12T15:00:00.000Z', 'Pagado · lo tienes listo mañana a las 09:00'],
+      ['otro día', '2026-11-13T15:00:00.000Z', 'Pagado · lo tienes listo el viernes a las 09:00'],
+    ])('su clase es %s: con el día', async (_cuando, hora, dice) => {
+      await lee(enEspera({ hora }))
+      expect(titular()).toEqual([dice, RECOGE])
+    })
+
+    it.each([
+      ['se canceló su clase', 'CLASE_CANCELADA', 'Tu clase se canceló. Si prefieres tu dinero, pídelo en la barra.'],
+      ['su clase termina con la barra cerrada', 'BARRA_CERRADA', 'Tu clase termina con la barra ya cerrada. Pide en la barra que lo preparen antes o que te regresen tu dinero.'],
+      ['un motivo que esta versión no conoce', 'UNO_NUEVO', RECOGE],
+    ])('%s: se le dice qué hacer, y ninguna hora', async (_caso, motivo, dice) => {
+      await lee(enEspera({ motivo }))
+      expect(titular()).toEqual(['Pagado', dice])
+      expect(texto()).not.toMatch(/lo tienes listo|preparando|09:00/i)
+    })
+
+    it('en inglés', async () => {
+      await lee(enEspera(), { locale: 'en' })
+      expect(titular()).toEqual(['Paid · ready at 9:00 AM', 'Show this screen when you pick it up.'])
+      await otraVez()
+      await lee(enEspera({ hora: '2026-11-12T15:00:00.000Z' }), { locale: 'en' })
+      expect(titular()[0]).toBe('Paid · ready tomorrow at 9:00 AM')
+      await otraVez()
+      await lee(enEspera({ motivo: 'CLASE_CANCELADA' }), { locale: 'en' })
+      expect(titular()).toEqual(['Paid', "Your class was cancelled. If you'd rather have your money back, ask at the bar."])
+    })
+
+    it('en la zona del negocio, y al pasar SU medianoche «mañana» ya es hoy', async () => {
+      vi.setSystemTime(new Date('2026-11-12T07:59:30.000Z')) // 23:59:30 en Tijuana; en CDMX ya es el día 12
+      await lee(enEspera({ hora: '2026-11-12T08:30:00.000Z' }, { venueTimezone: 'America/Tijuana' }))
+      expect(titular()[0]).toBe('Pagado · lo tienes listo mañana a las 00:30')
+      await pasan(31_000)
+      expect(titular()[0]).toBe('Pagado · lo tienes listo a las 00:30')
+    })
+
+    it('sigue leyendo mientras espera: su clase se mueve, se cancela; y al soltarse, lo de siempre sin recargar', async () => {
+      await lee(enEspera())
+      const lecturas = () => a(/\/orders\//).length
+      expect(lecturas()).toBe(1)
+      await pasan(10_000)
+      expect(lecturas()).toBe(2)
+      server.tracking = () => bien(enEspera({ hora: DIEZ }))
+      await pasan(10_000)
+      expect(titular()[0]).toBe('Pagado · lo tienes listo a las 10:00')
+      server.tracking = () => bien(enEspera({ motivo: 'CLASE_CANCELADA' }))
+      await pasan(10_000)
+      expect(titular()[0]).toBe('Pagado')
+      server.tracking = () => bien(suelto())
+      await pasan(10_000)
+      expect(titular()).toEqual(['¡Pagado! Lo están preparando', RECOGE])
+      expect(lecturas()).toBe(5)
+      server.tracking = () => bien(suelto({ estimatedReadyAt: NUEVE }))
+      await pasan(10_000)
+      expect(titular()).toEqual(['¡Pagado! Lo están preparando', `Estará listo como a las 09:00. ${RECOGE}`])
+      server.tracking = () => bien(suelto({ status: 'READY' }))
+      await pasan(10_000)
+      expect(titular()).toEqual(['¡Listo para recoger!', 'Pasa por él y enseña esta pantalla.'])
+    })
+
+    it('lo demás del folio pagado se queda igual: el sello, los pasos en «Pagado» y la hora en vivo', async () => {
+      const lodemas = async (data: unknown) => {
+        await lee(data)
+        const copia = el.shadowRoot!.querySelector('.avq-o-track')!.cloneNode(true) as HTMLElement
+        copia.querySelector('.avq-o-track__intro')!.remove()
+        await otraVez()
+        return copia.innerHTML
+      }
+      const deSiempre = await lodemas(suelto({ salida: undefined }))
+      expect(deSiempre).toMatch(/aria-current="step"[^>]*>Pagado<.*PAGADO.*En vivo · 07:00:00/)
+      for (const motivo of [undefined, 'CLASE_CANCELADA', 'BARRA_CERRADA', 'UNO_NUEVO']) expect(await lodemas(enEspera({ motivo }))).toBe(deSiempre)
+    })
+
+    it('sin `sale` no espera, traiga lo que traiga su salida: lo de siempre', async () => {
+      for (const data of [suelto(), suelto({ salida: undefined }), suelto({ salida: { hora: NUEVE, clase: 'Lagree', motivo: 'BARRA_CERRADA' } })]) {
+        await lee(data)
+        expect(titular()).toEqual(['¡Pagado! Lo están preparando', RECOGE])
+        await otraVez()
+      }
+      await lee(folio({ salida: { hora: NUEVE, clase: 'Lagree' } })) // todavía no lo paga
+      expect(titular()[0]).toBe('Pasa a pagar en caja')
+    })
+  })
+
+  describe('«Mi cuenta» en la tienda', () => {
+    const enSuCuenta = (over = {}) => {
+      server.cuenta = () => ({ status: 200, body: {
+        customer: cliente(), credits: { purchases: [] }, reservations: { past: [], upcoming: [] },
+        pedidos: {
+          items: [{ folio: 'W1111', estado: 'ACCEPTED', pagado: true, total: 100, trackingToken: T, creadoEl: '2026-11-11T12:55:00.000Z', salida: salida(), ...over }],
+          total: 1, nextCursor: null,
+        },
+      } })
+    }
+    const deHoy = () => [...ui().getByText('Tu pedido de hoy').parentElement!.children].slice(1).map(n => n.textContent)
+    const renglon = () => [...ui().getByRole('button', { name: /^W1111/ }).querySelectorAll('b, small, span span')].map(n => n.textContent)
+    const LISTO = 'Lo tienes listo a las 09:00'
+
+    // Su pedido no queda como «último pedido» de este aparato (`checkout.ts`). Si un día queda, «Tu pedido de hoy» saldría de ahí
+    // (`pedidoDeHoy`) y diría «preparando»: ese camino y el aviso de la carta tendrían que saber que espera.
+    it('lo pide, lo paga y recarga: en la carta no hay aviso, ni en la de su salida ni en la de siempre, y su cuenta dice para cuándo lo tiene', async () => {
+      adentro()
+      await abrir()
+      await hastaTusDatos()
+      await toca(PEDIR)
+      server.tracking = () => bien(enEspera())
+      server.salida = () => bien(no('YA_PEDISTE', { trackingToken: T }))
+      enSuCuenta()
+      for (const ruta of [`/${SLUG}?app=order&salida=OK-1`, `/${SLUG}?app=order`]) {
+        pedidas = []
+        await recargar(ruta)
+        await pasan(31_000) // cada 30 s la tienda vuelve a leer el «último pedido»
+        expect(a(/\/orders\//)).toEqual([])
+        expect(ui().queryByRole('button', { name: 'Ver' })).toBeNull()
+        expect(texto()).not.toMatch(/W1111|está pagado|pedido en curso/)
+        await toca('Mi cuenta')
+        expect(deHoy()).toEqual(['W1111 · pagado', LISTO])
+        expect(renglon()).toEqual(['W1111 · $100.00', '11 nov', LISTO, 'PAGADO'])
+      }
+    })
+
+    it('la lee otra vez al volver a la pestaña: al soltarse, lo de siempre sin recargar', async () => {
+      adentro()
+      enSuCuenta()
+      await abrir(`/${SLUG}?app=order`)
+      await toca('Mi cuenta')
+      expect(deHoy()).toEqual(['W1111 · pagado', LISTO])
+      enSuCuenta({ salida: undefined })
+      await vuelveALaPestana()
+      expect(deHoy()).toEqual(['W1111 · preparando', 'Pagado: enseña tu folio al recoger.'])
+      expect(renglon()).toEqual(['W1111 · $100.00', '11 nov', 'Preparando', 'PAGADO'])
+    })
+  })
+})
+
 describe('sin `?salida=`, la tienda de siempre', () => {
   it('las mismas llamadas y las mismas llaves; ninguna pregunta por una salida', async () => {
     adentro()

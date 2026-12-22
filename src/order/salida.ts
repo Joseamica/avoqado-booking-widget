@@ -2,6 +2,8 @@
 import { data, ordering, send } from './api'
 import { storefront } from './events'
 import { cuandoAbrimos } from './hours'
+import type { TFunction } from '../i18n'
+import type { SalidaDePedido } from '../types'
 
 /** Lo que contesta `GET …/ordering/salida/:codigo`. `trackingToken` y `folio`, sólo con `YA_PEDISTE`: su propio pedido. */
 export type SalidaDisponible =
@@ -68,3 +70,8 @@ export function cuandoSales(iso: string, timeZone: string, locale: 'es' | 'en', 
   const hora = aQueHora(iso, timeZone, locale, now)
   return locale === 'es' ? `de ${hora}`.replace(/^de a las /, 'de las ').replace(/^de el /, 'del ') : hora
 }
+
+/** Lo que lee mientras su pedido, ya pagado, espera: para cuándo lo tiene o, si hay un motivo, qué hacer. Con uno desconocido no se promete hora. */
+export const lineaDeEspera = (t: TFunction, { hora, motivo }: SalidaDePedido, timeZone: string, locale: 'es' | 'en', now: Date): string =>
+  motivo ? t(`salida.espera.${motivo === 'CLASE_CANCELADA' || motivo === 'BARRA_CERRADA' ? motivo : 'otro'}`)
+    : t('salida.espera.listo', { cuando: aQueHora(hora, timeZone, locale, now) })

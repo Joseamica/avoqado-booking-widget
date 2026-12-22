@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE, ApiError, getMenu, quote } from './api'
-import { cuandoSales, getSalida, ligaDeSalida, modoDeSalida } from './salida'
+import { cuandoSales, getSalida, ligaDeSalida, lineaDeEspera, modoDeSalida } from './salida'
 import { beginAttempt, pendingAttempt, settleAttempt } from './attempt'
 import { abrirPagina, ambitoDeSalida, guardarSesion, leerSesion, paginaDe, soltarLaPagina } from '../lib/sesionDeCliente'
 import { horaDeLaClase } from '../components/ClassDetailView'
+import { createT } from '../i18n'
+import { createOrderT } from './i18n'
 import { loadSession } from './session'
 import type { CreateOrderBody } from './types'
 
@@ -67,6 +69,37 @@ describe('la tienda para una salida', () => {
     expect(cuandoSales('2026-11-12T15:00:00.000Z', tz, 'en', ahora)).toBe('tomorrow at 9:00 AM')
     // En la zona del negocio: a las 23:30 de Tijuana ya es mañana en CDMX.
     expect(cuandoSales('2026-11-12T07:30:00.000Z', 'America/Tijuana', 'es', ahora)).toBe('de las 23:30')
+  })
+
+  // La usan la tienda y «Mi cuenta», cada una con sus textos.
+  describe.each([['la tienda', createOrderT], ['«Mi cuenta»', createT]] as const)('lineaDeEspera, con los textos de %s', (_quien, textos) => {
+    const NUEVE = '2026-11-11T15:00:00.000Z'
+    const dice = (salida: Record<string, string>, locale: 'es' | 'en' = 'es', tz = 'America/Mexico_City', ahora = '2026-11-11T13:00:00.000Z') =>
+      lineaDeEspera(textos(locale), { hora: NUEVE, ...salida } as Parameters<typeof lineaDeEspera>[1], tz, locale, new Date(ahora))
+
+    it('para cuándo lo tiene: hoy, la hora; otro día, con su día', () => {
+      expect(dice({})).toBe('Lo tienes listo a las 09:00')
+      expect(dice({ hora: '2026-11-12T15:00:00.000Z' })).toBe('Lo tienes listo mañana a las 09:00')
+      expect(dice({ hora: '2026-11-13T15:00:00.000Z' })).toBe('Lo tienes listo el viernes a las 09:00')
+      expect(dice({}, 'en')).toBe("It'll be ready at 9:00 AM")
+      expect(dice({ hora: '2026-11-12T15:00:00.000Z' }, 'en')).toBe("It'll be ready tomorrow at 9:00 AM")
+    })
+
+    it('«mañana» es la del negocio: a las 23:00 de Tijuana ya es otro día en CDMX', () => {
+      const hora = '2026-11-12T08:30:00.000Z'
+      expect(dice({ hora }, 'es', 'America/Tijuana', '2026-11-12T07:00:00.000Z')).toBe('Lo tienes listo mañana a las 00:30')
+      expect(dice({ hora }, 'es', 'America/Tijuana', '2026-11-12T08:00:00.000Z')).toBe('Lo tienes listo a las 00:30')
+      expect(dice({ hora }, 'es', 'America/Mexico_City', '2026-11-12T07:00:00.000Z')).toBe('Lo tienes listo a las 02:30')
+    })
+
+    it('con motivo, qué hacer y sin la hora; uno que esta versión no conoce, tampoco la promete', () => {
+      expect(dice({ motivo: 'CLASE_CANCELADA' })).toBe('Tu clase se canceló. Si prefieres tu dinero, pídelo en la barra.')
+      expect(dice({ motivo: 'BARRA_CERRADA' })).toBe('Tu clase termina con la barra ya cerrada. Pide en la barra que lo preparen antes o que te regresen tu dinero.')
+      expect(dice({ motivo: 'UNO_NUEVO' })).toBe('Enseña esta pantalla al recoger.')
+      expect(dice({ motivo: 'CLASE_CANCELADA' }, 'en')).toBe("Your class was cancelled. If you'd rather have your money back, ask at the bar.")
+      expect(dice({ motivo: 'BARRA_CERRADA' }, 'en')).toBe('Your class ends after the bar closes. Ask at the bar to have it made earlier or to get your money back.')
+      expect(dice({ motivo: 'UNO_NUEVO' }, 'en')).toBe('Show this screen when you pick it up.')
+    })
   })
 
   it('la carta y la cotización de una salida van con su código y su sesión; las de siempre, como siempre', async () => {

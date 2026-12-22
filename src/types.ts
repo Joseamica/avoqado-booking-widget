@@ -641,6 +641,11 @@ export type EstadoDeTarjeta = 'ACTIVA' | 'BLOQUEADA' | 'DESACTIVADA' | 'VENCIDA'
 /** `venceEl`: `yyyy-MM-dd` en la zona del negocio. `codigo`: sólo ACTIVA y con contacto probado. */
 export interface MiTarjeta { id: string; last4: string; saldo: number; venceEl: string | null; codigo: string | null; estado: EstadoDeTarjeta; disponible: boolean }
 /**
+ * hz:a5bfc2b4:D1: la clase de la que sale quien pidió, y a qué `hora` (ISO). `sale` (cuándo empieza la barra) sólo viene mientras su pedido, ya
+ * pagado, espera: a ella se le dice `hora`. `motivo` puede traer uno que esta versión no conozca.
+ */
+export interface SalidaDePedido { hora: string; clase: string; sale?: string; motivo?: 'CLASE_CANCELADA' | 'BARRA_CERRADA' }
+/**
  * `estado`: el de `OnlineOrder` (`PENDING_ACCEPTANCE`, `COMPLETED`…); `creadoEl` ISO. D661 ronda 2 #2 (Ruling 55), opcionales (un
  * servidor viejo no los manda): `pagoEnLinea` = se pagó con tarjeta en línea; `tarjeta` = cómo va ese dinero; las marcas (ISO) y
  * `refund` = las mismas del seguimiento.
@@ -653,6 +658,8 @@ export interface MiPedido {
   refundRequestedAt?: string | null
   refundedAt?: string | null
   refund?: { status: 'PENDING' | 'DONE' | 'REVERSED'; medio: 'TARJETA' | 'SALDO' | 'EFECTIVO' | 'TRANSFERENCIA' } | null
+  /** Sólo mientras espera la hora de su salida. */
+  salida?: SalidaDePedido
 }
 /** `vigenteHasta` ISO o `null` (sin vencimiento). */
 export interface MiDescuento { nombre: string; tipo: string; valor: number; vigenteHasta: string | null }

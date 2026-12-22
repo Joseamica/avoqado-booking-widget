@@ -1,4 +1,4 @@
-import type { CreditPackPublic } from '../types'
+import type { CreditPackPublic, SalidaDePedido } from '../types'
 
 // Espejo del contrato público de «Pedidos en línea» (avoqado-server, rutas /venues/:slug/ordering/* y /auth/otp/*).
 // Nombres exactos del servidor; dinero en PESOS como `number`, salvo `expectedTotal` y `CreatedOrder.total` («206.00»).
@@ -318,7 +318,7 @@ export interface Tracking {
    */
   refund?: { status: 'PENDING' | 'DONE' | 'REVERSED'; medio: 'TARJETA' | 'SALDO' | 'EFECTIVO' | 'TRANSFERENCIA' }
   /** hz:a5bfc2b4:D1, opcional: es para la salida de esa clase; `hora` (ISO), la de hoy. */
-  salida?: { hora: string; clase: string }
+  salida?: SalidaDePedido
 }
 
 /** Un pedido guardado (pagar al llegar): el seguimiento lo enseña como vale, sin estado de cocina. */

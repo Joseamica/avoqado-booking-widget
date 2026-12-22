@@ -580,7 +580,13 @@
     "confirmaTuWhatsapp": "Confirm your WhatsApp",
     "confirmaIntro": "It's all that's missing to order something for after class. The number you confirm stays on your account.",
     "tuWhatsapp": "Your WhatsApp",
-    "deOtraCuenta": "That WhatsApp is already on another account at this business. Confirm with a different number."
+    "deOtraCuenta": "That WhatsApp is already on another account at this business. Confirm with a different number.",
+    "espera": {
+      "listo": "It'll be ready {{cuando}}",
+      "CLASE_CANCELADA": "Your class was cancelled. If you'd rather have your money back, ask at the bar.",
+      "BARRA_CERRADA": "Your class ends after the bar closes. Ask at the bar to have it made earlier or to get your money back.",
+      "otro": "Show this screen when you pick it up."
+    }
   },
   "cambiarNumero": {
     "boton": "Change my number",

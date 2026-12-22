@@ -379,6 +379,7 @@
       "head": {
         "pay": "Pasa a pagar en caja",
         "paid": "¡Pagado! Lo están preparando",
+        "espera": "Pagado · lo tienes listo {{cuando}}",
         "ready": "¡Listo para recoger!",
         "completed": "Entregado",
         "expired": "Se canceló tu pedido",
@@ -483,6 +484,12 @@
     "entraConLaOtra": "Si reservaste con otra, entra con ella.",
     "otraCuenta": "Entrar con otra cuenta",
     "reentrar": "Entraste con contraseña: para pedir algo para tu salida, entra otra vez con un código.",
-    "entrar": "Para pedir algo para tu salida. Sin contraseña: te mandamos un código."
+    "entrar": "Para pedir algo para tu salida. Sin contraseña: te mandamos un código.",
+    "espera": {
+      "listo": "Lo tienes listo {{cuando}}",
+      "CLASE_CANCELADA": "Tu clase se canceló. Si prefieres tu dinero, pídelo en la barra.",
+      "BARRA_CERRADA": "Tu clase termina con la barra ya cerrada. Pide en la barra que lo preparen antes o que te regresen tu dinero.",
+      "otro": "Enseña esta pantalla al recoger."
+    }
   }
 }

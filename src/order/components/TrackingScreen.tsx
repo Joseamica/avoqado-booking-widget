@@ -6,7 +6,7 @@ import { avisarSiCambio } from '../events'
 import { formatTime } from '../hours'
 import { createOrderT } from '../i18n'
 import { formatMXN } from '../money'
-import { urlDeSalida } from '../salida'
+import { aQueHora, lineaDeEspera, urlDeSalida } from '../salida'
 import { abandonPending, clearAbandon, clearLastOrder, loadLastOrder, markAbandon, salidaDelPedido } from '../session'
 import { soltarCompraConTarjeta } from '../attempt'
 import { OrderStoreContext } from '../store'
@@ -454,6 +454,11 @@ export function TrackingScreen() {
             : t('tracking.nadie.sub.paid'),
         ]
       if (tracking.status === 'READY') return [f('head.ready'), f('sub.ready')]
+      // hz:a5bfc2b4:D1: espera la hora de su salida: todavía nadie lo prepara.
+      const { salida } = tracking
+      if (salida?.sale)
+        return salida.motivo ? [t('tracking.paid'), lineaDeEspera(t, salida, tz, store.locale, new Date(now))]
+          : [f('head.espera', { cuando: aQueHora(salida.hora, tz, store.locale, new Date(now)) }), f('sub.paid')]
       return [f('head.paid'), tracking.estimatedReadyAt ? f('sub.paidEta', { time: time(tracking.estimatedReadyAt) }) : f('sub.paid')]
     }
     if (tracking.status === 'PENDING_ACCEPTANCE') return [f('head.pay'), partialOf(tracking) ? partialLine(tracking, t, store.locale) : f('sub.pay', { time: time(tracking.acceptDeadlineAt) })]

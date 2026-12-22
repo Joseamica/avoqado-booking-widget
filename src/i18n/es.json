@@ -580,7 +580,13 @@
     "confirmaTuWhatsapp": "Confirma tu WhatsApp",
     "confirmaIntro": "Es lo que falta para pedir algo para tu salida. El número que confirmes queda en tu cuenta.",
     "tuWhatsapp": "Tu WhatsApp",
-    "deOtraCuenta": "Ese WhatsApp ya está en otra cuenta de este negocio. Confirma con otro número."
+    "deOtraCuenta": "Ese WhatsApp ya está en otra cuenta de este negocio. Confirma con otro número.",
+    "espera": {
+      "listo": "Lo tienes listo {{cuando}}",
+      "CLASE_CANCELADA": "Tu clase se canceló. Si prefieres tu dinero, pídelo en la barra.",
+      "BARRA_CERRADA": "Tu clase termina con la barra ya cerrada. Pide en la barra que lo preparen antes o que te regresen tu dinero.",
+      "otro": "Enseña esta pantalla al recoger."
+    }
   },
   "cambiarNumero": {
     "boton": "Cambiar mi número",

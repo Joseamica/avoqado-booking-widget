@@ -153,6 +153,70 @@ describe('hz:a5bfc2b4:D1: lo apuntado para su salida de clase', () => {
     expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer tok-T' })
   })
 
+  // La barra ya lo cobró y se prepara solo, unos minutos antes de que termine su clase. `sale` sólo viene mientras espera.
+  describe('ya lo pagó y espera la hora de su salida', () => {
+    const SALIDA = { hora: '2026-11-11T15:00:00.000Z', clase: 'Lagree', sale: '2026-11-11T14:45:00.000Z' }
+    const PEDIDO = (over: Record<string, unknown> = {}) => ({
+      folio: 'W8G2D', estado: 'ACCEPTED', pagado: true, total: 100, trackingToken: 'sal-1', creadoEl: '2026-11-11T12:50:00.000Z', salida: SALIDA, ...over,
+    })
+    /** Lo que se lee en «Tu pedido de hoy» y en su renglón de «Mis pedidos». */
+    const ve = async (pedido: unknown, locale: 'es' | 'en' = 'es', extra: Record<string, unknown> = {}) => {
+      if (extra.superficie === 'pedidos') anaEnLaTienda()
+      else anaAdentro()
+      vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ pedidos: { items: [pedido], total: 1, nextCursor: null } }))
+      renderPortal(locale, extra)
+      const deHoy = (await screen.findByText(locale === 'es' ? 'Tu pedido de hoy' : "Today's order")).parentElement!
+      const renglon = screen.getByRole('button', { name: /^W8G2D/ })
+      return {
+        deHoy: [...deHoy.children].slice(1).map(n => n.textContent),
+        renglon: [...renglon.querySelectorAll('b, small, span span')].map(n => n.textContent),
+      }
+    }
+
+    it.each([
+      ['la página de reservas', {}],
+      ['la tienda', { superficie: 'pedidos' }],
+    ])('en %s: ya está pagado y para cuándo lo tiene, sin «Preparando»', async (_donde, extra) => {
+      expect(await ve(PEDIDO(), 'es', extra)).toEqual({
+        deHoy: ['W8G2D · pagado', 'Lo tienes listo a las 09:00'],
+        renglon: ['W8G2D · $100.00', '11 nov', 'Lo tienes listo a las 09:00', 'PAGADO'],
+      })
+      expect(screen.queryByText(/08:45/)).toBeNull() // cuándo empieza la barra no se le dice
+    })
+
+    it.each([
+      ['es', 'CLASE_CANCELADA', 'Tu clase se canceló. Si prefieres tu dinero, pídelo en la barra.'],
+      ['es', 'BARRA_CERRADA', 'Tu clase termina con la barra ya cerrada. Pide en la barra que lo preparen antes o que te regresen tu dinero.'],
+      ['es', 'UNO_NUEVO', 'Enseña esta pantalla al recoger.'],
+      ['en', undefined, "It'll be ready at 9:00 AM"],
+      ['en', 'CLASE_CANCELADA', "Your class was cancelled. If you'd rather have your money back, ask at the bar."],
+      ['en', 'BARRA_CERRADA', 'Your class ends after the bar closes. Ask at the bar to have it made earlier or to get your money back.'],
+      ['en', 'UNO_NUEVO', 'Show this screen when you pick it up.'],
+    ] as const)('en «%s», con el motivo %s: la misma línea en los dos lugares', async (locale, motivo, linea) => {
+      const { deHoy, renglon } = await ve(PEDIDO({ salida: { ...SALIDA, motivo } }), locale)
+      expect(deHoy).toEqual([locale === 'es' ? 'W8G2D · pagado' : 'W8G2D · paid', linea])
+      expect(renglon.slice(2)).toEqual([linea, locale === 'es' ? 'PAGADO' : 'PAID'])
+    })
+
+    it('en la zona del negocio: a las 23:00 de Tijuana, su clase de las 00:30 es mañana (en CDMX ya es el día 12)', async () => {
+      vi.setSystemTime(new Date('2026-11-12T07:00:00.000Z'))
+      const { deHoy, renglon } = await ve(
+        PEDIDO({ creadoEl: '2026-11-12T06:50:00.000Z', salida: { ...SALIDA, hora: '2026-11-12T08:30:00.000Z' } }), 'es', { timezone: 'America/Tijuana' })
+      expect(deHoy[1]).toBe('Lo tienes listo mañana a las 00:30')
+      expect(renglon).toEqual(['W8G2D · $100.00', '11 nov', 'Lo tienes listo mañana a las 00:30', 'PAGADO'])
+    })
+
+    it('sin `sale` (ya se soltó, o un SERVIDOR que no lo manda), lo de siempre', async () => {
+      const deSiempre = {
+        deHoy: ['W8G2D · preparando', 'Pagado: enseña tu folio al recoger.'], renglon: ['W8G2D · $100.00', '11 nov', 'Preparando', 'PAGADO'],
+      }
+      expect(await ve(PEDIDO({ salida: undefined }))).toEqual(deSiempre)
+      cleanup()
+      cuentasNuevasParaPruebas()
+      expect(await ve(PEDIDO({ salida: { ...SALIDA, sale: undefined, motivo: 'BARRA_CERRADA' } }))).toEqual(deSiempre)
+    })
+  })
+
   it('«Cerrar sesión» se lleva lo de sus reservas', async () => {
     conSalida({ permitido: false, motivo: 'YA_PEDISTE', trackingToken: 'sal-1', folio: 'W8G2D' })
     anaAdentro()
