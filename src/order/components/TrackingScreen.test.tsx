@@ -1894,17 +1894,11 @@ describe('pedido guardado (pagar al llegar)', () => {
     expect(screen.getByText('Este pedido ya tiene un pago; llama al negocio.')).toBeTruthy()
     expect(getTracking).toHaveBeenCalledTimes(2)
   })
-  it('409 ORDER_STATE_CHANGED y sin red: sus textos de hoy', async () => {
-    for (const [e, text] of [
-      [new ApiError('x', 409, 'ORDER_STATE_CHANGED'), 'Tu pedido ya no se puede cancelar.'],
-      [offline(), 'Sin conexión. Revisa tu internet y vuelve a intentar.'],
-    ] as const) {
-      vi.mocked(cancelOrder).mockReset().mockRejectedValue(e)
-      await showG({ guardado: gv() })
-      await confirmCancel()
-      expect(screen.getByText(text)).toBeTruthy()
-      cleanup()
-    }
+  it('409 ORDER_STATE_CHANGED: su texto de hoy', async () => {
+    vi.mocked(cancelOrder).mockRejectedValue(new ApiError('x', 409, 'ORDER_STATE_CHANGED'))
+    await showG({ guardado: gv() })
+    await confirmCancel()
+    expect(screen.getByText('Tu pedido ya no se puede cancelar.')).toBeTruthy()
   })
   it('409 o sin red y la relectura lo trae igual: como siempre, con «Cancelar pedido»', async () => {
     for (const e of [new ApiError('x', 409, 'ORDER_STATE_CHANGED'), offline()]) {
@@ -1915,6 +1909,25 @@ describe('pedido guardado (pagar al llegar)', () => {
       expect(screen.queryByText('Estamos revisando si se canceló.')).toBeNull()
       expect(cancelBtn()).toBeTruthy()
       cleanup()
+    }
+  })
+  it('sin red o con un 5xx y la relectura sí llega: ella dice cómo quedó, sin «Sin conexión…» ni «Intenta de nuevo»; lo que contestó el SERVIDOR se queda', async () => {
+    const folioCancelado = tr({ orderNumber: 'W4K7', requiresAcceptance: false, status: 'CANCELLED_BY_CUSTOMER', canCancel: false })
+    for (const [queda, dice] of [
+      [{ guardado: gv({ status: 'CANCELADO' }) }, 'Pedido cancelado. No se cobró nada.'],
+      [{ guardado: gv() }, 'Todavía no se prepara'],
+      [folioCancelado, 'Cancelaste tu pedido.'], // la cuenta nació mientras lo cancelaba
+    ] as const) {
+      for (const [e, aviso] of [[offline(), null], [new ApiError('x', 503), null], [new ApiError('x', 409, 'ORDER_STATE_CHANGED'), 'Tu pedido ya no se puede cancelar.']] as const) {
+        vi.mocked(cancelOrder).mockReset().mockRejectedValue(e)
+        await showG({ guardado: gv() })
+        vi.mocked(getTracking).mockResolvedValue(queda)
+        await confirmCancel()
+        expect(screen.getByText(dice)).toBeTruthy()
+        expect(screen.queryByText(/Sin conexión|No pudimos enviar tu pedido/), dice).toBeNull()
+        if (aviso) expect(screen.getByText(aviso), dice).toBeTruthy()
+        cleanup()
+      }
     }
   })
   // hz:a5bfc2b4:D1: es la misma tarjeta que la de una salida; mientras hay duda no afirma lo que no sabe.

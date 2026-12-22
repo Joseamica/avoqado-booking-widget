@@ -224,11 +224,7 @@ export function TrackingScreen() {
         // Un vale ya final (vencido o cancelado; `lastValid` sólo guarda el seguimiento de hoy) es la verdad: una relectura que falla no
         // deja «reintentando…» pegado (ya no se reintenta).
         else if (finished && !lastValid) { /* nada que avisar */ }
-        else {
-          setProblem(e instanceof ApiError && e.network ? 'store.reconnecting' : 'tracking.updateFailed')
-          // De cancelar un guardado sólo se queda lo que contestó el SERVIDOR: «sin conexión» o «intenta de nuevo» volvería a salir ya con red.
-          if (!lastValid) setCancelMsg(m => (m?.tone === 'neutral' ? m : null))
-        }
+        else setProblem(e instanceof ApiError && e.network ? 'store.reconnecting' : 'tracking.updateFailed')
       } finally {
         inflight = false
       }
@@ -402,8 +398,7 @@ export function TrackingScreen() {
           <GuardadoCard guardado={guardado} tz={tzG} locale={store.locale} onCancel={() => void doCancel()} cancelando={busy}
             enDuda={trasCancelar === 'EN_DUDA'} titleRef={titleRef} />
         )}
-        {/* Sin saber cómo quedó, lo dice la tarjeta; aquí sólo lo que contestó el SERVIDOR. */}
-        {cancelMsg && (trasCancelar !== 'EN_DUDA' || cancelMsg.tone === 'neutral') && <Notice tone={cancelMsg.tone} icon={cancelMsg.icon} text={cancelMsg.text} />}
+        {cancelMsg && <Notice tone={cancelMsg.tone} icon={cancelMsg.icon} text={cancelMsg.text} />}
         {orderMore}
       </div>
     )
@@ -574,6 +569,8 @@ export function TrackingScreen() {
       if (code === 'ORDER_STATE_CHANGED') setCancelMsg({ text: t('tracking.stateChanged'), tone: 'neutral' })
       else if (code === 'ORDER_HAS_PAYMENTS') setCancelMsg({ text: t('tracking.hasPayments'), tone: 'neutral' })
       else if (code === 'ORDER_NOT_FOUND') setCancelMsg({ text: t('tracking.notFound'), tone: 'neutral' })
+      // De un guardado sólo se dice lo que contestó el SERVIDOR: la duda la dice su tarjeta, y cómo quedó, la siguiente lectura.
+      else if (guardado) { /* sin aviso */ }
       else if (e instanceof ApiError && e.network) setCancelMsg({ text: t('common.offline'), tone: 'warn', icon: 'cloudOff' })
       else setCancelMsg({ text: t('checkout.failed'), tone: 'error', icon: 'alert' })
     } finally {
