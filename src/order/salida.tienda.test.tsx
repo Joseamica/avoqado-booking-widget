@@ -2245,6 +2245,8 @@ describe('nunca dos pedidos', () => {
         expect(reintentar(), como).toBeTruthy()
         expect(boton().disabled, como).toBe(true)
         await cambia()
+        // Lo que falló se queda dicho (un cambio en el carrito sí se lo lleva, como siempre).
+        if (store().screen.value === 'details') expect(ui().getByText('Sin conexión. Revisa tu internet y vuelve a intentar.'), como).toBeTruthy()
         await saleLoNuevo(sale, como)
         await otraVez()
       }
@@ -2265,6 +2267,60 @@ describe('nunca dos pedidos', () => {
         await saleLoNuevo(sale, como)
         await otraVez()
       }
+    })
+
+    const subeElPrecio = (details = {}) => {
+      const { quote } = server
+      server.orders = () => {
+        server.quote = p => { const r: any = quote(p); Object.assign(r.body.data, { subtotal: 120, total: 120 }); return r }
+        return mal(409, 'PRICE_CHANGED', 'x', { final: true, details: { quote: { ok: true, lines: [], subtotal: 120, total: 120, minOrderAmount: 0, issues: [] }, ...details } })
+      }
+    }
+    const confirmar = () => ui().queryByRole('button', { name: 'Confirmar' })
+
+    it('…y con «El precio cambió» a la vista: la pregunta se va, y «Pedir» manda lo que ve con el total nuevo', async () => {
+      const { quote } = server
+      for (const [como, [cambia, sale]] of Object.entries(cambios)) {
+        server.quote = quote
+        await abreConTodo()
+        subeElPrecio()
+        await toca(PEDIR)
+        expect(confirmar(), como).toBeTruthy()
+        await cambia()
+        expect(confirmar(), como).toBeNull()
+        await saleLoNuevo({ ...sale, expectedTotal: '120.00' }, como)
+        await otraVez()
+      }
+    })
+
+    it('…pero que el SERVIDOR le quite un beneficio no es cosa suya: la pregunta se queda, y «Confirmar» lo manda sin él', async () => {
+      await abreConTodo()
+      await act(async () => { checkoutOf(store()).eleccion.value = { premioId: 'pr1' } })
+      subeElPrecio({ descartados: ['PREMIO'] })
+      await toca(PEDIR)
+      server.orders = () => ({ status: 201, body: { success: true, data: creado } })
+      await toca('Confirmar $120')
+      const [primero, segundo] = a(/orders$/)
+      expect(primero.body.beneficios).toEqual({ premioId: 'pr1' })
+      expect(segundo.body.beneficios).toBeUndefined()
+    })
+
+    it('recarga con uno que llevaba nota y cambia sólo su nombre: sale con su nota', async () => {
+      await abreConTodo()
+      await alCarrito()
+      await escribe('Nota para el negocio', 'Sin azúcar')
+      await aTusDatos()
+      server.orders = () => 'sin red'
+      await toca(PEDIR)
+      await recargar()
+      await toca(/Ver pedido/)
+      expect((ui().getByLabelText('Nota para el negocio') as HTMLTextAreaElement).value).toBe('Sin azúcar')
+      await aTusDatos()
+      await escribe('Nombre', 'Ana Lopez')
+      await pasan(450)
+      fireEvent.click(ui().getByLabelText('Acepto el aviso de privacidad'))
+      await saleLoNuevo({ customer: expect.objectContaining({ name: 'Ana Lopez' }) }, 'recargó')
+      expect(a(/orders$/)[1].body.note).toBe('Sin azúcar')
     })
 
     it('…y si la respuesta sí llega, ése es su pedido', async () => {
@@ -2488,82 +2544,227 @@ describe('sin `?salida=`, la tienda de siempre', () => {
     expect(Object.keys(localStorage).filter(k => k.includes('salida'))).toEqual([])
   })
 
-  // Ahí «Reintentar» manda el pedido de antes (no hay «uno por reserva»): lo que se escribiera no saldría.
-  describe('con un pedido sin respuesta, la nota del carrito no se cambia: es la que «Reintentar» manda', () => {
-    const nota = () => ui().getByLabelText('Nota para el negocio') as HTMLTextAreaElement
+  // hz:a5bfc2b4:D1, la regla de la forma de pago (`medioFijo`, Ruling 83): la nota que se ve es la que se manda. Ahí «Reintentar» y «Confirmar» mandan un
+  // cuerpo ya armado (no hay «uno por reserva»).
+  describe('la nota que se ve es la que se manda', () => {
+    const nota = () => ui().getByLabelText(/^Nota para el negocio/) as HTMLTextAreaElement
     const seVe = (value: string, readOnly: boolean, como: string) =>
       expect({ value: nota().value, readOnly: nota().readOnly, disabled: nota().disabled }, como).toEqual({ value, readOnly, disabled: false })
+    const escribe = async (value: string) => { fireEvent.input(nota(), { target: { value } }); await flush() }
+    /** Dónde vive la nota: en el carrito, y en «Tus datos» con «Nadie» abierto. */
     const TIENDAS = {
       '«Nadie», al llegar': {
         requiresAcceptance: false, status: 'CLOSED', reason: 'OUTSIDE_HOURS', alLlegar: { permitido: true, abrimos: null, valeHasta: DIEZ },
       },
       '«Mi equipo»': { requiresAcceptance: true, status: 'OPEN', reason: null, paymentModes: { payAtPickup: true } },
+      '«Nadie»': { requiresAcceptance: false, status: 'OPEN', reason: null, paymentModes: { payAtPickup: true } },
     }
-    /** Escribe su nota, pide y vuelve al carrito con el envío en camino. */
-    const pideConNota = async (tienda: object) => {
+    const enTusDatos = (como: string) => como === '«Nadie»'
+    const CONFIRMAR = /^(Pedir y pagar al llegar|Confirmar pedido|Pedir)/
+    const alCarrito = async () => { if (store().screen.value !== 'cart') await toca('Volver al pedido') }
+    const aTusDatos = async () => {
+      await pasan(350)
+      if (store().screen.value === 'menu') { await toca(/Ver pedido/); await pasan(350) }
+      if (store().screen.value === 'cart') await toca(/^Continuar/)
+      await pasan(450)
+    }
+    /** A la pantalla donde se ve la nota. */
+    const aLaNota = (como: string) => (enTusDatos(como) ? aTusDatos() : store().screen.value === 'menu' ? toca(/Ver pedido/) : alCarrito())
+    const llenaLoSuyo = async (nombre = 'Ana López') => {
+      fireEvent.input(ui().getByLabelText('Nombre'), { target: { value: nombre } })
+      const tel = ui().queryByPlaceholderText('10 dígitos')
+      if (tel) {
+        fireEvent.input(tel, { target: { value: '55 4442 2262' } })
+        fireEvent.click(ui().getByLabelText('Acepto el aviso de privacidad'))
+      }
+      await flush()
+    }
+    const abreLaTienda = async (tienda: object) => {
       const { info } = server
       server.info = p => { const r: any = info(p); Object.assign(r.body.data, tienda); return r }
-      let llega!: (r: Respuesta) => void
-      server.orders = () => new Promise(ok => { llega = ok })
       adentro()
       await abrir(`/${SLUG}?app=order`)
       await conCarrito()
-      await toca(/Ver pedido/)
-      seVe('', false, 'antes de pedir')
-      fireEvent.input(nota(), { target: { value: 'Sin azúcar' } })
-      await pasan(350)
-      await toca(/^Continuar/)
-      await pasan(450)
-      fireEvent.input(ui().getByLabelText('Nombre'), { target: { value: 'Ana López' } })
-      fireEvent.input(ui().getByPlaceholderText('10 dígitos'), { target: { value: '55 4442 2262' } })
-      fireEvent.click(ui().getByLabelText('Acepto el aviso de privacidad'))
-      await flush()
-      await toca(/^(Pedir y pagar al llegar|Confirmar pedido)/)
-      expect(a(/orders$/)).toHaveLength(1)
-      await toca('Volver al pedido')
-      return llega
+    }
+    /** Escribe su nota y pide. */
+    const pideConNota = async (como: string, value = 'Sin azúcar') => {
+      await aLaNota(como)
+      seVe('', false, `${como}: antes de pedir`)
+      await escribe(value)
+      await aTusDatos()
+      await llenaLoSuyo()
+      await toca(CONFIRMAR)
+    }
+    const enCamino = () => {
+      let llega!: (r: Respuesta) => void
+      server.orders = () => new Promise(ok => { llega = ok })
+      return (r: Respuesta) => { llega(r); return flush() }
+    }
+    const otraTienda = async () => {
+      await act(async () => { document.body.innerHTML = '' })
+      documentoNuevoParaPruebas()
+      pedidas = []
+      sessionStorage.clear()
+      localStorage.clear()
+    }
+    const cadaTienda = async (prueba: (como: string) => Promise<void>, cuales = Object.keys(TIENDAS)) => {
+      const { info, quote } = server
+      for (const como of cuales) {
+        Object.assign(server, { info, quote })
+        await abreLaTienda(TIENDAS[como as keyof typeof TIENDAS])
+        await prueba(como)
+        await otraTienda()
+      }
+    }
+    const subeElPrecio = () => {
+      const { quote } = server
+      server.orders = () => {
+        server.quote = p => { const r: any = quote(p); Object.assign(r.body.data, { subtotal: 120, total: 120 }); return r }
+        return mal(409, 'PRICE_CHANGED', 'x', { final: true, details: { quote: { ok: true, lines: [], subtotal: 120, total: 120, minOrderAmount: 0, issues: [] } } })
+      }
+    }
+    const pregunta = () => ui().queryByRole('button', { name: 'Confirmar' })
+    const salen = (como: string, notas: (string | undefined)[]) => {
+      expect(a(/orders$/).map(p => p.body.note), como).toEqual(notas)
+      expect(new Set(a(/orders$/).map(p => p.headers['Idempotency-Key'])).size, como).toBe(notas.length)
     }
 
-    it('en camino, sin respuesta y al recargar; resuelto, se vuelve a escribir', async () => {
-      const { info } = server
-      for (const [como, tienda] of Object.entries(TIENDAS)) {
-        server.info = info
-        const llega = await pideConNota(tienda)
-        seVe('Sin azúcar', true, como)
-        llega('sin red')
-        await flush()
-        seVe('Sin azúcar', true, como)
+    it('en camino, sin respuesta y al recargar sólo se lee, y «Reintentar» manda ésa; resuelto, se vuelve a escribir', () => cadaTienda(async como => {
+      const llega = enCamino()
+      await pideConNota(como)
+      await aLaNota(como)
+      seVe('Sin azúcar', true, como)
+      await llega('sin red')
+      seVe('Sin azúcar', true, como)
+      await recargar()
+      await aLaNota(como)
+      seVe('Sin azúcar', true, como)
+      server.orders = () => ({ status: 200, body: { success: true, data: { ...creado, replay: true } } })
+      await toca('Reintentar')
+      const [primero, segundo] = a(/orders$/)
+      expect(segundo.body, como).toEqual(primero.body)
+      expect(segundo.body.note, como).toBe('Sin azúcar')
+      expect(segundo.headers['Idempotency-Key'], como).toBe(primero.headers['Idempotency-Key'])
+      await act(async () => { store().cart.value = [linea]; store().go('cart') })
+      await aLaNota(como)
+      seVe('', false, como)
+    }))
+
+    it('sin nota (o sólo espacios, que no se mandan), también: el campo se queda vacío y sólo se lee', () => cadaTienda(async como => {
+      const llega = enCamino()
+      await pideConNota(como, '  ')
+      await llega('sin red')
+      await aLaNota(como)
+      seVe('', true, como)
+    }))
+
+    it('«Empezar de nuevo»: sigue ahí y se vuelve a escribir; si recargó, vacía', () => cadaTienda(async como => {
+      for (const recarga of [false, true]) {
+        const llega = enCamino()
+        if (recarga) await escribe('Sin azúcar')
+        else await pideConNota(como)
+        if (recarga) { await aTusDatos(); await toca(CONFIRMAR) }
+        await llega('sin red')
+        if (recarga) await recargar()
+        await aTusDatos()
+        await toca('Empezar de nuevo')
+        await aLaNota(como)
+        seVe(recarga ? '' : 'Sin azúcar', false, como)
+      }
+    }, ['«Mi equipo»', '«Nadie»']))
+
+    describe('la de una clienta no pasa a otra', () => {
+      const EVA = { token: jwt('c2'), customer: cliente('c2'), contactos: [contacto('PHONE')] }
+
+      it('su sesión venció al pedir, se recarga y entra otra: ni la ve ni sale en su pedido', () => cadaTienda(async como => {
+        server.orders = () => mal(401, 'INVALID_TOKEN')
+        await pideConNota(como, 'Para Ana')
         await recargar()
         await toca(/Ver pedido/)
-        seVe('Sin azúcar', true, como)
-        server.orders = () => ({ status: 200, body: { success: true, data: { ...creado, replay: true } } })
-        await toca('Reintentar')
-        const [primero, segundo] = a(/orders$/)
-        expect(segundo.body, como).toEqual(primero.body)
-        expect(segundo.body.note, como).toBe('Sin azúcar')
-        expect(segundo.headers['Idempotency-Key'], como).toBe(primero.headers['Idempotency-Key'])
-        await act(async () => { store().cart.value = [linea]; store().go('cart') })
-        await flush()
+        server.verify = () => ({ status: 200, body: EVA })
+        await toca('Entrar otra vez')
+        await toca('Seguir con WhatsApp')
+        await escribeSuWhatsApp()
+        await aLaNota(como)
         seVe('', false, como)
-        await act(async () => { document.body.innerHTML = '' })
-        documentoNuevoParaPruebas()
-        pedidas = []
-        sessionStorage.clear()
-      }
+        server.orders = () => ({ status: 201, body: { success: true, data: creado } })
+        await aTusDatos()
+        await llenaLoSuyo('Eva Ruiz')
+        await toca(CONFIRMAR)
+        salen(como, ['Para Ana', undefined])
+        expect(a(/orders$/)[1].headers.Authorization, como).toBe(`Bearer ${EVA.token}`)
+      }))
+
+      it('entró otra en otra pestaña, recarga y «Empezar de nuevo»: igual', () => cadaTienda(async como => {
+        server.orders = () => 'sin red'
+        await pideConNota(como, 'Para Ana')
+        guardarSesion(SLUG, { ...EVA, guardadaEn: Date.now() })
+        await recargar()
+        await aTusDatos()
+        await toca('Empezar de nuevo')
+        await aLaNota(como)
+        seVe('', false, como)
+        server.orders = () => ({ status: 201, body: { success: true, data: creado } })
+        await aTusDatos()
+        await llenaLoSuyo('Eva Ruiz')
+        await toca(CONFIRMAR)
+        salen(como, ['Para Ana', undefined])
+      }, ['«Mi equipo»', '«Nadie»']))
     })
 
-    it('«Empezar de nuevo»: se vuelve a escribir, sin perder la que ya iba', async () => {
-      const llega = await pideConNota(TIENDAS['«Mi equipo»'])
-      llega('sin red')
-      await flush()
-      await recargar()
-      await toca(/Ver pedido/)
-      await pasan(350)
-      await toca(/^Continuar/)
-      await toca('Empezar de nuevo')
-      await toca('Volver al pedido')
-      seVe('Sin azúcar', false, 'soltado')
+    describe('con «El precio cambió» a la vista', () => {
+      it('se edita, y la pregunta se va: «Pedir» manda la que se ve, con el total nuevo', () => cadaTienda(async como => {
+        subeElPrecio()
+        await pideConNota(como, 'Tibio')
+        expect(pregunta(), como).toBeTruthy()
+        if (!enTusDatos(como)) await toca('Volver al pedido')
+        expect(pregunta(), como).toBeTruthy()
+        seVe('Tibio', false, como)
+        await escribe('Sin azúcar')
+        expect(pregunta(), como).toBeNull()
+        seVe('Sin azúcar', false, como)
+        server.orders = () => ({ status: 201, body: { success: true, data: creado } })
+        await aTusDatos()
+        await toca(CONFIRMAR)
+        salen(como, ['Tibio', 'Sin azúcar'])
+        expect(a(/orders$/)[1].body.expectedTotal, como).toBe('120.00')
+      }))
+
+      it('sin tocarla, «Confirmar» manda la suya; tras recargar, «Pedir» también', async () => {
+        for (const [recarga, manda] of [[false, 'Confirmar'], [true, 'Confirmar'], [true, CONFIRMAR]] as const) await cadaTienda(async como => {
+          server.orders = () => 'sin red'
+          await pideConNota(como)
+          if (recarga) {
+            await recargar()
+            await aTusDatos()
+            await llenaLoSuyo()
+          }
+          subeElPrecio()
+          await toca('Reintentar')
+          expect(pregunta(), como).toBeTruthy()
+          if (enTusDatos(como)) seVe('Sin azúcar', false, como)
+          server.orders = () => ({ status: 201, body: { success: true, data: creado } })
+          // «Confirmar pedido» también empieza así: el del pie es el último.
+          await pasan(450)
+          await act(async () => { fireEvent.click(ui().getAllByRole('button', { name: manda }).pop()!) })
+          await flush()
+          expect(a(/orders$/).map(p => p.body.note), como).toEqual(['Sin azúcar', 'Sin azúcar', 'Sin azúcar'])
+        })
+      })
     })
+
+    it('la página quita y vuelve a poner la tienda mientras se manda: al llegar la respuesta, la nota ya no se queda bloqueada', () => cadaTienda(async como => {
+      const llega = enCamino()
+      await pideConNota(como)
+      await act(async () => { el.remove() })
+      await abrir(`/${SLUG}?app=order`)
+      await aLaNota(como)
+      seVe('Sin azúcar', true, como)
+      await act(async () => { store().go('menu') })
+      await llega({ status: 201, body: { success: true, data: creado } })
+      await aLaNota(como)
+      seVe('', false, como)
+    }))
   })
 
   it('el seguimiento de un pedido no entra a este modo aunque la liga traiga `salida`', async () => {

@@ -4,7 +4,7 @@ import { esAlLlegar, esNadie, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
-import { alCarrito, buildOrderBody, checkoutOf, empezarDeNuevo, errorText, llenarConSuCuenta, medioFijo, send, telefonoDeLaSesion } from '../checkout'
+import { alCarrito, buildOrderBody, checkoutOf, empezarDeNuevo, errorText, llenarConSuCuenta, medioFijo, notaQueSale, send, telefonoDeLaSesion } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { esPack, traePaquete } from '../cart'
 import { formatMXN } from '../money'
@@ -67,6 +67,7 @@ export function DetailsScreen() {
     : !choose ? 'CARD_ONLINE'
     : d.payment ?? (nadie && !c.conSesion.value ? 'PAY_AT_PICKUP' : 'CARD_ONLINE'))
   const card = payment === 'CARD_ONLINE'
+  const nota = notaQueSale(store)
   // Ronda 2 #5 (Ruling 58): «El precio cambió · Confirmar» lleva el cuerpo con el medio de antes: al cambiar de medio la pregunta se va y
   // «Pedir» manda el que se ve, con el total nuevo (ya está en la cotización).
   const elegir = (m: PaymentMode) => {
@@ -121,7 +122,7 @@ export function DetailsScreen() {
     if (!tel) return // su sesión se acaba de cerrar: la tienda ya le pide entrar
     void send(store, buildOrderBody(store, {
       customer: nadie ? { name } : { name, phone: tel, ...(email ? { email } : {}) },
-      note: d.note || null,
+      note: nota.valor || null,
       paymentMode: payment,
     }))
   }
@@ -148,8 +149,8 @@ export function DetailsScreen() {
         {nadie ? (<>
           <div class="avq-o-field">
             <label for={`${id}-note`}>{t('details.note')}</label>
-            <textarea id={`${id}-note`} class="avq-o-input" rows={2} maxLength={300} placeholder={t('details.notePlaceholder')} value={d.note}
-              onInput={(e: any) => set({ note: e.currentTarget.value })} />
+            <textarea id={`${id}-note`} class="avq-o-input" rows={2} maxLength={300} placeholder={t('details.notePlaceholder')} value={nota.valor}
+              readOnly={nota.fija} onInput={(e: any) => nota.escribir(e.currentTarget.value)} />
           </div>
           {/* W4 (1b): sin sesión, entrar para usar sus premios en ESTE pedido (de regreso al carrito, donde se eligen). D16: sólo si el negocio tiene algo de cuenta. */}
           {!c.conSesion.value && info?.cuentaConBeneficios !== false && (

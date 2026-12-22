@@ -270,8 +270,9 @@ export function checkoutOf(store: OrderStore): Checkout {
       cambioDeHora: signal(false),
       cambio: false,
       lastBody: signal(null),
-      // hz:a5bfc2b4:D1: recargó con un pedido sin respuesta: la nota que ya iba se ve, y no se pierde si aquél se suelta.
-      draft: signal({ ...borradorVacio(), note: pendingAttempt(store.ambito)?.body.note ?? '' }),
+      // hz:a5bfc2b4:D1: para una salida, la nota del pedido sin respuesta vuelve a su borrador al recargar (su reserva es de una sola cuenta). En la
+      // tienda normal no: quien sigue puede ser otra, y la que ya iba se ve por `notaQueSale`.
+      draft: signal({ ...borradorVacio(), note: (store.salida && pendingAttempt(store.ambito)?.body.note) || '' }),
       otpSentAt: new Map(),
       otpNoSalio: signal(new Set<string>()),
       otpPeticion: new Map(),
@@ -344,7 +345,11 @@ export function checkoutOf(store: OrderStore): Checkout {
         const ahora = loSuyo(store, c!)
         const d = c!.draft.value
         // Lo que llenó la tienda con los datos de su cuenta (`llenarConSuCuenta`) no lo cambió ella.
-        if (ahora !== antes && d.deSuCuenta === deSuCuenta) c!.cambio = true
+        if (ahora !== antes && d.deSuCuenta === deSuCuenta) {
+          c!.cambio = true
+          // «El precio cambió · Confirmar» lleva lo de antes: se va, y «Pedir» manda lo que ve (Ruling 58).
+          if (feedback.peek()?.kind === 'priceChanged') feedback.value = null
+        }
         antes = ahora
         deSuCuenta = d.deSuCuenta
         soltarSiYaNoCuenta(store, c!)
@@ -467,13 +472,31 @@ export function salioEnLaTienda(store: OrderStore): void {
  * quita la pregunta, Ruling 58). Limpieza final (1): con un envío en camino, el que va (su intento guardado o, antes de guardarlo, lo que
  * se pidió mandar): «Confirmar» quita la pregunta al salir y `pending` se pone al llegar la respuesta. `null`: el que elija la persona.
  */
-export function medioFijo(store: OrderStore): PaymentMode | null {
+export const medioFijo = (store: OrderStore): PaymentMode | null => cuerpoFijo(store)?.paymentMode ?? null
+function cuerpoFijo(store: OrderStore): CreateOrderBody | null {
   const c = checkoutOf(store)
   const f = c.feedback.value
-  const guardado = () => pendingAttempt(store.ambito)?.body.paymentMode
-  return (c.busy.value ? guardado() ?? c.lastBody.value?.paymentMode : null)
+  const guardado = () => pendingAttempt(store.ambito)?.body
+  return (c.busy.value ? guardado() ?? c.lastBody.value : null)
     ?? (c.pending.value ? guardado() : null)
-    ?? (f?.kind === 'priceChanged' ? f.body.paymentMode : null)
+    ?? (f?.kind === 'priceChanged' ? f.body : null)
+}
+/**
+ * hz:a5bfc2b4:D1: la misma regla para la nota, en la pantalla donde se escriba: con un pedido en camino o sin respuesta sólo se lee la suya; con «El
+ * precio cambió» a la vista se edita, y la pregunta se va. Para una salida manda siempre el borrador (`soltarSiYaNoCuenta`).
+ */
+export function notaQueSale(store: OrderStore): { valor: string; fija: boolean; escribir: (note: string) => void } {
+  const { draft, feedback } = checkoutOf(store)
+  const cuerpo = store.salida ? null : cuerpoFijo(store)
+  const pregunta = feedback.value?.kind === 'priceChanged'
+  return {
+    valor: cuerpo ? cuerpo.note ?? '' : draft.value.note,
+    fija: !!cuerpo && !pregunta,
+    escribir: note => {
+      draft.value = { ...draft.value, note }
+      if (pregunta) feedback.value = null
+    },
+  }
 }
 
 /**

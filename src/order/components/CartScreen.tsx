@@ -5,7 +5,7 @@ import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
 import { esPack, importesPorRenglon, lineIdDelIndice, removeLine, setQuantity, toQuoteItems, traePaquete } from '../cart'
-import { checkoutOf, cotizar, errorText } from '../checkout'
+import { checkoutOf, cotizar, errorText, notaQueSale } from '../checkout'
 import { formatMXN, toCents } from '../money'
 import { Notice, StoreStatusBanner } from './StoreStatusBanner'
 import { Stepper } from './Stepper'
@@ -152,7 +152,7 @@ export function CartScreen() {
   const store = useContext(OrderStoreContext)!
   const t = createOrderT(store.locale)
   const noteId = useId()
-  const { draft, busy, pending } = checkoutOf(store)
+  const nota = notaQueSale(store)
   const cart = store.cart.value
   const q = store.quote.value
   // W3: lo elegido también vuelve a cotizar (con la sesión de la página).
@@ -305,14 +305,12 @@ export function CartScreen() {
         })}
       </ul>
       <button ref={addMore} type="button" class="avq-o-btn avq-o-btn--quiet avq-o-more" onClick={() => store.go('menu')}><Plus />{t('cart.addMore')}</button>
-      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). Con un pedido en camino o sin respuesta sólo se lee: «Reintentar» manda la que
-          ya iba. Para una salida sí se cambia, y lo suelta (`soltarSiYaNoCuenta`). */}
+      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). */}
       {!esNadie(store) && (
         <div class="avq-o-cart__note">
           <label for={noteId}>{t('cart.note')}</label>
-          <textarea id={noteId} class="avq-o-input" rows={2} maxLength={300} value={draft.value.note}
-            readOnly={!store.salida && (busy.value || pending.value)}
-            onInput={(e: any) => { draft.value = { ...draft.value, note: e.currentTarget.value } }} />
+          <textarea id={noteId} class="avq-o-input" rows={2} maxLength={300} value={nota.valor} readOnly={nota.fija}
+            onInput={(e: any) => nota.escribir(e.currentTarget.value)} />
         </div>
       )}
       {paqueteAlLlegar
