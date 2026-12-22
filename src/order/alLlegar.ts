@@ -1,16 +1,9 @@
 import type { SalidaDisponible } from './salida'
-import type { OrderStore, SalidaDeLaTienda } from './store'
+import type { SalidaDeLaTienda } from './store'
 import type { CreateOrderBody, StoreInfo } from './types'
 
 /** Tienda no abierta y el SERVIDOR permite pedir para pagar al llegar. */
 export const esAlLlegar = (info: StoreInfo | null): boolean => !!info && info.status !== 'OPEN' && info.alLlegar?.permitido === true
-
-/**
- * «Nadie» confirma y se paga en caja ahora: «Tus datos» sólo pide nombre y nota. Al llegar o para una salida pide lo de «Mi equipo», y la nota va
- * en el carrito: las dos pantallas preguntan aquí, para que nunca falte ni salga dos veces.
- */
-export const esNadie = ({ info: { value: info }, salida }: Pick<OrderStore, 'info' | 'salida'>): boolean =>
-  info?.requiresAcceptance === false && !salida && !esAlLlegar(info)
 
 export const puedePedir = (info: StoreInfo | null): boolean => info?.status === 'OPEN' || esAlLlegar(info)
 

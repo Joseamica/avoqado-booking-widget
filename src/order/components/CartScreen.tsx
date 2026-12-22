@@ -1,11 +1,11 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { esAlLlegar, esNadie, puedePedir } from '../alLlegar'
+import { esAlLlegar, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
 import { esPack, importesPorRenglon, lineIdDelIndice, removeLine, setQuantity, toQuoteItems, traePaquete } from '../cart'
-import { checkoutOf, cotizar, errorText, notaQueSale } from '../checkout'
+import { checkoutOf, cotizar, errorText } from '../checkout'
 import { formatMXN, toCents } from '../money'
 import { Notice, StoreStatusBanner } from './StoreStatusBanner'
 import { Stepper } from './Stepper'
@@ -152,7 +152,7 @@ export function CartScreen() {
   const store = useContext(OrderStoreContext)!
   const t = createOrderT(store.locale)
   const noteId = useId()
-  const nota = notaQueSale(store)
+  const draft = checkoutOf(store).draft
   const cart = store.cart.value
   const q = store.quote.value
   // W3: lo elegido también vuelve a cotizar (con la sesión de la página).
@@ -305,12 +305,12 @@ export function CartScreen() {
         })}
       </ul>
       <button ref={addMore} type="button" class="avq-o-btn avq-o-btn--quiet avq-o-more" onClick={() => store.go('menu')}><Plus />{t('cart.addMore')}</button>
-      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). */}
-      {!esNadie(store) && (
+      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). Para una salida, siempre aquí. */}
+      {(store.salida || store.info.value?.requiresAcceptance !== false) && (
         <div class="avq-o-cart__note">
           <label for={noteId}>{t('cart.note')}</label>
-          <textarea id={noteId} class="avq-o-input" rows={2} maxLength={300} value={nota.valor} readOnly={nota.fija}
-            onInput={(e: any) => nota.escribir(e.currentTarget.value)} />
+          <textarea id={noteId} class="avq-o-input" rows={2} maxLength={300} value={draft.value.note}
+            onInput={(e: any) => { draft.value = { ...draft.value, note: e.currentTarget.value } }} />
         </div>
       )}
       {paqueteAlLlegar

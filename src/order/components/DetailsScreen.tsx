@@ -1,10 +1,10 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useState } from 'preact/hooks'
-import { esAlLlegar, esNadie, puedePedir } from '../alLlegar'
+import { esAlLlegar, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
-import { alCarrito, buildOrderBody, checkoutOf, empezarDeNuevo, errorText, llenarConSuCuenta, medioFijo, notaQueSale, send, telefonoDeLaSesion } from '../checkout'
+import { alCarrito, buildOrderBody, checkoutOf, empezarDeNuevo, errorText, llenarConSuCuenta, medioFijo, send, telefonoDeLaSesion } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { esPack, traePaquete } from '../cart'
 import { formatMXN } from '../money'
@@ -54,7 +54,7 @@ export function DetailsScreen() {
   }, [])
   // «Nadie»: sólo nombre y nota, sin teléfono ni código (se paga en caja). Un servidor viejo = «Mi equipo». D661: con tarjeta en línea
   // también se elige «Pagar ahora con tarjeta» (con su cuenta) o «Pagar en caja», que en «Nadie» siempre existe.
-  const nadie = esNadie(store)
+  const nadie = info?.requiresAcceptance === false && !alLlegar
   const modes = info?.paymentModes
   // Paquete en el folio: un pedido con paquete se paga en la caja (nunca en línea) y no se guarda para después («Al llegar»).
   const paquete = traePaquete(store.cart.value)
@@ -67,7 +67,6 @@ export function DetailsScreen() {
     : !choose ? 'CARD_ONLINE'
     : d.payment ?? (nadie && !c.conSesion.value ? 'PAY_AT_PICKUP' : 'CARD_ONLINE'))
   const card = payment === 'CARD_ONLINE'
-  const nota = notaQueSale(store)
   // Ronda 2 #5 (Ruling 58): «El precio cambió · Confirmar» lleva el cuerpo con el medio de antes: al cambiar de medio la pregunta se va y
   // «Pedir» manda el que se ve, con el total nuevo (ya está en la cotización).
   const elegir = (m: PaymentMode) => {
@@ -122,7 +121,7 @@ export function DetailsScreen() {
     if (!tel) return // su sesión se acaba de cerrar: la tienda ya le pide entrar
     void send(store, buildOrderBody(store, {
       customer: nadie ? { name } : { name, phone: tel, ...(email ? { email } : {}) },
-      note: nota.valor || null,
+      note: d.note || null,
       paymentMode: payment,
     }))
   }
@@ -149,8 +148,8 @@ export function DetailsScreen() {
         {nadie ? (<>
           <div class="avq-o-field">
             <label for={`${id}-note`}>{t('details.note')}</label>
-            <textarea id={`${id}-note`} class="avq-o-input" rows={2} maxLength={300} placeholder={t('details.notePlaceholder')} value={nota.valor}
-              readOnly={nota.fija} onInput={(e: any) => nota.escribir(e.currentTarget.value)} />
+            <textarea id={`${id}-note`} class="avq-o-input" rows={2} maxLength={300} placeholder={t('details.notePlaceholder')} value={d.note}
+              onInput={(e: any) => set({ note: e.currentTarget.value })} />
           </div>
           {/* W4 (1b): sin sesión, entrar para usar sus premios en ESTE pedido (de regreso al carrito, donde se eligen). D16: sólo si el negocio tiene algo de cuenta. */}
           {!c.conSesion.value && info?.cuentaConBeneficios !== false && (
