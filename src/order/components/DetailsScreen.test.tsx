@@ -19,6 +19,7 @@ import { clearCustomerSession } from '../../state/booking'
 import { autorizarIntento, beginAttempt, pendingAttempt, reautorizarIntento } from '../attempt'
 import { checkoutOf, entroEnLaTienda } from '../checkout'
 import { createOrderStore } from '../store'
+import { CartScreen } from './CartScreen'
 import { CheckoutStatus } from './CheckoutStatus'
 import { DetailsScreen } from './DetailsScreen'
 import { OrderApp } from './OrderApp'
@@ -1225,6 +1226,57 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Pay now by card' }))
     expect(screen.getByText('To pay online, sign in to your account.')).toBeTruthy()
     expect(screen.getByText("Your card is charged when Flautas opens your order; if nobody opens it in time, you aren't charged. If you don't pick it up or change your mind, it isn't refunded automatically: Flautas decides.")).toBeTruthy()
+  })
+})
+
+describe('la nota para el negocio se escribe en un solo lugar', () => {
+  const AL = {
+    status: 'OFFLINE' as const, reason: 'NO_DEVICE' as const, alLlegar: { permitido: true as const, abrimos: null, valeHasta: '2026-12-05T02:00:00.000Z' },
+  }
+  const notas = () => screen.queryAllByLabelText(/^Nota para el negocio/)
+  /** Sus dos pantallas, una tras otra: dónde la hay. */
+  function donde(over: Parameters<typeof infoOf>[0]) {
+    const s = show(over)
+    const enTusDatos = notas().length
+    cleanup()
+    vi.mocked(quote).mockResolvedValue(s.quote.value!)
+    render(withStore(s, <CartScreen />))
+    return { enCarrito: notas().length, enTusDatos }
+  }
+
+  it('«Nadie» con la caja abierta: en «Tus datos»', () => {
+    expect(donde({ requiresAcceptance: false })).toEqual({ enCarrito: 0, enTusDatos: 1 })
+  })
+
+  it('«Mi equipo», también al llegar: en el carrito', () => {
+    for (const over of [{}, { requiresAcceptance: true }, AL]) {
+      expect(donde(over), JSON.stringify(over)).toEqual({ enCarrito: 1, enTusDatos: 0 })
+      cleanup()
+    }
+  })
+
+  it('«Nadie» al llegar: en el carrito, y sale con el pedido', async () => {
+    const over = { ...AL, requiresAcceptance: false }
+    expect(donde(over)).toEqual({ enCarrito: 1, enTusDatos: 0 })
+    cleanup()
+    const s = show(over, slug => {
+      saveSession(slug, { token: 'tok', phone: '+525544422262', name: null, savedAt: Date.now() })
+      fijarPagina(slug, 'pedidos', loadSession(slug))
+    })
+    cleanup()
+    render(withStore(s, <CartScreen />))
+    fireEvent.input(notas()[0], { target: { value: 'sin azúcar' } })
+    await pastGuard() // la cotización espera 300 ms
+    await flush()
+    cleanup()
+    render(withStore(s, <DetailsScreen />))
+    vi.mocked(createOrder).mockClear().mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    accept()
+    await pastGuard()
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir y pagar al llegar' }))
+    await flush()
+    expect(vi.mocked(createOrder).mock.calls.map(([, body]) => [body.modalidad, body.note])).toEqual([['AL_LLEGAR', 'sin azúcar']])
   })
 })
 

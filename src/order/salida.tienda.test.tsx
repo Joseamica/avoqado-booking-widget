@@ -650,6 +650,22 @@ describe('pedir para su salida', () => {
     expect(localStorage.getItem(`avq_order_last:${SLUG}`)).toBeNull()
   })
 
+  it('la nota para el negocio se escribe en el carrito, no en «Tus datos», y sale con el pedido', async () => {
+    adentro()
+    await abrir()
+    await conCarrito()
+    await toca(/Ver pedido/)
+    fireEvent.input(ui().getByLabelText('Nota para el negocio'), { target: { value: 'Sin azúcar' } })
+    await pasan(350)
+    await toca(/^Continuar/)
+    await pasan(450)
+    expect(ui().queryByLabelText(/Nota para el negocio/)).toBeNull()
+    fireEvent.click(ui().getByLabelText('Acepto el aviso de privacidad'))
+    await flush()
+    await toca(PEDIR)
+    expect(a(/orders$/).map(p => p.body.note)).toEqual(['Sin azúcar'])
+  })
+
   describe('«Tus datos» ya trae los de su cuenta', () => {
     const nombre = () => (ui().getByLabelText('Nombre') as HTMLInputElement).value
     const correo = () => (ui().getByLabelText('Correo (opcional)') as HTMLInputElement).value
@@ -2127,8 +2143,7 @@ describe('nunca dos pedidos', () => {
     const abreConTodo = async () => {
       pedidas = []
       sessionStorage.clear()
-      const { info, quote } = server
-      server.info = p => { const r: any = info(p); r.body.data.requiresAcceptance = true; return r } // su nota se escribe en el carrito
+      const { quote } = server
       server.quote = p => { const r: any = quote(p); r.body.data.oferta = PREMIO; return r }
       adentro()
       await abrir()
@@ -2153,9 +2168,9 @@ describe('nunca dos pedidos', () => {
     }
 
     it('un producto, la nota, su nombre, su correo o un beneficio', async () => {
-      const { info, quote } = server
+      const { quote } = server
       for (const [como, [cambia, sale]] of Object.entries(cambios)) {
-        Object.assign(server, { info, quote, orders: () => 'sin red' })
+        Object.assign(server, { quote, orders: () => 'sin red' })
         await abreConTodo()
         await toca(PEDIR)
         expect(reintentar(), como).toBeTruthy()
@@ -2167,10 +2182,10 @@ describe('nunca dos pedidos', () => {
     })
 
     it('…también si lo cambia con el envío en camino y su respuesta se pierde: se le dice, y pide lo nuevo', async () => {
-      const { info, quote } = server
+      const { quote } = server
       for (const [como, [cambia, sale]] of Object.entries(cambios)) {
         let llega!: (r: Respuesta) => void
-        Object.assign(server, { info, quote, orders: () => new Promise(ok => { llega = ok }) })
+        Object.assign(server, { quote, orders: () => new Promise(ok => { llega = ok }) })
         await abreConTodo()
         await toca(PEDIR)
         await cambia()

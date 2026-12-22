@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { esAlLlegar, puedePedir } from '../alLlegar'
+import { esAlLlegar, esNadie, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
@@ -306,7 +306,7 @@ export function CartScreen() {
       </ul>
       <button ref={addMore} type="button" class="avq-o-btn avq-o-btn--quiet avq-o-more" onClick={() => store.go('menu')}><Plus />{t('cart.addMore')}</button>
       {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). */}
-      {store.info.value?.requiresAcceptance !== false && (
+      {!esNadie(store) && (
         <div class="avq-o-cart__note">
           <label for={noteId}>{t('cart.note')}</label>
           <textarea id={noteId} class="avq-o-input" rows={2} maxLength={300} value={draft.value.note}

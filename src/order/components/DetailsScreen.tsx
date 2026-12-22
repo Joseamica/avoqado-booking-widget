@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useState } from 'preact/hooks'
-import { esAlLlegar, puedePedir } from '../alLlegar'
+import { esAlLlegar, esNadie, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
@@ -54,7 +54,7 @@ export function DetailsScreen() {
   }, [])
   // «Nadie»: sólo nombre y nota, sin teléfono ni código (se paga en caja). Un servidor viejo = «Mi equipo». D661: con tarjeta en línea
   // también se elige «Pagar ahora con tarjeta» (con su cuenta) o «Pagar en caja», que en «Nadie» siempre existe.
-  const nadie = info?.requiresAcceptance === false && !alLlegar
+  const nadie = esNadie(store)
   const modes = info?.paymentModes
   // Paquete en el folio: un pedido con paquete se paga en la caja (nunca en línea) y no se guarda para después («Al llegar»).
   const paquete = traePaquete(store.cart.value)
