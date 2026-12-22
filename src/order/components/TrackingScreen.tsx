@@ -224,7 +224,11 @@ export function TrackingScreen() {
         // Un vale ya final (vencido o cancelado; `lastValid` sólo guarda el seguimiento de hoy) es la verdad: una relectura que falla no
         // deja «reintentando…» pegado (ya no se reintenta).
         else if (finished && !lastValid) { /* nada que avisar */ }
-        else setProblem(e instanceof ApiError && e.network ? 'store.reconnecting' : 'tracking.updateFailed')
+        else {
+          setProblem(e instanceof ApiError && e.network ? 'store.reconnecting' : 'tracking.updateFailed')
+          // El de cancelar sin red un guardado ya lo dice éste: si se quedara, volvería a salir cuando ya hay red.
+          if (!lastValid) setCancelMsg(m => (m?.icon === 'cloudOff' ? null : m))
+        }
       } finally {
         inflight = false
       }
@@ -275,7 +279,10 @@ export function TrackingScreen() {
       epoch++
       if (stopped) return
       if (r && 'guardado' in r) apply(r)
-      else setTrasCancelar(r ? 'CANCELADA' : 'EN_DUDA')
+      else {
+        setTrasCancelar(r ? 'CANCELADA' : 'EN_DUDA')
+        every = POLL_MS // mientras no se sabe cómo quedó no espera el minuto de un guardado (`apply` lo regresa)
+      }
     }
     retryAbandon.current = () => void abandon()
     startAbandon.current = () => {
@@ -339,14 +346,14 @@ export function TrackingScreen() {
   }, [readyTab])
 
   // De vuelta a la carta (el aviso «Tienes un pedido en curso · Ver» de OrderApp regresa aquí). Si el pago no se completó, «Volver al menú».
-  // hz:a5bfc2b4:D1: uno por salida, así que a dónde va lo decide ESTE pedido. De una salida y vivo (lo acaba de decir el SERVIDOR): lo demás es de la
+  // hz:a5bfc2b4:D1: uno por salida, así que a dónde va lo decide ESTE pedido. De una salida y vivo (lo dice su última lectura, y llegó): lo demás es de la
   // tienda normal. De una salida y ya no, o no se sabe: a pedir otra vez para SU clase; sin el atajo que recuerda cuál es, «Mi cuenta» las tiene
   // todas. Si no es de una salida (lo abrió desde «Mi cuenta»), sigue en la carta donde estaba; con una salida abierta y sin ninguna lectura buena,
   // no se sabe si es de ella o de otra: cuenta como de otra.
   const codigo = token ? salidaDelPedido(store.slug, token) : null
   const deSalida = !!codigo || !!(resp ? (guardado ?? tracking)?.salida : store.salida)
   const pedirMas = () => {
-    const sigue = !!resp && !gone && !trasCancelar && guardado?.status !== 'CANCELADO' && !tracking?.status.startsWith('CANCELLED_')
+    const sigue = !!resp && !problem && !gone && !trasCancelar && guardado?.status !== 'CANCELADO' && !tracking?.status.startsWith('CANCELLED_')
     if (deSalida && sigue && store.salida) return store.salida.verTienda()
     const otraVez = deSalida && !sigue
     if (otraVez && codigo && codigo !== store.salida?.codigo) return nav.assign(String(urlDeSalida(codigo)))
@@ -392,9 +399,11 @@ export function TrackingScreen() {
             <h2 ref={titleRef} class="avq-o-title" tabIndex={-1}>{t('tracking.cancelledByCustomer')}</h2>
           </div>
         ) : (
-          <GuardadoCard guardado={guardado} tz={tzG} locale={store.locale} onCancel={() => void doCancel()} cancelando={busy} titleRef={titleRef} />
+          <GuardadoCard guardado={guardado} tz={tzG} locale={store.locale} onCancel={() => void doCancel()} cancelando={busy}
+            enDuda={trasCancelar === 'EN_DUDA'} titleRef={titleRef} />
         )}
-        {cancelMsg && <Notice tone={cancelMsg.tone} icon={cancelMsg.icon} text={cancelMsg.text} />}
+        {/* Sin red y sin saber cómo quedó, lo dice la tarjeta. */}
+        {cancelMsg && !(trasCancelar === 'EN_DUDA' && cancelMsg.icon === 'cloudOff') && <Notice tone={cancelMsg.tone} icon={cancelMsg.icon} text={cancelMsg.text} />}
         {orderMore}
       </div>
     )
@@ -572,6 +581,8 @@ export function TrackingScreen() {
       setBusy(false)
       setAsking(false)
     }
+    // Un guardado se queda sin su botón, o vuelve otro: el foco pasa a su titular ya, sin esperar una relectura lenta.
+    if (guardado) setSettled(n => n + 1)
     // Se relee aunque lo pintado ya sea final (un vale cancelado): una relectura que falla no regresa el botón.
     await refresh.current(true)
     setSettled(n => n + 1)

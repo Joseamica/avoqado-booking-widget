@@ -428,6 +428,19 @@ describe('foco tras un intento de cancelar', () => {
       cleanup()
     }
   })
+  it('…y con la relectura en camino todavía no: no se sabe si «Cancelar pedido» seguirá', async () => {
+    vi.mocked(cancelOrder).mockRejectedValue(offline())
+    await show(tr())
+    const yes = await ask()
+    let llega!: (r: TrackingResponse) => void
+    vi.mocked(getTracking).mockReturnValueOnce(new Promise(ok => { llega = ok }))
+    fireEvent.click(yes)
+    await flush()
+    expect(document.activeElement).toBe(document.body)
+    llega(tr())
+    await flush()
+    expect(document.activeElement).toBe(cancelBtn())
+  })
   it('cerrar la confirmación con «No» devuelve el foco a «Cancelar pedido» (el intento no interviene)', async () => {
     await show(tr())
     await ask()
@@ -1892,6 +1905,49 @@ describe('pedido guardado (pagar al llegar)', () => {
       expect(screen.getByText(text)).toBeTruthy()
       cleanup()
     }
+  })
+  it('409 o sin red y la relectura lo trae igual: como siempre, con «Cancelar pedido»', async () => {
+    for (const e of [new ApiError('x', 409, 'ORDER_STATE_CHANGED'), offline()]) {
+      vi.mocked(cancelOrder).mockReset().mockRejectedValue(e)
+      await showG({ guardado: gv() })
+      await confirmCancel()
+      expect(screen.getByText('Todavía no se prepara')).toBeTruthy()
+      expect(screen.queryByText('Estamos revisando si se canceló.')).toBeNull()
+      expect(cancelBtn()).toBeTruthy()
+      cleanup()
+    }
+  })
+  // hz:a5bfc2b4:D1: es la misma tarjeta que la de una salida; mientras hay duda no afirma lo que no sabe.
+  it('se pierden la respuesta y la relectura: «Estamos revisando si se canceló.», desde que falla y con el foco en su titular', async () => {
+    vi.mocked(cancelOrder).mockRejectedValue(offline())
+    await showG({ guardado: gv() })
+    let falla!: (e: unknown) => void
+    vi.mocked(getTracking).mockReturnValueOnce(new Promise((_, no) => { falla = no }))
+    const enDuda = () => {
+      expect(screen.getByText('Estamos revisando si se canceló.').closest('[role=status]')).toBeTruthy()
+      expect(screen.queryByText(/Todavía no se prepara|Paga en caja|Vale hasta|Abrimos/)).toBeNull()
+      expect(screen.getByText('W4K7').className).not.toContain('--void')
+      expect(cancelBtn()).toBeNull()
+      expect(screen.queryByText(/Revisa tu internet/)).toBeNull()
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Tu pedido W4K7' }))
+    }
+    await confirmCancel()
+    enDuda() // la relectura sigue en camino (red lenta)
+    falla(offline())
+    await flush()
+    enDuda()
+    await tick(10_000) // con la duda a la vista no espera el minuto de un guardado
+    expect(screen.getByText('Todavía no se prepara')).toBeTruthy()
+    expect(cancelBtn()).toBeTruthy()
+    expect(screen.queryByText(/Sin conexión/)).toBeNull()
+  })
+  it('409 y se pierde la relectura: la duda, con lo que contestó el SERVIDOR', async () => {
+    vi.mocked(cancelOrder).mockRejectedValue(new ApiError('x', 409, 'ORDER_STATE_CHANGED'))
+    await showG({ guardado: gv() })
+    vi.mocked(getTracking).mockRejectedValue(offline())
+    await confirmCancel()
+    expect(screen.getByText('Estamos revisando si se canceló.')).toBeTruthy()
+    expect(screen.getByText('Tu pedido ya no se puede cancelar.')).toBeTruthy()
   })
   it('(d4) responde el vale CANCELADO y la relectura falla por red: «Pedido cancelado…» y NO vuelve «Cancelar pedido»', async () => {
     vi.mocked(cancelOrder).mockResolvedValue({ guardado: gv({ status: 'CANCELADO' }) })

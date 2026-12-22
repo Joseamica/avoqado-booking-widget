@@ -460,6 +460,8 @@
     "cancelConfirm": "Cancel your order? Nothing has been charged.",
     "vencido": "This order expired: it wasn't prepared and nothing was charged.",
     "cancelado": "Order cancelled. Nothing was charged.",
+    "enDuda": "Checking whether it was cancelled.",
+    "enDudaSub": "This updates by itself once you're back online.",
     "reminder": "Your order {{folio}} · prepared when you arrive"
   },
   "salida": {

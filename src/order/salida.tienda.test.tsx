@@ -1389,6 +1389,45 @@ describe('pedir para su salida', () => {
           aSuSalida()
         })
 
+        it('lo canceló en otro celular y esta pestaña vuelve sin red: una lectura que falla no dice que sigue vivo', async () => {
+          await pide()
+          for (const falla of ['sin red', mal(503, 'X')] as const) {
+            server.tracking = () => bien(guardado())
+            await recargaElSeguimiento()
+            server.tracking = () => falla
+            await vuelveALaPestana()
+            await toca('Pedir algo más')
+            aSuSalida()
+            vi.mocked(nav.assign).mockClear()
+          }
+        })
+
+        it('se perdió la respuesta y la relectura: lo dice, sin afirmar que sigue apuntado, hasta la siguiente lectura buena', async () => {
+          for (const acaba of ['CANCELADO', 'GUARDADO'] as const) {
+            server.tracking = () => bien(guardado())
+            await pide()
+            expect(texto()).toMatch(/Apuntado para tu salida/)
+            server.cancel = () => { server.tracking = () => 'sin red'; return 'sin red' }
+            await cancela()
+            const dice = ui().getAllByRole('status').find(x => /Estamos revisando si se canceló\./.test(x.textContent!))!
+            expect(dice.textContent).toBe('Tu pedido W4K7Estamos revisando si se canceló.Se actualiza solo en cuanto haya conexión.')
+            expect(texto()).toContain('1 × Shake de fresa') // si no se canceló, los necesita
+            expect(texto()).toContain('Total estimado $100')
+            expect(texto()).not.toMatch(/Apuntado|Paga en la barra/)
+            expect(ui().queryByRole('button', { name: 'Cancelar pedido' })).toBeNull()
+            expect(ui().getByText('Sin conexión; reintentando…')).toBeTruthy()
+            expect(texto()).not.toContain('Revisa tu internet')
+            server.tracking = () => bien(guardado({ status: acaba }))
+            await pasan(10_000)
+            expect(texto()).not.toMatch(/Estamos revisando|Se actualiza solo|Sin conexión/)
+            if (acaba === 'CANCELADO') expect(ui().getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
+            else expect(texto()).toMatch(/Apuntado para tu salida.*Paga en la barra/)
+            expect(!!ui().queryByRole('button', { name: 'Cancelar pedido' }), acaba).toBe(acaba === 'GUARDADO')
+            localStorage.clear()
+            sessionStorage.clear()
+          }
+        })
+
         it('ni la primera lectura del seguimiento llega: a su salida', async () => {
           await pide()
           server.tracking = () => 'sin red'
