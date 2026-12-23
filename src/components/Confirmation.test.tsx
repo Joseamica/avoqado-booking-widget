@@ -444,3 +444,61 @@ describe('D1 · confirmación de la cita con el cobro del SERVIDOR', () => {
     expect(container.textContent).toContain('Solicitud recibida')
   })
 })
+
+describe('la fecha sale en el idioma de la página, no en el del teléfono (hz:0ce0cab8:D3)', () => {
+  it.each([['es', 'Jueves, 8 de octubre de 2026', /10:00 a\.\s?m\./], ['en', 'Thursday, October 8, 2026', /10:00\sAM/]] as const)('en %s', (locale, fecha, hora) => {
+    render(<Confirmation booking={{ confirmationCode: 'C-1', cancelSecret: 's-1', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', status: 'CONFIRMED', depositRequired: false, depositAmount: null }} venueInfo={venue} onManageBooking={vi.fn()} onNewBooking={vi.fn()} t={createT(locale)} />)
+    expect(screen.getByText(fecha)).toBeTruthy()
+    expect(texto()).toMatch(hora)
+  })
+})
+
+// hz:a71fa74a:D1: decía «Te llamaremos al <teléfono del NEGOCIO>»: la clienta leía un número que no era el suyo.
+describe('la confirmación de la cita dice de quién es el teléfono', () => {
+  const reserva: PublicBookingResult = {
+    confirmationCode: 'C-3', cancelSecret: 's-3', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z',
+    status: 'CONFIRMED', depositRequired: false, depositAmount: null,
+  }
+  const pinta = (phone: string | null, locale: 'es' | 'en' = 'es') => render(
+    <AppointmentConfirmation booking={reserva} venueInfo={{ ...venue, phone }} selectedProducts={[]} onReschedule={vi.fn()}
+      onCancel={vi.fn()} onBookAgain={vi.fn()} locale={locale} t={createT(locale)} />,
+  )
+
+  it('es el del negocio, se puede tocar para llamar y no promete una llamada', () => {
+    pinta('+52 55 1234 5678')
+    expect(texto()).toContain('¿Dudas o cambios?Llama a Studio A: +52 55 1234 5678')
+    expect(screen.getByRole('link', { name: '+52 55 1234 5678' }).getAttribute('href')).toBe('tel:+525512345678')
+    expect(texto()).not.toMatch(/te llamaremos/i)
+    cleanup()
+    pinta('5512345678', 'en')
+    expect(texto()).toContain('Questions or changes?Call Studio A: 5512345678')
+    expect(texto()).not.toMatch(/we'll call you/i)
+  })
+
+  it('negocio sin teléfono: no sale el recuadro', () => {
+    pinta(null)
+    expect(texto()).not.toContain('¿Dudas o cambios?')
+  })
+
+  it('el evento del calendario sale en el idioma de la clienta', async () => {
+    const blobs: Blob[] = []
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => { blobs.push(b); return 'blob:x' }, revokeObjectURL: () => {} }))
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    pinta(null)
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir al calendario' }))
+    cleanup()
+    render(<Confirmation booking={reserva} venueInfo={venue} onManageBooking={vi.fn()} onNewBooking={vi.fn()} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar .ics' }))
+    const abre = vi.spyOn(window, 'open').mockReturnValue(null)
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar a Google Calendar' }))
+    const google = new URL(String(abre.mock.calls[0][0]))
+    expect(google.searchParams.get('text')).toBe('Reserva en Studio A')
+    expect(google.searchParams.get('details')).toBe('Código de confirmación: C-3')
+    expect(blobs).toHaveLength(2)
+    for (const b of blobs) {
+      const ics = await new Promise<string>(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsText(b) })
+      expect(ics).toContain('SUMMARY:Reserva en Studio A')
+      expect(ics).toContain('DESCRIPTION:Código de confirmación: C-3')
+    }
+  })
+})

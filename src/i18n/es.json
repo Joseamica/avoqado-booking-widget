@@ -97,6 +97,8 @@
     "dateTime": "Fecha y Hora",
     "addToCalendar": "Agregar a Google Calendar",
     "downloadIcs": "Descargar .ics",
+    "eventTitle": "Reserva en {{venue}}",
+    "eventDetails": "Código de confirmación: {{code}}",
     "manageBooking": "Gestionar Reservación",
     "newBooking": "Hacer Otra Reservación"
   },
@@ -231,10 +233,10 @@
   "status": {
     "PENDING": "Pendiente",
     "CONFIRMED": "Confirmada",
-    "CHECKED_IN": "En curso",
+    "CHECKED_IN": "Llegó",
     "COMPLETED": "Completada",
     "CANCELLED": "Cancelada",
-    "NO_SHOW": "No Show"
+    "NO_SHOW": "No se presentó"
   },
   "duration": "{{min}} min",
   "payment": {
