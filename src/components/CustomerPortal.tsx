@@ -1394,11 +1394,11 @@ export function CustomerPortal({
                     <p style={{ fontSize: '14px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 4px' }}>{res.product.name}</p>
                   )}
                   <p style={{ fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)', margin: '0 0 10px' }}>
-                    {start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone })}
+                    {start.toLocaleDateString(intl, { weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone })}
                     {' '}
-                    {start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}
+                    {start.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}
                     {' - '}
-                    {end.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}
+                    {end.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}
                   </p>
                   <button
                     type="button"
@@ -1438,7 +1438,7 @@ export function CustomerPortal({
                 <div key={res.confirmationCode} style={{ borderRadius: '10px', padding: '10px 14px', border: '1px solid var(--avq-border, #e8eaed)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', opacity: 0.8 }}>
                   <div>
                     <p style={{ fontSize: '13px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 2px' }}>{res.product?.name ?? res.guestName}</p>
-                    <p style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', margin: 0 }}>{start.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: timezone })}</p>
+                    <p style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', margin: 0 }}>{start.toLocaleDateString(intl, { month: 'short', day: 'numeric', timeZone: timezone })}</p>
                   </div>
                   <span style={{ fontSize: '11px', fontWeight: '600', background: sc.bg, color: sc.text, padding: '2px 8px', borderRadius: '6px' }}>{t(`status.${res.status}`)}</span>
                 </div>

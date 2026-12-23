@@ -56,13 +56,13 @@ function RescheduleContextBanner({
   venueInfo: PublicVenueInfo
   t: TFunction
 }) {
-  const oldDate = new Date(reservation.startsAt).toLocaleDateString(undefined, {
+  const oldDate = new Date(reservation.startsAt).toLocaleDateString(t('cuenta.intl'), {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
     timeZone: venueInfo.timezone,
   })
-  const oldTime = new Date(reservation.startsAt).toLocaleTimeString(undefined, {
+  const oldTime = new Date(reservation.startsAt).toLocaleTimeString(t('cuenta.intl'), {
     hour: '2-digit',
     minute: '2-digit',
     timeZone: venueInfo.timezone,
@@ -429,7 +429,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
               {t('reschedule.newTimeLabel', { defaultValue: 'Nuevo horario' })}
             </div>
             <div style={{ fontSize: '16px', fontWeight: '700', color: 'var(--avq-fg, #111827)' }}>
-              {new Date(selectedSlot.startsAt).toLocaleString(undefined, {
+              {new Date(selectedSlot.startsAt).toLocaleString(t('cuenta.intl'), {
                 weekday: 'long',
                 day: 'numeric',
                 month: 'long',

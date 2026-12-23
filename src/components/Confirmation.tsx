@@ -18,32 +18,32 @@ interface ConfirmationProps {
   t: TFunction
 }
 
-function buildGoogleCalendarUrl(booking: PublicBookingResult, venueName: string): string {
+function buildGoogleCalendarUrl(booking: PublicBookingResult, venueName: string, t: TFunction): string {
   const start = new Date(booking.startsAt).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   const end = new Date(booking.endsAt).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   const params = new URLSearchParams({
     action: 'TEMPLATE',
-    text: `Reservation at ${venueName}`,
+    text: t('confirmation.eventTitle', { venue: venueName }),
     dates: `${start}/${end}`,
-    details: `Confirmation code: ${booking.confirmationCode}`,
+    details: t('confirmation.eventDetails', { code: booking.confirmationCode }),
   })
   return `https://calendar.google.com/calendar/render?${params.toString()}`
 }
 
-function buildIcsContent(booking: PublicBookingResult, venueName: string): string {
+function buildIcsContent(booking: PublicBookingResult, venueName: string, t: TFunction): string {
   const start = new Date(booking.startsAt).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   const end = new Date(booking.endsAt).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   return [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT',
     `DTSTART:${start}`, `DTEND:${end}`,
-    `SUMMARY:Reservation at ${venueName}`,
-    `DESCRIPTION:Confirmation code: ${booking.confirmationCode}`,
+    `SUMMARY:${t('confirmation.eventTitle', { venue: venueName })}`,
+    `DESCRIPTION:${t('confirmation.eventDetails', { code: booking.confirmationCode })}`,
     'END:VEVENT', 'END:VCALENDAR',
   ].join('\r\n')
 }
 
-function downloadIcs(booking: PublicBookingResult, venueName: string) {
-  const blob = new Blob([buildIcsContent(booking, venueName)], { type: 'text/calendar;charset=utf-8' })
+export function downloadIcs(booking: PublicBookingResult, venueName: string, t: TFunction) {
+  const blob = new Blob([buildIcsContent(booking, venueName, t)], { type: 'text/calendar;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url; a.download = `reservation-${booking.confirmationCode}.ics`; a.click()
@@ -59,10 +59,10 @@ export function Confirmation({ booking, venueInfo, onManageBooking, onNewBooking
   const startDate = new Date(booking.startsAt)
   const endDate = new Date(booking.endsAt)
   // Sólo la primera letra en mayúscula: con `text-transform: capitalize` salía «Jueves, 8 De Octubre De 2026» (Task 14).
-  const dateStr = mayuscula(startDate.toLocaleDateString(undefined, {
+  const dateStr = mayuscula(startDate.toLocaleDateString(t('cuenta.intl'), {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: venueInfo.timezone,
   }))
-  const timeStr = `${startDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })} - ${endDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })}`
+  const timeStr = `${startDate.toLocaleTimeString(t('cuenta.intl'), { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })} - ${endDate.toLocaleTimeString(t('cuenta.intl'), { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })}`
 
   return (
     <div class="avq-animate-scale" style={{ textAlign: 'center' }}>
@@ -176,7 +176,7 @@ export function Confirmation({ booking, venueInfo, onManageBooking, onNewBooking
       <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
         <button
           type="button"
-          onClick={() => window.open(buildGoogleCalendarUrl(booking, venueInfo.name), '_blank')}
+          onClick={() => window.open(buildGoogleCalendarUrl(booking, venueInfo.name, t), '_blank')}
           onMouseEnter={() => setCalHover(true)}
           onMouseLeave={() => setCalHover(false)}
           style={{
@@ -192,7 +192,7 @@ export function Confirmation({ booking, venueInfo, onManageBooking, onNewBooking
         </button>
         <button
           type="button"
-          onClick={() => downloadIcs(booking, venueInfo.name)}
+          onClick={() => downloadIcs(booking, venueInfo.name, t)}
           onMouseEnter={() => setIcsHover(true)}
           onMouseLeave={() => setIcsHover(false)}
           style={{
