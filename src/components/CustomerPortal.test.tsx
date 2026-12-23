@@ -1887,6 +1887,11 @@ describe('hz:79185340:D6 · comprar desde «Mi cuenta»: lo que vio al pagar (`s
     expect(await aComprar({ price: 899.5, validityStartsOnFirstClass: valor })).toEqual({ priceCents: 89950, validityDays: 30, startsOnFirstClass: valor })
   })
 
+  it('hz:cf6cbc51:D5: la `version` del paquete viaja si el SERVIDOR la mandó', async () => {
+    vi.mocked(api.createPackCheckout).mockReturnValue(new Promise(() => {}))
+    expect(await aComprar({ version: 'v1' })).toEqual({ priceCents: 90000, validityDays: 30, version: 'v1' })
+  })
+
   it('un paquete sin vencimiento manda validityDays null', async () => {
     vi.mocked(api.createPackCheckout).mockReturnValue(new Promise(() => {}))
     expect(await aComprar({ validityDays: undefined })).toEqual({ priceCents: 90000, validityDays: null })

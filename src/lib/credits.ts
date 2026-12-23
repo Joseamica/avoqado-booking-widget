@@ -87,6 +87,11 @@ export function noLoPaga(b: Saldo, seats: number, startsAt?: string | null, porL
   return (venceAntes(b, startsAt) || dejaFuera(b, startsAt)) && b.remainingQuantity >= seats * porLugar
 }
 
+/** hz:cf6cbc51:D5: ¿este renglón o saldo es para la clase? Si sirve para varias manda `covers`, que puede no traer su `productId`. */
+export function cubreLaClase(x: { productId: string; covers?: { id: string }[] }, productId: string): boolean {
+  return x.covers ? x.covers.some(c => c.id === productId) : x.productId === productId
+}
+
 /** Sesiones que trae un paquete en venta; con un renglón Ilimitado, `'ilimitado'` (nunca 99,999). */
 export function totalDeSesiones(items: { quantity: number; unlimited?: boolean }[]): number | 'ilimitado' {
   return items.some(i => i.unlimited) ? 'ilimitado' : items.reduce((sum, i) => sum + i.quantity, 0)
@@ -152,7 +157,7 @@ export function paqueteSirveParaLaReserva(
   pack: {
     validityDays?: number | null
     validityStartsOnFirstClass?: boolean
-    items: { productId: string; quantity: number; unlimited?: boolean }[]
+    items: { productId: string; covers?: { id: string }[]; quantity: number; unlimited?: boolean }[]
     llegaAlHorario?: boolean
     sirveParaLaReserva?: boolean
     paraHorario?: string | null
@@ -164,7 +169,7 @@ export function paqueteSirveParaLaReserva(
   if (typeof pack.sirveParaLaReserva === 'boolean' && pack.paraHorario === r.startsAt && pack.paraLugares === r.seats && pack.paraProducto === r.productId) {
     return pack.sirveParaLaReserva
   }
-  const renglon = pack.items.find(i => i.productId === r.productId)
+  const renglon = pack.items.find(i => cubreLaClase(i, r.productId))
   if (!renglon) return false
   if (renglon.unlimited ? r.seats > 1 : renglon.quantity < r.seats) return false
   return !r.startsAt || alcanzaLaClase(pack, r.startsAt)

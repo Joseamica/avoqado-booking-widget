@@ -1320,6 +1320,15 @@ describe('paquetes en la carta', () => {
     expect(screen.queryByText('Paquetes')).toBeNull()
   })
 
+  it('hz:cf6cbc51:D5: el que sirve para varias clases dice para cuáles; los demás salen como siempre', () => {
+    const yoga = pk('cpY', '8 de yoga', '1600', 8)
+    const covers = ['Hatha', 'Yin'].map(name => ({ id: name, name, type: 'CLASS' }))
+    const menu = leerMenu({ ...menuOf(product()), paquetes: [...paquetes, { ...yoga, items: yoga.items.map(i => ({ ...i, covers })) }] })
+    show(conPaquetes(false, menu))
+    expect(screen.getByRole('button', { name: 'Agregar 8 de yoga' }).textContent).toContain('Sirve para Hatha y Yin')
+    expect(screen.getAllByText(/Sirve para/)).toHaveLength(1)
+  })
+
   it('con sesión, «Agregar» pone el paquete en el carrito y se queda en la carta; un doble toque deja un solo renglón', () => {
     const s = conPaquetes(true)
     show(s)

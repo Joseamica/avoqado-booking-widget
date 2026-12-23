@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createT } from "../i18n";
-import { unidad } from "./palabras";
+import { listaDeNombres, unidad } from "./palabras";
 
 const t = createT("es");
 describe("unidad", () => {
@@ -17,5 +17,40 @@ describe("unidad", () => {
     expect(
       unidad(t, { cantidad: 1, nombreClase: "Lagree", soloEstaClase: false }),
     ).toBe("crédito");
+  });
+
+  it("hz:cf6cbc51:D5: sirve para varias: «clase(s)» si todo es clase; si no, crédito(s)", () => {
+    const en = createT("en");
+    const de = (cantidad: number, sonClases: boolean, tt = t) =>
+      unidad(tt, {
+        cantidad,
+        nombreClase: "Hatha",
+        soloEstaClase: false,
+        sonClases,
+      });
+    expect([de(1, true), de(5, true)]).toEqual(["clase", "clases"]);
+    expect([de(1, false), de(5, false)]).toEqual(["crédito", "créditos"]);
+    expect([de(1, true, en), de(5, true, en)]).toEqual(["class", "classes"]);
+  });
+});
+
+describe("listaDeNombres", () => {
+  it("con «y» («e» antes de «i»); en inglés, «and»", () => {
+    const tres = ["Hatha", "Vinyasa", "Yin"];
+    expect(listaDeNombres(tres, "es-MX")).toBe("Hatha, Vinyasa y Yin");
+    expect(listaDeNombres(["Hatha", "Iyengar"], "es")).toBe("Hatha e Iyengar");
+    expect(listaDeNombres(tres, "en-US")).toBe("Hatha, Vinyasa, and Yin");
+    expect(listaDeNombres(["Hatha"], "es")).toBe("Hatha");
+  });
+  it("dos clases que se llaman igual se dicen una sola vez, como en el SERVIDOR", () => {
+    expect(listaDeNombres(["Hatha", "Hatha", "Yin"], "es")).toBe("Hatha y Yin");
+  });
+  it("un navegador sin Intl.ListFormat: con comas", () => {
+    vi.stubGlobal("Intl", { ...Intl, ListFormat: undefined });
+    try {
+      expect(listaDeNombres(["Hatha", "Yin"], "es")).toBe("Hatha, Yin");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

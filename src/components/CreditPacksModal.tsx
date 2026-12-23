@@ -4,7 +4,7 @@ import type { CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
 import { textoDeVigencia } from '../lib/credits'
 import { precio } from '../lib/precio'
-import { ordenarPaquetes } from '../lib/paquetes'
+import { ordenarPaquetes, renglonEnVenta } from '../lib/paquetes'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, bordeDePaquete } from './ui/PaqueteExtras'
 
 interface CreditPacksModalProps {
@@ -183,8 +183,8 @@ export function CreditPacksModal({
                   }}>
                     {pack.items.map(item => (
                       <li key={item.id || item.productId} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {item.unlimited ? t('creditPacks.unlimited') : `${item.quantity}×`} {item.product?.name ?? '—'}
+                        <span style={item.covers ? undefined : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {renglonEnVenta(t, item).cuanto}{item.covers ? ' · ' : ' '}{renglonEnVenta(t, item).para}
                         </span>
                       </li>
                     ))}

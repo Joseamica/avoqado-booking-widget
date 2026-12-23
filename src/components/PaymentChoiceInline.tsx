@@ -2,7 +2,8 @@ import { h } from 'preact'
 import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
-import { avisoDelPaquete, cubreLugares, noLoPaga } from '../lib/credits'
+import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga } from '../lib/credits'
+import { saldosDeLaCita } from '../lib/eleccionDePaquete'
 import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 import { Icono, type NombreIcono } from './ui/Icono'
 
@@ -42,79 +43,6 @@ function formatPriceMXN(amount: number): string {
   return precio(amount) // diseño 18-nov: un solo formato (src/lib/precio.ts)
 }
 
-interface MatchingBalance {
-  id: string
-  packName: string
-  remainingQuantity: number
-  productId: string
-  required: number
-  unlimited?: boolean
-  /** hz:79185340:D6: para decir cuándo vencerá si reserva esta cita. */
-  vence: string | null
-  diasDesdePrimera?: number | null
-}
-
-/**
- * For each product in `products`, find the BEST matching balance (most credits
- * remaining, sufficient quantity). Returns null when ANY product lacks coverage
- * — the credits option is only viable when every service is covered.
- */
-function pickBalancesForAllProducts(
-  products: Product[],
-  credits: CustomerCreditBalance | null,
-  seats: number,
-  startsAt?: string | null,
-): { balances: MatchingBalance[]; totalCreditsRequired: number } | null {
-  if (!credits || products.length === 0) return null
-
-  const allBalances = credits.purchases
-    .filter(p => p.status === 'ACTIVE')
-    .flatMap(p =>
-      p.itemBalances.map(b => ({
-        id: b.id,
-        productId: b.productId,
-        remainingQuantity: b.remainingQuantity,
-        unlimited: b.unlimited,
-        expiresAt: p.expiresAt,
-        packName: p.creditPack.name,
-        // hz:79185340:D6: sin copiarlos, un Ilimitado que deja fuera esta cita (`noAntesDe`) se ofrecía igual.
-        noAntesDe: b.noAntesDe,
-        daysFromFirstClass: p.daysFromFirstClass,
-      })),
-    )
-
-  const picked: MatchingBalance[] = []
-  let totalRequired = 0
-
-  for (const product of products) {
-    const required = seats * (product.creditCost ?? 1)
-    totalRequired += required
-
-    // Best matching balance for this product = highest remaining that covers
-    // the requirement. Picking the most-stocked balance leaves smaller
-    // balances available for other bookings.
-    const candidate = allBalances
-      // D679: un Ilimitado cubre 1 lugar (es personal) y sólo horarios antes de que venza.
-      .filter(b => b.productId === product.id && cubreLugares(b, seats, product.creditCost ?? 1, startsAt))
-      .sort((a, b) => b.remainingQuantity - a.remainingQuantity)[0]
-
-    if (!candidate) return null
-
-    picked.push({
-      id: candidate.id,
-      packName: candidate.packName,
-      remainingQuantity: candidate.remainingQuantity,
-      productId: candidate.productId,
-      required,
-      unlimited: candidate.unlimited,
-      vence: candidate.expiresAt ?? null,
-      diasDesdePrimera: candidate.daysFromFirstClass,
-    })
-  }
-
-  return { balances: picked, totalCreditsRequired: totalRequired }
-}
-
 export function PaymentChoiceInline({
   products,
   seats,
@@ -133,9 +61,9 @@ export function PaymentChoiceInline({
   // credit-only product disables the cash option.
   const acceptsCash = products.length > 0 && products.every(p => (p.price ?? 0) > 0 && p.requireCreditForBooking !== true)
 
-  // Credits viability — pickBalancesForAllProducts returns null unless every
-  // product has a covering balance.
-  const coverage = pickBalancesForAllProducts(products, credits, creditSeats, startsAt)
+  // Credits viability — saldosDeLaCita returns null unless every product has
+  // a covering balance (BookingFlow asks the same to gate "Reserva cita").
+  const coverage = saldosDeLaCita(products, credits, creditSeats, startsAt)
   const acceptsCredits = coverage !== null
 
   // D679: si un Ilimitado de estos servicios no paga ESTA cita (2+ personas, o vence antes del horario), se dice por qué.
@@ -143,8 +71,8 @@ export function PaymentChoiceInline({
   const saldos = !credits ? [] : credits.purchases
     .filter(p => p.status === 'ACTIVE')
     .flatMap(p => p.itemBalances.map(b => ({ ...b, expiresAt: p.expiresAt })))
-  const sinCubrir = products.filter(p => !saldos.some(b => b.productId === p.id && cubreLugares(b, creditSeats, p.creditCost ?? 1, startsAt)))
-  const porQue = sinCubrir.map(p => saldos.find(b => b.productId === p.id && noLoPaga(b, creditSeats, startsAt, p.creditCost ?? 1)))
+  const sinCubrir = products.filter(p => !saldos.some(b => cubreLaClase(b, p.id) && cubreLugares(b, creditSeats, p.creditCost ?? 1, startsAt)))
+  const porQue = sinCubrir.map(p => saldos.find(b => cubreLaClase(b, p.id) && noLoPaga(b, creditSeats, startsAt, p.creditCost ?? 1)))
   const ilimitado = acceptsCredits ? undefined : porQue.find(b => !!b)
   if (acceptsCash && ilimitado) {
     return (
@@ -163,11 +91,12 @@ export function PaymentChoiceInline({
   // The picker stores the LEAD balance id in creditBalanceId for back-compat
   // with the legacy single-balance redemption path; the full per-product map
   // lives in balanceIdsByProduct so the widget can send creditItemBalanceIds[]
-  // when multiple products redeem.
-  const leadBalance = coverage!.balances[0]
+  // when multiple products redeem (one balance may pay several: same id).
+  const leadBalance = coverage![0]
+  const totalCreditsRequired = coverage!.reduce((sum, b) => sum + b.required, 0)
   const balanceIdsByProduct: Record<string, string> = {}
   const uniquePackNames = new Set<string>()
-  for (const b of coverage!.balances) {
+  for (const b of coverage!) {
     balanceIdsByProduct[b.productId] = b.id
     uniquePackNames.add(b.packName)
   }
@@ -202,14 +131,14 @@ export function PaymentChoiceInline({
   //  - N services, 1 pack → "Use N credits across X services from Y"
   //  - N services, N packs → "Use N credits across X services"
   const creditsHint = (products.length === 1
-    ? tx.creditsHintSingle(coverage!.totalCreditsRequired, leadBalance.packName)
+    ? tx.creditsHintSingle(totalCreditsRequired, leadBalance.packName)
     : uniquePackNames.size === 1
-      ? tx.creditsHintMulti(coverage!.totalCreditsRequired, leadBalance.packName)
-      : tx.creditsHintMixed(coverage!.totalCreditsRequired, products.length))
+      ? tx.creditsHintMulti(totalCreditsRequired, leadBalance.packName)
+      : tx.creditsHintMixed(totalCreditsRequired, products.length))
     // D679: el Ilimitado es personal; la reserva va a su nombre.
-    + (coverage!.balances.some(b => b.unlimited) ? ` · ${t('creditPacks.inYourName')}` : '')
+    + (coverage!.some(b => b.unlimited) ? ` · ${t('creditPacks.inYourName')}` : '')
   // hz:79185340:D6: cuándo vencerá lo que se va a usar si reserva esta cita (un renglón por fecha distinta; casi siempre uno).
-  const vencera = [...new Set(coverage!.balances.map(b => lineaDeVencimiento(t, b, startsAt, timezone)).filter((x): x is string => !!x))].join(' · ')
+  const vencera = [...new Set(coverage!.map(b => lineaDeVencimiento(t, b, startsAt, timezone)).filter((x): x is string => !!x))].join(' · ')
 
   return (
     <div style={{ marginBottom: '20px' }}>

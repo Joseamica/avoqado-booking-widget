@@ -166,7 +166,7 @@ export function DetailsScreen() {
             {q?.packs?.map(p => p.packContents && (
               <div key={p.lineIndex} class="avq-o-line__info">
                 <span class="avq-o-line__name">{p.name}</span>
-                <span class="avq-o-line__sub">{packContentsText(t, p.packContents)}</span>
+                <span class="avq-o-line__sub">{packContentsText(t, p.packContents, store.locale)}</span>
               </div>
             ))}
             <p class="avq-o-help">{t(alLlegar ? 'cart.issues.PACK_NOT_FOR_LATER' : 'cart.issues.PACK_PAY_AT_COUNTER')}</p>

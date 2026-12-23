@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createT } from '../i18n'
-import { alcanzaLaClase, avisoDelPaquete, cubreLugares, hayIlimitado, noLoPaga, paqueteSirveParaLaReserva, saldoRestante, textoDeVigencia, textoSinEstrenar, totalDeSesiones, venceAntes, venceEl } from './credits'
+import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, cubreLugares, hayIlimitado, noLoPaga, paqueteSirveParaLaReserva, saldoRestante, textoDeVigencia, textoSinEstrenar, totalDeSesiones, venceAntes, venceEl } from './credits'
 
 const ILIMITADO = { unlimited: true, remainingQuantity: 99999 }
 
@@ -253,5 +253,23 @@ describe('hz:79185340:D6 · Ilimitado y noAntesDe (reservar «al revés»)', () 
     expect(avisoDelPaquete(es, normal, DOCE, 'America/Mexico_City')).toBe(TEXTO_ES)
     expect(noLoPaga(normal, 1, TRECE)).toBe(false) // la del 13 sí la paga
     expect(noLoPaga({ ...normal, remainingQuantity: 1 }, 2, DOCE)).toBe(false) // no le alcanza: «te faltan» va primero, como el SERVIDOR
+  })
+})
+
+describe('hz:cf6cbc51:D5 · un renglón o un saldo que sirve para varias clases', () => {
+  const varias = { productId: 'yoga', covers: [{ id: 'yoga' }, { id: 'barre' }] }
+
+  it('cubreLaClase: con `covers` manda `covers` (puede no traer su primera clase); sin él, su `productId`', () => {
+    expect(cubreLaClase(varias, 'barre')).toBe(true)
+    expect(cubreLaClase(varias, 'pilates')).toBe(false)
+    expect(cubreLaClase({ productId: 'yoga', covers: [{ id: 'barre' }] }, 'yoga')).toBe(false)
+    expect(cubreLaClase({ productId: 'yoga' }, 'yoga')).toBe(true)
+    expect(cubreLaClase({ productId: 'yoga' }, 'barre')).toBe(false)
+  })
+
+  it('paqueteSirveParaLaReserva: un paquete «en total» sirve para cualquiera de sus clases', () => {
+    const pack = { items: [{ ...varias, quantity: 8 }] }
+    expect(paqueteSirveParaLaReserva(pack, { productId: 'barre', seats: 1 })).toBe(true)
+    expect(paqueteSirveParaLaReserva(pack, { productId: 'pilates', seats: 1 })).toBe(false)
   })
 })

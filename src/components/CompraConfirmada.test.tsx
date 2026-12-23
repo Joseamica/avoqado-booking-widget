@@ -64,6 +64,18 @@ describe('compra del kiosco en el celular', () => {
     expect(texto()).not.toContain('99999')
   })
 
+  it.each([
+    ['créditos', 8, false, 'Créditos8 créditos'],
+    ['créditos', 1, false, 'Créditos1 crédito'],
+    ['clases', 8, false, 'Clases8 clases'],
+    [undefined, 8, false, 'Clases8 clases'],
+    ['créditos', 99999, true, 'ClasesIlimitado'],
+  ] as const)('hz:cf6cbc51:D5: un total para varias, unidad %s, %i, ¿ilimitado? %s: «%s»', async (unidad, qty, unlimited, renglon) => {
+    consulta.mockResolvedValue(conCompra({ items: [{ name: 'Hatha y Masaje', qty, unlimited, ...(unidad ? { unidad } : {}) }], totalClasses: qty }))
+    await abrir()
+    expect(screen.getByText(/^(Clases|Créditos)$/).parentElement!.textContent).toBe(renglon)
+  })
+
   it('#15: el total de clases es el del SERVIDOR, no la suma de los renglones que llegaron', async () => {
     const cincuenta = Array.from({ length: 50 }, (_, i) => ({ name: `Clase ${i}`, qty: 1 }))
     consulta.mockResolvedValue(conCompra({ items: cincuenta, totalClasses: 51 }))

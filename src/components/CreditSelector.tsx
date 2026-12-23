@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import type { CustomerCreditBalance } from '../types'
 import type { TFunction } from '../i18n'
-import { avisoDelPaquete, cubreLugares, noLoPaga, venceAntes, venceEl } from '../lib/credits'
+import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga, venceAntes, venceEl } from '../lib/credits'
 import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 
 interface CreditSelectorProps {
@@ -32,7 +32,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
       .filter(p => p.status === 'ACTIVE')
       .flatMap(p =>
         p.itemBalances
-          .filter(b => b.productId === productId && b.remainingQuantity > 0)
+          .filter(b => cubreLaClase(b, productId) && b.remainingQuantity > 0)
           .map(b => ({ ...b, packName: p.creditPack.name, expiresAt: p.expiresAt, diasDesdePrimera: p.daysFromFirstClass }))
       )
     // D679: un Ilimitado cubre 1 lugar (es personal) y sólo horarios antes de que venza; su 99,999 no cuenta.
@@ -116,7 +116,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
             <button
               key={balance.id}
               type="button"
-              onClick={() => canUse && onSelect(balance.id, balance.productId)}
+              onClick={() => canUse && onSelect(balance.id, productId)}
               disabled={!canUse}
               onMouseEnter={() => canUse && setHoveredId(balance.id)}
               onMouseLeave={() => canUse && setHoveredId(null)}

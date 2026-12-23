@@ -1439,6 +1439,23 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     expect(o2.idempotencyKey).not.toBe(o1.idempotencyKey)
   })
 
+  it('hz:cf6cbc51:D5: «Tus datos» y el aviso de que cambió dicen para qué clases sirve el paquete', async () => {
+    const q = (v: string, sessions: number, goodFor: string[]) => {
+      const c = pkQ(v, sessions)
+      return { ...c, packs: c.packs.map(p => ({ ...p, packContents: { ...p.packContents, goodFor } })) }
+    }
+    const s = conPaquete(NADIE_CARD)
+    await act(async () => { s.quote.value = q('v-8', 8, ['Hatha', 'Yin']) })
+    expect(screen.getByText('8 sesiones · sirve para Hatha y Yin · vigencia de 30 días')).toBeTruthy()
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await pastGuard()
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PACK_CHANGED', { quote: q('v-9', 8, ['Hatha', 'Vinyasa', 'Yin']) }))
+    fireEvent.click(pedirBtn())
+    await flush()
+    expect(screen.getByRole('alert').textContent)
+      .toContain('Plan mensual: 8 sesiones · sirve para Hatha, Vinyasa y Yin · vigencia de 30 días · $1,500. El total es $1,500. ¿Confirmas?')
+  })
+
   describe('un doble toque no contesta la pregunta que acaba de aparecer', () => {
     /** El segundo toque cae en el pie: en lo que haya ahí en ese momento. */
     const tocarElPie = () => document.querySelectorAll('.avq-o-cartfoot button').forEach(b => { fireEvent.click(b) })

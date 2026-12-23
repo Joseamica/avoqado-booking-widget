@@ -198,3 +198,56 @@ describe('hz:79185340:D6 · «Mi cuenta» con vigencia desde la primera clase', 
     expect(await screen.findByText('Válido por 30 días')).toBeTruthy()
   })
 })
+
+describe('hz:cf6cbc51:D5 · «Mi cuenta» con un paquete que sirve para varias clases', () => {
+  const [hatha, vinyasa, yin] = ['Hatha', 'Vinyasa', 'Yin'].map(name => ({ id: name, name, type: 'CLASS' }))
+  const masaje = { id: 'm', name: 'Masaje', type: 'APPOINTMENTS_SERVICE' }
+  const conSaldo = (extra: Record<string, unknown>) => ({
+    ...ILIMITADO, creditPack: { name: 'Ocho' },
+    itemBalances: [{ id: 'b1', productId: 'yoga', product: yoga, originalQuantity: 8, remainingQuantity: 5, covers: [hatha, vinyasa, yin], ...extra }],
+  })
+
+  it.each([
+    ['es', {}, 'Te quedan 5 clases', 'Sirve para Hatha, Vinyasa y Yin', '5/8', '62.5%'],
+    ['es', { remainingQuantity: 1 }, 'Te queda 1 clase', 'Sirve para Hatha, Vinyasa y Yin', '1/8', '12.5%'],
+    ['es', { covers: [hatha, masaje] }, 'Te quedan 5 créditos', 'Sirve para Hatha y Masaje', '5/8', '62.5%'],
+    ['en', {}, 'You have 5 classes left', 'Good for Hatha, Vinyasa, and Yin', '5/8', '62.5%'],
+  ] as const)('%s, %o: «%s», «%s» y su barra', async (locale, extra, quedan, para, cuenta, barra) => {
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([conSaldo(extra)]))
+    const { container } = renderPortal(locale)
+    expect(await screen.findByText(quedan)).toBeTruthy()
+    expect(screen.getByText(para)).toBeTruthy()
+    expect(screen.getByText(cuenta)).toBeTruthy()
+    expect(container.querySelector(`[style*="width: ${barra}"]`)).toBeTruthy()
+    expect(screen.queryByText('Yoga')).toBeNull() // no se queda con el nombre de una sola
+  })
+
+  it('Ilimitado: para qué clases sirve y cuándo vence, sin «Te quedan» ni su número', async () => {
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([conSaldo({ originalQuantity: 99999, remainingQuantity: 99998, unlimited: true })]))
+    const { container } = renderPortal()
+    expect(await screen.findByText('Ilimitado · vence el 22 de diciembre')).toBeTruthy()
+    expect(screen.getByText('Sirve para Hatha, Vinyasa y Yin')).toBeTruthy()
+    expect(container.textContent).not.toMatch(/Te queda|9999/)
+  })
+
+  it('uno de una sola clase, como siempre: su nombre y «5/8»', async () => {
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([conSaldo({ covers: undefined })]))
+    const { container } = renderPortal()
+    expect(await screen.findByText('Yoga')).toBeTruthy()
+    expect(screen.getByText('5/8')).toBeTruthy()
+    expect(container.textContent).not.toMatch(/Te quedan|Sirve para/)
+  })
+
+  it('a la venta: «8 clases» y para cuáles; el de una sola clase, «8×Lagree» como siempre', async () => {
+    const item = { id: 'i', productId: 'lagree', product: { id: 'lagree', name: 'Lagree', type: 'CLASS', price: 300 }, quantity: 8 }
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([]))
+    vi.mocked(api.getCreditPacks).mockResolvedValue([
+      { id: 'uno', name: 'Uno', price: 1600, currency: 'MXN', validityDays: 30, items: [item] },
+      { id: 'varias', name: 'Varias', price: 1700, currency: 'MXN', validityDays: 30, items: [{ ...item, covers: [hatha, vinyasa, yin] }] },
+    ] as any)
+    const { container } = renderPortal()
+    await screen.findByText('Varias')
+    expect(container.querySelector('[data-paquete="varias"]')!.textContent).toMatch(/8 clases.*Sirve para Hatha, Vinyasa y Yin/)
+    expect(container.querySelector('[data-paquete="uno"]')!.textContent).toContain('8×Lagree')
+  })
+})

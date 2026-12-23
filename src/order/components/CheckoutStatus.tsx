@@ -38,7 +38,7 @@ export function CheckoutStatus() {
     return (
       <Notice role="alert" tone="warn" title={t('checkout.packChanged')}
         text={[
-          ...f.paquetes.map(p => `${p.name}: ${[packContentsText(t, p.packContents), formatMXN(p.unitPrice, store.locale)].filter(Boolean).join(' · ')}.`),
+          ...f.paquetes.map(p => `${p.name}: ${[packContentsText(t, p.packContents, store.locale), formatMXN(p.unitPrice, store.locale)].filter(Boolean).join(' · ')}.`),
           ...(perdido ? [`${perdido}.`] : []),
           t('checkout.packChangedTotal', { total: formatMXN(f.total, store.locale) }),
         ].join(' ')}

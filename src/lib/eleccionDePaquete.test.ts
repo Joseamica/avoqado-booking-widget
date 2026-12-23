@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CustomerCreditBalance, Product } from "../types";
-import { opcionesQueCubren, pagoDeLaClase } from "./eleccionDePaquete";
+import { opcionesQueCubren, pagoDeLaClase, saldosDeLaCita } from "./eleccionDePaquete";
 
 type Compra = CustomerCreditBalance["purchases"][number];
 type Saldo = Compra["itemBalances"][number];
@@ -293,5 +293,134 @@ describe("hz:79185340:D6 · opcionesQueCubren con vigencia desde la primera clas
     expect(idsEn(c, ENERO_12, { yaUsoIlimitadoEnLaSesion: false, esAhora: true })).toEqual(["b-ili"]);
     // Igual que una clase de verdad: ese mismo instante, sin la marca, sí lo deja fuera.
     expect(idsEn(c, ENERO_12)).toEqual([]);
+  });
+});
+
+// hz:cf6cbc51:D5: un saldo puede servir para varias clases; el SERVIDOR lo manda UNA vez, con `covers`. Sin `covers`, lo de siempre.
+const sirvePara = (...clases: string[]): Partial<Saldo> => ({
+  covers: clases.map((id) => ({ id, name: id, type: "CLASS" })),
+});
+
+describe("hz:cf6cbc51:D5 · opcionesQueCubren con un saldo que sirve para varias clases", () => {
+  const vence = { expiresAt: "2026-12-11T06:00:00.000Z" };
+  const opciones = (...purchases: Compra[]) => opcionesQueCubren(cuenta(...purchases), "lagree", 1, CLASE, SIN_USO);
+
+  it("opcionesQueCubren: a igual vencimiento, primero el que sirve para menos clases", () => {
+    const flexible = saldo("s", 1, sirvePara("lagree", "barre"));
+    const suelto = compra("c5", "5 Sesiones", [saldo("b", 4)], vence);
+    expect(ids(cuenta(compra("c8", "8 clases", [flexible], vence), suelto))).toEqual(["b", "s"]);
+    // El que vence antes sigue yendo primero, aunque sirva para más.
+    const antes = compra("c8", "8 clases", [flexible], { expiresAt: "2026-12-10T06:00:00.000Z" });
+    expect(ids(cuenta(suelto, antes))).toEqual(["s", "b"]);
+  });
+
+  it("manda `covers`, aunque no traiga su primera clase (`productId`)", () => {
+    const barre = { productId: "barre", product: { id: "barre", name: "Barre", type: "CLASS" } };
+    expect(ids(cuenta(compra("c", "8 clases", [saldo("s", 3, { ...barre, ...sirvePara("barre", "lagree") })])))).toEqual(["s"]);
+    expect(ids(cuenta(compra("c", "8 clases", [saldo("s", 3, sirvePara("barre"))])))).toEqual([]);
+  });
+
+  it("no es «sólo de esta clase», y dice si todo lo que cubre son clases", () => {
+    const [deClases] = opciones(compra("c", "8 clases", [saldo("s", 3, sirvePara("lagree", "barre"))]));
+    expect(deClases).toMatchObject({ soloEstaClase: false, sonClases: true });
+    const conMasaje = [...sirvePara("lagree").covers!, { id: "masaje", name: "Masaje", type: "APPOINTMENTS_SERVICE" }];
+    expect(opciones(compra("c", "8 créditos", [saldo("s", 3, { covers: conMasaje })]))[0]).toMatchObject({ soloEstaClase: false, sonClases: false });
+    // Uno suyo, en una compra que también trae uno compartido.
+    const [suyo] = opciones(compra("c", "Mixto", [saldo("b", 3), saldo("s", 3, sirvePara("lagree", "barre"))]));
+    expect(suyo).toMatchObject({ balanceId: "b", soloEstaClase: false });
+  });
+
+  it("sin `covers` (SERVIDOR anterior) la opción es la de siempre, sin `sonClases`", () => {
+    expect("sonClases" in opciones(compra("c", "5 Sesiones", [saldo("b", 4)]))[0]).toBe(false);
+  });
+});
+
+describe("hz:cf6cbc51:D5 · saldosDeLaCita", () => {
+  const HATHA = clase({ id: "hatha", name: "Hatha" });
+  const YIN = clase({ id: "yin", name: "Yin" });
+  const compartido = (remainingQuantity: number, extra: Partial<Saldo> = {}, deLaCompra: Partial<Compra> = {}) =>
+    cuenta(compra("c8", "8 clases", [saldo("s", remainingQuantity, { ...sirvePara("hatha", "yin"), ...extra })], deLaCompra));
+  const suelto = (id: string, productId: string, quedan: number) => compra(`c-${id}`, `Paquete ${id}`, [saldo(id, quedan, { productId })]);
+  /** [servicio, saldo que lo paga]; `null` si alguno se queda sin saldo. */
+  const quienPaga = (products: Product[], c: CustomerCreditBalance | null, personas = 1, startsAt?: string) =>
+    saldosDeLaCita(products, c, personas, startsAt)?.map((s) => [s.productId, s.id]) ?? null;
+
+  it("el mismo saldo de 2 paga dos servicios: dos elegidos con el mismo id", () => {
+    expect(saldosDeLaCita([HATHA, YIN], compartido(2), 1)).toEqual([
+      { id: "s", packName: "8 clases", productId: "hatha", required: 1, vence: null },
+      { id: "s", packName: "8 clases", productId: "yin", required: 1, vence: null },
+    ]);
+  });
+
+  it("saldo de 1 y dos servicios: null; con 2, los dos", () => {
+    // Sin veredicto: así llega hoy una cita de varios servicios.
+    expect(quienPaga([HATHA, YIN], compartido(1), 1, CLASE)).toBeNull();
+    expect(quienPaga([HATHA, YIN], compartido(2), 1, CLASE)).toEqual([["hatha", "s"], ["yin", "s"]]);
+  });
+
+  it("saldo de 1 con { sirve: true, paraHorario: startsAt, paraLugares: 1 } y dos servicios: null", () => {
+    // El veredicto es por servicio: no sabe lo que ya se apartó para otro de la misma cita.
+    const c = compartido(1, { sirve: true, paraHorario: CLASE, paraLugares: 1 });
+    expect(quienPaga([HATHA], c, 1, CLASE)).toEqual([["hatha", "s"]]);
+    expect(quienPaga([HATHA, YIN], c, 1, CLASE)).toBeNull();
+  });
+
+  it('saldo de 8 con { sirve: false, motivo: "VENCE_ANTES", paraHorario: startsAt, paraLugares: 1 }: null', () => {
+    const c = compartido(8, { sirve: false, motivo: "VENCE_ANTES", paraHorario: CLASE, paraLugares: 1 });
+    expect(quienPaga([HATHA], c, 1, CLASE)).toBeNull();
+  });
+
+  it("deja libre el flexible: con {Hatha,Yin}×1 y {Hatha}×1, Hatha sale del suyo y Yin del compartido", () => {
+    for (const quedan of [1, 8]) {
+      const c = cuenta(...compartido(quedan).purchases, suelto("h", "hatha", 1));
+      expect(quienPaga([HATHA, YIN], c)).toEqual([["hatha", "h"], ["yin", "s"]]);
+      expect(quienPaga([YIN, HATHA], c)).toEqual([["yin", "s"], ["hatha", "h"]]);
+    }
+  });
+
+  it("un Ilimitado antes que gastar un crédito, aunque sirva para más clases que el paquete normal", () => {
+    const pase = compra("c-pase", "Pase", [saldo("pase", 99999, { ...sirvePara("hatha", "yin", "prenatal"), unlimited: true })]);
+    expect(saldosDeLaCita([HATHA], cuenta(suelto("h", "hatha", 3), pase), 1)).toMatchObject([{ id: "pase", packName: "Pase" }]);
+  });
+
+  it("cada servicio gasta personas × su costo en créditos, todo del mismo saldo", () => {
+    const DOBLE = clase({ id: "hatha", name: "Hatha", creditCost: 2 });
+    expect(quienPaga([DOBLE, YIN], compartido(2))).toBeNull();
+    expect(saldosDeLaCita([DOBLE, YIN], compartido(3), 1)?.map((s) => s.required)).toEqual([2, 1]);
+    expect(quienPaga([HATHA, YIN], compartido(3), 2)).toBeNull();
+    expect(saldosDeLaCita([HATHA, YIN], compartido(4), 2)?.map((s) => s.required)).toEqual([2, 2]);
+  });
+
+  it("un Ilimitado que sirve para varias no se agota; con 2 personas no paga (es personal)", () => {
+    const c = compartido(1, { unlimited: true });
+    expect(saldosDeLaCita([HATHA, YIN], c, 1)).toMatchObject([
+      { id: "s", productId: "hatha", unlimited: true },
+      { id: "s", productId: "yin", unlimited: true },
+    ]);
+    expect(quienPaga([HATHA, YIN], c, 2)).toBeNull();
+  });
+
+  it("la fecha y los días son de la COMPRA: una que vence antes o que no está ACTIVE no paga", () => {
+    const vence = "2026-12-20T06:00:00.000Z";
+    expect(saldosDeLaCita([HATHA], compartido(1, {}, { expiresAt: vence, daysFromFirstClass: 30 }), 1, CLASE)).toMatchObject([
+      { vence, diasDesdePrimera: 30 },
+    ]);
+    expect(quienPaga([HATHA], compartido(1, {}, { expiresAt: CLASE }), 1, CLASE)).toBeNull();
+    expect(quienPaga([HATHA], compartido(1, {}, { status: "EXPIRED" }), 1, CLASE)).toBeNull();
+  });
+
+  it("manda `covers`, aunque no traiga su primera clase (`productId`)", () => {
+    const c = compartido(2, { productId: "hatha", ...sirvePara("yin") });
+    expect(quienPaga([YIN], c)).toEqual([["yin", "s"]]);
+    expect(quienPaga([HATHA], c)).toBeNull();
+  });
+
+  it("sin covers (SERVIDOR anterior): la comparación de hoy", () => {
+    // Cada servicio, de un saldo suyo; si tiene varios, del que más le queda.
+    const c = cuenta(suelto("h3", "hatha", 3), suelto("h5", "hatha", 5), suelto("y2", "yin", 2));
+    expect(quienPaga([HATHA, YIN], c)).toEqual([["hatha", "h5"], ["yin", "y2"]]);
+    expect(quienPaga([HATHA, YIN], cuenta(suelto("h5", "hatha", 5)))).toBeNull();
+    expect(quienPaga([HATHA], null)).toBeNull();
+    expect(quienPaga([], c)).toBeNull();
   });
 });
