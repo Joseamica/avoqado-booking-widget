@@ -33,7 +33,7 @@ const comparar = (a: number | string, b: number | string) =>
 const vencimiento = (o: OpcionDePaquete) =>
   o.vence ? new Date(o.vence).getTime() : Number.POSITIVE_INFINITY;
 /** hz:cf6cbc51:D5: para cuántas clases sirve un saldo (sin `covers`, sólo la suya). */
-export const cuantasCubre = (b: { covers?: unknown[] }) => b.covers?.length ?? 1;
+const cuantasCubre = (b: { covers?: unknown[] }) => b.covers?.length ?? 1;
 
 /**
  * Los saldos de compras `ACTIVE` que pagan `lugares` lugares de la clase `productId` que empieza en `startsAt`, ordenados para
@@ -107,10 +107,23 @@ export type SaldoElegido = {
   diasDesdePrimera?: number | null;
 };
 
+type SaldoComparable = {
+  unlimited?: boolean;
+  covers?: unknown[];
+  remainingQuantity: number;
+};
 /**
- * hz:cf6cbc51:D5: el saldo que paga cada servicio de la cita; `null` si alguno se queda sin saldo. Va de corrido:
- * primero un Ilimitado (no gasta nada), luego el que sirve para menos clases (deja libre el flexible), luego el que más tiene.
- * Si así no encuentra la combinación, sólo deja de ofrecer el paquete: nunca cobra de más.
+ * hz:cf6cbc51:D5: cuál paga antes en una cita: un Ilimitado (no gasta nada), luego el que sirve para menos clases (deja libre el
+ * flexible), luego el que más tiene.
+ */
+export const pagaAntes = (a: SaldoComparable, b: SaldoComparable) =>
+  Number(!!b.unlimited) - Number(!!a.unlimited) ||
+  cuantasCubre(a) - cuantasCubre(b) ||
+  b.remainingQuantity - a.remainingQuantity;
+
+/**
+ * hz:cf6cbc51:D5: el saldo que paga cada servicio de la cita; `null` si alguno se queda sin saldo. Va de corrido, en el orden de
+ * `pagaAntes`. Si así no encuentra la combinación, sólo deja de ofrecer el paquete: nunca cobra de más.
  */
 export function saldosDeLaCita(
   products: Product[],
@@ -130,12 +143,7 @@ export function saldosDeLaCita(
         diasDesdePrimera: p.daysFromFirstClass,
       })),
     )
-    .sort(
-      (a, b) =>
-        Number(!!b.unlimited) - Number(!!a.unlimited) ||
-        cuantasCubre(a) - cuantasCubre(b) ||
-        b.remainingQuantity - a.remainingQuantity,
-    );
+    .sort(pagaAntes);
   const apartado = new Map<string, number>();
   const elegidos: SaldoElegido[] = [];
   for (const product of products) {
