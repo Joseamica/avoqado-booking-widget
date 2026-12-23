@@ -97,6 +97,8 @@
     "dateTime": "Fecha y Hora",
     "addToCalendar": "Agregar a Google Calendar",
     "downloadIcs": "Descargar .ics",
+    "eventTitle": "Reserva en {{venue}}",
+    "eventDetails": "Código de confirmación: {{code}}",
     "manageBooking": "Gestionar Reservación",
     "newBooking": "Hacer Otra Reservación"
   },

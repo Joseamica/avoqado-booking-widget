@@ -3,31 +3,10 @@ import type { PublicBookingResult, PublicVenueInfo, Product } from '../types'
 import type { TFunction } from '../i18n'
 import { selectedModifiers } from '../state/booking'
 import { precio } from '../lib/precio'
+import { downloadIcs } from './Confirmation'
 
 function formatPriceMXN(amount: number): string {
   return precio(amount) // diseño 18-nov: un solo formato (src/lib/precio.ts)
-}
-
-function buildIcsContent(booking: PublicBookingResult, venueName: string): string {
-  const start = new Date(booking.startsAt).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
-  const end = new Date(booking.endsAt).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
-  return [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT',
-    `DTSTART:${start}`, `DTEND:${end}`,
-    `SUMMARY:Reservation at ${venueName}`,
-    `DESCRIPTION:Confirmation code: ${booking.confirmationCode}`,
-    'END:VEVENT', 'END:VCALENDAR',
-  ].join('\r\n')
-}
-
-function downloadIcs(booking: PublicBookingResult, venueName: string) {
-  const blob = new Blob([buildIcsContent(booking, venueName)], { type: 'text/calendar;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `reservation-${booking.confirmationCode}.ics`
-  a.click()
-  URL.revokeObjectURL(url)
 }
 
 interface AppointmentConfirmationProps {
@@ -50,7 +29,7 @@ interface AppointmentConfirmationProps {
  * Square-style confirmation page. Replaces the legacy Confirmation when the
  * customer is on the /appointments wizard. Renders 4 stacked cards: appointment
  * detail (with calendar export + reprogramar/cancelar/reservar de nuevo),
- * próximos pasos (callback note), pago (pill + body), and cancellation policy.
+ * ¿dudas o cambios? (teléfono del negocio), pago (pill + body), and cancellation policy.
  */
 export function AppointmentConfirmation({
   booking,
@@ -115,8 +94,8 @@ export function AppointmentConfirmation({
       reschedule: 'Reschedule',
       cancel: 'Cancel',
       bookAgain: 'Book again',
-      nextSteps: 'Next steps',
-      callBack: (p: string) => `We'll call you at ${p}.`,
+      contact: 'Questions or changes?',
+      call: `Call ${venueInfo.name}: `,
       payment: 'Payment',
       payAtVenuePill: owedAmountLabel ? `${owedAmountLabel} due at venue` : 'Due at venue',
       payAtVenueBody: owedAmountLabel
@@ -136,8 +115,8 @@ export function AppointmentConfirmation({
       reschedule: 'Reprogramar',
       cancel: 'Cancelar',
       bookAgain: 'Reservar de nuevo',
-      nextSteps: 'Próximos pasos',
-      callBack: (p: string) => `Te llamaremos al ${p}.`,
+      contact: '¿Dudas o cambios?',
+      call: `Llama a ${venueInfo.name}: `,
       payment: 'Pago',
       payAtVenuePill: owedAmountLabel ? `${owedAmountLabel} a pagar en la cita` : 'A pagar en la cita',
       payAtVenueBody: owedAmountLabel
@@ -272,7 +251,7 @@ export function AppointmentConfirmation({
         <div style={{ padding: '0 22px 20px' }}>
           <button
             type="button"
-            onClick={() => downloadIcs(booking, venueInfo.name)}
+            onClick={() => downloadIcs(booking, venueInfo.name, t)}
             style={{
               width: '100%', padding: '14px',
               background: 'var(--avq-accent, #2563eb)', color: '#ffffff',
@@ -294,7 +273,7 @@ export function AppointmentConfirmation({
         </div>
       </Card>
 
-      {/* Card 2 — Próximos pasos */}
+      {/* Card 2 — ¿Dudas o cambios?: el teléfono es del NEGOCIO, no de la clienta (hz:a71fa74a:D1) */}
       {venueInfo.phone && (
         <Card>
           <div style={{ padding: '20px 22px' }}>
@@ -302,13 +281,14 @@ export function AppointmentConfirmation({
               margin: '0 0 8px', fontSize: '15px', fontWeight: '700',
               color: 'var(--avq-fg, #111827)',
             }}>
-              {tx.nextSteps}
+              {tx.contact}
             </h3>
             <p style={{
               margin: 0, fontSize: '14px',
               color: 'var(--avq-fg, #111827)', lineHeight: 1.5,
             }}>
-              {tx.callBack(venueInfo.phone)}
+              {tx.call}
+              <a href={`tel:${venueInfo.phone.replace(/[^\d+]/g, '')}`} style={{ color: 'inherit', whiteSpace: 'nowrap' }}>{venueInfo.phone}</a>
             </p>
           </div>
         </Card>
