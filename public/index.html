@@ -1475,8 +1475,8 @@
         if (typeof el.showAccount === 'function') {
           el.showAccount()
         } else {
-          // Older widget bundles without showAccount(): fallback to event dispatch
-          el.dispatchEvent(new CustomEvent('_avq_show_account', { bubbles: false }))
+          // widget.js todavía no llega (internet lento): se le deja en `_pedido` y lo atiende al montar (hz:05efe1a4:D4).
+          el._pedido = new CustomEvent('_avq_show_account', { bubbles: false })
         }
         closeDrawer()
       }
@@ -1619,7 +1619,7 @@
         if (new URLSearchParams(window.location.search).get('packs') === '1') {
           var openPacks = function () {
             if (typeof el.showCreditPacks === 'function') el.showCreditPacks()
-            else el.dispatchEvent(new CustomEvent('_avq_show_credit_packs', { bubbles: false }))
+            else el._pedido = new CustomEvent('_avq_show_credit_packs', { bubbles: false }) // widget.js no ha llegado
           }
           // Espera a que el widget sepa qué paquetes hay; si nunca avisa, abre igual
           // a los 3 s para no dejar al cliente mirando la portada.

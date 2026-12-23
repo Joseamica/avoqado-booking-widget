@@ -1424,6 +1424,48 @@ describe('founder 28-nov: desde «Mi cuenta» la barra de la página sí lleva a
   })
 })
 
+// hz:05efe1a4:D4: con internet lento la barra ya se ve y el negocio sigue cargando. Al llegar sus datos, la reserva empezaba limpia y cerraba
+// la cuenta que la clienta acababa de pedir.
+describe('«Mi cuenta» pedida mientras el negocio carga', () => {
+  afterEach(() => { cleanup(); state.showPortal.value = false; state.hayClasesProximas.value = null })
+  const conClases = { ...venue, products: [...venue.products, { ...venue.products[0], id: 'clase-1', name: 'Yoga', type: 'CLASS' }] }
+  const pide = (host: HTMLElement) => act(async () => { host.dispatchEvent(new CustomEvent('_avq_show_account')) })
+  async function cargando(extra: Partial<WidgetProps> = {}) {
+    let llega!: () => void
+    vi.mocked(api.getVenueInfo).mockImplementation(slug => new Promise(r => { llega = () => r({ ...conClases, slug } as any) }))
+    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [] })
+    const p = { ...props(), showIdentity: true, ...extra }
+    const vistas: string[] = []
+    p.hostElement!.addEventListener('avoqado:vista', e => { vistas.push((e as CustomEvent).detail.vista) })
+    const r = render(<BookingFlow props={p} />); await flush()
+    return { p, r, vistas, llega: async () => { await act(async () => llega()); await flush() } }
+  }
+
+  // Sin clases agendadas, «classes» y la portada saltan solas a citas: otro reinicio que tampoco debe cerrarla.
+  it.each(['appointments', 'classes', 'unified'] as const)('entrando por %s, al llegar el negocio la cuenta sigue abierta', async flowType => {
+    const { p, vistas, llega } = await cargando({ flowType })
+    await pide(p.hostElement!); await llega()
+    expect(state.flowType.value).toBe('appointments')
+    expect(state.showPortal.value).toBe(true)
+    expect(vistas).toEqual(['reserva', 'cuenta'])
+  })
+
+  it('`#cuenta` en la dirección abre la cuenta y ahí se queda', async () => {
+    window.history.replaceState({}, '', '/studio-a/appointments#cuenta')
+    const { llega } = await cargando(); await llega()
+    expect(state.showPortal.value).toBe(true)
+  })
+
+  it('una cuenta que quedó abierta de antes, o de otro negocio, no pasa a éste', async () => {
+    state.showPortal.value = true
+    const { p, r, llega } = await cargando(); await llega()
+    expect(state.showPortal.value).toBe(false)
+    await pide(p.hostElement!)
+    r.rerender(<BookingFlow props={{ ...p, venue: 'studio-b' }} />); await flush(); await llega()
+    expect(state.showPortal.value).toBe(false)
+  })
+})
+
 describe('diseño 18-nov: la portada de la reserva no se repite en el detalle de un servicio', () => {
   afterEach(() => { cleanup() })
   it('se ve en la lista de servicios y no en el detalle', async () => {
