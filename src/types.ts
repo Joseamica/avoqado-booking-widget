@@ -660,6 +660,8 @@ export interface MiPedido {
   refund?: { status: 'PENDING' | 'DONE' | 'REVERSED'; medio: 'TARJETA' | 'SALDO' | 'EFECTIVO' | 'TRANSFERENCIA' } | null
   /** hz:a5bfc2b4:D1: sólo en uno de salida sin terminar, espere o ya se haya soltado. */
   salida?: SalidaDePedido
+  /** hz:a5bfc2b4:D1: ya está pagado y todavía no se prepara. Viene siempre que espera, aunque `salida` no venga o no traiga `sale`. */
+  enEspera?: true
 }
 /** `vigenteHasta` ISO o `null` (sin vencimiento). */
 export interface MiDescuento { nombre: string; tipo: string; valor: number; vigenteHasta: string | null }

@@ -462,6 +462,8 @@ export function TrackingScreen() {
       if (salida?.sale)
         return salida.motivo ? [t('tracking.paid'), lineaDeEspera(t, salida, tz, store.locale, new Date(now))]
           : [f('head.espera', { cuando: aQueHora(salida.hora, tz, store.locale, new Date(now)) }), f('sub.paid')]
+      // Espera, pero no se sabe para cuándo: a su cuenta le pusieron el nombre de otra ficha y el SERVIDOR ya no le dice su clase.
+      if (tracking.enEspera) return [f('head.esperaSinHora'), f('sub.paid')]
       return [f('head.paid'), tracking.estimatedReadyAt ? f('sub.paidEta', { time: time(tracking.estimatedReadyAt) }) : f('sub.paid')]
     }
     if (tracking.refundedAt) return [t('tracking.nadie.head.refunded'), null]

@@ -380,6 +380,7 @@
         "pay": "Pasa a pagar en caja",
         "paid": "¡Pagado! Lo están preparando",
         "espera": "Pagado · lo tienes listo {{cuando}}",
+        "esperaSinHora": "Pagado · todavía no se prepara",
         "ready": "¡Listo para recoger!",
         "completed": "Entregado",
         "expired": "Se canceló tu pedido",

@@ -2670,6 +2670,8 @@ describe('ya lo pagó y espera la hora de su salida', () => {
   const salida = (over = {}) => ({ hora: NUEVE, clase: 'Lagree', sale: SALE, ...over })
   const enEspera = (suSalida = {}, over = {}) => folio({ status: 'ACCEPTED', paid: true, salida: salida(suSalida), ...over })
   const suelto = (over = {}) => folio({ status: 'ACCEPTED', paid: true, salida: { hora: NUEVE, clase: 'Lagree' }, ...over })
+  /** En la caja le pusieron a su cuenta el nombre de otra ficha: el SERVIDOR calla su clase y sólo dice que espera. */
+  const sinSuClase = (over = {}) => folio({ status: 'ACCEPTED', paid: true, enEspera: true, ...over })
   const RECOGE = 'Enseña esta pantalla al recoger.'
 
   describe('el seguimiento', () => {
@@ -2714,6 +2716,37 @@ describe('ya lo pagó y espera la hora de su salida', () => {
       await otraVez()
       await lee(enEspera({ motivo: 'CLASE_CANCELADA' }), { locale: 'en' })
       expect(titular()).toEqual(['Paid', "Your class was cancelled. If you'd rather have your money back, ask at the bar."])
+      await otraVez()
+      await lee(sinSuClase(), { locale: 'en' })
+      expect(titular()).toEqual(['Paid · not being prepared yet', 'Show this screen when you pick it up.'])
+    })
+
+    it.each([
+      ['ACCEPTED', undefined],
+      ['PENDING_ACCEPTANCE', undefined],
+      ['ACCEPTED', { hora: NUEVE, clase: 'Lagree' }],
+    ])('%s con `enEspera` y sin `sale` (su salida: %j): todavía no se prepara, y ninguna hora', async (status, suSalida) => {
+      await lee(sinSuClase({ status, salida: suSalida, estimatedReadyAt: '2026-11-11T14:50:00.000Z' }))
+      expect(titular()).toEqual(['Pagado · todavía no se prepara', RECOGE])
+      expect(texto()).not.toMatch(/preparando|lo tienes listo|como a las|08:50|09:00/i)
+    })
+
+    it('con `sale`, `enEspera` no cambia una letra', async () => {
+      await lee(enEspera({}, { enEspera: true }))
+      expect(titular()).toEqual(['Pagado · lo tienes listo a las 09:00', RECOGE])
+      await otraVez()
+      await lee(enEspera({ motivo: 'CLASE_CANCELADA' }, { enEspera: true }))
+      expect(titular()).toEqual(['Pagado', 'Tu clase se canceló. Si prefieres tu dinero, pídelo en la barra.'])
+    })
+
+    it('le cambian el nombre a su cuenta mientras espera: ya no se le dice para cuándo; y al soltarse, lo de siempre sin recargar', async () => {
+      await lee(enEspera({}, { enEspera: true }))
+      server.tracking = () => bien(sinSuClase())
+      await pasan(10_000)
+      expect(titular()).toEqual(['Pagado · todavía no se prepara', RECOGE])
+      server.tracking = () => bien(sinSuClase({ enEspera: undefined }))
+      await pasan(10_000)
+      expect(titular()).toEqual(['¡Pagado! Lo están preparando', RECOGE])
     })
 
     it('en la zona del negocio, y al pasar SU medianoche «mañana» ya es hoy', async () => {
@@ -2759,9 +2792,10 @@ describe('ya lo pagó y espera la hora de su salida', () => {
       const deSiempre = await lodemas(suelto({ salida: undefined }))
       expect(deSiempre).toMatch(/aria-current="step"[^>]*>Pagado<.*PAGADO.*En vivo · 07:00:00/)
       for (const motivo of [undefined, 'CLASE_CANCELADA', 'BARRA_CERRADA', 'UNO_NUEVO']) expect(await lodemas(enEspera({ motivo }))).toBe(deSiempre)
+      expect(await lodemas(sinSuClase())).toBe(deSiempre)
     })
 
-    it('sin `sale` no espera, traiga lo que traiga su salida: lo de siempre', async () => {
+    it('sin `sale` ni `enEspera` no espera, traiga lo que traiga su salida: lo de siempre', async () => {
       for (const data of [suelto(), suelto({ salida: undefined }), suelto({ salida: { hora: NUEVE, clase: 'Lagree', motivo: 'BARRA_CERRADA' } })]) {
         await lee(data)
         expect(titular()).toEqual(['¡Pagado! Lo están preparando', RECOGE])

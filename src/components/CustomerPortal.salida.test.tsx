@@ -201,6 +201,31 @@ describe('hz:a5bfc2b4:D1: lo apuntado para su salida de clase', () => {
       expect(renglon.slice(2)).toEqual([linea, locale === 'es' ? 'PAGADO' : 'PAID'])
     })
 
+    // En la caja le pusieron a la cuenta el nombre de otra ficha: el SERVIDOR calla su clase y sólo dice que espera.
+    it.each([
+      ['la página de reservas', 'ACCEPTED', undefined, {}],
+      ['la tienda', 'PENDING_ACCEPTANCE', undefined, { superficie: 'pedidos' }],
+      ['la tienda', 'ACCEPTED', { ...SALIDA, sale: undefined }, { superficie: 'pedidos' }],
+    ])('en %s (%s), con `enEspera` y sin `sale` (su salida: %j): todavía no se prepara, sin «Preparando»', async (_donde, estado, salida, extra) => {
+      expect(await ve(PEDIDO({ estado, salida, enEspera: true }), 'es', extra)).toEqual({
+        deHoy: ['W8G2D · pagado', 'Todavía no se prepara'],
+        renglon: ['W8G2D · $100.00', '11 nov', 'Todavía no se prepara', 'PAGADO'],
+      })
+    })
+
+    it('con `enEspera` y sin `sale`, en inglés', async () => {
+      const { deHoy, renglon } = await ve(PEDIDO({ salida: undefined, enEspera: true }), 'en')
+      expect(deHoy).toEqual(['W8G2D · paid', 'Not being prepared yet'])
+      expect(renglon.slice(2)).toEqual(['Not being prepared yet', 'PAID'])
+    })
+
+    it('con `sale`, `enEspera` no cambia una letra', async () => {
+      expect(await ve(PEDIDO({ enEspera: true }))).toEqual({
+        deHoy: ['W8G2D · pagado', 'Lo tienes listo a las 09:00'],
+        renglon: ['W8G2D · $100.00', '11 nov', 'Lo tienes listo a las 09:00', 'PAGADO'],
+      })
+    })
+
     it('en la zona del negocio: a las 23:00 de Tijuana, su clase de las 00:30 es mañana (en CDMX ya es el día 12)', async () => {
       vi.setSystemTime(new Date('2026-11-12T07:00:00.000Z'))
       const { deHoy, renglon } = await ve(
@@ -209,7 +234,7 @@ describe('hz:a5bfc2b4:D1: lo apuntado para su salida de clase', () => {
       expect(renglon).toEqual(['W8G2D · $100.00', '11 nov', 'Lo tienes listo mañana a las 00:30', 'PAGADO'])
     })
 
-    it('sin `sale` (ya se soltó, o un SERVIDOR que no lo manda), lo de siempre', async () => {
+    it('sin `sale` ni `enEspera` (ya se soltó, o un SERVIDOR que no los manda), lo de siempre', async () => {
       const deSiempre = {
         deHoy: ['W8G2D · preparando', 'Pagado: enseña tu folio al recoger.'], renglon: ['W8G2D · $100.00', '11 nov', 'Preparando', 'PAGADO'],
       }

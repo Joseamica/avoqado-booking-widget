@@ -319,6 +319,8 @@ export interface Tracking {
   refund?: { status: 'PENDING' | 'DONE' | 'REVERSED'; medio: 'TARJETA' | 'SALDO' | 'EFECTIVO' | 'TRANSFERENCIA' }
   /** hz:a5bfc2b4:D1, opcional: es para la salida de esa clase; `hora` (ISO), la de hoy. */
   salida?: SalidaDePedido
+  /** hz:a5bfc2b4:D1, opcional: ya está pagado y todavía no se prepara. Viene siempre que espera, aunque `salida` no venga o no traiga `sale`. */
+  enEspera?: true
 }
 
 /** Un pedido guardado (pagar al llegar): el seguimiento lo enseña como vale, sin estado de cocina. */

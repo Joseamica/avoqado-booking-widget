@@ -764,7 +764,8 @@ export function CustomerPortal({
   // hz:a5bfc2b4:D1: ya pagado, espera la hora de su salida: todavía nadie lo prepara. Lo dice la lista de su cuenta; el pedido que recuerda este
   // aparato (`pedidoDeHoy`) nunca es de una salida (`checkout.ts`).
   const esperaDe = (p: MiPedido) =>
-    p.salida?.sale ? lineaDeEspera(t, p.salida, timezone, intl === 'en-US' ? 'en' : 'es', new Date()) : null
+    p.salida?.sale ? lineaDeEspera(t, p.salida, timezone, intl === 'en-US' ? 'en' : 'es', new Date())
+      : p.enEspera ? t('salida.espera.sinHora') : null
   const pedidos = [...(data.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
   const tarjetas: MiTarjeta[] = [...(data.tarjetas?.items ?? []), ...(extra.tarjetas?.items ?? [])]
   const descuentos = [...(data.descuentos?.items ?? []), ...(extra.descuentos?.items ?? [])]
