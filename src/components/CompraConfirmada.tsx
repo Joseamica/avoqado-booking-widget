@@ -2,7 +2,8 @@ import { h } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import * as api from '../api/booking'
 import { createT } from '../i18n'
-import { textoSinEstrenar } from '../lib/credits'
+import { reservaDe, textoSinEstrenar } from '../lib/credits'
+import { palabrasDelPaquete } from '../lib/palabras'
 import type { CompraDelKiosco } from '../types'
 import { Icono } from './ui/Icono'
 import { Spinner } from './ui/Spinner'
@@ -96,7 +97,7 @@ const dinero = (centavos: number, moneda: string | null) => {
 /** «Hasta el 30 de diciembre de 2026»; sin estrenar (hz:79185340:D6), «Empieza en tu primera clase · 30 días»; si no, nada. */
 function vigencia(c: Purchase): string | null {
   if (c.expiresAt) return `Hasta el ${fechaLarga(c.expiresAt, c.timeZone)}`
-  return typeof c.daysFromFirstClass === 'number' ? textoSinEstrenar(createT('es'), c.daysFromFirstClass) : null
+  return typeof c.daysFromFirstClass === 'number' ? textoSinEstrenar(createT('es'), c.daysFromFirstClass, c.productTypes) : null
 }
 
 /** #14: en la zona de la sucursal, como la D3; sin ella (o si no se reconoce), la de la Ciudad de México. */
@@ -109,13 +110,15 @@ function fechaLarga(iso: string, timeZone: string | null | undefined): string {
     return fmt('America/Mexico_City')
   }
 }
+const sonClases = (c: Purchase) => palabrasDelPaquete(c.productTypes ?? []).sonClases
+
 /**
  * #15: el total lo calcula el SERVIDOR con todos los renglones; aquí no se suman. Sin `totalClasses` no se enseña el renglón.
- * hz:cf6cbc51:D5: «Créditos» si un renglón sirve para varias cosas y no todas son clases.
+ * «Créditos» si algo de lo que trae no es clase (hz:05efe1a4:D2).
  */
 function clases(c: Purchase): [string, string | null] {
-  if (c.unlimited || c.items.some(i => i.unlimited)) return ['Clases', 'Ilimitado']
-  const [fila, una, varias] = c.items.some(i => i.unidad === 'créditos') ? ['Créditos', 'crédito', 'créditos'] : ['Clases', 'clase', 'clases']
+  const [fila, una, varias] = sonClases(c) ? ['Clases', 'clase', 'clases'] : ['Créditos', 'crédito', 'créditos']
+  if (c.unlimited || c.items.some(i => i.unlimited)) return [fila, 'Ilimitado']
   return [fila, typeof c.totalClasses === 'number' ? `${c.totalClasses} ${c.totalClasses === 1 ? una : varias}` : null]
 }
 
@@ -181,8 +184,8 @@ export function CompraConfirmada({ venue, sesion }: { venue: string; sesion: str
             <p style={{ fontSize: '13px', margin: '12px 0 0', color: 'var(--avq-muted-fg, #6b7280)' }}>Si diste tu correo al pagar, ahí también te llega el recibo.</p>
             <div style={{ display: 'grid', gap: '10px', marginTop: '24px' }}>
               {/* «Mi cuenta» de la página del negocio: pide su propia entrada (#30). */}
-              <a href={`${negocio}#cuenta`} style={estiloLiga(true)}>Ver mis clases</a>
-              <a href={negocio} style={estiloLiga(false)}>Reservar una clase</a>
+              <a href={`${negocio}#cuenta`} style={estiloLiga(true)}>{sonClases(estado.compra) ? 'Ver mis clases' : 'Ver mis créditos'}</a>
+              <a href={negocio} style={estiloLiga(false)}>Reservar una {reservaDe(createT('es'), estado.compra.productTypes ?? [])}</a>
             </div>
           </div>
         )}

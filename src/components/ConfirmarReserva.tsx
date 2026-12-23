@@ -133,7 +133,7 @@ export function ConfirmarReserva({
     const fecha = o.vence ? fechaCorta(t, o.vence, timeZone) : null
     if (fecha) return t(`${K}.venceEl`, { paquete: o.packName, fecha })
     // hz:79185340:D6: sin fecha y con días, el paquete no se ha estrenado.
-    return !o.vence && typeof o.diasDesdePrimera === 'number' ? `${o.packName} · ${textoSinEstrenar(t, o.diasDesdePrimera)}` : o.packName
+    return !o.vence && typeof o.diasDesdePrimera === 'number' ? `${o.packName} · ${textoSinEstrenar(t, o.diasDesdePrimera, o.tipos)}` : o.packName
   }
   const conTarjeta = precio != null ? t(`${K}.conTarjeta`, { precio: plata(precio) }) : t(`${K}.conTarjetaSinPrecio`)
 

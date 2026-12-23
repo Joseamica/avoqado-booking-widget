@@ -21,7 +21,7 @@ import { precio } from '../lib/precio'
 import { ordenarPaquetes, queVioAlPagar, renglonEnVenta } from '../lib/paquetes'
 import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
-import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, venceEl } from '../lib/credits'
+import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -1154,7 +1154,7 @@ export function CustomerPortal({
                     </span>
                   ) : typeof purchase.daysFromFirstClass === 'number' && (
                     // hz:79185340:D6: sin fecha y con días, todavía no se estrena: sus días empiezan en la primera clase.
-                    <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>{textoSinEstrenar(t, purchase.daysFromFirstClass)}</span>
+                    <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)' }}>{textoSinEstrenar(t, purchase.daysFromFirstClass, tiposDeLaCompra(purchase))}</span>
                   )}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1171,7 +1171,7 @@ export function CustomerPortal({
                       {balance.unlimited ? (
                         // D679: sin barra ni número: «Ilimitado · vence el …».
                         <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--avq-accent, #6366f1)' }}>
-                          {venceEl(t, purchase.expiresAt, timezone, purchase.daysFromFirstClass)}
+                          {venceEl(t, purchase.expiresAt, timezone, purchase.daysFromFirstClass, tiposDeLaCompra(purchase))}
                         </span>
                       ) : (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>

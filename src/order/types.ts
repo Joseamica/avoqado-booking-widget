@@ -126,6 +126,8 @@ export interface PackContents {
   validityDays: number | null
   /** hz:79185340:D6: los días se cuentan desde la primera clase reservada. El SERVIDOR sólo lo manda cuando es `true` (uno viejo, nunca). */
   startsOnFirstClass?: boolean
+  /** hz:05efe1a4:D2: sólo con `startsOnFirstClass`: los tipos de lo que trae el paquete. */
+  productTypes?: string[]
   /** hz:cf6cbc51:D5: los nombres de las clases para las que sirve, en orden. Sólo viene si son varias (un SERVIDOR viejo, nunca). */
   goodFor?: string[]
 }

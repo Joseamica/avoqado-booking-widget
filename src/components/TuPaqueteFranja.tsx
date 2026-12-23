@@ -1,7 +1,7 @@
 import { h } from 'preact'
 import type { TFunction } from '../i18n'
 import type { OpcionDePaquete } from '../lib/eleccionDePaquete'
-import { textoSinEstrenar } from '../lib/credits'
+import { reservaDe, textoSinEstrenar } from '../lib/credits'
 import { unidad } from '../lib/palabras'
 
 /** «11 dic» («Dec 11») en la zona del negocio; `null` si la fecha o la zona no se leen. */
@@ -30,7 +30,7 @@ export function partesDeLaFranja(
   const hola = a.nombre?.trim() ? t('reservaClases.franja.hola', { nombre: a.nombre.trim() }) : null
   const fecha = (o: OpcionDePaquete) => (o.vence ? fechaCorta(t, o.vence, a.timeZone) : null)
   // hz:79185340:D6: sin fecha y con días, el paquete no se ha estrenado: sus días empiezan en la primera clase.
-  const sinEstrenar = (o: OpcionDePaquete) => (!o.vence && typeof o.diasDesdePrimera === 'number' ? textoSinEstrenar(t, o.diasDesdePrimera) : null)
+  const sinEstrenar = (o: OpcionDePaquete) => (!o.vence && typeof o.diasDesdePrimera === 'number' ? textoSinEstrenar(t, o.diasDesdePrimera, o.tipos) : null)
   const ilimitado = a.opciones.find(o => o.ilimitado)
   if (ilimitado) {
     const f = fecha(ilimitado)
@@ -54,17 +54,19 @@ export function partesDeLaFranja(
   const primera = fecha(a.opciones[0])
   if (!primera) {
     // hz:79185340:D6 (Codex código r1 H5): los días sólo si todas las compras sin estrenar traen los mismos; si no, sin número.
-    const dias = a.opciones.flatMap(o => (!o.vence && typeof o.diasDesdePrimera === 'number' ? [o.diasDesdePrimera] : []))
-    const distintos = new Set(dias)
+    const nuevas = a.opciones.filter(o => !o.vence && typeof o.diasDesdePrimera === 'number')
+    const distintos = new Set(nuevas.map(o => o.diasDesdePrimera))
+    const tipos = nuevas.flatMap(o => o.tipos ?? [undefined])
+    const reserva = reservaDe(t, tipos)
     // Codex código r2 R1: si otra compra que paga la clase nunca vence, sus sesiones no «empiezan» en nada: «Algunas empiezan…».
     const vence =
-      dias.length === 0
+      nuevas.length === 0
         ? null
-        : dias.length < a.opciones.length
-          ? t('reservaClases.franja.algunasEmpiezan')
+        : nuevas.length < a.opciones.length
+          ? t('reservaClases.franja.algunasEmpiezan', { reserva })
           : distintos.size > 1
-            ? t('reservaClases.franja.empiezan')
-            : textoSinEstrenar(t, dias[0])
+            ? t('reservaClases.franja.empiezan', { reserva })
+            : textoSinEstrenar(t, nuevas[0].diasDesdePrimera!, tipos)
     return { hola, tienes, vence }
   }
   const mismas = a.opciones.every(o => fecha(o) === primera)
@@ -82,7 +84,7 @@ export function textoDeTuPaquete(t: TFunction, o: OpcionDePaquete, timeZone: str
   const f = o.vence ? fechaCorta(t, o.vence, timeZone) : null
   if (f) return `${base} · ${t('reservaClases.tuPaquete.vence', { fecha: f })}`
   // hz:79185340:D6: sin estrenar, «· Empieza en tu primera clase · 30 días».
-  return !o.vence && typeof o.diasDesdePrimera === 'number' ? `${base} · ${textoSinEstrenar(t, o.diasDesdePrimera)}` : base
+  return !o.vence && typeof o.diasDesdePrimera === 'number' ? `${base} · ${textoSinEstrenar(t, o.diasDesdePrimera, o.tipos)}` : base
 }
 
 /**

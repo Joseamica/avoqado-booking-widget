@@ -260,6 +260,12 @@ describe("hz:79185340:D6 · opcionesQueCubren con vigencia desde la primera clas
     expect(o.balanceId).toBe("b-nueva");
     expect(o.vence).toBeNull();
     expect(o.diasDesdePrimera).toBe(30);
+    // hz:05efe1a4:D2: la palabra es de TODA la compra; `productTypes` trae también lo que esta respuesta no enseña.
+    expect(o.tipos).toEqual(["CLASS"]);
+    const conFacial = cuenta(
+      compra("nueva", "Mensual", [saldo("b-nueva", 8)], { daysFromFirstClass: 30, productTypes: ["CLASS", "APPOINTMENTS_SERVICE"] }),
+    );
+    expect(opcionesQueCubren(conFacial, "lagree", 1, CLASE, SIN_USO)[0].tipos).toEqual(["CLASS", "APPOINTMENTS_SERVICE"]);
   });
 
   it("sin los campos nuevos (SERVIDOR viejo o compra normal) la opción es la de siempre, sin diasDesdePrimera", () => {

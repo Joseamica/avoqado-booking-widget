@@ -13,7 +13,7 @@ const SESION = 'cs_test_a1b2c3d4e5f6g7h8'
 const PAGADA: CompraDelKiosco = {
   status: 'PAID',
   purchase: {
-    ref: 'E5F6G7H8', firstName: 'Ana', packName: 'Premium 20', items: [{ name: 'Lagree', qty: 20 }], totalClasses: 20,
+    ref: 'E5F6G7H8', firstName: 'Ana', packName: 'Premium 20', items: [{ name: 'Lagree', qty: 20 }], totalClasses: 20, productTypes: ['CLASS'],
     amountPaidCents: 590000, currency: 'MXN',
     // 03:00 UTC del 31 = 21:00 del 30 en la Ciudad de México.
     expiresAt: '2026-12-31T03:00:00Z', purchasedAt: '2026-11-30T18:00:00Z', venueName: 'Un estudio',
@@ -57,6 +57,22 @@ describe('compra del kiosco en el celular', () => {
     expect(consulta).toHaveBeenCalledTimes(1) // confirmada: ya no pregunta
   })
 
+  it.each([
+    ['citas', ['APPOINTMENTS_SERVICE'], 'cita'],
+    ['clases y citas', ['CLASS', 'APPOINTMENTS_SERVICE'], 'clase o cita'],
+  ])('hz:05efe1a4:D2 · un paquete de %s cuenta créditos y no dice sólo «clase»', async (_caso, productTypes, palabra) => {
+    consulta.mockResolvedValue(conCompra({ productTypes, expiresAt: null, daysFromFirstClass: 30 }))
+    await abrir()
+    expect(texto()).toContain('Créditos20 créditos')
+    expect(texto()).toContain(`VigenciaEmpieza en tu primera ${palabra} · 30 días`)
+    expect(screen.getByText('Ver mis créditos').getAttribute('href')).toBe('/un-estudio#cuenta')
+    expect(screen.getByText(`Reservar una ${palabra}`).getAttribute('href')).toBe('/un-estudio')
+    cleanup()
+    consulta.mockResolvedValue(conCompra({ productTypes, unlimited: true, totalClasses: null }))
+    await abrir()
+    expect(texto()).toContain('CréditosIlimitado')
+  })
+
   it('un paquete Ilimitado dice «Ilimitado», nunca su número por dentro', async () => {
     consulta.mockResolvedValue(conCompra({ items: [{ name: 'Lagree', qty: 99999 }], totalClasses: 99999, unlimited: true }))
     await abrir()
@@ -65,13 +81,14 @@ describe('compra del kiosco en el celular', () => {
   })
 
   it.each([
-    ['créditos', 8, false, 'Créditos8 créditos'],
-    ['créditos', 1, false, 'Créditos1 crédito'],
-    ['clases', 8, false, 'Clases8 clases'],
-    [undefined, 8, false, 'Clases8 clases'],
-    ['créditos', 99999, true, 'ClasesIlimitado'],
-  ] as const)('hz:cf6cbc51:D5: un total para varias, unidad %s, %i, ¿ilimitado? %s: «%s»', async (unidad, qty, unlimited, renglon) => {
-    consulta.mockResolvedValue(conCompra({ items: [{ name: 'Hatha y Masaje', qty, unlimited, ...(unidad ? { unidad } : {}) }], totalClasses: qty }))
+    [['CLASS', 'APPOINTMENTS_SERVICE'], 8, false, 'Créditos8 créditos'],
+    [['CLASS', 'APPOINTMENTS_SERVICE'], 1, false, 'Créditos1 crédito'],
+    [['CLASS'], 8, false, 'Clases8 clases'],
+    [['CLASS'], 1, false, 'Clases1 clase'],
+    [['CLASS'], 99999, true, 'ClasesIlimitado'],
+    [['CLASS', 'APPOINTMENTS_SERVICE'], 99999, true, 'CréditosIlimitado'],
+  ])('hz:cf6cbc51:D5 y hz:05efe1a4:D2: un total para varias, con %j, %i, ¿ilimitado? %s: «%s»', async (productTypes, qty, unlimited, renglon) => {
+    consulta.mockResolvedValue(conCompra({ items: [{ name: 'Hatha y Masaje', qty, unlimited }], totalClasses: qty, productTypes }))
     await abrir()
     expect(screen.getByText(/^(Clases|Créditos)$/).parentElement!.textContent).toBe(renglon)
   })

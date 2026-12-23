@@ -1,6 +1,6 @@
 import type { OrderT } from '../i18n'
 import type { PackContents } from '../types'
-import { listaDeNombres } from '../../lib/palabras'
+import { listaDeNombres, palabrasDelPaquete } from '../../lib/palabras'
 
 /** Las opciones de un renglón en una línea («Mediano, Chipotle Mayo ×2»: la cantidad sólo si pasa de 1). El carrito y el seguimiento. */
 export const optionsText = (modifiers: { name: string; quantity: number }[]): string =>
@@ -16,7 +16,7 @@ export function packContentsText(t: OrderT, c: PackContents | undefined, locale:
   // hz:79185340:D6: con el interruptor los días empiezan en la primera clase: «30 días desde tu primera clase».
   const desdePrimera = c.startsOnFirstClass === true && !!d
   const clave = desdePrimera ? (d === 1 ? 'validityFromFirstOne' : 'validityFromFirst') : d === 1 ? 'validityOne' : 'validity'
-  const vigencia = d === null ? t('cart.packContents.noExpiry') : t(`cart.packContents.${clave}`, { n: d })
+  const vigencia = d === null ? t('cart.packContents.noExpiry') : t(`cart.packContents.${clave}`, { n: d, reserva: t(`cart.packContents.reserva.${palabrasDelPaquete(c.productTypes ?? []).reserva}`) })
   const para = c.goodFor ? t('cart.packContents.goodFor', { clases: listaDeNombres(c.goodFor, locale) }) : ''
   return [trae, para, vigencia].filter(Boolean).join(' · ')
 }

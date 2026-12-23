@@ -3,6 +3,7 @@
  * decide con él: cubre 1 lugar (es personal) y nunca se enseña su número.
  */
 import type { TFunction } from '../i18n'
+import { palabrasDelPaquete, tiposDe } from './palabras'
 
 /** hz:58b8415a:D2: por qué el SERVIDOR dice que un saldo no paga la reserva. */
 export type MotivoDelSaldo = 'VENCE_ANTES' | 'FALTAN' | 'PERSONAL' | 'YA_EN_LA_CLASE' | 'DEJA_FUERA'
@@ -109,28 +110,45 @@ export function hayIlimitado(purchases: { itemBalances: { unlimited?: boolean }[
 const fecha = (t: TFunction, iso: string, timeZone?: string) =>
   new Intl.DateTimeFormat(t('cuenta.intl'), { day: 'numeric', month: 'long', timeZone }).format(new Date(iso))
 
+/** hz:05efe1a4:D2: «clase», «cita» o «clase o cita», según lo que trae el paquete. */
+export const reservaDe = (t: TFunction, tipos: Parameters<typeof palabrasDelPaquete>[0]): string =>
+  t(`creditPacks.reserva.${palabrasDelPaquete(tipos).reserva}`)
+
+/** hz:05efe1a4:D2: los tipos de TODA una compra; `productTypes` cuenta también los saldos que esta respuesta no trae. */
+export const tiposDeLaCompra = (c: { productTypes?: string[]; itemBalances: Parameters<typeof tiposDe>[0] }) =>
+  c.productTypes ?? tiposDe(c.itemBalances)
+
 /** hz:79185340:D6 · pantallas de venta: «30 días desde tu primera clase» con el interruptor; si no, «Válido por 30 días» o «Sin expiración» como hoy. */
-export function textoDeVigencia(t: TFunction, pack: { validityDays?: number | null; validityStartsOnFirstClass?: boolean }): string {
+export function textoDeVigencia(
+  t: TFunction,
+  pack: { validityDays?: number | null; validityStartsOnFirstClass?: boolean; items?: Parameters<typeof tiposDe>[0] },
+): string {
   const days = pack.validityDays
   if (!days) return t('creditPacks.noExpiry')
   const desdePrimera = pack.validityStartsOnFirstClass === true
   const clave = desdePrimera ? (days === 1 ? 'validityFromFirstOne' : 'validityFromFirst') : days === 1 ? 'validityOne' : 'validity'
-  return t(`creditPacks.${clave}`, { days })
+  return t(`creditPacks.${clave}`, { days, reserva: reservaDe(t, tiposDe(pack.items ?? [])) })
 }
 
 /** hz:79185340:D6 · pantallas de saldo de una compra sin estrenar (con días y sin fecha): «Empieza en tu primera clase · 30 días». */
-export function textoSinEstrenar(t: TFunction, days: number): string {
-  return t(days === 1 ? 'creditPacks.notStartedOne' : 'creditPacks.notStarted', { days })
+export function textoSinEstrenar(t: TFunction, days: number, tipos: (string | null | undefined)[] = []): string {
+  return t(days === 1 ? 'creditPacks.notStartedOne' : 'creditPacks.notStarted', { days, reserva: reservaDe(t, tipos) })
 }
 
 /**
  * «Ilimitado · vence el 22 de diciembre» (fecha en la zona del negocio), o «Ilimitado» si no vence. Una compra sin estrenar
  * (`diasDesdePrimera` y sin fecha, hz:79185340:D6) dice «Ilimitado · Empieza en tu primera clase · 30 días»; con fecha se pinta como siempre.
  */
-export function venceEl(t: TFunction, expiresAt?: string | null, timeZone?: string, diasDesdePrimera?: number | null): string {
+export function venceEl(
+  t: TFunction,
+  expiresAt?: string | null,
+  timeZone?: string,
+  diasDesdePrimera?: number | null,
+  tipos?: (string | null | undefined)[],
+): string {
   if (expiresAt) return t('creditPacks.unlimitedUntil', { date: fecha(t, expiresAt, timeZone) })
   return typeof diasDesdePrimera === 'number'
-    ? `${t('creditPacks.unlimited')} · ${textoSinEstrenar(t, diasDesdePrimera)}`
+    ? `${t('creditPacks.unlimited')} · ${textoSinEstrenar(t, diasDesdePrimera, tipos)}`
     : t('creditPacks.unlimited')
 }
 

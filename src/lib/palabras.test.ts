@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createT } from "../i18n";
-import { listaDeNombres, unidad } from "./palabras";
+import { listaDeNombres, palabrasDelPaquete, tiposDe, unidad } from "./palabras";
 
 const t = createT("es");
 describe("unidad", () => {
@@ -52,5 +52,33 @@ describe("listaDeNombres", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("hz:05efe1a4:D2 · la palabra de un paquete sale de lo que trae", () => {
+  const CLASE = "CLASS";
+  const CITA = "APPOINTMENTS_SERVICE";
+  it.each([
+    ["puras clases", [CLASE, CLASE], "clase", true],
+    ["puras citas", [CITA], "cita", false],
+    ["de las dos", [CLASE, CITA], "claseOCita", false],
+    ["un evento", ["EVENT"], "claseOCita", false],
+    ["clases y un shake: el shake no decide «clase»", [CLASE, "FOOD_AND_BEV"], "clase", false],
+    ["citas y un shake", [CITA, "FOOD_AND_BEV"], "cita", false],
+    ["puros shakes", ["FOOD_AND_BEV"], "claseOCita", false],
+    ["sin productos", [], "claseOCita", false],
+    ["un tipo que no llegó (SERVIDOR viejo)", [CLASE, undefined], "claseOCita", false],
+  ])("%s", (_caso, tipos, reserva, sonClases) => {
+    expect(palabrasDelPaquete(tipos)).toEqual({ reserva, sonClases });
+  });
+
+  it("un renglón que sirve para varias cuenta todas (`covers`); si no, su producto", () => {
+    expect(
+      tiposDe([
+        { product: { type: CLASE } },
+        { product: { type: CLASE }, covers: [{ type: CLASE }, { type: CITA }] },
+        {},
+      ]),
+    ).toEqual([CLASE, CLASE, CITA, undefined]);
   });
 });

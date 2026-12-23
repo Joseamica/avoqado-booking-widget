@@ -148,10 +148,19 @@ describe('hz:79185340:D6 · textoDeVigencia (las pantallas de venta)', () => {
   const es = createT('es')
   const en = createT('en')
   it('con el interruptor: «30 días desde tu primera clase» (y «1 día desde …»), en es y en', () => {
-    expect(textoDeVigencia(es, { validityDays: 30, validityStartsOnFirstClass: true })).toBe('30 días desde tu primera clase')
-    expect(textoDeVigencia(es, { validityDays: 1, validityStartsOnFirstClass: true })).toBe('1 día desde tu primera clase')
-    expect(textoDeVigencia(en, { validityDays: 30, validityStartsOnFirstClass: true })).toBe('30 days from your first class')
-    expect(textoDeVigencia(en, { validityDays: 1, validityStartsOnFirstClass: true })).toBe('1 day from your first class')
+    const desdePrimera = (validityDays: number) => ({ validityDays, validityStartsOnFirstClass: true, items: [{ product: { type: 'CLASS' } }] })
+    expect(textoDeVigencia(es, desdePrimera(30))).toBe('30 días desde tu primera clase')
+    expect(textoDeVigencia(es, desdePrimera(1))).toBe('1 día desde tu primera clase')
+    expect(textoDeVigencia(en, desdePrimera(30))).toBe('30 days from your first class')
+    expect(textoDeVigencia(en, desdePrimera(1))).toBe('1 day from your first class')
+  })
+  it.each([
+    ['citas', [{ product: { type: 'APPOINTMENTS_SERVICE' } }], '30 días desde tu primera cita', '1 day from your first appointment'],
+    ['clases y citas', [{ product: { type: 'CLASS' } }, { product: { type: 'APPOINTMENTS_SERVICE' } }], '30 días desde tu primera clase o cita', '1 day from your first class or appointment'],
+    ['un renglón para una clase y una cita', [{ product: { type: 'CLASS' }, covers: [{ type: 'CLASS' }, { type: 'APPOINTMENTS_SERVICE' }] }], '30 días desde tu primera clase o cita', '1 day from your first class or appointment'],
+  ])('hz:05efe1a4:D2 · un paquete de %s usa su palabra', (_caso, items, en30, en1) => {
+    expect(textoDeVigencia(es, { validityDays: 30, validityStartsOnFirstClass: true, items })).toBe(en30)
+    expect(textoDeVigencia(en, { validityDays: 1, validityStartsOnFirstClass: true, items })).toBe(en1)
   })
   it('sin el interruptor (o un SERVIDOR viejo que no lo manda): los textos de hoy', () => {
     expect(textoDeVigencia(es, { validityDays: 30 })).toBe('Válido por 30 días')
@@ -169,14 +178,21 @@ describe('hz:79185340:D6 · saldo sin estrenar', () => {
   const es = createT('es')
   const en = createT('en')
   it('textoSinEstrenar: «Empieza en tu primera clase · 30 días» (y 1 día), en es y en', () => {
-    expect(textoSinEstrenar(es, 30)).toBe('Empieza en tu primera clase · 30 días')
-    expect(textoSinEstrenar(es, 1)).toBe('Empieza en tu primera clase · 1 día')
-    expect(textoSinEstrenar(en, 30)).toBe('Starts on your first class · 30 days')
-    expect(textoSinEstrenar(en, 1)).toBe('Starts on your first class · 1 day')
+    expect(textoSinEstrenar(es, 30, ['CLASS'])).toBe('Empieza en tu primera clase · 30 días')
+    expect(textoSinEstrenar(es, 1, ['CLASS'])).toBe('Empieza en tu primera clase · 1 día')
+    expect(textoSinEstrenar(en, 30, ['CLASS'])).toBe('Starts on your first class · 30 days')
+    expect(textoSinEstrenar(en, 1, ['CLASS'])).toBe('Starts on your first class · 1 day')
+  })
+  it('hz:05efe1a4:D2 · de citas o de las dos, su palabra; también en el Ilimitado', () => {
+    expect(textoSinEstrenar(es, 30, ['APPOINTMENTS_SERVICE'])).toBe('Empieza en tu primera cita · 30 días')
+    expect(textoSinEstrenar(en, 1, ['APPOINTMENTS_SERVICE'])).toBe('Starts on your first appointment · 1 day')
+    expect(textoSinEstrenar(es, 1, ['CLASS', 'APPOINTMENTS_SERVICE'])).toBe('Empieza en tu primera clase o cita · 1 día')
+    expect(venceEl(es, null, 'America/Mexico_City', 30, ['APPOINTMENTS_SERVICE'])).toBe('Ilimitado · Empieza en tu primera cita · 30 días')
+    expect(venceEl(en, null, 'America/Mexico_City', 30)).toBe('Unlimited · Starts on your first class or appointment · 30 days')
   })
   it('venceEl de un Ilimitado sin fecha pero con días: dice que empieza en su primera clase', () => {
-    expect(venceEl(es, null, 'America/Mexico_City', 30)).toBe('Ilimitado · Empieza en tu primera clase · 30 días')
-    expect(venceEl(en, null, 'America/Mexico_City', 1)).toBe('Unlimited · Starts on your first class · 1 day')
+    expect(venceEl(es, null, 'America/Mexico_City', 30, ['CLASS'])).toBe('Ilimitado · Empieza en tu primera clase · 30 días')
+    expect(venceEl(en, null, 'America/Mexico_City', 1, ['CLASS'])).toBe('Unlimited · Starts on your first class · 1 day')
   })
   it('ya estrenado (con fecha) se pinta como hoy; sin días (SERVIDOR viejo o compra normal) también', () => {
     expect(venceEl(es, '2026-12-23T05:00:00Z', 'America/Mexico_City', 30)).toBe('Ilimitado · vence el 22 de diciembre')

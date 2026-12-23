@@ -18,6 +18,7 @@ import { UnifiedLanding } from './UnifiedLanding'
 
 const fn = vi.fn()
 const yoga: Product = { id: 'yoga', name: 'Yoga', price: 200, duration: 60, eventCapacity: null, type: 'CLASS', upfrontPolicy: 'at_venue' }
+const CITA = { id: 'facial', name: 'Facial', type: 'APPOINTMENTS_SERVICE' }
 const pack = (extra: Partial<CreditPackPublic> = {}): CreditPackPublic => ({
   id: 'pk1', name: 'Mensual 8', price: 1200, currency: 'MXN', validityDays: 30,
   items: [{ id: 'i1', productId: 'yoga', product: { id: 'yoga', name: 'Yoga', type: 'CLASS', price: 200 }, quantity: 8 }],
@@ -40,6 +41,15 @@ describe('hz:79185340:D6 · pantallas de venta: «30 días desde tu primera clas
       const en = render(ver(pack({ validityStartsOnFirstClass: true }), 'en'))
       expect(en.container.textContent).toContain('30 days from your first class')
       expect(en.container.textContent).not.toContain('Valid for')
+    })
+    it.each([
+      ['citas', [CITA], 'cita', 'appointment'],
+      ['clases y citas', [yoga, CITA], 'clase o cita', 'class or appointment'],
+    ] as const)('hz:05efe1a4:D2 · un paquete de %s usa su palabra', (_caso, productos, es, en) => {
+      const items = productos.map((p, i) => ({ id: `i${i}`, productId: p.id, product: { id: p.id, name: p.name, type: p.type!, price: 200 }, quantity: 8 }))
+      expect(render(ver(pack({ validityStartsOnFirstClass: true, items }), 'es')).container.textContent).toContain(`30 días desde tu primera ${es}`)
+      cleanup()
+      expect(render(ver(pack({ validityStartsOnFirstClass: true, items }), 'en')).container.textContent).toContain(`30 days from your first ${en}`)
     })
     it('con 1 día: «1 día desde tu primera clase»', () => {
       const { container } = render(ver(pack({ validityDays: 1, validityStartsOnFirstClass: true }), 'es'))
@@ -83,6 +93,17 @@ describe('hz:79185340:D6 · pantallas de saldo sin estrenar: «Empieza en tu pri
   it.each([
     ['selector de crédito', selector],
     ['cómo pagar', pago],
+  ])('hz:05efe1a4:D2 · %s: un Ilimitado que también trae citas dice «clase o cita», aunque el SERVIDOR sólo mande el saldo de la clase', (_n, ver) => {
+    const conCitas = sinEstrenar({ productTypes: ['CLASS', 'APPOINTMENTS_SERVICE'] })
+    expect(render(ver(conCitas)).container.textContent).toContain('Empieza en tu primera clase o cita · 30 días')
+    cleanup()
+    const deCitas = sinEstrenar({ itemBalances: [{ ...sinEstrenar().purchases[0].itemBalances[0], product: CITA }] })
+    expect(render(ver(deCitas, 'en')).container.textContent).toContain('Starts on your first appointment · 30 days')
+  })
+
+  it.each([
+    ['selector de crédito', selector],
+    ['cómo pagar', pago],
   ])('%s: con fecha (ya estrenado) se pinta como hoy, y sin los días (SERVIDOR viejo) no inventa nada', (_n, ver) => {
     const estrenado = render(ver(sinEstrenar({ expiresAt: '2027-02-12T06:00:00Z' }))).container.textContent ?? ''
     expect(estrenado).toContain('Ilimitado · vence el 12 de febrero')
@@ -97,7 +118,17 @@ describe('hz:79185340:D6 · «Tu paquete» (la franja y la tarjeta del costado)'
   const t = createT('es')
   const tz = 'America/Mexico_City'
   const opcion = (extra: Partial<OpcionDePaquete> = {}): OpcionDePaquete => ({
-    balanceId: 'b1', packName: 'Mensual', restante: 8, original: 8, ilimitado: false, vence: null, soloEstaClase: true, diasDesdePrimera: 30, ...extra,
+    balanceId: 'b1', packName: 'Mensual', restante: 8, original: 8, ilimitado: false, vence: null, soloEstaClase: true, diasDesdePrimera: 30, tipos: ['CLASS'], ...extra,
+  })
+  it('hz:05efe1a4:D2 · de citas dice «primera cita»; con dos compras cuentan las que están sin estrenar', () => {
+    const vence = (opciones: OpcionDePaquete[]) => partesDeLaFranja(t, { nombre: null, opciones, nombreClase: 'Facial', timeZone: tz })?.vence
+    const cita = opcion({ tipos: ['APPOINTMENTS_SERVICE'] })
+    expect(vence([cita])).toBe('Empieza en tu primera cita · 30 días')
+    expect(vence([opcion({ ilimitado: true, tipos: ['APPOINTMENTS_SERVICE'] })])).toBe('Empieza en tu primera cita · 30 días')
+    expect(textoDeTuPaquete(t, cita, tz)).toBe('Tu paquete: 8 de 8 · Empieza en tu primera cita · 30 días')
+    expect(vence([cita, { ...cita, diasDesdePrimera: 60 }])).toBe('Empiezan en tu primera cita')
+    expect(vence([cita, opcion({ diasDesdePrimera: undefined })])).toBe('Algunas empiezan en tu primera cita')
+    expect(vence([cita, opcion()])).toBe('Empieza en tu primera clase o cita · 30 días')
   })
   it('sin estrenar: en vez de «vence el …», «Empieza en tu primera clase · 30 días»', () => {
     expect(partesDeLaFranja(t, { nombre: 'Ana', opciones: [opcion()], nombreClase: 'Yoga', timeZone: tz })?.vence).toBe('Empieza en tu primera clase · 30 días')
@@ -147,8 +178,11 @@ describe('hz:79185340:D6 · «Confirma tu reserva» con un paquete sin estrenar'
     politica: null, nota: '', onNota: fn, enviando: false, onConfirmar: fn, timeZone: 'America/Mexico_City', t,
   })
   it('dice el paquete y que empieza en su primera clase; con fecha, «vence el …» como hoy', () => {
-    const nueva: OpcionDePaquete = { balanceId: 'b1', packName: 'Mensual', restante: 8, original: 8, ilimitado: false, vence: null, soloEstaClase: true, diasDesdePrimera: 30 }
+    const nueva: OpcionDePaquete = { balanceId: 'b1', packName: 'Mensual', restante: 8, original: 8, ilimitado: false, vence: null, soloEstaClase: true, diasDesdePrimera: 30, tipos: ['CLASS'] }
     expect(render(<ConfirmarReserva {...props([nueva])} />).container.textContent).toContain('Mensual · Empieza en tu primera clase · 30 días')
+    cleanup()
+    const deCitas = { ...nueva, tipos: ['APPOINTMENTS_SERVICE'] }
+    expect(render(<ConfirmarReserva {...props([deCitas])} />).container.textContent).toContain('Mensual · Empieza en tu primera cita · 30 días')
     cleanup()
     const conFecha = { ...nueva, vence: '2026-12-11T18:00:00Z' }
     const texto = render(<ConfirmarReserva {...props([conFecha])} />).container.textContent ?? ''

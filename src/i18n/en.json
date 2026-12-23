@@ -310,10 +310,11 @@
     "validity": "Valid for {{days}} days",
     "validityOne": "Valid for 1 day",
     "noExpiry": "No expiry",
-    "validityFromFirst": "{{days}} days from your first class",
-    "validityFromFirstOne": "1 day from your first class",
-    "notStarted": "Starts on your first class · {{days}} days",
-    "notStartedOne": "Starts on your first class · 1 day",
+    "reserva": { "clase": "class", "cita": "appointment", "claseOCita": "class or appointment" },
+    "validityFromFirst": "{{days}} days from your first {{reserva}}",
+    "validityFromFirstOne": "1 day from your first {{reserva}}",
+    "notStarted": "Starts on your first {{reserva}} · {{days}} days",
+    "notStartedOne": "Starts on your first {{reserva}} · 1 day",
     "willExpire": "Your pack will expire on {{date}}",
     "willExpireInstead": "Your pack will expire on {{date}} instead of {{antes}}",
     "hasCredits": "You have credits for this class",
@@ -654,8 +655,8 @@
       "vence": "expires {{fecha}}",
       "vencen": "expire {{fecha}}",
       "primerasVencen": "the first ones expire {{fecha}}",
-      "empiezan": "They start on your first class",
-      "algunasEmpiezan": "Some start on your first class"
+      "empiezan": "They start on your first {{reserva}}",
+      "algunasEmpiezan": "Some start on your first {{reserva}}"
     },
     "tuPaquete": {
       "sesiones": "Your pack: {{restante}} of {{total}}",
