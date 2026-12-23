@@ -371,3 +371,25 @@ describe('W1: en el celular, «Escríbenos» va en la barra de abajo y la burbuj
     expect(escribenos().hidden).toBe(true)
   })
 })
+
+describe('textos de la página (hz:0ce0cab8:D4)', () => {
+  it('una liga con acento se lee bien, y el widget recibe la liga tal cual', async () => {
+    window.history.replaceState({}, '', '/derm%C3%A9dica')
+    new Function(scriptDeLaPagina())()
+    await esperar()
+    expect(document.getElementById('nav-venue-name')?.textContent).toBe('Dermédica')
+    expect(document.getElementById('drawer-venue-name')?.textContent).toBe('Dermédica')
+    expect(widget().getAttribute('venue')).toBe('derm%C3%A9dica')
+  })
+
+  it('una liga mal escrita no tira la página', async () => {
+    window.history.replaceState({}, '', '/caf%E9')
+    new Function(scriptDeLaPagina())()
+    await esperar()
+    expect(widget().getAttribute('venue')).toBe('caf%E9')
+  })
+
+  it('los avisos del QR de llegadas dicen «registro», no «check-in»', () => {
+    expect(paginaHospedada).not.toMatch(/\b(El|tu) check-in\b/)
+  })
+})

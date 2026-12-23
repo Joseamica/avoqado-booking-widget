@@ -739,6 +739,9 @@
       var rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '')
       var parts = rawPath.split('/').filter(Boolean)
       var slug = parts[0] || ''
+      // Sólo para mostrarla: el navegador entrega los acentos como «%C3%A9». Las rutas y las llamadas usan `slug` tal cual.
+      var slugLegible = slug
+      try { slugLegible = decodeURIComponent(slug) } catch (e) {}
       var flowType = parts[1] || ''
 
       // Tag the body with the flow so CSS can react (e.g. wider shell on /classes).
@@ -793,7 +796,7 @@
       if (isOrderPage && slug) {
         // Sólo este carril: la página propia de la tienda (de orilla a orilla en el celular, columna de 600 px en computadora).
         document.body.classList.add('flow-order')
-        var orderName = slug.charAt(0).toUpperCase() + slug.slice(1).replace(/[-_]/g, ' ')
+        var orderName = slugLegible.charAt(0).toUpperCase() + slugLegible.slice(1).replace(/[-_]/g, ' ')
         // Mismo idioma que la tienda (sólo `en` cambia; lo demás es español).
         var orderTitle = orderParams.get('locale') === 'en' ? 'Online ordering · ' : 'Pedidos en línea · '
         document.title = orderTitle + orderName
@@ -913,7 +916,7 @@
       var navVenue = document.getElementById('nav-venue-name')
       var navLogo = document.getElementById('nav-logo')
       var navBrand = document.getElementById('nav-brand')
-      var displayName = slug.charAt(0).toUpperCase() + slug.slice(1).replace(/[-_]/g, ' ')
+      var displayName = slugLegible.charAt(0).toUpperCase() + slugLegible.slice(1).replace(/[-_]/g, ' ')
       navVenue.textContent = displayName
       navLogo.textContent = displayName.charAt(0).toUpperCase()
       navBrand.href = '/' + slug
@@ -1272,7 +1275,7 @@
               } else if (code === 'CHECK_IN_ALREADY_CLAIMED') {
                 screen('persona', 'Ese código ya lo usó alguien más', 'Pide uno nuevo en la pantalla y vuelve a escanear.')
               } else if (code === 'CHECK_IN_OUTSIDE_WINDOW') {
-                screen('reloj', 'Todavía es temprano', 'El check-in se abre 20 minutos antes de tu clase. Vuelve a intentarlo en un rato.')
+                screen('reloj', 'Todavía es temprano', 'El registro se abre 20 minutos antes de tu clase. Vuelve a intentarlo en un rato.')
               } else if (code === 'CUSTOMER_APPROVAL_PENDING') {
                 screen('reloj', 'Tu cuenta está en revisión', 'El negocio todavía no la aprueba. Pregunta en el mostrador.')
               } else if (code === 'CUSTOMER_APPROVAL_REJECTED' || code === 'CUSTOMER_TOKEN_VENUE_MISMATCH') {
@@ -1292,7 +1295,7 @@
 
         function askLogin(texto) {
           var antes = readToken()
-          screen('persona', 'Identifícate para continuar', texto || 'Entra con tu teléfono o correo y seguimos con tu check-in.',
+          screen('persona', 'Identifícate para continuar', texto || 'Entra con tu teléfono o correo y seguimos con tu registro.',
             '<div id="checkin-portal" style="margin-top:20px"></div>')
           var host = document.createElement('avoqado-portal')
           host.setAttribute('venue', venueSlug)
