@@ -54,6 +54,14 @@ describe('reservation language matches the widget', () => {
   })
 })
 
+describe('estado de la reserva (hz:0ce0cab8:D2)', () => {
+  it.each([['CHECKED_IN', 'Llegó'], ['NO_SHOW', 'No se presentó']])('%s se lee «%s», como en el panel y el POS', async (status, texto) => {
+    vi.mocked(api.getReservation).mockResolvedValue(detail(null, status))
+    render(<ManageBooking {...props} />); await flush()
+    expect(screen.getByText(texto)).toBeTruthy()
+  })
+})
+
 describe('financial source of truth and one bounded read round', () => {
   it.each([
     ['PAID', 'CANCELLED', 'Pago recibido'], ['PENDING', 'CONFIRMED', 'Aún no se confirma'],

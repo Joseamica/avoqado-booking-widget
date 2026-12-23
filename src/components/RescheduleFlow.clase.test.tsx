@@ -266,3 +266,9 @@ describe('Cambiar de horario una clase con mapa para 2 personas', () => {
     expect(api.rescheduleReservation).toHaveBeenCalledWith('studio-a', 'sec', { classSessionId: 'cs-a', spotIds: ['s1', 's3'], expectedConfirmationCode: 'RES-A', expectedStartsAt: '2099-01-15T16:00:00Z', changeKey: expect.any(String) })
   })
 })
+
+it.each([['es', /mié,? 14 (de )?ene/], ['en', /Wed, Jan 14/]] as const)('el horario de ahora sale en el idioma de la página, no en el del teléfono: %s (hz:0ce0cab8:D3)', async (locale, fecha) => {
+  render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} venueInfo={venue} t={createT(locale)} onSuccess={vi.fn()} onChanged={vi.fn()} onDudosa={vi.fn()} onCancel={vi.fn()} />)
+  await flush()
+  expect(document.body.textContent).toMatch(fecha)
+})

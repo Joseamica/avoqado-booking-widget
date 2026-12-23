@@ -231,10 +231,10 @@
   "status": {
     "PENDING": "Pendiente",
     "CONFIRMED": "Confirmada",
-    "CHECKED_IN": "En curso",
+    "CHECKED_IN": "Llegó",
     "COMPLETED": "Completada",
     "CANCELLED": "Cancelada",
-    "NO_SHOW": "No Show"
+    "NO_SHOW": "No se presentó"
   },
   "duration": "{{min}} min",
   "payment": {

@@ -1913,3 +1913,18 @@ describe('hz:79185340:D6 · comprar desde «Mi cuenta»: lo que vio al pagar (`s
     await waitFor(() => expect(document.body.textContent).toContain('$1,000'))
   })
 })
+
+describe('las fechas de tus reservas salen en el idioma de la página, no en el del teléfono (hz:0ce0cab8:D3)', () => {
+  const RES = { confirmationCode: 'R-1', cancelSecret: 's', startsAt: '2026-12-22T16:00:00Z', endsAt: '2026-12-22T17:00:00Z', status: 'CONFIRMED', guestName: 'Ana', product: { name: 'Yoga' } }
+  it.each([
+    ['es', /mar,? 22 (de )?dic\.? 10:00 a\.\sm\. - 11:00 a\.\sm\.|mar,? 22 (de )?dic\.? 10:00 a\.m\. - 11:00 a\.m\./, /^22 (de )?dic\.?$/],
+    ['en', /Tue, Dec 22 10:00\sAM - 11:00\sAM/, /^Dec 22$/],
+  ] as const)('en %s', async (locale, proxima, anterior) => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ reservations: { upcoming: [RES], past: [{ ...RES, confirmationCode: 'R-0', status: 'NO_SHOW' }] } }))
+    renderPortal(locale)
+    await waitFor(() => expect(screen.getByText('R-1')).toBeTruthy())
+    expect(document.body.textContent).toMatch(proxima)
+    expect(screen.getByText(anterior)).toBeTruthy()
+  })
+})
