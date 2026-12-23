@@ -1208,6 +1208,10 @@ describe('paquetes en el carrito', () => {
     ['en', { sessions: 1, unlimited: false, validityDays: 1 }, '1 session · valid for 1 day'],
     ['en', { sessions: null, unlimited: true, validityDays: null }, 'Unlimited sessions · no expiration'],
     ['en', { sessions: 1, unlimited: true, validityDays: 7 }, '1 session plus other unlimited ones · valid for 7 days'],
+    // hz:cf6cbc51:D5: `goodFor` sólo viene en un paquete que sirve para varias clases.
+    ['es', { sessions: 8, unlimited: false, validityDays: 30, goodFor: ['Hatha', 'Yin'] as string[] }, '8 sesiones · sirve para Hatha y Yin · vigencia de 30 días'],
+    ['es', { sessions: null, unlimited: true, validityDays: 30, goodFor: ['Hatha', 'Iyengar'] as string[] }, 'Sesiones ilimitadas · sirve para Hatha e Iyengar · vigencia de 30 días'],
+    ['en', { sessions: 8, unlimited: false, validityDays: 30, goodFor: ['Hatha', 'Vinyasa', 'Yin'] as string[] }, '8 sessions · good for Hatha, Vinyasa, and Yin · valid for 30 days'],
   ] as const)('B2 (%s): bajo el nombre del paquete dice lo que trae, según la cotización: %o', async (locale, packContents, texto) => {
     const s = makeStore(infoOf(nadie), menuOf(), locale)
     s.cart.value = [flautas, { ...paquete, name: 'Plan mensual' }]

@@ -123,9 +123,9 @@ export function ConfirmarReserva({
 
   const queUsa = (o: OpcionDePaquete): string => {
     if (o.ilimitado) return t(`${K}.usaIlimitado`)
-    const u = (cantidad: number) => unidad(t, { cantidad, nombreClase: clase, soloEstaClase: o.soloEstaClase })
+    const u = (cantidad: number) => unidad(t, { cantidad, nombreClase: clase, soloEstaClase: o.soloEstaClase, sonClases: o.sonClases })
     // «crédito» es masculino: «Usa tu último crédito» (como `Confirmation`), no «Usa tu última crédito».
-    if (o.restante <= n && !o.soloEstaClase) return n === 1 ? t(`${K}.usaUltimoCredito`) : t(`${K}.usaUltimosCreditos`, { n })
+    if (o.restante <= n && !o.soloEstaClase && !o.sonClases) return n === 1 ? t(`${K}.usaUltimoCredito`) : t(`${K}.usaUltimosCreditos`, { n })
     if (o.restante <= n) return n === 1 ? t(`${K}.usaUltima`, { unidad: u(1) }) : t(`${K}.usaUltimas`, { n, unidad: u(n) })
     return t(`${K}.usaDe`, { n, restante: o.restante, unidad: u(o.restante) })
   }

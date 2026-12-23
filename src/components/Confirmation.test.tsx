@@ -120,6 +120,20 @@ describe('«¡Tu lugar está apartado!» (Task 14)', () => {
     expect(screen.getByText('Usaste tu último crédito de este paquete')).toBeTruthy()
   })
 
+  it.each([
+    [1, 3, 'Usaste 1 clase · te quedan 3 de 5 (vencen el 11 dic)', 'You used 1 class · 3 of 5 left (expiring Dec 11)'],
+    [2, 1, 'Usaste 2 clases · te queda 1 de 5 (vence el 11 dic)', 'You used 2 classes · 1 of 5 left (expiring Dec 11)'],
+    [1, 0, 'Usaste tu última clase de este paquete', 'You used the last class of this package'],
+    [2, 0, 'Usaste tus últimas 2 clases de este paquete', 'You used the last 2 classes of this package'],
+  ])('hz:cf6cbc51:D5: un total para varias clases, usó %i y le quedan %i: «%s»', (usadas, remaining, es, en) => {
+    const canje = { usadas, saldo: saldo({ remaining }), soloEstaClase: false, sonClases: true }
+    pinta({ canje })
+    expect(screen.getByText(es)).toBeTruthy()
+    cleanup()
+    pinta({ canje, t: createT('en') })
+    expect(screen.getByText(en)).toBeTruthy()
+  })
+
   it('Ilimitado: «Usaste tu Ilimitado», nunca sus números internos ni su barra', () => {
     const { container } = pinta({
       canje: { usadas: 1, saldo: saldo({ packName: 'Mensual Ilimitado', remaining: 99998, original: 99999, unlimited: true, expiresAt: '2026-12-20T18:00:00Z' }) },

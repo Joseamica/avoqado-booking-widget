@@ -45,7 +45,10 @@ export function partesDeLaFranja(
   const n = a.opciones.reduce((suma, o) => suma + o.restante, 0)
   const tienes = t('reservaClases.franja.tienes', {
     n,
-    unidad: unidad(t, { cantidad: n, nombreClase: a.nombreClase, soloEstaClase: a.opciones.every(o => o.soloEstaClase) }),
+    unidad: unidad(t, {
+      cantidad: n, nombreClase: a.nombreClase, soloEstaClase: a.opciones.every(o => o.soloEstaClase),
+      sonClases: a.opciones.every(o => o.soloEstaClase || o.sonClases),
+    }),
   })
   // Las opciones llegan ordenadas: la primera es la que vence primero (sin vencimiento al final).
   const primera = fecha(a.opciones[0])

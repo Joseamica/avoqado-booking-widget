@@ -370,7 +370,11 @@ export interface CreditPackPublic {
     quantity: number
     /** D679: renglón «Ilimitado» (su `quantity` es 99,999 y nunca se enseña). */
     unlimited?: boolean
+    /** hz:cf6cbc51:D5: sólo si sirve para varias clases: cuáles, hoy (puede no traer `productId`). Un SERVIDOR anterior no lo manda. */
+    covers?: { id: string; name: string; type: string }[]
   }[]
+  /** hz:cf6cbc51:D5: la versión del paquete que vio la clienta. Un SERVIDOR anterior no la manda. */
+  version?: string
   /** hz:58b8415a:D2 (con horario): su vigencia llega al horario, y además paga esa reserva (servicio y lugares). */
   llegaAlHorario?: boolean
   sirveParaLaReserva?: boolean
@@ -398,6 +402,8 @@ export interface CustomerCreditBalance {
       sufficient?: boolean
       /** D679: saldo de un Ilimitado (personal: cubre 1 lugar; su 99,999 nunca se enseña). */
       unlimited?: boolean
+      /** hz:cf6cbc51:D5: sólo si sirve para varias clases: cuáles, hoy (puede no traer `productId`). Llega una vez, no uno por clase. */
+      covers?: { id: string; name: string; type: string }[]
       /** hz:58b8415a:D2 (con horario): si paga esta reserva y, si no, por qué (y cuántos faltan). */
       sirve?: boolean
       motivo?: 'VENCE_ANTES' | 'FALTAN' | 'PERSONAL' | 'YA_EN_LA_CLASE' | 'DEJA_FUERA'
@@ -559,6 +565,8 @@ export interface CustomerPortalData {
         remainingQuantity: number
         /** D679 */
         unlimited?: boolean
+        /** hz:cf6cbc51:D5: como en `CustomerCreditBalance`. */
+        covers?: { id: string; name: string; type: string }[]
       }>
     }>
   }
@@ -665,7 +673,8 @@ export interface CompraDelKiosco {
     ref: string
     firstName?: string | null
     packName: string
-    items: { name: string; qty: number; unlimited?: boolean }[]
+    /** hz:cf6cbc51:D5: `unidad` sólo en un renglón que sirve para varias clases (`name` trae todas); un SERVIDOR anterior no la manda. */
+    items: { name: string; qty: number; unlimited?: boolean; unidad?: 'clases' | 'créditos' }[]
     /** Calculado por el SERVIDOR con todos los renglones; `unlimited` si alguno lo es. */
     totalClasses?: number | null
     unlimited?: boolean

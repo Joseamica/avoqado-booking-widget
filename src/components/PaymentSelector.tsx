@@ -3,7 +3,8 @@ import { useMemo } from 'preact/hooks'
 import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
-import { avisoDelPaquete, cubreLugares, noLoPaga, venceEl } from '../lib/credits'
+import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga, venceEl } from '../lib/credits'
+import { pagaAntes } from '../lib/eleccionDePaquete'
 import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 import { Icono } from './ui/Icono'
 
@@ -97,11 +98,12 @@ export function PaymentSelector({
           totalNeeded,
         })),
       )
-      .filter(b => b.productId === product.id && b.remainingQuantity > 0)
+      .filter(b => cubreLaClase(b, product.id) && b.remainingQuantity > 0)
       .sort((a, b) => b.remainingQuantity - a.remainingQuantity)
   }, [credits, product.id, seats, creditCost, startsAt])
 
-  const sufficientBalance = creditBalances.find(b => b.sufficient) ?? null
+  // hz:cf6cbc51:D5: el mismo orden que la cita. Sólo aquí y no en la lista: «solo tienes N» sigue diciendo el saldo más grande.
+  const sufficientBalance = creditBalances.filter(b => b.sufficient).sort(pagaAntes)[0] ?? null
   // hz:79185340:D6 (Codex código r1 H4): esta opción confirma directo, así que dice antes la fecha en que vencerá el paquete si la
   // reserva lo estrena o lo adelanta (la misma línea que «Confirma tu reserva»).
   const vencera = sufficientBalance

@@ -4,7 +4,7 @@ import type { TFunction } from '../i18n'
 import { Spinner } from './ui/Spinner'
 import { textoDeVigencia } from '../lib/credits'
 import { precio } from '../lib/precio'
-import { ordenarPaquetes } from '../lib/paquetes'
+import { ordenarPaquetes, renglonEnVenta } from '../lib/paquetes'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 
 interface CreditPackBannerProps {
@@ -84,14 +84,14 @@ export function CreditPackBanner({ packs, onBuy, buyingPackId, t }: CreditPackBa
                 {pack.items.map(item => (
                   <span key={item.id} style={{
                     display: 'inline-flex', alignItems: 'center', gap: '5px',
-                    padding: '3px 9px', borderRadius: '999px',
+                    ...(item.covers ? { padding: '6px 10px', borderRadius: '12px', flexWrap: 'wrap' } : { padding: '3px 9px', borderRadius: '999px' }),
                     background: 'var(--avq-muted, #f8f9fb)',
                     fontSize: '12px', color: 'var(--avq-fg, #111827)',
                   }}>
                     <strong style={{ fontWeight: '700', color: 'var(--avq-accent, #6366f1)' }}>
-                      {item.unlimited ? t('creditPacks.unlimited') : `${item.quantity}×`}
+                      {renglonEnVenta(t, item).cuanto}
                     </strong>
-                    <span>{item.product.name}</span>
+                    <span>{renglonEnVenta(t, item).para}</span>
                   </span>
                 ))}
                 {/* D687: el Ilimitado es personal. */}

@@ -84,6 +84,7 @@
     "addAria": "Agregar {{name}}",
     "packs": "Paquetes",
     "packPerSession": "{{precio}} por sesión",
+    "packGoodFor": "Sirve para {{clases}}",
     "packInCart": "En tu pedido",
     "orderFrom": "Puedes pedir desde las {{time}}",
     "categories": "Categorías del menú"
@@ -119,6 +120,7 @@
       "sessionsOne": "1 sesión",
       "unlimited": "Sesiones ilimitadas",
       "mixed": "{{sesiones}} y otras ilimitadas",
+      "goodFor": "sirve para {{clases}}",
       "validity": "vigencia de {{n}} días",
       "validityOne": "vigencia de 1 día",
       "validityFromFirst": "{{n}} días desde tu primera clase",

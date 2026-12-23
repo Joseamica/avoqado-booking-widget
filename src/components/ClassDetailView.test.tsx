@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import paginaHospedada from '../../public/index.html?raw'
-import { ClassDetailView, cubreDe, type CubreLaClase } from './ClassDetailView'
+import { ClassDetailView, cubreDe, textoDeCubre, type CubreLaClase } from './ClassDetailView'
 import { branding, DEFAULT_BRANDING } from '../state/booking'
 import { createT } from '../i18n'
 import type { OpcionDePaquete } from '../lib/eleccionDePaquete'
@@ -265,11 +265,20 @@ describe('cubreDe: lo que el detalle dice de su paquete', () => {
   })
   it('suma las sesiones de sus paquetes que pagan la clase, con sus vencimientos (el default primero)', () => {
     expect(cubreDe([op({ balanceId: 'a', restante: 1 }), op({ balanceId: 'b', restante: 4, vence: null })], 'Lagree')).toEqual({
-      restante: 5, nombreClase: 'Lagree', soloEstaClase: true, ilimitado: false, vencimientos: ['2026-12-11T18:00:00Z', null],
+      restante: 5, nombreClase: 'Lagree', soloEstaClase: true, sonClases: true, ilimitado: false, vencimientos: ['2026-12-11T18:00:00Z', null],
     })
   })
   it('un Ilimitado manda, sin número', () => {
     expect(cubreDe([op({ restante: 2 }), op({ balanceId: 'u', ilimitado: true, restante: 99998, vence: '2026-12-20T18:00:00Z' })], 'Lagree'))
       .toEqual({ restante: 0, nombreClase: 'Lagree', soloEstaClase: true, ilimitado: true, vencimientos: ['2026-12-20T18:00:00Z'] })
+  })
+  it('hz:cf6cbc51:D5: «clases» si todo lo que la paga son clases, también junto a uno de sólo ésta; si no, «créditos»', () => {
+    const dice = (...o: OpcionDePaquete[]) => textoDeCubre(t, cubreDe(o, 'Lagree')!, TZ)
+    const varias = op({ soloEstaClase: false, sonClases: true, restante: 5 })
+    expect(dice(varias)).toBe('Te quedan 5 clases · vencen el 11 dic')
+    expect(dice({ ...varias, restante: 1 })).toBe('Te queda 1 clase · vence el 11 dic')
+    expect(dice(varias, op({ restante: 3 }))).toBe('Te quedan 8 clases · vencen el 11 dic')
+    expect(dice(varias, op({ soloEstaClase: false, restante: 3 }))).toBe('Te quedan 8 créditos · vencen el 11 dic')
+    expect(dice({ ...varias, sonClases: false })).toBe('Te quedan 5 créditos · vencen el 11 dic')
   })
 })

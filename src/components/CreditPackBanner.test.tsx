@@ -36,6 +36,18 @@ const SIN_ETIQUETA = PACKS.map(
   ({ badgeText, badgeIcon, ...p }) => p as CreditPackPublic,
 );
 
+// hz:cf6cbc51:D5: un renglón que sirve para varias clases con un solo total (`covers` llega en orden).
+const de = (name: string, type = "CLASS") => ({ id: name, name, type });
+const YOGA = [de("Hatha"), de("Vinyasa"), de("Yin")];
+const enTotal = (
+  p: CreditPackPublic,
+  covers = YOGA,
+  unlimited = false,
+): CreditPackPublic => ({
+  ...p,
+  items: p.items.map((i) => ({ ...i, covers, unlimited })),
+});
+
 const pantallas: [string, (p: CreditPackPublic[]) => h.JSX.Element][] = [
   [
     "banner",
@@ -106,5 +118,58 @@ describe.each(pantallas)("paquetes en %s", (_n, ver) => {
     const { container } = render(ver(SIN_ETIQUETA));
     expect(container.querySelector("[data-destacado]")).toBeNull();
     expect(container.textContent).not.toContain("Más popular");
+  });
+  it("hz:cf6cbc51:D5: uno de una sola clase se lee como siempre", () => {
+    const { container } = render(ver(PACKS));
+    const c8 = container.querySelector('[data-paquete="p8"]')!.textContent!;
+    expect(c8.replace(/\s/g, "")).toContain("8×Lagree");
+    expect(c8).not.toMatch(/clases|Sirve para/);
+  });
+  it("hz:cf6cbc51:D5: un total para varias dice cuántas y para cuáles, y la lista no se corta", () => {
+    const { container } = render(
+      ver([
+        enTotal(mk("yoga", 8, 1600)),
+        enTotal(mk("masaje", 9, 1800), [
+          YOGA[0],
+          de("Masaje", "APPOINTMENTS_SERVICE"),
+        ]),
+        enTotal(mk("mensual", 99999, 2500), YOGA, true),
+      ]),
+    );
+    const tarjeta = (id: string) =>
+      container.querySelector(`[data-paquete="${id}"]`)!;
+    expect(tarjeta("yoga").textContent).toMatch(
+      /8 clases( · )?Sirve para Hatha, Vinyasa y Yin/,
+    );
+    expect(tarjeta("masaje").textContent).toMatch(
+      /9 créditos( · )?Sirve para Hatha y Masaje/,
+    );
+    expect(tarjeta("mensual").textContent).toMatch(
+      /Ilimitado( · )?Sirve para Hatha, Vinyasa y Yin/,
+    );
+    // Parte renglón: ninguna caja alrededor de la lista la recorta.
+    const recortan = [
+      ...tarjeta("yoga").querySelectorAll<HTMLElement>("*"),
+    ].filter(
+      (e) =>
+        e.textContent!.includes("Sirve para") &&
+        (e.style.whiteSpace === "nowrap" || e.style.overflow === "hidden"),
+    );
+    expect(recortan).toEqual([]);
+  });
+  it("hz:cf6cbc51:D5: mezclado con otro renglón, cada uno dice lo suyo", () => {
+    const yoga = enTotal(mk("mixto", 8, 1900));
+    const shake = {
+      id: "is",
+      productId: "shake",
+      product: { ...de("Shake", "FOOD_AND_BEV"), price: 90 },
+      quantity: 2,
+    };
+    const { container } = render(
+      ver([{ ...yoga, items: [...yoga.items, shake] }]),
+    );
+    const texto = container.textContent!.replace(/\s/g, "");
+    expect(texto).toMatch(/8clases·?SirveparaHatha,VinyasayYin/);
+    expect(texto).toContain("2×Shake");
   });
 });

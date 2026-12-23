@@ -263,8 +263,9 @@ export type CanjeDeLaReserva = {
   saldo?: SaldoTrasElCanje | null
   /** Se pagó con un Ilimitado, cuando no hay saldo que lo diga. */
   ilimitado?: boolean
-  /** El paquete es sólo de esta clase («sesión») o de varias («crédito»); sin dato, «sesión». */
+  /** El paquete es sólo de esta clase («sesión») o de varias («clase» si `sonClases`; si no, «crédito»); sin dato, «sesión». */
   soloEstaClase?: boolean | null
+  sonClases?: boolean
 }
 
 /** Cómo paga sin paquete: ya pagó con tarjeta (volvió de Stripe) o paga en el estudio. `monto: null` = sin precios a la vista. */
@@ -354,17 +355,19 @@ export function ConfirmacionDeClase({
   // Regla global: un Ilimitado nunca enseña su ≈99,999, aunque el SERVIDOR y el pedido no coincidan en la marca (fix r1 #3).
   const esIlimitado = !!(saldo?.unlimited || canje?.ilimitado)
   if (canje) {
-    const creditos = canje.soloEstaClase === false
-    const u = (n: number) => t(creditos ? (n === 1 ? 'reservaClases.credito' : 'reservaClases.creditos') : (n === 1 ? `${L}.sesion` : `${L}.sesiones`))
+    const k = canje.soloEstaClase !== false
+      ? { una: `${L}.sesion`, varias: `${L}.sesiones`, ultima: `${L}.ultima`, ultimas: `${L}.ultimas` }
+      : canje.sonClases
+        ? { una: 'reservaClases.clase', varias: 'reservaClases.clases', ultima: `${L}.ultimaClase`, ultimas: `${L}.ultimasClases` }
+        : { una: 'reservaClases.credito', varias: 'reservaClases.creditos', ultima: `${L}.ultimoCredito`, ultimas: `${L}.ultimosCreditos` }
+    const u = (n: number) => t(n === 1 ? k.una : k.varias)
     const usadas = Math.max(1, canje.usadas)
     const vence = saldo?.expiresAt ? fechaCorta(t, saldo.expiresAt, timeZone) : null
     if (esIlimitado) {
       usoDelPaquete = vence ? `${t(`${L}.ilimitado`)} ${t(`${L}.venceParen`, { fecha: vence })}` : t(`${L}.ilimitado`)
     } else if (saldo && saldo.remaining <= 0) {
       ultima = true
-      usoDelPaquete = usadas === 1
-        ? t(creditos ? `${L}.ultimoCredito` : `${L}.ultima`)
-        : t(creditos ? `${L}.ultimosCreditos` : `${L}.ultimas`, { n: usadas })
+      usoDelPaquete = usadas === 1 ? t(k.ultima) : t(k.ultimas, { n: usadas })
     } else if (saldo) {
       const una = saldo.remaining === 1
       const fecha = vence ? ` ${t(una ? `${L}.venceParen` : `${L}.vencenParen`, { fecha: vence })}` : ''

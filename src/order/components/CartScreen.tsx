@@ -258,7 +258,7 @@ export function CartScreen() {
         {cart.map((l, i) => {
           const last = l.quantity <= 1
           // Debajo del nombre: las opciones del producto, o lo que trae el paquete (de la cotización, como el importe).
-          const options = esPack(l) ? packContentsText(t, q?.packs?.find(p => p.lineIndex === i)?.packContents) : optionsText(l.modifiers)
+          const options = esPack(l) ? packContentsText(t, q?.packs?.find(p => p.lineIndex === i)?.packContents, store.locale) : optionsText(l.modifiers)
           return (
             <li key={l.lineId} aria-label={l.name} class="avq-o-line" tabIndex={-1}>
               <div class="avq-o-line__info">
