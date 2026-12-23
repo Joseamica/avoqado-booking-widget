@@ -2326,6 +2326,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         await trasUnResultadoIncierto(clase)
       } else {
         setSubmissionError(err.data?.message ?? t('errors.generic'))
+        if (clase) refrescarMisClases.current() // hz:cf6cbc51:D5: su saldo pudo gastarse en otro celular; no se le ofrece lo que ya no tiene
         expireAfterError = holdHasExpired()
       }
     } finally {
@@ -2932,7 +2933,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         </div>
       )}
 
-      {submissionError && <p ref={submissionErrorRef} role="alert">{submissionError}</p>}
+      {/* 80 px: el encabezado fijo de la página (64) tapaba el aviso al llevarlo a la vista. */}
+      {submissionError && <p ref={submissionErrorRef} role="alert" style={{ scrollMarginTop: '80px' }}>{submissionError}</p>}
       {/* En clases, el botón de «Confirma tu reserva» y la revisión ya dicen lo que pasa. */}
       {reservationSubmittingRef.current && flowType.value !== 'classes' && <p role="status">{t('form.submitting')}</p>}
 

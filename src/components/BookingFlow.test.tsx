@@ -3330,8 +3330,8 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
   })
 
   describe('hz:cf6cbc51:D5 · un paquete que sirve para varias clases, aunque ésta no sea la primera', () => {
-    const enTotal = (vence: string): CustomerCreditBalance => {
-      const c = saldo({ id: 's', restante: 4, original: 8, vence })
+    const enTotal = (vence: string, restante = 4): CustomerCreditBalance => {
+      const c = saldo({ id: 's', restante, original: 8, vence })
       const covers = [{ id: 'class-b', name: 'Barre', type: 'CLASS' }, { id: 'class-a', name: 'Lagree', type: 'CLASS' }]
       return { ...c, purchases: c.purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => ({ ...b, productId: 'class-b', covers })) })) }
     }
@@ -3358,6 +3358,24 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(screen.getByText('Usa 1 de tus 4 clases')).toBeTruthy()
       fireEvent.click(boton('Confirmar reserva')); await flush()
       expect(screen.getByText(listo)).toBeTruthy()
+    })
+
+    it('si su última clase se gastó en otro celular: el rechazo se lee debajo del encabezado fijo y ya no se le ofrece', async () => {
+      entrar()
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(enTotal('2026-12-11T18:00:00Z', 1))
+      vi.mocked(api.createReservation).mockImplementationOnce(async () => {
+        vi.mocked(api.getCustomerCredits).mockResolvedValue(enTotal('2026-12-11T18:00:00Z', 0)) // la gastó el otro celular
+        throw { status: 400, data: { message: 'No tienes suficientes creditos.' } }
+      })
+      await aConfirmar(enEstudio)
+      expect(screen.getByText('Usa tu última clase')).toBeTruthy()
+      fireEvent.click(boton('Confirmar reserva')); await flush(); await flush()
+      const aviso = screen.getByRole('alert')
+      expect(aviso.textContent).toBe('No tienes suficientes creditos.')
+      expect(parseInt(aviso.style.scrollMarginTop)).toBeGreaterThan(64) // lo que mide el encabezado fijo de la página
+      expect(texto()).not.toContain('Usa tu última clase')
+      expect(screen.getByText('Pagas en el estudio')).toBeTruthy()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
     })
 
     it('si vence antes de la clase, dice por qué no la paga', async () => {
