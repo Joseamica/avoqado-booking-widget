@@ -59,10 +59,10 @@ export function Confirmation({ booking, venueInfo, onManageBooking, onNewBooking
   const startDate = new Date(booking.startsAt)
   const endDate = new Date(booking.endsAt)
   // Sólo la primera letra en mayúscula: con `text-transform: capitalize` salía «Jueves, 8 De Octubre De 2026» (Task 14).
-  const dateStr = mayuscula(startDate.toLocaleDateString(undefined, {
+  const dateStr = mayuscula(startDate.toLocaleDateString(t('cuenta.intl'), {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: venueInfo.timezone,
   }))
-  const timeStr = `${startDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })} - ${endDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })}`
+  const timeStr = `${startDate.toLocaleTimeString(t('cuenta.intl'), { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })} - ${endDate.toLocaleTimeString(t('cuenta.intl'), { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })}`
 
   return (
     <div class="avq-animate-scale" style={{ textAlign: 'center' }}>

@@ -430,3 +430,11 @@ describe('D1 · confirmación de la cita con el cobro del SERVIDOR', () => {
     expect(container.textContent).toContain('Solicitud recibida')
   })
 })
+
+describe('la fecha sale en el idioma de la página, no en el del teléfono (hz:0ce0cab8:D3)', () => {
+  it.each([['es', 'Jueves, 8 de octubre de 2026', /10:00 a\.\s?m\./], ['en', 'Thursday, October 8, 2026', /10:00\sAM/]] as const)('en %s', (locale, fecha, hora) => {
+    render(<Confirmation booking={{ confirmationCode: 'C-1', cancelSecret: 's-1', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', status: 'CONFIRMED', depositRequired: false, depositAmount: null }} venueInfo={venue} onManageBooking={vi.fn()} onNewBooking={vi.fn()} t={createT(locale)} />)
+    expect(screen.getByText(fecha)).toBeTruthy()
+    expect(texto()).toMatch(hora)
+  })
+})
