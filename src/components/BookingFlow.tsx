@@ -3965,6 +3965,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // cita until the customer commits a choice.
           const paymentPickerVisible = sidebarProducts.every(p => (p.price ?? 0) > 0 && p.requireCreditForBooking !== true)
             && saldosDeLaCita(sidebarProducts, customerCredits.value, creditSeats, slotStartsAt) !== null
+          const aPagarHoy = inlinePayment?.kind === 'credits' ? 0 : cobroCita?.aPagarHoy
 
           return (
             <div class="avq-appts-layout">
@@ -3972,6 +3973,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 <PaymentStepHeader
                   locale={props.locale}
                   kind="appointment"
+                  aPagarHoy={aPagarHoy}
+                  cotizando={cargandoCobro}
                   onExpired={() => { void expireSelectedSlot() }}
                 />
                 {formStepBody}
@@ -3990,7 +3993,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   /* «A pagar hoy / en la cita» los calcula el SERVIDOR (hz:cf6cbc51:D1, dirección A) con lo mismo que cobra: servicios
                    * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, las dos filas en cero.
                    * Mientras llega, «—». */
-                  dueToday={inlinePayment?.kind === 'credits' ? 0 : cobroCita?.aPagarHoy}
+                  dueToday={aPagarHoy}
                   dueAtVenue={inlinePayment?.kind === 'credits' ? 0 : cobroCita?.aPagarEnLaCita}
                   totalsNote={variableNote}
                   /* "Reserva cita" lives in the sidebar — the form's inline

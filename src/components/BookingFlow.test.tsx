@@ -176,7 +176,7 @@ describe('BookingFlow booking repair', () => {
     fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
     fireEvent.click(screen.getByRole('button', { name: 'Agregar una nota para tu coach' }))
     fireEvent.input(screen.getByLabelText(/Algo que tu coach deba saber/), { target: { value: 'Clase sin perder borrador' } })
-    expect(document.body.textContent).not.toMatch(/reservada durante/)
+    expect(document.body.textContent).not.toMatch(/para confirmar/)
     await advance(601000); await flush()
     expect(state.selectedSlot.value?.classSessionId).toBe('session-draft')
     expect(state.slotHoldExpiresAt.value).toBeNull()
@@ -441,7 +441,7 @@ describe('BookingFlow booking repair', () => {
     expect(state.selectedSlot.value).not.toBeNull()
     expect(state.slotHoldToken.value).toBe('short-hold')
     expect(state.slotHoldExpiresAt.value).toBe(expiry)
-    expect(screen.getByText('Cita reservada durante 0:00')).toBeTruthy()
+    expect(screen.getByText('Tienes 0:00 min para confirmar')).toBeTruthy()
     fireEvent.submit(name.form!); await flush()
     expect(api.createReservation).toHaveBeenCalledTimes(1)
     const result = { confirmationCode: 'R1-RESULT', cancelSecret: 'r1-result', startsAt: detail.startsAt,
@@ -1005,7 +1005,7 @@ describe('BookingFlow booking repair', () => {
       await settle()
       // Una clase no se aparta: ni el reloj de antes ni el apartado vencido de un formulario anterior la frenan (Task 13).
       expect(view.getByRole('heading', { name: 'Confirma tu reserva' })).toBeTruthy()
-      expect(container.shadowRoot!.textContent).not.toMatch(/reservada durante/)
+      expect(container.shadowRoot!.textContent).not.toMatch(/para confirmar/)
       const button = view.getByRole('button', { name: 'Confirmar reserva' }) as HTMLButtonElement
       expect(button.disabled).toBe(false)
       ;(view.getByRole('button', { name: 'Atrás' }) as HTMLButtonElement).click(); await settle()
@@ -3266,8 +3266,8 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     expect(screen.getByText('Paquete de 5 · vence el 11 dic')).toBeTruthy()
     const confirmar = document.querySelector('.avq-confirmar') as HTMLElement
     expect(within(confirmar).getByText('A pagar hoy').nextElementSibling?.textContent).toBe('$0')
-    // Sin el reloj de «Clase reservada durante» (el SERVIDOR no aparta nada para una clase).
-    expect(texto()).not.toMatch(/reservada durante|Proceso de pago/)
+    // Sin reloj (el SERVIDOR no aparta nada para una clase).
+    expect(texto()).not.toMatch(/para confirmar|Proceso de pago/)
     await advance(60_000); await flush()
     expect(api.createReservation).not.toHaveBeenCalled()
     fireEvent.click(boton('Confirmar reserva')); await flush()
@@ -4360,6 +4360,31 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     await llenar(); await reservar()
     expect(enviado(0).aPagarHoyEsperado).toBe(0)
     expect(enviado(0).aPagarEnLaCitaEsperado).toBe(500)
+  })
+
+  // hz:dfe25992:D3 (founder, 24-dic): el título sale del mismo «A pagar hoy» del resumen, también al elegir un crédito de su paquete.
+  const titulo = () => document.querySelector('.avq-appts-main h1')!.textContent!.trim()
+  it('el título: si hoy no se paga nada, «Confirma tu cita»; y mientras llega la cotización, en blanco', async () => {
+    let llega!: (c: unknown) => void
+    vi.mocked((api as any).cotizarCita).mockReturnValue(new Promise(r => { llega = r }))
+    await openAppointmentForm()
+    expect(titulo()).toBe('')
+    llega(cobro(0, 500)); await flush()
+    expect(titulo()).toBe('Confirma tu cita')
+  })
+
+  it('el título con depósito: «Proceso de pago»; al elegir un crédito de su paquete, «Confirma tu cita»', async () => {
+    vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(200, 300))
+    anaConCreditos([{ id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE', itemBalances: [
+      { id: 'b-5', productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 },
+    ] }])
+    await openAppointmentForm()
+    expect(titulo()).toBe('Proceso de pago')
+    fireEvent.click(screen.getByRole('button', { name: /Pagar con créditos/ })); await flush()
+    expect(titulo()).toBe('Confirma tu cita')
+    fireEvent.click(screen.getByRole('button', { name: /Pagar ahora/ })); await flush()
+    expect(titulo()).toBe('Proceso de pago')
+    state.clearCustomerSession('studio-a')
   })
 
   it('409 «el importe cambió»: se queda en el formulario con el horario apartado, vuelve a cotizar lo elegido AHORA y manda el nuevo', async () => {
