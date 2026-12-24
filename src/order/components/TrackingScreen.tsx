@@ -420,21 +420,21 @@ export function TrackingScreen() {
       </div>
     )
   }
-  // hz:be9ff982:D1 (N6): vuelve de pagar y el servidor no contesta. No se sabe si pagó: ni se afirma, ni se le ofrece pedir (y pagar) otra vez.
-  if (!tracking && problemNotice && entry.ret === 'returned')
+  // hz:be9ff982:D1 (N6): el servidor no contesta y nunca se ha leído el pedido. No se sabe si pagó (al recargar, la dirección ya no trae `?pago=1`):
+  // ni se afirma, ni se le ofrece pedir (y pagar) otra vez.
+  if (!tracking && problemNotice)
     return (
       <div class="avq-o-track">
         <div class="avq-o-track__intro" role="status">
-          <h2 ref={titleRef} class="avq-o-title" tabIndex={-1}>{t('tracking.head.AWAITING_PAYMENT')}</h2>
+          {entry.ret === 'returned' && <h2 ref={titleRef} class="avq-o-title" tabIndex={-1}>{t('tracking.head.AWAITING_PAYMENT')}</h2>}
           <p>{t('tracking.noPaguesOtraVez')}</p>
         </div>
         {problemNotice}
       </div>
     )
   if (!tracking)
-    return problemNotice ? <div class="avq-o-track">{problemNotice}{orderMore}</div>
-      // `?pago=1`: de regreso de Stripe, lo primero que se ve es que el pago se está confirmando.
-      : <p role="status" class="avq-o-empty">{t(entry.ret === 'returned' ? 'tracking.head.AWAITING_PAYMENT' : 'tracking.loading')}</p>
+    // `?pago=1`: de regreso de Stripe, lo primero que se ve es que el pago se está confirmando.
+    return <p role="status" class="avq-o-empty">{t(entry.ret === 'returned' ? 'tracking.head.AWAITING_PAYMENT' : 'tracking.loading')}</p>
 
   const tz = tracking.venueTimezone ?? store.info.value?.venue.timezone ?? 'America/Mexico_City'
   const time = (iso: string) => formatTime(iso, tz, store.locale)

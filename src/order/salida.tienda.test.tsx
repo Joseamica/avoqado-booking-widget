@@ -1152,6 +1152,11 @@ describe('pedir para su salida', () => {
         expect(store().trackingToken.value).toBeNull()
         expect(ui().getByText('Para pedir otra vez, busca tu clase y toca «Pedir».')).toBeTruthy()
       }
+      /** Sin ninguna lectura no se sabe si ya lo pagó: no se le ofrece pedir otro (hz:be9ff982:D1). */
+      const sinPedirMas = () => {
+        expect(ui().getByText('Si ya pagaste, no pagues otra vez: esta página se actualiza sola.')).toBeTruthy()
+        expect(ui().queryByRole('button', { name: 'Pedir algo más' })).toBeNull()
+      }
       const OTRO = 'O'.repeat(32)
       /** Con su salida de las 9 abierta, abre desde «Mi cuenta» su pedido para la clase de las 10. */
       const abreElDeOtraClase = async (lee: Respuesta = bien(guardado({ folio: 'X9Z1', salida: { hora: DIEZ, clase: 'Yoga' } }))) => {
@@ -1345,10 +1350,15 @@ describe('pedir para su salida', () => {
           expect(store().cart.value).toEqual([linea])
         })
 
-        it('ni la primera lectura llega: a la suya; sin el atajo no se sabe cuál es, y va a «Mi cuenta», nunca a la carta de las 9', async () => {
+        it('ni la primera lectura llega: espera; si ya no existe, a la suya; sin el atajo no se sabe cuál es, y va a «Mi cuenta», nunca a la carta de las 9', async () => {
           for (const falla of ['sin red', mal(503, 'X'), mal(404, 'ORDER_NOT_FOUND')] as const) for (const conAtajo of [true, false]) {
             if (conAtajo) localStorage.setItem(`avq_order_salidas:${SLUG}`, JSON.stringify([{ trackingToken: OTRO, codigo: 'OK-2' }]))
             await abreElDeOtraClase(falla)
+            if (falla === 'sin red' || falla.status !== 404) {
+              sinPedirMas()
+              server.tracking = () => mal(404, 'ORDER_NOT_FOUND')
+              await pasan(10_000)
+            }
             await toca('Pedir algo más')
             if (conAtajo) {
               expect(vi.mocked(nav.assign).mock.calls).toEqual([[`${window.location.origin}/${SLUG}?app=order&salida=OK-2&locale=es`]])
@@ -1363,10 +1373,13 @@ describe('pedir para su salida', () => {
           }
         })
 
-        it('en la tienda normal no cambia: si la primera lectura no llega, al menú', async () => {
+        it('en la tienda normal: si la primera lectura no llega, espera; en cuanto llega, al menú', async () => {
           for (const falla of ['sin red', mal(503, 'X')] as const) {
             server.tracking = () => falla
             await abrirLaPagina(`/${SLUG}/pedido/${OTRO}?app=order&locale=es`)
+            sinPedirMas()
+            server.tracking = () => bien(folio())
+            await pasan(10_000)
             await toca('Pedir algo más')
             enLaTiendaNormal()
             expect(store().notice.value).toBeNull()
@@ -1498,10 +1511,13 @@ describe('pedir para su salida', () => {
           aSuSalida()
         })
 
-        it('ni la primera lectura del seguimiento llega: a su salida', async () => {
+        it('ni la primera lectura del seguimiento llega: espera; en cuanto dice que se canceló, a su salida', async () => {
           await pide()
           server.tracking = () => 'sin red'
           await recargaElSeguimiento()
+          sinPedirMas()
+          server.tracking = () => bien(guardado({ status: 'CANCELADO' }))
+          await pasan(10_000)
           await toca('Pedir algo más')
           aSuSalida()
         })
