@@ -4530,20 +4530,26 @@ describe('hz:a71fa74a:D9 · cada paso abre con su inicio a la vista', () => {
 
   // hz:a71fa74a:D12: en Safari, dentro de un iframe de otro sitio, sólo el foco de un campo mueve la página de afuera.
   it.each([
-    ['Safari, en un iframe', true, true, true],
-    ['Safari, sin iframe', true, false, false],
-    ['otro navegador, en un iframe', false, true, false],
-  ])('«Tus datos» en %s: el cursor sólo se pone solo si hace falta', async (_cual, safari, iframe, conFoco) => {
+    ['Safari, en un iframe', true, true, 2],
+    ['Safari, sin iframe', true, false, 0],
+    ['otro navegador, en un iframe', false, true, 0],
+  ])('%s: el inicio de cada pantalla toma el foco sólo si hace falta, y nunca queda un cursor puesto', async (_cual, safari, iframe, veces) => {
     if (safari) vi.stubGlobal('GestureEvent', class {})
     const self = iframe ? vi.spyOn(window, 'self', 'get').mockReturnValue({} as any) : null
+    const foco = vi.spyOn(HTMLInputElement.prototype, 'focus')
     try {
       render(<BookingFlow props={props()} />); await flush()
+      expect(foco).not.toHaveBeenCalled() // al cargar, el sitio no brinca
       fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
       fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
-      const telefono = screen.getByLabelText(/Teléfono/)
-      expect(document.activeElement === telefono).toBe(conFoco)
-      llevaAlInicioDe(telefono, 'tus datos')
-    } finally { self?.mockRestore(); vi.unstubAllGlobals() }
+      llevaAlInicioDe(screen.getByLabelText(/Teléfono/), 'tus datos')
+      fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); await flush()
+      const puntos = foco.mock.contexts as HTMLInputElement[]
+      expect(puntos).toHaveLength(veces)
+      expect(new Set(puntos).size, 'uno nuevo por pantalla: Safari no mueve nada al enfocar el mismo').toBe(veces)
+      expect(puntos.every(p => p.readOnly), 'de sólo lectura: no abre el teclado').toBe(true)
+      expect(document.activeElement).toBe(document.body)
+    } finally { foco.mockRestore(); self?.mockRestore(); vi.unstubAllGlobals() }
   })
 
   it('pegado en otro sitio: si el paso cambia sin que la clienta haya tocado el widget, la página no brinca', async () => {

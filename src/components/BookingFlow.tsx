@@ -533,6 +533,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // los datos quedaban escondidos y «Reserva cita» parecía no servir. Se lleva la vista a su inicio; `nearest` no mueve nada si ya se ve.
   // Sólo si lo último que se tocó fue ESTE widget: al cargar, o con otro igual en la página, el sitio donde está pegado no brinca.
   const inicioDeLaPantalla = useRef<HTMLDivElement>(null)
+  const safariEnIframe = window.self !== window.top && 'GestureEvent' in window // `GestureEvent` sólo existe en Safari y en el iPhone
   const pantalla = [
     step.value === config.timeStep ? config.dateStep : step.value, // el día y la hora son la misma pantalla
     showLanding, classDetailActive, seatPickerActive, detailViewProduct?.product.id,
@@ -541,10 +542,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
   useLayoutEffect(() => {
     if (ultimoTocado !== inicioDeLaPantalla) return
     inicioDeLaPantalla.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
-    // hz:a71fa74a:D12: dentro de un iframe de otro sitio, en Safari eso no mueve la página de afuera y «Tus datos» abría arriba de lo que se ve;
-    // sólo la mueve el foco de un campo, y después del scroll (antes, el scroll lo anula). Avisarle al sitio no serviría: el panel da el iframe
-    // justo para los que bloquean <script>. `GestureEvent` sólo existe en Safari.
-    if (window.self !== window.top && 'GestureEvent' in window) inicioDeLaPantalla.current?.parentElement?.querySelector<HTMLElement>('form input')?.focus()
+    // hz:a71fa74a:D12: dentro de un iframe de otro sitio, Safari no deja que eso mueva la página de afuera y el paso abría arriba de lo que se ve.
+    // Lo único que la mueve es el foco de un campo: uno invisible y de sólo lectura (no abre el teclado) al inicio de la pantalla. Va después del
+    // scroll, que si no lo anula, y es nuevo en cada pantalla (`key`): enfocar dos veces el mismo no mueve nada. Avisarle al sitio no serviría:
+    // el panel da el iframe justo para los que bloquean <script>.
+    const punto = inicioDeLaPantalla.current?.querySelector('input')
+    punto?.focus()
+    punto?.blur()
   }, [pantalla])
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
@@ -3015,7 +3019,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
       />
 
       {/* Antes de los avisos, para que se vean con el paso. 80 px por el encabezado fijo de la página (64). */}
-      <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px' }} />
+      <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px', position: 'relative' }}>
+        {safariEnIframe && <input key={pantalla} readOnly tabIndex={-1} aria-hidden="true" style={{ position: 'absolute', top: 0, left: 0, width: '1px', height: '500px', padding: 0, border: 0, opacity: 0, fontSize: '16px', pointerEvents: 'none' }} />}
+      </div>
 
       {/* Fase 0.B — bookingAccess: the server told us at sign-in whether this
           customer can book here (plan → public booking → approval). Say it up
