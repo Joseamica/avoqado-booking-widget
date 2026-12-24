@@ -20,6 +20,7 @@ import {
   aplicarRenovacion, epocaDe, renovarLaPagina, soltarLaPagina, tokenDeLaPagina, type FichaNueva, type SesionEmitida, type Superficie,
 } from '../lib/sesionDeCliente'
 import { lectorDe } from '../state/booking'
+import { tDeLaPagina } from '../i18n'
 
 const BASE = (import.meta.env?.VITE_API_URL as string | undefined)
   || 'https://api.avoqado.io/api/v1/public'
@@ -66,7 +67,10 @@ async function request<T>(
     const conCuerpo = res.status === 401 && !!sesion?.pideReentrarNoCierra
     if (res.status === 401 && sesion && enviado && !conCuerpo) soltarLaPagina(sesion.slug, sup, enviado, leer!)
     let err: any
-    try { err = await res.json() } catch { err = { message: `HTTP ${res.status}` } }
+    // hz:a71fa74a:D2: `message` es lo que pintan las pantallas, así que nunca dice «HTTP 429». Sin JSON legible (el tope de peticiones contesta
+    // en texto plano; un proxy, en HTML) va el texto de la página; el 429 en JSON trae su mensaje sólo en español y también se traduce.
+    try { err = await res.json() } catch { err = { message: tDeLaPagina(res.status === 429 ? 'errors.muchoMovimiento' : 'errors.generic') } }
+    if (err?.code === 'RATE_LIMIT_EXCEEDED') err.message = tDeLaPagina('errors.muchoMovimiento')
     if (conCuerpo && enviado && err?.code !== 'CUSTOMER_REAUTH_REQUIRED') soltarLaPagina(sesion!.slug, sup, enviado, leer!)
     const e = Object.assign(new Error(err.message ?? 'Request failed'), { status: res.status, data: err, enviado })
     throw e

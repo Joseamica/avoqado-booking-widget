@@ -8,7 +8,7 @@ import { createShadowContainer, readCommonAttrs } from './shared-styles'
 import { OrderApp } from './order/components/OrderApp'
 import { OrderStoreContext, createOrderStore, type OrderStore } from './order/store'
 import { leerSesion } from './lib/sesionDeCliente'
-import { createT } from './i18n'
+import { createT, fijarIdioma } from './i18n'
 
 // ==================== <avoqado-booking> ====================
 // Full all-in-one widget (booking flow + portal + credit packs)
@@ -214,6 +214,7 @@ class AvoqadoOrderWidget extends HTMLElement {
     if (!container) return
     const venue = this.getAttribute('venue') ?? ''
     const locale = this.getAttribute('locale') === 'en' ? 'en' : 'es'
+    fijarIdioma(locale)
     const tracking = this.getAttribute('tracking') || null
     const channel = this.getAttribute('channel') === 'qr' ? 'QR' : 'LINK'
     // Fase 2: de regreso de Stripe (lo pone la página hospedada desde `?pago`). Sólo cuenta al crear la tienda de ese pedido.
