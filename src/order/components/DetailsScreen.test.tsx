@@ -1784,3 +1784,84 @@ describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () =>
     }
   })
 })
+
+describe('hz:a5bfc2b4:D1: todo cubierto ($0), no hay nada que pagar', () => {
+  const NADA = 'No tienes que pagar nada'
+  const VALE = '2026-12-05T02:00:00.000Z'
+  const AL = { status: 'OFFLINE' as const, reason: 'NO_DEVICE' as const, alLlegar: { permitido: true as const, abrimos: null, valeHasta: VALE } }
+  const conTarjeta = { paymentModes: { payAtPickup: true, cardOnline: true } }
+  const conSesion = (slug: string) => {
+    saveSession(slug, { token: 'tok', phone: '+525544422262', name: null, savedAt: Date.now() })
+    fijarPagina(slug, 'pedidos', loadSession(slug))
+  }
+  /** «Tus datos» con esta cotización. */
+  const con = (total: number, over: Parameters<typeof show>[0] = {}, antes?: (slug: string) => void) => {
+    const s = show(over, antes)
+    act(() => { s.quote.value = { ...s.quote.value!, total } })
+    return s
+  }
+  const pantalla = () => document.body.textContent!
+  const DE_PAGO = /Pagas|pagar al|pagas al|¿Cómo quieres pagar\?|con tarjeta|Total estimado|no pasas a pagar/
+
+  it.each([
+    ['«Nadie»', { requiresAcceptance: false }],
+    ['«Nadie» con tarjeta en línea', { requiresAcceptance: false, ...conTarjeta }],
+    ['«Mi equipo»', {}],
+    ['«Mi equipo» con tarjeta en línea', conTarjeta],
+    ['«Mi equipo» sólo con tarjeta', { paymentModes: { payAtPickup: false, cardOnline: true } }],
+  ])('%s: lo dice una vez, sin elegir forma de pago; con algo por pagar, como siempre', (_caso, over) => {
+    con(0, over, conSesion)
+    expect(screen.getAllByText(NADA).map(p => !!p.closest('.avq-o-confirm'))).toEqual([true]) // junto al botón, siempre a la vista
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(pantalla()).not.toMatch(DE_PAGO)
+    cleanup()
+    con(20, over, conSesion)
+    expect(screen.queryByText(NADA)).toBeNull()
+    expect(pantalla()).toMatch(DE_PAGO)
+  })
+
+  it('aunque antes haya elegido tarjeta, se pide para recoger; si vuelve a haber algo que pagar, regresa lo que eligió', async () => {
+    const s = con(20, { requiresAcceptance: false, ...conTarjeta }, conSesion)
+    fireEvent.click(screen.getByLabelText('Pagar ahora con tarjeta'))
+    act(() => { s.quote.value = { ...s.quote.value!, total: 0 } })
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
+    act(() => { s.quote.value = { ...s.quote.value!, total: 20 } })
+    expect((screen.getByLabelText('Pagar ahora con tarjeta') as HTMLInputElement).checked).toBe(true)
+    act(() => { s.quote.value = { ...s.quote.value!, total: 0 } })
+    await pastGuard()
+    fireEvent.click(screen.getByRole('button', { name: /^Pedir \$0$/ }))
+    await flush()
+    expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00' })
+  })
+
+  it('«al llegar»: ni «Pedir y pagar al llegar» ni total estimado; se guarda igual, para cuando llegue', async () => {
+    con(0, { ...AL, ...conTarjeta }, conSesion)
+    expect(screen.getByText(NADA)).toBeTruthy()
+    expect(screen.queryByText(/Total estimado/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Pedir y pagar al llegar' })).toBeNull()
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    accept()
+    await pastGuard()
+    fireEvent.click(confirmBtn())
+    await flush()
+    expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ modalidad: 'AL_LLEGAR', valeHastaVisto: VALE, paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00' })
+  })
+
+  it('por cerrar: no amenaza con cancelarlo si no pasa a pagar', () => {
+    const over = { requiresAcceptance: false, closesAt: new Date(Date.now() + 20 * 60_000).toISOString() }
+    con(0, over)
+    expect(screen.queryByText('Si no pasas a pagar antes, tu pedido se cancela.')).toBeNull()
+    cleanup()
+    con(20, over)
+    expect(screen.getByText('Si no pasas a pagar antes, tu pedido se cancela.')).toBeTruthy()
+  })
+
+  it('en inglés', () => {
+    const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(), 'en')
+    s.quote.value = { ok: true, lines: [], subtotal: 0, total: 0, minOrderAmount: 0, issues: [] }
+    render(withStore(s, <DetailsScreen />))
+    expect(screen.getByText("You don't have to pay anything")).toBeTruthy()
+  })
+})

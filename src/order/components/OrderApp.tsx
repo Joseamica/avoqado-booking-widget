@@ -21,6 +21,7 @@ import { guardadoVisible, paginaDe, type ClienteDeSesion } from '../../lib/sesio
 import { CustomerPortal } from '../../components/CustomerPortal'
 import { Back } from './icons'
 import { CheckoutStatus } from './CheckoutStatus'
+import { queHacerAlLlegar } from './GuardadoCard'
 import { TrackingScreen, isLapsedFolio, lateWindowOpen, partialLine, partialOf } from './TrackingScreen'
 import { Notice, VerLaTienda } from './StoreStatusBanner'
 import { STORE_CSS, accentFor, loadStoreFonts } from './theme'
@@ -344,7 +345,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
                 ? { folio: active.guardado.folio, estado: 'GUARDADO', pagado: false, cliente: active.cliente }
                 : { folio: active.tracking.orderNumber, estado: active.tracking.status, pagado: !!active.tracking.paid }),
               // El folio y «se prepara al llegar» ya van en el renglón de «Mi cuenta»: aquí, qué hacer.
-              linea: 'guardado' in active ? t('guardado.sub') : reminder(active).text, trackingToken: active.token,
+              linea: 'guardado' in active ? t(queHacerAlLlegar(active.guardado)) : reminder(active).text, trackingToken: active.token,
             } : undefined}
             alEntrar={r => entroEnLaTienda(store, r, null)}
             alSalir={() => { salioEnLaTienda(store); store.go('menu') }}

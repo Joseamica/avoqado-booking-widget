@@ -62,13 +62,15 @@ export function DetailsScreen() {
   const enLinea = !!tarjeta || (!sinCaja && !!modes?.cardOnline)
   // Paquete en el folio: un pedido con paquete se paga en la caja (nunca en línea) y no se guarda para después («Al llegar»).
   const paquete = traePaquete(store.cart.value)
-  const choose = !paquete && enLinea && (modoNadie || !!modes?.payAtPickup)
+  // hz:a5bfc2b4:D1: todo cubierto por su paquete (o un premio): no hay nada que pagar ni forma de pago que elegir.
+  const sinPago = q?.total === 0
+  const choose = !paquete && !sinPago && enLinea && (modoNadie || !!modes?.payAtPickup)
   // Sin elegir: en «Mi equipo» la tarjeta (no pide código); en «Nadie» sólo con sesión, porque sin ella «Pedir» llevaría a entrar
   // (ronda 1, Ruling 46). Las dos opciones siguen a la vista. Pasada por familias (Ruling 83): con un pedido en camino o la pregunta del
   // precio a la vista, el medio que se ve es el que se manda (`cuerpoFijo`); con el pedido en camino, además, el radio no se mueve.
   const pendiente = c.pending.value
   const fijo = cuerpoFijo(store)
-  const payment: PaymentMode = fijo?.paymentMode ?? (paquete || !enLinea ? 'PAY_AT_PICKUP'
+  const payment: PaymentMode = fijo?.paymentMode ?? (paquete || sinPago || !enLinea ? 'PAY_AT_PICKUP'
     : !choose ? 'CARD_ONLINE'
     : d.payment ?? (modoNadie && !c.conSesion.value ? 'PAY_AT_PICKUP' : 'CARD_ONLINE'))
   const card = payment === 'CARD_ONLINE'
@@ -143,8 +145,8 @@ export function DetailsScreen() {
   return (
     <div class="avq-o-details">
       <StoreStatusBanner />
-      {/* «Si no pasas a pagar antes, tu pedido se cancela» no es para quien paga ahora y llega después. */}
-      {!valeHasta && <ClosingSoonNotice />}
+      {/* «Si no pasas a pagar antes, tu pedido se cancela» no es para quien paga ahora y llega después, ni para quien no debe nada. */}
+      {!valeHasta && !sinPago && <ClosingSoonNotice />}
       <button type="button" class="avq-o-back" aria-label={t('details.back')} onClick={() => store.go('cart')}><Back /></button>
       <div class="avq-o-form">
         <div class="avq-o-form__intro">
@@ -253,7 +255,7 @@ export function DetailsScreen() {
         {info?.contact?.address && <p>{info.contact.address}</p>}
         {info?.contact?.phone && <p>{info.contact.phone}</p>}
         {!nadie && !alLlegar && !pendiente && <>
-          <p>{card ? t('details.payCardNote') : t('cart.payAtPickup')}</p>
+          {!sinPago && <p>{card ? t('details.payCardNote') : t('cart.payAtPickup')}</p>}
           <p>{t('details.cancelPolicy')}</p>
           <p>{t('details.updates')}</p>
         </>}
@@ -263,16 +265,17 @@ export function DetailsScreen() {
           <span>{n === 1 ? t('details.summaryOne') : t('details.summary', { n })}</span>
           <span>{t('details.taxIncluded')}</span>
         </p>
+        {sinPago && !pendiente && <p class="avq-o-confirm__pay">{t('details.nothingToPay')}</p>}
         {/* D661: con «Pagar ahora», antes de pagar, qué pasa con su dinero. Pasada por familias (Ruling 87): sólo lo que la promesa garantiza
             (se cobra al abrirlo; si nadie lo abre a tiempo, no; sin recoger o arrepentida, no se devuelve solo): nunca saldo a favor ni un destino. */}
-        {nadie && !pendiente && <p id={valeHasta && `${id}-nota`} class="avq-o-confirm__pay">{
+        {nadie && !pendiente && !sinPago && <p id={valeHasta && `${id}-nota`} class="avq-o-confirm__pay">{
           valeHasta ? t('details.cardAlLlegarNote', {
             hasta: hastaCuando(valeHasta, info?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date()), quien: aQuien(t, venue, info?.contact?.phone),
           })
             : card ? t('details.cardNadieNote', { negocio: venue }) : t('details.payAtCounter')}</p>}
         {/* «Al llegar»: el total es estimado; lo elegido (cupón, puntos) se aplica al pagar en caja. Para una salida, dónde y cuándo se paga ya lo
             dice la franja. */}
-        {alLlegar && !pendiente && q && <p class="avq-o-confirm__pay">{t(
+        {alLlegar && !pendiente && !sinPago && q && <p class="avq-o-confirm__pay">{t(
           Object.values(c.eleccion.value).some(Boolean) ? 'checkout.alLlegar.estimado' : salida ? 'guardado.total' : 'checkout.alLlegar.estimadoSinBeneficios',
           { total: formatMXN(q.total, store.locale) })}</p>}
         <CheckoutStatus />
@@ -288,7 +291,7 @@ export function DetailsScreen() {
           <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!canSend} onClick={confirm}>
             {busy ? <span>{t('details.sending')}</span>
               : vieja ? <span>{t('checkout.alLlegar.actualizando')}</span>
-              : alLlegar ? <span>{t('checkout.alLlegar.submit')}</span>
+              : alLlegar && !sinPago ? <span>{t('checkout.alLlegar.submit')}</span>
               : q ? <><span>{t(nadie ? 'details.confirmNadie' : 'details.confirm')}</span> <span>{formatMXN(q.total, store.locale)}</span></>
               : <span>{t(nadie ? 'details.confirmNadie' : 'details.confirm')}</span>}
           </button>

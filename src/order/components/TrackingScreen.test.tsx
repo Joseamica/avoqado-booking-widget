@@ -208,6 +208,15 @@ describe('textos por estado', () => {
     expect(screen.getByText('Calle 1, Coyoacán')).toBeTruthy()
     expect(screen.getByText('555 123 4567')).toBeTruthy()
   })
+  it('hz:a5bfc2b4:D1: en $0, mientras «Mi equipo» lo acepta: «No tienes que pagar nada», no «Pagas al recoger»', async () => {
+    await show(tr({ status: 'PENDING_ACCEPTANCE', total: 0 }))
+    expect(screen.getByText('No tienes que pagar nada')).toBeTruthy()
+    expect(screen.queryByText(/Pagas al recoger/)).toBeNull()
+    cleanup()
+    await show(tr({ status: 'PENDING_ACCEPTANCE', total: 20 }))
+    expect(screen.getByText('IVA incluido. Pagas al recoger.')).toBeTruthy()
+    expect(screen.queryByText('No tienes que pagar nada')).toBeNull()
+  })
   it('W12: cancelado, rechazado o vencido sin cobro no dice «Pagas al recoger»', async () => {
     for (const status of ['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF', 'REJECTED', 'EXPIRED'] as const) {
       await show(tr({ status, canCancel: false }))
@@ -1855,6 +1864,17 @@ describe('pedido guardado (pagar al llegar)', () => {
     await showG({ guardado: gv({ salida, status: 'CANCELADO' }) })
     expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
     expect(screen.queryByText(/Apuntado|Paga en la barra/)).toBeNull()
+  })
+  it('hz:a5bfc2b4:D1: en $0 no le pide pagar: para su salida, que diga su folio; para cuando llegue, que no hay nada que pagar', async () => {
+    const salida = { hora: '2026-12-05T15:00:00.000Z', clase: 'Lagree' }
+    await showG({ guardado: gv({ total: '0.00', abrimos: null, salida }) })
+    expect(screen.getByText('Dile tu folio a la barra al llegar')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Paga /)
+    cleanup()
+    await showG({ guardado: gv({ total: '0.00' }) })
+    expect(screen.getByText('No tienes que pagar nada')).toBeTruthy()
+    expect(screen.getByText('Vale hasta hoy a las 12:00')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Paga |Dile tu folio/)
   })
   async function confirmCancel(double = false) {
     fireEvent.click(cancelBtn()!)

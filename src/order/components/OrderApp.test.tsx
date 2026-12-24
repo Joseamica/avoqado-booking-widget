@@ -890,6 +890,21 @@ describe('(f) el aviso del menú con un pedido guardado (pagar al llegar)', () =
     expect(s.screen.value).toBe('tracking')
     expect(s.trackingToken.value).toBe('T'.repeat(32))
   })
+  it('hz:a5bfc2b4:D1: el guardado en $0 no le pide pagar en «Mi cuenta»', async () => {
+    vi.mocked(bookingApi.getCustomerPortal).mockReset()
+    vi.mocked(bookingApi.getCustomerPortal).mockResolvedValue(portalDeAna())
+    vi.mocked(bookingApi.getCreditPacks).mockResolvedValue([])
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv({ total: '0.00' }) })
+    const s = tiendaConAna()
+    localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7', cliente: ANA.id }))
+    render(withStore(s, <OrderApp />))
+    await flush()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mi cuenta' })) })
+    await flush()
+    expect(screen.getByText('W4K7 · se prepara al llegar')).toBeTruthy()
+    expect(screen.getByText('No tienes que pagar nada')).toBeTruthy()
+    expect(screen.queryByText(/Paga en caja/)).toBeNull()
+  })
   it('Plan 2 r2 #2 + r3 #1: Ana guardó y salió; entra Bea en el mismo navegador ⇒ ni el aviso del menú ni su «Mi cuenta» enseñan el folio de Ana', async () => {
     const BEA = { id: 'c2', firstName: 'Bea', lastName: null, email: null, phone: '+525511122233' }
     vi.mocked(bookingApi.getCustomerPortal).mockReset()

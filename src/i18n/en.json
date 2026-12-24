@@ -500,6 +500,8 @@
     "pedidoDeHoy": "Today's order",
     "ver": "View",
     "pagaEnCaja": "Pay at the register so they start making it.",
+    "nadaQuePagar": "You don't have to pay anything",
+    "dileTuFolio": "Tell the bar your order number when you arrive",
     "lineaPagado": "Paid: show your order code at pickup.",
     "lineaListo": "Ready for pickup!",
     "lineaPreparando": "They're making it.",

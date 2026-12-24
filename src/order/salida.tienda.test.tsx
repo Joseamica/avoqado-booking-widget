@@ -1012,6 +1012,37 @@ describe('pedir para su salida', () => {
     expect(a(/orders$/)[0].body).toMatchObject({ modalidad: 'AL_LLEGAR', paymentMode: 'PAY_AT_PICKUP', salidaCodigo: 'OK-1' })
   })
 
+  it('todo cubierto ($0): del carrito al seguimiento nunca le pide pagar; que le diga su folio a la barra', async () => {
+    const SIN_PAGO = 'Dile tu folio a la barra al llegar'
+    server.quote = () => bien({ ok: true, lines: [{ productId: 'p1', name: 'Shake de fresa', quantity: 1, unitPrice: 0, modifiers: [], note: null, lineTotal: 0, lineIndex: 0, conPaquete: { unidades: 1, quedan: 9 } }], subtotal: 0, total: 0, minOrderAmount: 0, issues: [] })
+    server.orders = () => ({ status: 201, body: { success: true, data: { ...creado, total: '0.00' } } })
+    server.tracking = () => bien(guardado({ total: '0.00' }))
+    adentro()
+    await abrir()
+    expect(ui().getByText('Paga en la barra al llegar, antes de tu clase.')).toBeTruthy() // en la carta todavía no se sabe qué va a pedir
+    await conCarrito()
+    await toca(/Ver pedido/)
+    await pasan(350)
+    expect(ui().getByText(SIN_PAGO)).toBeTruthy()
+    expect(texto().replace('Pagarlo aparte', '')).not.toMatch(/pag[aou]/i)
+    // Vuelve a cotizar: la franja no brinca a «Paga…» y de regreso.
+    await toca(/^Más/)
+    expect(ui().getByText(SIN_PAGO)).toBeTruthy()
+    await pasan(350)
+    await toca(/^Continuar/)
+    await pasan(450)
+    fireEvent.input(ui().getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    fireEvent.click(ui().getByLabelText('Acepto el aviso de privacidad'))
+    await flush()
+    expect(ui().getByText(SIN_PAGO)).toBeTruthy()
+    expect(ui().getByText('No tienes que pagar nada')).toBeTruthy()
+    expect(texto().replace('No tienes que pagar nada', '')).not.toMatch(/pag[aou]/i)
+    await toca(/^Confirmar pedido/)
+    expect(a(/orders$/)[0].body).toMatchObject({ modalidad: 'AL_LLEGAR', paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00' })
+    expect(ui().getByText(SIN_PAGO)).toBeTruthy()
+    expect(texto()).not.toMatch(/pag[aou]/i)
+  })
+
   it('en el carrito tampoco dice «Pagas al recoger»: se paga antes de su clase', async () => {
     adentro()
     await abrir()

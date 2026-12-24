@@ -553,7 +553,7 @@ export function TrackingScreen() {
   // D661: el cobrado en línea de «Nadie» dice «Pagado», como el folio pagado en caja.
   const pay = folioPaid ? t('tracking.paid')
     : isFolio ? (tracking.status === 'PENDING_ACCEPTANCE' ? t('tracking.folio.tax') : null)
-    : card ? cardPay() : tracking.paid ? t('tracking.paid') : step !== undefined ? t('cart.taxPickup') : null
+    : card ? cardPay() : tracking.paid ? t('tracking.paid') : step !== undefined ? t(tracking.total === 0 ? 'details.nothingToPay' : 'cart.taxPickup') : null
 
   // «Hoy» es el día del NEGOCIO: pasada su medianoche el pago lleva su fecha.
   const dayOf = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(ms)

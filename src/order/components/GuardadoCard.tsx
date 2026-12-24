@@ -7,6 +7,10 @@ import { cuandoSales } from '../salida'
 import type { GuardadoVista } from '../types'
 import { optionsText } from './lineOptions'
 
+/** Qué hace al llegar (la llave del texto), igual en su vale y en «Mi cuenta». hz:a5bfc2b4:D1: en $0 no hay nada que pagar. */
+export const queHacerAlLlegar = (g: GuardadoVista) =>
+  Number(g.total) === 0 ? (g.salida ? 'salida.sinPago' : 'details.nothingToPay') : g.salida ? 'salida.paga' : 'guardado.sub'
+
 /**
  * El vale de un pedido guardado (pagar al llegar): todavía no es cuenta ni se prepara. El folio va en grande para dictarlo en caja.
  * «Vale hasta» y «Abrimos» sólo con la zona del negocio (`tz`); sin ella no se pintan horas (nunca la del aparato).
@@ -40,7 +44,7 @@ export function GuardadoCard({ guardado: g, tz, locale, onCancel, cancelando, en
         <p><strong>{enDuda ? t('guardado.enDuda') : deSalida
           ? t('salida.apuntado', { cuando: tz ? cuandoSales(deSalida.hora, tz, locale, now) : '' }).trim()
           : t(vivo ? 'guardado.state' : g.status === 'VENCIDO' ? 'guardado.vencido' : 'guardado.cancelado')}</strong></p>
-        {vivo && <p>{t(enDuda ? 'guardado.enDudaSub' : deSalida ? 'salida.paga' : 'guardado.sub')}</p>}
+        {vivo && <p>{t(enDuda ? 'guardado.enDudaSub' : queHacerAlLlegar(g))}</p>}
         {conHoras && <p>{t('guardado.valeHasta', { when: cuandoAbrimos(g.valeHasta, tz, locale, now) })}</p>}
         {/* Plan 2 r1 #5: una apertura que ya pasó (franja que cruza medianoche, visto de madrugada) no se anuncia. */}
         {conHoras && g.abrimos && Date.parse(g.abrimos) > now.getTime() && <p>{t('guardado.abrimos', { when: cuandoAbrimos(g.abrimos, tz, locale, now) })}</p>}

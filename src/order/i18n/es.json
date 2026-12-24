@@ -231,6 +231,7 @@
     "privacyNadie": "Al pedir aceptas el aviso de privacidad de {{venue}}.",
     "confirmNadie": "Pedir",
     "payAtCounter": "Pagas en caja: tarjeta o efectivo.",
+    "nothingToPay": "No tienes que pagar nada",
     "cardNeedsAccount": "Para pagar en línea, entra a tu cuenta.",
     "payLocked": "Tu pedido sigue en camino: reintenta o empieza de nuevo.",
     "payLockedSesion": "Tu pedido sigue en camino: entra otra vez o empieza de nuevo.",
@@ -516,6 +517,7 @@
   "salida": {
     "para": "Para tu salida {{cuando}} · {{clase}}",
     "paga": "Paga en la barra al llegar, antes de tu clase.",
+    "sinPago": "Dile tu folio a la barra al llegar",
     "apuntado": "Apuntado para tu salida {{cuando}}",
     "cambio": "Tu salida cambió: ahora es {{cuando}}. Confirma tu pedido para esa hora.",
     "quedan": "Ya sólo quedan {{n}} lugares para tu salida. Quita algo e inténtalo otra vez.",

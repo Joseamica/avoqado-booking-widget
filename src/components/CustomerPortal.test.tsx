@@ -386,6 +386,25 @@ describe('W4: secciones sólo con lo prendido', () => {
     vi.useRealTimers()
   })
 
+  it('hz:a5bfc2b4:D1: uno en $0 que «Mi equipo» no ha aceptado no está «por pagar»: también el que recuerda este aparato', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-11T17:00:00.000Z'))
+    anaAdentro()
+    const enCero = PEDIDO(7, { folio: 'W7K3P', estado: 'PENDING_ACCEPTANCE', pagado: false, total: 0, creadoEl: '2026-11-11T16:50:00.000Z' })
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ pedidos: { items: [enCero], total: 1, nextCursor: null } }))
+    for (const [pedidoDeHoy, linea] of [
+      [undefined, 'No tienes que pagar nada'],
+      [{ folio: 'W7K3P', estado: 'PENDING_ACCEPTANCE', pagado: false, linea: 'Tienes un pedido en curso', trackingToken: 'tt-7' }, 'Tienes un pedido en curso'],
+    ] as const) {
+      renderPortal('es', { onVerPedido: vi.fn(), pedidoDeHoy })
+      expect(await screen.findByText('W7K3P · en curso')).toBeTruthy()
+      expect(screen.getByText(linea)).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/por pagar|Paga en caja/i)
+      cleanup()
+    }
+    vi.useRealTimers()
+  })
+
   it('una tarjeta sin código (sesión sin contacto probado) o bloqueada no se ofrece para usar: dice por qué', async () => {
     anaAdentro()
     vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({

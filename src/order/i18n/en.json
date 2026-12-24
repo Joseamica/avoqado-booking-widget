@@ -231,6 +231,7 @@
     "privacyNadie": "By ordering you accept the privacy notice of {{venue}}.",
     "confirmNadie": "Order",
     "payAtCounter": "You pay at the counter: card or cash.",
+    "nothingToPay": "You don't have to pay anything",
     "cardNeedsAccount": "To pay online, sign in to your account.",
     "payLocked": "Your order is still on its way: retry or start over.",
     "payLockedSesion": "Your order is still on its way: sign in again or start over.",
@@ -516,6 +517,7 @@
   "salida": {
     "para": "For when your class ends {{cuando}} · {{clase}}",
     "paga": "Pay at the bar when you arrive, before your class.",
+    "sinPago": "Tell the bar your order number when you arrive",
     "apuntado": "Set for when your class ends {{cuando}}",
     "cambio": "Your class time changed: it now ends {{cuando}}. Confirm your order for that time.",
     "quedan": "Only {{n}} spots left for when your class ends. Remove something and try again.",

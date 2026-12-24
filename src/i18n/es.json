@@ -500,6 +500,8 @@
     "pedidoDeHoy": "Tu pedido de hoy",
     "ver": "Ver",
     "pagaEnCaja": "Paga en caja para que lo preparen.",
+    "nadaQuePagar": "No tienes que pagar nada",
+    "dileTuFolio": "Dile tu folio a la barra al llegar",
     "lineaPagado": "Pagado: enseña tu folio al recoger.",
     "lineaListo": "¡Listo para recoger!",
     "lineaPreparando": "Lo están preparando.",

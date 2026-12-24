@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useContext } from 'preact/hooks'
+import { useContext, useRef } from 'preact/hooks'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { cuandoAbrimos, formatTime, hastaCuando, todayRanges } from '../hours'
@@ -126,16 +126,21 @@ export function ClosingSoonNotice() {
 
 /**
  * hz:a5bfc2b4:D1: siempre a la vista en la carta, el carrito y los datos: para qué salida pide y cuándo se paga; si ya no se puede, por qué y a
- * dónde ir. Ocupa el lugar del aviso de la tienda: si está abierta o cerrada ahora no le dice nada de su salida.
+ * dónde ir. Ocupa el lugar del aviso de la tienda: si está abierta o cerrada ahora no le dice nada de su salida. Con todo cubierto ($0) no le
+ * pide pagar: en el carrito y en los datos (en la carta todavía puede agregar algo que sí se paga), y sin brincar mientras vuelve a cotizar.
  */
 function FranjaDeSalida({ salida }: { salida: SalidaDeLaTienda }) {
   const store = useContext(OrderStoreContext)!
   const t = createOrderT(store.locale)
+  const q = store.quote.value
+  const enCero = useRef(false)
+  if (q) enCero.current = q.total === 0
+  const sinPago = enCero.current && store.cart.value.length > 0 && (store.screen.value === 'cart' || store.screen.value === 'details')
   const o = salida.oferta.value
   if (!o) return null
   if (o.permitido) {
     const cuando = cuandoSales(o.salida, store.info.value?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date())
-    return <Notice tone="neutral" icon="clock" title={t('salida.para', { cuando, clase: o.clase })} text={t('salida.paga')} />
+    return <Notice tone="neutral" icon="clock" title={t('salida.para', { cuando, clase: o.clase })} text={t(sinPago ? 'salida.sinPago' : 'salida.paga')} />
   }
   const suPedido = o.trackingToken
   if (o.motivo === 'YA_PEDISTE')

@@ -157,10 +157,11 @@ export function buildOrderBody(
   const beneficios = beneficiosCotizados(store, quote)
   // Pedir sin caja prendida: la modalidad y la ventana que la clienta VE en el toque viajan en este cuerpo (y en `lastBody`): el envío tras
   // el código y cada reintento de la misma llave mandan lo visto, aunque `/info` cambie después. «Al llegar» se paga en caja, salvo con la
-  // tarjeta que /info ofrece para eso (hz:be9ff982:D1); para la salida de una clase, siempre en caja.
+  // tarjeta que /info ofrece para eso (hz:be9ff982:D1); para la salida de una clase, siempre en caja. En $0 (hz:a5bfc2b4:D1) no hay qué cobrarle a
+  // la tarjeta: el SERVIDOR la rechaza.
   const info = store.info.value
   const enCaja = !!store.salida || (esAlLlegar(info) && !tarjetaAlLlegar(info))
-  const paymentMode = (!enCaja && input.paymentMode) || 'PAY_AT_PICKUP'
+  const paymentMode = (!enCaja && quote.total > 0 && input.paymentMode) || 'PAY_AT_PICKUP'
   const modalidad = store.salida ? camposDeSalida(store.salida) : camposDeModalidad(info, paymentMode)
   return {
     items: conLoCotizado(toQuoteItems(store.cart.value), quote),

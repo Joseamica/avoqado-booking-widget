@@ -1244,6 +1244,15 @@ describe('W3: pedir con beneficios', () => {
     expect(c.feedback.value).toMatchObject({ kind: 'sesionParaTerminar' }) // con la sesión de la que es (`gen`, pasada por familias)
   })
 
+  it('hz:a5bfc2b4:D1: en $0 nunca se manda con tarjeta, aunque la hubiera elegido (el SERVIDOR la rechaza); con algo que pagar, la suya', () => {
+    const { store } = nadie({ total: 0 })
+    store.info.value = { ...store.info.value!, paymentModes: { payAtPickup: true, cardOnline: true } }
+    const medio = () => buildOrderBody(store, { customer: { name: 'Ana' }, note: null, paymentMode: 'CARD_ONLINE' }).paymentMode
+    expect(medio()).toBe('PAY_AT_PICKUP')
+    store.quote.value = { ...store.quote.value!, total: 20 }
+    expect(medio()).toBe('CARD_ONLINE')
+  })
+
   it('un folio de $0 en «Nadie» (cerrado por el SERVIDOR) va directo al seguimiento', async () => {
     const { store, body } = nadie({ eleccion: { premioId: 'pr1' }, total: 0 })
     expect(body.expectedTotal).toBe('0.00')

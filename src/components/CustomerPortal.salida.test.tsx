@@ -77,6 +77,15 @@ describe('hz:a5bfc2b4:D1: lo apuntado para su salida de clase', () => {
     expect(onVerPedido).toHaveBeenCalledWith('sal-1')
   })
 
+  it('en $0: «Dile tu folio a la barra al llegar»; con algo que pagar, como siempre', async () => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ apuntados: [APUNTADO({ total: 0 }), APUNTADO({ trackingToken: 'sal-2', folio: 'W9K4T' })] }))
+    renderPortal()
+    const cubierto = await screen.findByRole('button', { name: /W8G2D · \$0\.00/ })
+    expect(cubierto.textContent).toContain('Dile tu folio a la barra al llegar')
+    expect(screen.getByRole('button', { name: /W9K4T/ }).textContent).toBe('W9K4T · $100.00Apuntado para tu salida de las 09:00')
+  })
+
   it('sin ningún otro pedido también sale (en inglés)', async () => {
     anaAdentro()
     vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ apuntados: [APUNTADO()], pedidos: { items: [], total: 0, nextCursor: null } }))

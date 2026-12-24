@@ -771,9 +771,9 @@ export function CustomerPortal({
   const dia = (ymd: string) => new Intl.DateTimeFormat(intl, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
   // D661 ronda 2 #2 (Ruling 55): un pedido pagado con tarjeta en línea (`pagoEnLinea`, sólo lo manda un servidor nuevo) nunca dice «por
   // pagar» ni «paga en caja», y su dinero sólo se dice cuando es cierto: sus marcas primero, luego la tarjeta cobrada o apartada; si no,
-  // su estado sin dinero (su seguimiento dice el resto).
-  const estadoDe = (estado: string, pagado: boolean, enLinea = false) =>
-    t(`cuenta.estados.${estado !== 'PENDING_ACCEPTANCE' ? estado : pagado ? 'ACCEPTED' : enLinea ? 'OTRO' : estado}`)
+  // su estado sin dinero (su seguimiento dice el resto). hz:a5bfc2b4:D1: uno en $0 tampoco tiene nada por pagar.
+  const estadoDe = (estado: string, pagado: boolean, sinCaja = false) =>
+    t(`cuenta.estados.${estado !== 'PENDING_ACCEPTANCE' ? estado : pagado ? 'ACCEPTED' : sinCaja ? 'OTRO' : estado}`)
       .replace(/^cuenta\.estados\..*$/, t('cuenta.estados.OTRO'))
   // Ronda 3: una devolución sin las marcas de «Nadie» (la de «Mi equipo») también manda sobre «Pagado con tarjeta» (su cobro sigue
   // CAPTURED): en camino, «Devolviendo…»; hecha o registrada, «Te hicieron una devolución» (ronda 4: puede ser parcial y la lista no trae el
@@ -810,9 +810,9 @@ export function CustomerPortal({
   const apuntados = data.apuntados ?? []
   const guardadoSuyo = pedidoDeHoy?.estado === 'GUARDADO' && guardadoVisible(pedidoDeHoy.cliente, true, data.customer?.id)
     && !apuntados.some(a => a.trackingToken === pedidoDeHoy.trackingToken)
-  const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, enLinea: false, espera: false }
+  const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, sinCaja: false, espera: false }
     : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado && !esperaDe(suyoDelAparato)
-    ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true, espera: false }
+    ? { ...pedidoDeHoy!, sinCaja: suyoDelAparato.pagoEnLinea === true || suyoDelAparato.total === 0, espera: false }
     : (() => {
         // hz:a5bfc2b4:D1: el de una salida también es de hoy si su clase termina hoy (lo pudo pagar la víspera); el que se prepara al llegar, si vale
         // hasta hoy (hz:be9ff982:D1).
@@ -833,12 +833,12 @@ export function CustomerPortal({
           : espera ? espera
           : p.estado === 'READY' ? t('cuenta.lineaListo')
           : p.pagado ? t('cuenta.lineaPagado')
-          : p.estado === 'PENDING_ACCEPTANCE' ? t('cuenta.pagaEnCaja')
+          : p.estado === 'PENDING_ACCEPTANCE' ? t(p.total === 0 ? 'cuenta.nadaQuePagar' : 'cuenta.pagaEnCaja')
           : p.estado === 'AWAITING_PAYMENT' ? t('cuenta.estados.AWAITING_PAYMENT')
           : t('cuenta.lineaPreparando')
         return {
-          folio: p.folio, estado: espera && !pagadoYEspera ? 'OTRO' : p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken, enLinea,
-          espera: pagadoYEspera,
+          folio: p.folio, estado: espera && !pagadoYEspera ? 'OTRO' : p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken,
+          sinCaja: enLinea || p.total === 0, espera: pagadoYEspera,
         }
       })()
   const paraTuSalida = (iso: string) => {
@@ -1026,7 +1026,7 @@ export function CustomerPortal({
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ ...tituloBloque, color: '#0B6B36' }}>{t('cuenta.pedidoDeHoy')}</p>
             <b style={{ color: '#000', letterSpacing: '0.04em' }}>
-              {`${deHoy.folio} · ${(deHoy.espera ? t('cuenta.pagado') : estadoDe(deHoy.estado, deHoy.pagado, deHoy.enLinea)).toLocaleLowerCase(intl)}`}
+              {`${deHoy.folio} · ${(deHoy.espera ? t('cuenta.pagado') : estadoDe(deHoy.estado, deHoy.pagado, deHoy.sinCaja)).toLocaleLowerCase(intl)}`}
             </b>
             {deHoy.linea && <small style={{ ...chico, color: '#3A4A3F' }}>{deHoy.linea}</small>}
           </div>
@@ -1159,6 +1159,7 @@ export function CustomerPortal({
               <span style={{ minWidth: 0 }}>
                 <b style={{ fontSize: '14px', letterSpacing: '0.04em' }}>{`${a.folio} · ${dinero(a.total)}`}</b>
                 <small style={chico}>{paraTuSalida(a.salida.hora)}</small>
+                {a.total === 0 && <small style={chico}>{t('cuenta.dileTuFolio')}</small>}
               </span>
             </button>
           ))}
@@ -1185,7 +1186,7 @@ export function CustomerPortal({
                 </span>
                 {!marca && (
                   <span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '4px' }}>
-                    {!espera && <span style={pildora(false)}>{estadoDe(p.estado, p.pagado, enLinea)}</span>}
+                    {!espera && <span style={pildora(false)}>{estadoDe(p.estado, p.pagado, enLinea || p.total === 0)}</span>}
                     {pagado && <span style={pildora(true)}>{t(enLinea ? 'cuenta.pagadoConTarjeta' : 'cuenta.pagado')}</span>}
                   </span>
                 )}

@@ -400,6 +400,12 @@ describe('carrito cotizado por el servidor', () => {
     expect(checkoutOf(s).draft.value.note).toBe('Paso a las 2')
   })
 
+  it('hz:a5bfc2b4:D1: con todo cubierto ($0) el total no dice «Pagas al recoger»', async () => {
+    await show([flautas], quoteOf(0))
+    expect(screen.getByText('IVA incluido')).toBeTruthy()
+    expect(screen.queryByText('IVA incluido. Pagas al recoger.')).toBeNull()
+  })
+
   it('fase 2: con tarjeta en línea el total no promete «Pagas al recoger» (lo elige en «Tus datos»)', async () => {
     await show([flautas], quoteOf(170), infoOf({ paymentModes: { payAtPickup: true, cardOnline: true } }))
     expect(screen.queryByText('IVA incluido. Pagas al recoger.')).toBeNull()
