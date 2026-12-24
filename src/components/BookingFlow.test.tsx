@@ -550,7 +550,9 @@ describe('BookingFlow booking repair', () => {
       await tocarReserva()
       await apartados[0].falla(err)
       expect(mandadas()).toEqual([[detail.startsAt, undefined]])
-      expect(sinConfirmar()).toEqual([pudoQuedar ? suNumero(0) : undefined])
+      // Siempre lleva un número: con él, volver a tocar no crea otra cita (auditoría r2 #1).
+      expect(sinConfirmar()).toEqual([pudoQuedar ? suNumero(0) : expect.stringMatching(/^c[a-z0-9]{24}$/)])
+      if (!pudoQuedar) expect(sinConfirmar()[0]).not.toBe(suNumero(0))
       expect(state.bookingResult.value?.confirmationCode).toBe('NEW-A')
     })
 
@@ -694,6 +696,46 @@ describe('BookingFlow booking repair', () => {
       await apartados[1].llega(suNumero(1))
       expect(mandadas()).toEqual([[detail.startsAt, suNumero(1)]])
       expect(vi.mocked(api.cancelHold).mock.calls.every(c => c[1] === suNumero(0))).toBe(true)
+    })
+
+    // Auditoría r2.
+    it('un restaurante sin servicios: no pide apartado ni sale aviso rojo; si se pierde la respuesta, vuelve a tocar con el MISMO número y la siguiente reserva lleva otro', async () => {
+      vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [] })
+      vi.mocked(api.createReservation).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await openAppointmentForm()
+      expect(api.createHold).not.toHaveBeenCalled()
+      expect(state.toastMessage.value).toBeNull()
+      await tocarReserva()
+      fireEvent.click(boton()); await flush()
+      const [uno, dos] = sinConfirmar()
+      expect(uno).toMatch(/^c[a-z0-9]{24}$/)
+      expect(dos).toBe(uno)
+      expect(mandadas()).toEqual([[detail.startsAt, undefined], [detail.startsAt, undefined]])
+      expect(state.bookingResult.value?.confirmationCode).toBe('NEW-A')
+    })
+
+    it('se va a pagar el anticipo: suelta el apartado que pudo llegar tarde (el de la cita por pagar no lo toca el SERVIDOR)', async () => {
+      const salida = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
+      vi.mocked(api.holdReleaseUrl).mockImplementation((slug, id) => `https://api/${slug}/${id}`)
+      vi.mocked(api.createReservation).mockResolvedValue({ ...LISTA, status: 'PENDING', checkoutUrl: '#pagar-d7' } as any)
+      await openAppointmentForm()
+      await tocarReserva()
+      await apartados[0].falla(new TypeError('Failed to fetch'))
+      expect(window.location.hash).toBe('#pagar-d7')
+      window.dispatchEvent(new Event('pagehide'))
+      expect(salida).toHaveBeenCalledWith(`https://api/studio-a/${suNumero(0)}`, { method: 'DELETE', keepalive: true })
+      salida.mockRestore()
+      window.history.replaceState({}, '', window.location.pathname)
+    })
+
+    it('elige otro día y su lista no llega: no se quedan las horas del día anterior', async () => {
+      await openAppointmentForm()
+      await regresar()
+      expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+      vi.mocked(api.getAvailability).mockImplementation(() => new Promise(() => {}))
+      fireEvent.click(screen.getByRole('button', { name: '9 de octubre de 2026' })); await flush()
+      expect(state.selectedDate.value).toBe('2026-10-09')
+      expect(screen.queryByRole('button', { name: /10:00/ })).toBeNull()
     })
 
     // Auditoría r1 #1 y #4.
