@@ -1,4 +1,5 @@
 import { bindCustomerSessionToVenue } from './state/booking'
+import { fijarIdioma } from './i18n'
 
 /** Shared CSS for all Avoqado widget custom elements. */
 export const SHARED_CSS = `
@@ -305,9 +306,11 @@ export function readCommonAttrs(el: HTMLElement) {
   // render so any mount effect that reads `customerToken` sees THIS venue's
   // token (and never another venue's). Idempotent.
   bindCustomerSessionToVenue(venue)
+  const locale = (el.getAttribute('locale') ?? 'es') as 'en' | 'es'
+  fijarIdioma(locale)
   return {
     venue,
-    locale: (el.getAttribute('locale') ?? 'es') as 'en' | 'es',
+    locale,
     // Default to light. Booking surfaces (landing, classes, appointments) all
     // ship a light visual language on book.avoqado.io; honoring the OS dark
     // preference produced unreadable text (white-on-white) on first paint

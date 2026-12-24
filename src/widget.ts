@@ -8,7 +8,7 @@ import { createShadowContainer, readCommonAttrs } from './shared-styles'
 import { OrderApp } from './order/components/OrderApp'
 import { OrderStoreContext, createOrderStore, type OrderStore } from './order/store'
 import { leerSesion } from './lib/sesionDeCliente'
-import { createT } from './i18n'
+import { createT, fijarIdioma } from './i18n'
 
 // ==================== <avoqado-booking> ====================
 // Full all-in-one widget (booking flow + portal + credit packs)
@@ -28,6 +28,29 @@ function negocioQueMandaEnLaPagina(): string | null {
 class AvoqadoBookingWidget extends HTMLElement {
   private _container: HTMLDivElement | null = null
   private _cedido = false
+  /** ¿BookingFlow ya está oyendo? */
+  private _oye = false
+  /**
+   * hz:05efe1a4:D4: lo último que se pidió (cuenta, paquetes, reservación) cuando nadie oía; se entrega una vez, al montar. Si
+   * widget.js todavía no llega, `public/index.html` lo deja aquí: por eso va con `declare`, un valor inicial lo borraría.
+   */
+  declare _pedido?: CustomEvent
+
+  constructor() {
+    super()
+    this.addEventListener('_avq_listo', () => {
+      this._oye = true
+      const pedido = this._pedido
+      this._pedido = undefined
+      if (pedido) this.dispatchEvent(pedido)
+    })
+  }
+
+  private _pide(tipo: string, detail?: unknown) {
+    const pedido = new CustomEvent(tipo, { bubbles: false, detail })
+    if (this._oye) this.dispatchEvent(pedido)
+    else this._pedido = pedido
+  }
 
   static get observedAttributes() {
     return ['venue', 'locale', 'theme', 'accent-color', 'mode', 'service-id', 'button-text', 'flow-type', 'hide-venue-header', 'hide-chat-fab', 'show-identity']
@@ -42,6 +65,7 @@ class AvoqadoBookingWidget extends HTMLElement {
 
   disconnectedCallback() {
     widgetsDeReservas.delete(this)
+    this._oye = false
     if (this._container) render(null, this._container)
     // Si mandaba éste, el que seguía (y estaba cedido) ya puede montarse.
     for (const w of widgetsDeReservas) if (w._cedido) w._render()
@@ -56,19 +80,19 @@ class AvoqadoBookingWidget extends HTMLElement {
   /** Open the customer portal (sign in / sign up / account). Used by the
    *  hosted page top-nav "Mi Cuenta" link so the host doesn't need to reach
    *  into the widget's internal state. */
-  showAccount() { this.dispatchEvent(new CustomEvent('_avq_show_account', { bubbles: false })) }
+  showAccount() { this._pide('_avq_show_account') }
   /** Open the credit-packs picker modal. Used by the hosted page's top-nav
    *  "Comprar créditos" button so the customer can buy a pack without
    *  scrolling to the inline banner. The widget renders a modal listing
    *  every available pack and hands off to the existing CheckoutModal on
    *  pick. */
-  showCreditPacks() { this.dispatchEvent(new CustomEvent('_avq_show_credit_packs', { bubbles: false })) }
+  showCreditPacks() { this._pide('_avq_show_credit_packs') }
   /** Open the Manage Booking screen for a specific reservation. Used by the
    *  hosted page when the URL has `?manage=<cancelSecret>` (e.g. from the
    *  reminder email CTA) so the customer lands directly in their booking
    *  detail instead of having to find it manually. */
   showManageBooking(cancelSecret: string) {
-    this.dispatchEvent(new CustomEvent('_avq_show_manage', { bubbles: false, detail: { cancelSecret } }))
+    this._pide('_avq_show_manage', { cancelSecret })
   }
   /** D684a: close «Tu Reservación» (and forget the saved reservation) before the host navigates to another tab. No-op elsewhere. */
   leaveManageBooking() { this.dispatchEvent(new CustomEvent('_avq_leave_manage', { bubbles: false })) }
@@ -214,6 +238,7 @@ class AvoqadoOrderWidget extends HTMLElement {
     if (!container) return
     const venue = this.getAttribute('venue') ?? ''
     const locale = this.getAttribute('locale') === 'en' ? 'en' : 'es'
+    fijarIdioma(locale)
     const tracking = this.getAttribute('tracking') || null
     const channel = this.getAttribute('channel') === 'qr' ? 'QR' : 'LINK'
     // Fase 2: de regreso de Stripe (lo pone la página hospedada desde `?pago`). Sólo cuenta al crear la tienda de ese pedido.
