@@ -15,6 +15,7 @@ import { loadSession } from '../session'
 import { CartScreen } from './CartScreen'
 import { OrderApp } from './OrderApp'
 import { STORE_CSS } from './theme'
+import { setQuantity } from '../cart'
 import { infoOf, makeStore, menuOf, product, withStore } from './testKit'
 import type { CartLine, ProductLine } from '../cart'
 import type { Quote, QuoteItem, QuoteLine, StoreInfo } from '../types'
@@ -1486,6 +1487,43 @@ describe('hz:a5bfc2b4:D1: el carrito con su paquete', () => {
     expect(boton('Usar mi paquete: Shake')).toBe(b)
     expect(document.activeElement).toBe(b)
     expect(b.getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('si al cotizar otra vez el botón con el foco ya no está, el foco pasa a su renglón y se anuncia; sin el foco ahí, nada se mueve', async () => {
+    const YA_NO = 'Tu paquete ya no cubre este producto.'
+    const s = await abrir([refresco, shake], 1)
+    vi.mocked(quote).mockImplementation(servidor(0) as any) // en otro lado gastó el último
+    const b = boton('Pagarlo aparte: Shake')!
+    b.focus()
+    fireEvent.click(b)
+    await flush()
+    expect(b.isConnected).toBe(false)
+    expect(document.activeElement).toBe(rowOf('Shake'))
+    expect(within(rowOf('Shake')).getByText(YA_NO).getAttribute('role')).toBe('status')
+    fireEvent.input(screen.getByLabelText('Nota para el negocio'), { target: { value: 'x' } }) // otro repintado no lo repite ni lo quita
+    expect(screen.getAllByText(YA_NO)).toHaveLength(1)
+    act(() => { s.cart.value = setQuantity(s.cart.value, 's', 2) }) // cambia el pedido: ya no viene al caso
+    await flush()
+    expect(screen.queryByText(YA_NO)).toBeNull()
+    cleanup()
+    await abrir([refresco, shake], 1)
+    vi.mocked(quote).mockImplementation(servidor(0) as any)
+    const nota = screen.getByLabelText('Nota para el negocio')
+    fireEvent.click(boton('Pagarlo aparte: Shake')!)
+    nota.focus()
+    await flush()
+    expect(boton('Pagarlo aparte: Shake')).toBeNull()
+    expect(document.activeElement).toBe(nota)
+    expect(screen.queryByText(YA_NO)).toBeNull()
+  })
+
+  it('si el botón se va porque se cerró su sesión, el foco pasa al renglón pero no se le echa la culpa a su paquete', async () => {
+    const s = await abrir([shake], 1)
+    boton('Pagarlo aparte: Shake')!.focus()
+    await act(async () => { soltarLaPagina(s.slug, 'pedidos', jwt('c1'), () => loadSession(s.slug)) })
+    await flush()
+    expect(document.activeElement).toBe(rowOf('Shake'))
+    expect(screen.queryByText(/ya no cubre/)).toBeNull()
   })
 
   it('al quitar el renglón de arriba, el de abajo conserva lo SUYO (por renglón, no por lugar)', async () => {

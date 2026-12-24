@@ -78,9 +78,17 @@ export function newAttemptKey(): string {
 }
 
 /**
+ * ¿La misma compra, hecha otra vez, recupera su llave? Con tarjeta, «al llegar» (Plan 2 r1 #2: una respuesta perdida + otra pestaña no guarda dos
+ * folios; se suelta al resolverse) y con algo cubierto por su paquete (hz:a5bfc2b4:D1: dos pestañas con el mismo carrito gastarían dos). El de la
+ * salida de una clase no: el SERVIDOR ya admite uno por reserva, y a la llave de uno cancelado le contesta el cancelado.
+ */
+export const seComparte = (body: CreateOrderBody): boolean =>
+  body.paymentMode === 'CARD_ONLINE' || (!body.salidaCodigo && (body.modalidad === 'AL_LLEGAR' || body.items.some(i => i.conPaquete)))
+
+/**
  * Guarda el intento y lo devuelve; `null` si no se pudo guardar (y entonces NO se envía). Si ya hay uno sin desenlace devuelve
- * ESE (su llave y su cuerpo): nunca hay dos llaves vivas para el mismo negocio. Con tarjeta, «al llegar» o con algo cubierto por su paquete,
- * la misma compra de otra pestaña (ronda 2 #1; Plan 2 r1 #2; hz:a5bfc2b4:D1).
+ * ESE (su llave y su cuerpo): nunca hay dos llaves vivas para el mismo negocio. Si se comparte (`seComparte`), la misma compra de otra pestaña
+ * (ronda 2 #1).
  * `identidad`: la de la sesión con que sale (sin ella, su token).
  */
 export function beginAttempt(
@@ -88,11 +96,7 @@ export function beginAttempt(
 ): PendingAttempt | null {
   const pending = pendingAttempt(ambito)
   if (pending) return pending
-  // Plan 2 r1 #2: «al llegar» se comparte igual (una respuesta perdida + otra pestaña no guarda dos folios); se suelta al resolverse. El de la
-  // salida de una clase no (hz:a5bfc2b4:D1): el SERVIDOR ya admite uno por reserva, y a la llave de uno cancelado le contesta el cancelado.
-  // Lo cubierto por su paquete también se comparte: dos pestañas con el mismo carrito gastarían dos.
-  const compartida = body.paymentMode === 'CARD_ONLINE'
-    || (!body.salidaCodigo && (body.modalidad === 'AL_LLEGAR' || body.items.some(i => i.conPaquete)))
+  const compartida = seComparte(body)
   const compras = compartida ? comprasEnCurso(ambito) : []
   const huella = huellaDe(body, identidad)
   const misma = compras.find(c => c.huella === huella)?.attempt ?? null

@@ -521,13 +521,13 @@ describe('W4: «Entrar» / «Mi cuenta» en la tienda', () => {
     vi.unstubAllGlobals()
   })
 
-  it('«Nadie» sin sesión: «Tus datos» ofrece «¿Tienes premios en Flautas?» y «Entrar» lleva a la pantalla de entrar; con sesión, no sale', async () => {
+  it('«Nadie» sin sesión: «Tus datos» ofrece «¿Tienes premios o paquetes en Flautas?» y «Entrar» lleva a la pantalla de entrar; con sesión, no sale', async () => {
     const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(product()))
     s.cart.value = [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 1, note: null, modifiers: [] }]
     s.go('details')
     render(withStore(s, <OrderApp />))
     await flush()
-    expect(screen.getByText('¿Tienes premios en Flautas?')).toBeTruthy()
+    expect(screen.getByText('¿Tienes premios o paquetes en Flautas?')).toBeTruthy()
     expect(screen.getByText('Entra para usarlos en este pedido.')).toBeTruthy()
     vi.advanceTimersByTime(500)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Entrar' })) })
@@ -538,7 +538,7 @@ describe('W4: «Entrar» / «Mi cuenta» en la tienda', () => {
     conAna.go('details')
     render(withStore(conAna, <OrderApp />))
     await flush()
-    expect(screen.queryByText('¿Tienes premios en Flautas?')).toBeNull()
+    expect(screen.queryByText('¿Tienes premios o paquetes en Flautas?')).toBeNull()
   })
 
   // D16: el SERVIDOR dice si el negocio tiene algo de cuenta (sellos, puntos, descuentos, cupones, tarjetas, saldo a favor, paquetes).
@@ -571,7 +571,7 @@ describe('W4: «Entrar» / «Mi cuenta» en la tienda', () => {
     d.go('details')
     render(withStore(d, <OrderApp />))
     await flush()
-    expect(screen.queryByText('¿Tienes premios en Flautas?')).toBeNull()
+    expect(screen.queryByText('¿Tienes premios o paquetes en Flautas?')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Entrar' })).toBeNull()
   })
 
@@ -590,7 +590,7 @@ describe('W4: «Entrar» / «Mi cuenta» en la tienda', () => {
     d.go('details')
     render(withStore(d, <OrderApp />))
     await flush()
-    expect(screen.getByText('¿Tienes premios en Flautas?')).toBeTruthy()
+    expect(screen.getByText('¿Tienes premios o paquetes en Flautas?')).toBeTruthy()
   })
 
   it('el aviso del menú ve cambiar su folio (pagado) ⇒ avisa avoqado:folio-cambio con su negocio', async () => {

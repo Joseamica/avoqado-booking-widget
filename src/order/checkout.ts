@@ -19,7 +19,7 @@ import {
   abrirPagina, alCambiarLaPagina, clienteDelToken, entrarAqui, epocaDe, epocaDelNegocio, fijarPagina, paginaDe, salidaDe, sesionParaMandar,
   soltarLaPagina, type ClienteDeSesion, type SesionEmitida,
 } from '../lib/sesionDeCliente'
-import { camposDeModalidad, camposDeSalida, esAlLlegar, tarjetaAlLlegar } from './alLlegar'
+import { camposDeModalidad, camposDeSalida, esAlLlegar, soloTarjeta, tarjetaAlLlegar } from './alLlegar'
 import { esPack, setAparte, toQuoteItems } from './cart'
 import { expectedTotalFromQuote } from './money'
 import { createOrderT } from './i18n'
@@ -28,7 +28,7 @@ import { guardarHoraVista, horaVista, type SalidaDisponible } from './salida'
 import type { OrderStore } from './store'
 import type {
   BeneficioElegido, CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, PaymentMode, Quote, QuoteIssue, QuoteItem, QuotePack,
-  StoreReason, StoreStatus,
+  StoreInfo, StoreReason, StoreStatus,
 } from './types'
 
 export type SubmitResult =
@@ -61,8 +61,9 @@ export type SubmitResult =
    * `body` = el cuerpo enviado con el total nuevo (sin lo que ya no está): se manda (con OTRA llave) sólo si la persona confirma.
    * `motivo` (W3): `SIN_SESION` = la sesión se cerró (va sin beneficios); un beneficio = ése ya no está (p. ej. el premio se usó).
    * `paquetes` (paquete en el folio): lo que cambió es un paquete (`PACK_CHANGED`); los que cambiaron, como quedaron.
+   * hz:a5bfc2b4:D1: `body` null = con el total nuevo no se puede mandar igual (`paraConfirmar`): sin «Confirmar», «Pedir» lo arma con lo que se ve.
    */
-  | { kind: 'priceChanged'; quote: Quote; body: CreateOrderBody; motivo?: Motivo; descartados?: BeneficioElegido[]; paquetes?: QuotePack[] }
+  | { kind: 'priceChanged'; quote: Quote; body: CreateOrderBody | null; motivo?: Motivo; descartados?: BeneficioElegido[]; paquetes?: QuotePack[] }
   /** `quote`: la cotización nueva de un `PRICE_CHANGED` / `PACK_CHANGED` que ya no se puede pedir así (`ok: false`). */
   | { kind: 'cartInvalid'; issues: QuoteIssue[]; quote?: Quote }
   | { kind: 'storeUnavailable'; status: StoreStatus; reason: StoreReason }
@@ -193,7 +194,9 @@ const borradorVacio = (): CheckoutDraft => ({ note: '', name: '', dial: '52', na
 export type Feedback =
   | { kind: 'sesionParaTerminar'; gen?: Generacion }
   /** `premio`: la etiqueta del premio que ya se usó (para decirlo: «Tu café gratis ya se usó en otro pedido»). `paquetes`: los que cambiaron. */
-  | { kind: 'priceChanged'; total: number; body: CreateOrderBody; motivo?: Motivo; premio?: string; paquetes?: QuotePack[]; gen?: Generacion }
+  | { kind: 'priceChanged'; total: number; body: CreateOrderBody | null; motivo?: Motivo; premio?: string; paquetes?: QuotePack[]; gen?: Generacion }
+  /** hz:a5bfc2b4:D1: entró a media compra y su paquete cubre algo (`recotizarAlEntrar`): lo ve antes de pedir. */
+  | { kind: 'paqueteCubre'; total: number; gen?: Generacion }
   /** `tono`: no es un fallo, es algo que revisar antes de pedir otra vez (ámbar); sin él lo decide `CheckoutStatus` por el texto. */
   | { kind: 'error'; message: string; retryable: boolean; tono?: 'warn' }
 export interface Checkout {
@@ -237,7 +240,8 @@ export interface Checkout {
 }
 const checkouts = new WeakMap<OrderStore, Checkout>()
 /** ¿Pide leer algo y tocar otra vez? «El precio cambió», «Ya sólo quedan 2 lugares»… */
-export const pideRevisar = (f: Feedback | null): boolean => f?.kind === 'priceChanged' || (f?.kind === 'error' && !!f.tono)
+export const pideRevisar = (f: Feedback | null): boolean =>
+  f?.kind === 'priceChanged' || f?.kind === 'paqueteCubre' || (f?.kind === 'error' && !!f.tono)
 /** Algo que revisar antes de pedir otra vez (`Feedback.tono`). */
 const revisa = (message: string): Feedback => ({ kind: 'error', message, retryable: false, tono: 'warn' })
 /**
@@ -455,6 +459,44 @@ export async function cotizar(store: OrderStore, items: QuoteItem[]): Promise<Qu
 }
 
 /**
+ * hz:a5bfc2b4:D1: entró a su cuenta a media compra: lo que se cotizó sin su sesión le cobraría completo lo que ya pagó con su paquete. Se cotiza
+ * otra vez con ella, con el botón ocupado. `true` = no cubre nada (o ya lo había visto): todo sigue como estaba. `false` = hay algo que ver antes
+ * de pedir: lo que cubre, en «Tus datos», o que no se pudo cotizar, en el carrito (lo dice y reintenta). Un pedido sin respuesta sale igual.
+ */
+export async function recotizarAlEntrar(store: OrderStore): Promise<boolean> {
+  if (pendingAttempt(store.ambito)) return true
+  const c = checkoutOf(store)
+  const pantalla = store.screen.value
+  const antes = store.quote.value
+  const deAntes = store.cart.value
+  store.quote.value = null
+  c.busy.value = true
+  let cart: typeof deAntes
+  let q: Quote | null
+  do {
+    cart = store.cart.value
+    q = await cotizar(store, toQuoteItems(cart)).catch(() => null)
+  } while (q && store.cart.value !== cart) // el carrito cambió mientras volaba: ésa ya no es la suya
+  c.busy.value = false
+  const ahi = store.screen.value === pantalla
+  if (!ahi && store.screen.value !== 'details') return false // se fue: el carrito se cotiza solo
+  if (!q?.ok) {
+    store.go('cart')
+    return false
+  }
+  const visto = c.lastBody.value
+  const yaVisto = visto?.expectedTotal === expectedTotalFromQuote(q.total) && visto.items.some(i => i.conPaquete)
+  if (!yaVisto && q.lines.some(l => l.conPaquete?.unidades)) {
+    store.quote.value = q
+    c.feedback.value = { kind: 'paqueteCubre', total: q.total, gen: generacionDe(store.slug) }
+    store.go('details')
+    return false
+  }
+  store.quote.value = (c.conSesion.value && cart === deAntes && antes) || q
+  return ahi
+}
+
+/**
  * (e) Entró otra vez desde la tienda (`EntrarConCuenta`): la página toma esa sesión y se vuelve al carrito, que cotiza con ella.
  * W4: desde «Mi cuenta» (`volverA` null) se queda ahí. D661: si entró para pagar con tarjeta, regresa a «Tus datos» (`'details'`).
  */
@@ -470,6 +512,7 @@ export function entroEnLaTienda(store: OrderStore, r: SesionEmitida, volverA: 'c
   c.sesionCerrada.value = false
   c.feedback.value = null
   if (volverA) store.go(volverA)
+  if (volverA === 'details') void recotizarAlEntrar(store)
 }
 
 /**
@@ -534,9 +577,13 @@ export function storageWorks(): boolean {
 /** Abre la página de pago (Stripe). Un objeto para que las pruebas lo cambien: jsdom no navega. */
 export const nav = { assign: (url: string): void => location.assign(url) }
 
-/** ¿El mismo carrito? Sin `packVersion` ni `conPaquete`: el carrito no los lleva (los pone la cotización al pedir). `aparte` sí es suyo. */
-const sameItems = (a: QuoteItem[], b: QuoteItem[]) => {
-  const texto = (items: QuoteItem[]) => JSON.stringify(items, (k, v) => (k === 'packVersion' || k === 'conPaquete' ? undefined : v))
+/**
+ * ¿El mismo carrito? Sin `packVersion` ni `conPaquete`: el carrito no los lleva (los pone la cotización al pedir). `aparte` sí es suyo, salvo
+ * `sinAparte`: para vaciar lo que ya se pidió (si entró otra, `vaciarLoSuyo` se lo quitó al carrito, pero son los mismos productos).
+ */
+const sameItems = (a: QuoteItem[], b: QuoteItem[], sinAparte = false) => {
+  const fuera = ['packVersion', 'conPaquete', ...(sinAparte ? ['aparte'] : [])]
+  const texto = (items: QuoteItem[]) => JSON.stringify(items, (k, v) => (fuera.includes(k) ? undefined : v))
   return texto(a) === texto(b)
 }
 
@@ -562,6 +609,19 @@ function esAjena(slug: string, al: Generacion, token: string | undefined): boole
 }
 /** Ruling 84: `doSubmit` deja aquí, al llegar la respuesta, si ya es de otra sesión. */
 interface Envio { ajena?: boolean }
+
+/**
+ * hz:a5bfc2b4:D1: el cuerpo de «Confirmar» cuando el total nuevo cruza $0: el medio de antes ya no sirve. En $0, para recoger (una tarjeta de $0 no
+ * existe). `null` = así no se puede mandar: «al llegar» en caja pide su WhatsApp y no lo trae, o ya hay algo que pagar y no hay pago en caja.
+ */
+function paraConfirmar(info: StoreInfo | null, antes: CreateOrderBody, total: number): CreateOrderBody | null {
+  if (total === 0 && antes.paymentMode === 'CARD_ONLINE') {
+    const { modalidad: _m, abrimosVisto: _a, valeHastaVisto: _v, ...resto } = antes
+    const campos = camposDeModalidad(info)
+    return campos.modalidad && !antes.customer.phone ? null : { ...resto, paymentMode: 'PAY_AT_PICKUP', ...campos }
+  }
+  return total > 0 && Number(antes.expectedTotal) === 0 && soloTarjeta(info) ? null : antes
+}
 
 export function submitOrder(store: OrderStore, body: CreateOrderBody): Promise<SubmitResult> {
   const running = inflight.get(store.ambito)
@@ -679,14 +739,15 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
       // codex-w3-r1 #3: con tarjeta, el total exacto con beneficios viene aparte (`totalEstricto`) cuando la cotización salió degradada.
       const quote: Quote = typeof details.totalEstricto === 'number' ? { ...details.quote, total: details.totalEstricto } : details.quote
       const fuera: BeneficioElegido[] = details.descartados ?? details.quote.descartados ?? []
-      const { beneficios: antes, ...resto } = attempt.body
+      const base = paraConfirmar(store.info.value, attempt.body, quote.total)
+      const { beneficios: antes, ...resto } = base ?? attempt.body
       const beneficios = sinSesion ? undefined : sinLosDe(antes, fuera)
       const items = conLoCotizado(resto.items, quote)
       const paquetes = quote.packs?.filter(p => resto.items.some(i => i.creditPackId === p.creditPackId && i.packVersion !== p.packVersion)) ?? []
       return {
         kind: 'priceChanged',
         quote,
-        body: { ...resto, items, ...(beneficios ? { beneficios } : {}), expectedTotal: expectedTotalFromQuote(quote.total) },
+        body: base && { ...resto, items, ...(beneficios ? { beneficios } : {}), expectedTotal: expectedTotalFromQuote(quote.total) },
         ...(e.code === 'PACK_CHANGED' || paquetes.length ? { paquetes } : {}),
         ...(sinSesion ? { motivo: 'SIN_SESION' as const } : fuera[0] ? { motivo: fuera[0], descartados: fuera } : {}),
       }
@@ -787,7 +848,7 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
   const isSentCart = () => sameItems(toQuoteItems(store.cart.value), sentItems)
   switch (r.kind) {
     case 'created':
-      if (isSentCart()) store.cart.value = []
+      if (sameItems(toQuoteItems(store.cart.value), sentItems, true)) store.cart.value = []
       store.quote.value = null
       c.draft.value = { ...c.draft.value, note: '' }
       store.trackingToken.value = r.order.trackingToken

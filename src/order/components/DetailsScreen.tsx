@@ -1,11 +1,11 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useState } from 'preact/hooks'
-import { aQuien, esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
+import { aQuien, esAlLlegar, pagaEnLinea, puedePedir, soloTarjeta, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
 import { alCarrito, buildOrderBody, checkoutOf, cuerpoFijo, empezarDeNuevo, errorText, llenarConSuCuenta, send, telefonoDeLaSesion } from '../checkout'
-import { pendingAttempt } from '../attempt'
+import { pendingAttempt, seComparte } from '../attempt'
 import { esPack, traePaquete } from '../cart'
 import { hastaCuando } from '../hours'
 import { formatMXN } from '../money'
@@ -57,14 +57,13 @@ export function DetailsScreen() {
   }, [])
   // D661: en «Nadie», con tarjeta en línea también se elige «Pagar ahora con tarjeta» (con su cuenta) o «Pagar en caja», que siempre existe.
   const modoNadie = info?.requiresAcceptance === false
-  const modes = info?.paymentModes
   const tarjeta = tarjetaAlLlegar(info)
-  const enLinea = !!tarjeta || (!sinCaja && !!modes?.cardOnline)
+  const enLinea = pagaEnLinea(info)
   // Paquete en el folio: un pedido con paquete se paga en la caja (nunca en línea) y no se guarda para después («Al llegar»).
   const paquete = traePaquete(store.cart.value)
   // hz:a5bfc2b4:D1: todo cubierto por su paquete (o un premio): no hay nada que pagar ni forma de pago que elegir.
   const sinPago = q?.total === 0
-  const choose = !paquete && !sinPago && enLinea && (modoNadie || !!modes?.payAtPickup)
+  const choose = !paquete && !sinPago && enLinea && !soloTarjeta(info)
   // Sin elegir: en «Mi equipo» la tarjeta (no pide código); en «Nadie» sólo con sesión, porque sin ella «Pedir» llevaría a entrar
   // (ronda 1, Ruling 46). Las dos opciones siguen a la vista. Pasada por familias (Ruling 83): con un pedido en camino o la pregunta del
   // precio a la vista, el medio que se ve es el que se manda (`cuerpoFijo`); con el pedido en camino, además, el radio no se mueve.
@@ -233,8 +232,9 @@ export function DetailsScreen() {
             {empezar && <>
               <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => empezarDeNuevo(store)}>{t('details.startOver')}</button>
               {/* Limpieza final (5): si el pendiente ya llegó, empezar de nuevo hace otro (uno de caja no se comparte, R54; uno con tarjeta sólo
-                  se suelta con la cuenta desactivada, Ruling 111). */}
-              <p class="avq-o-help">{t('details.startOverRepeats')}</p>
+                  se suelta con la cuenta desactivada, Ruling 111). Si se comparte (hz:a5bfc2b4:D1) y ella sigue en su cuenta, el mismo carrito
+                  recupera su llave: no lo repite. */}
+              {!(intento && seComparte(intento.body) && c.conSesion.value) && <p class="avq-o-help">{t('details.startOverRepeats')}</p>}
             </>}
           </div>
         )}
@@ -265,7 +265,7 @@ export function DetailsScreen() {
           <span>{n === 1 ? t('details.summaryOne') : t('details.summary', { n })}</span>
           <span>{t('details.taxIncluded')}</span>
         </p>
-        {sinPago && !pendiente && <p class="avq-o-confirm__pay">{t('details.nothingToPay')}</p>}
+        {sinPago && !pendiente && f?.kind !== 'paqueteCubre' && <p class="avq-o-confirm__pay">{t('details.nothingToPay')}</p>}
         {/* D661: con «Pagar ahora», antes de pagar, qué pasa con su dinero. Pasada por familias (Ruling 87): sólo lo que la promesa garantiza
             (se cobra al abrirlo; si nadie lo abre a tiempo, no; sin recoger o arrepentida, no se devuelve solo): nunca saldo a favor ni un destino. */}
         {nadie && !pendiente && !sinPago && <p id={valeHasta && `${id}-nota`} class="avq-o-confirm__pay">{
@@ -287,7 +287,7 @@ export function DetailsScreen() {
         {missing && <p class="avq-o-confirm__msg">{missing}</p>}
         {/* Pulido W4 (1h·3 y 1h·4): el aviso trae sus propios botones («Confirmar» / «Pedir sin beneficios»); el del pie no compite. Tampoco si
             cambió el paquete: «Pedir» con el mismo importe no diría que ya es otro paquete. */}
-        {!(f?.kind === 'priceChanged' && (f.motivo || f.paquetes)) && (
+        {!(f?.kind === 'priceChanged' && f.body && (f.motivo || f.paquetes)) && (
           <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!canSend} onClick={confirm}>
             {busy ? <span>{t('details.sending')}</span>
               : vieja ? <span>{t('checkout.alLlegar.actualizando')}</span>

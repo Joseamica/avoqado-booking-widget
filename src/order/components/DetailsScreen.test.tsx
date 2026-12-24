@@ -24,6 +24,7 @@ import { DetailsScreen } from './DetailsScreen'
 import { OrderApp } from './OrderApp'
 import { infoOf, makeStore, menuOf, withStore } from './testKit'
 import type { CartLine, ProductLine } from '../cart'
+import type { Quote } from '../types'
 import type { ContactoProbado } from '../../lib/sesionDeCliente'
 
 beforeEach(() => {
@@ -825,6 +826,7 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
   })
 
   it('«Pagar ahora» sin sesión manda a entrar y regresa a Detalles', async () => {
+    vi.mocked(quote).mockResolvedValue({ ok: true, lines: [], subtotal: 170, total: 170, minOrderAmount: 0, issues: [] })
     const s = await enLaTienda({ storeCredit: true })
     fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
     fireEvent.click(screen.getByRole('radio', { name: 'Pagar ahora con tarjeta' })) // sin sesión la caja sale elegida (Ruling 46)
@@ -850,6 +852,29 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     expect(body.paymentMode).toBe('CARD_ONLINE')
     expect(body.customer).toEqual({ name: 'Ana López' })
     expect(opts.token).toBe('tok-nueva')
+  })
+
+  it('hz:a5bfc2b4:D1: si al entrar resulta que su paquete cubre todo, lo ve en «Tus datos» y sale para recoger, sin tarjeta', async () => {
+    const s = await enLaTienda()
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Pagar ahora con tarjeta' }))
+    await tocar(pedir())
+    let llega!: (q: Quote) => void
+    vi.mocked(quote).mockReset()
+    vi.mocked(quote).mockReturnValue(new Promise(ok => { llega = ok }))
+    await entrarConWhatsApp('tok-nueva')
+    expect(s.screen.value).toBe('details')
+    expect((screen.getByRole('button', { name: 'Enviando…' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('radio', { name: 'Pagar ahora con tarjeta' }) as HTMLInputElement).checked).toBe(true) // no brinca
+    await act(async () => { llega({ ok: true, subtotal: 0, total: 0, minOrderAmount: 0, issues: [], lines: [{
+      productId: 'p1', name: 'Flautas', quantity: 2, unitPrice: 85, modifiers: [], note: null, lineTotal: 0, lineIndex: 0, conPaquete: { unidades: 2, quedan: 1 } }] }) })
+    await flush()
+    expect(screen.getByText('Tu paquete cubre tu pedido. No tienes que pagar nada.')).toBeTruthy()
+    expect(createOrder).not.toHaveBeenCalled()
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    await tocar(screen.getByRole('button', { name: 'Pedir $0' }))
+    expect(vi.mocked(createOrder).mock.calls[0][1]).toMatchObject({
+      items: [{ conPaquete: 2 }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00', customer: { name: 'Ana López' } })
   })
 
   it('D661: sólo «Pagar ahora» regresa a «Tus datos»; entrar por «¿Tienes premios?» sigue regresando al carrito', async () => {
@@ -1864,5 +1889,99 @@ describe('hz:a5bfc2b4:D1: todo cubierto ($0), no hay nada que pagar', () => {
     s.quote.value = { ok: true, lines: [], subtotal: 0, total: 0, minOrderAmount: 0, issues: [] }
     render(withStore(s, <DetailsScreen />))
     expect(screen.getByText("You don't have to pay anything")).toBeTruthy()
+  })
+})
+
+describe('revisión de hz:a5bfc2b4:D1: «Tus datos» con su paquete', () => {
+  const NADA = /No tienes que pagar nada/
+  const cubierta = (total: number): Quote => ({
+    ok: true, subtotal: total, total, minOrderAmount: 0, issues: [],
+    lines: [{ productId: 'p1', name: 'Flautas', quantity: 2, unitPrice: 85, modifiers: [], note: null, lineTotal: total, lineIndex: 0, conPaquete: { unidades: 1, quedan: 3 } }],
+  })
+  const conSesion = (slug: string) => {
+    saveSession(slug, { token: 'tok', phone: '+525544422262', name: null, savedAt: Date.now() })
+    fijarPagina(slug, 'pedidos', loadSession(slug))
+  }
+  const avisar = (total: number, locale: 'es' | 'en' = 'es') => {
+    const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(), locale)
+    conSesion(s.slug)
+    s.cart.value = [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 2, note: null, modifiers: [] }]
+    s.quote.value = cubierta(total)
+    checkoutOf(s).feedback.value = { kind: 'paqueteCubre', total }
+    s.go('details')
+    render(withStore(s, <DetailsScreen />))
+    return s
+  }
+  const estado = () => screen.getByRole('status').textContent
+
+  it('el aviso al entrar: lo que cubre y cuánto es ahora; «Pedir» lleva ese total', () => {
+    avisar(20)
+    expect(estado()).toBe('Tu paquete cubre parte de tu pedido. Ahora son $20.')
+    expect(screen.getByRole('button', { name: 'Pedir $20' })).toBeTruthy()
+    cleanup()
+    avisar(20, 'en')
+    expect(estado()).toBe("Your pack covers part of your order. It's now $20.")
+  })
+
+  it('todo cubierto: lo dice una sola vez; al irse el aviso, queda la línea de siempre', () => {
+    const s = avisar(0)
+    expect(estado()).toBe('Tu paquete cubre tu pedido. No tienes que pagar nada.')
+    expect(screen.getAllByText(NADA)).toHaveLength(1)
+    act(() => { checkoutOf(s).feedback.value = null })
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getAllByText(NADA)).toHaveLength(1)
+    cleanup()
+    avisar(0, 'en')
+    expect(estado()).toBe("Your pack covers your order. You don't have to pay anything.")
+  })
+
+  it('de $0 a algo que pagar donde sólo se paga con tarjeta: sin «Confirmar»; el total nuevo, cómo se paga y «Confirmar pedido», que ya sale con tarjeta', async () => {
+    const s = show({ paymentModes: { payAtPickup: false, cardOnline: true } }, conSesion)
+    act(() => { s.quote.value = cubierta(0) })
+    fill()
+    accept()
+    await pastGuard()
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PRICE_CHANGED', { quote: { ...cubierta(95), lines: [] } }, false, true))
+    fireEvent.click(confirmBtn())
+    await flush()
+    expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00' })
+    expect(screen.getByText('El precio cambió: el nuevo total es $95. ¿Confirmas?')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull()
+    expect(screen.getByText('Pagas ahora con tarjeta.')).toBeTruthy()
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar pedido $95' }))
+    await flush()
+    expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ paymentMode: 'CARD_ONLINE', expectedTotal: '95.00' })
+  })
+
+  it.each([
+    ['se cerró su sesión', { motivo: 'SIN_SESION' as const }, 'Entrar otra vez', /Pedir sin beneficios/],
+    ['su premio ya se usó', { motivo: 'PREMIO' as const }, 'Volver a mi pedido', /^Confirmar \$95$/],
+  ])('sin cuerpo que confirmar, si %s se dice igual, y el botón es el del pie', (_, motivo, queda, seVa) => {
+    const s = show({ paymentModes: { payAtPickup: false, cardOnline: true } }, conSesion)
+    act(() => {
+      s.quote.value = { ...cubierta(95), lines: [] }
+      checkoutOf(s).feedback.value = { kind: 'priceChanged', total: 95, body: null, ...motivo }
+    })
+    expect(screen.getByRole('button', { name: queda })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: seVa })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Confirmar pedido $95' })).toBeTruthy()
+  })
+
+  it('«Empezar de nuevo» no avisa que puede repetirlo si la compra se comparte (algo cubierto): el mismo carrito recupera su llave', () => {
+    const REPITE = 'Si tu pedido ya llegó, empezar de nuevo puede repetirlo.'
+    const cuerpo = (conPaquete?: number) => ({
+      items: [{ productId: 'p1', quantity: 2, modifiers: [], ...(conPaquete ? { conPaquete } : {}) }],
+      paymentMode: 'PAY_AT_PICKUP' as const, expectedTotal: '85.00', customer: { name: 'Ana' },
+    })
+    for (const [cubre, sesion, avisa] of [[1, true, false], [0, true, true], [1, false, true]] as const) {
+      show({ requiresAcceptance: false }, slug => {
+        beginAttempt(slug, cuerpo(cubre), 'tok')
+        if (sesion) conSesion(slug)
+      })
+      expect(screen.getByRole('button', { name: 'Empezar de nuevo' })).toBeTruthy()
+      expect(!!screen.queryByText(REPITE), `cubre ${cubre}, sesión ${sesion}`).toBe(avisa)
+      cleanup()
+    }
   })
 })

@@ -7,6 +7,7 @@ import { ApiError } from '../api'
 import { esPack, importesPorRenglon, lineIdDelIndice, removeLine, setAparte, setQuantity, toQuoteItems, traePaquete } from '../cart'
 import { checkoutOf, cotizar, errorText } from '../checkout'
 import { formatMXN, toCents } from '../money'
+import { focusLost } from './focus'
 import { Notice, StoreStatusBanner } from './StoreStatusBanner'
 import { Stepper } from './Stepper'
 import { VenueMark } from './VenueMark'
@@ -166,6 +167,8 @@ export function CartScreen() {
   // `offline` = no hubo respuesta usable: es un estado normal, no una falla (tarjeta ámbar con la nube tachada, como en la carta).
   const [error, setError] = useState<{ text: string; offline: boolean } | null>(null)
   const [attempt, setAttempt] = useState(0)
+  /** hz:a5bfc2b4:D1: el renglón que perdió el botón de su paquete con el foco puesto (`lineId`). */
+  const [yaNoCubre, setYaNoCubre] = useState<string>()
   const root = useRef<HTMLDivElement>(null)
   const addMore = useRef<HTMLButtonElement>(null)
   const goMenu = useRef<HTMLButtonElement>(null)
@@ -181,6 +184,7 @@ export function CartScreen() {
   useLayoutEffect(() => {
     store.quote.value = null
     setError(null)
+    setYaNoCubre(undefined)
     if (cart.length === 0) return
     let live = true
     const timer = setTimeout(() => {
@@ -235,6 +239,17 @@ export function CartScreen() {
     if (q && store.quote.peek() === q)
       anterior.current = new Map(q.lines.map(x => [lineIdDelIndice(cart, x.lineIndex), { linea: x, gratis: gratis(x.lineIndex ?? -1) }]))
   }, [q])
+
+  // Si al volver a cotizar se va el botón que tenía el foco («Pagarlo aparte» de algo que su paquete ya no cubre), el foco pasa a su renglón,
+  // como con el bote, y se anuncia. Se mira aquí, antes de repintar: después ya no se sabe quién lo tenía.
+  const enfocado = (root.current?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement
+  const fila = enfocado?.closest<HTMLElement>('.avq-o-line')
+  const delPaquete = enfocado?.matches('.avq-o-line__info>.avq-o-btn')
+  useLayoutEffect(() => {
+    if (!fila?.isConnected || !focusLost(fila)) return
+    fila.focus({ preventScroll: true })
+    if (delPaquete && q && conSesion) setYaNoCubre(cart[Array.from(fila.parentElement!.children).indexOf(fila)]?.lineId)
+  })
 
   // Vacío: la misma flecha y el mismo título que con renglones (sin la tarjeta de recolección: no hay nada que recoger), el mensaje
   // centrado con aire y «Ver la carta», que es el que hereda el foco al quitar el último renglón (arriba).
@@ -291,6 +306,7 @@ export function CartScreen() {
                     {t(`cart.withPack.${cubre.unidades < p!.quantity ? 'part' : 'all'}${cubre.quedan === 1 ? 'One' : ''}`, { u: cubre.unidades, n: cubre.quedan })}
                   </span>
                 )}
+                {yaNoCubre === l.lineId && <span role="status" class="avq-o-line__sub">{t('cart.withPack.gone')}</span>}
                 {/* Sólo el importe de la cotización, cuando llega: nunca se calcula con los precios de la carta ni del carrito. */}
                 {importe !== undefined && (
                   <span class="avq-o-line__price">

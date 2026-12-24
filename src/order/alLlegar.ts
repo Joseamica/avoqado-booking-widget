@@ -20,6 +20,14 @@ export const modalidadDe = (info: StoreInfo | null): 'AL_LLEGAR' | undefined => 
 export const tarjetaAlLlegar = (info: StoreInfo | null): NonNullable<StoreInfo['tarjetaAlLlegar']> | null =>
   (info?.status === 'OPEN' ? !info.paymentModes?.cardOnline : esAlLlegar(info)) ? info?.tarjetaAlLlegar ?? null : null
 
+/** Se puede pagar en línea: con la tarjeta de ahora o con la de «al llegar». */
+export const pagaEnLinea = (info: StoreInfo | null): boolean =>
+  !!tarjetaAlLlegar(info) || (!esAlLlegar(info) && !!info?.paymentModes?.cardOnline)
+
+/** …y sólo así: no hay pago en caja («Nadie» siempre lo tiene). */
+export const soloTarjeta = (info: StoreInfo | null): boolean =>
+  pagaEnLinea(info) && info?.requiresAcceptance !== false && !info?.paymentModes?.payAtPickup
+
 /** Depende del medio, no sólo de la tienda: abierta y sin caja que conteste, en caja es un pedido de ahora y con tarjeta es «al llegar». */
 export function camposDeModalidad(
   info: StoreInfo | null, medio: PaymentMode = 'PAY_AT_PICKUP',

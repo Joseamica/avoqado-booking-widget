@@ -25,6 +25,14 @@ function UltimoEnvio() {
   const cerrada = store.salida?.oferta.value?.permitido === false
   const f = cerrada && pideRevisar(c.feedback.value) ? null : c.feedback.value
   if (c.busy.value) return null
+  // hz:a5bfc2b4:D1: entró a media compra y su paquete cubre algo: sólo donde están «Pedir» y su total.
+  if (f?.kind === 'paqueteCubre')
+    return store.screen.value !== 'details' ? null
+      : <Notice role="status" tone="ok" text={f.total === 0 ? t('checkout.packCoversAll') : t('checkout.packCovers', { total: formatMXN(f.total, store.locale) })} />
+  // Sin cuerpo (`paraConfirmar`), el aviso no trae su «Confirmar»: se confirma con el botón del pie.
+  const cuerpo = f?.kind === 'priceChanged' ? f.body : null
+  const confirmar = cuerpo ? () => void send(store, cuerpo) : undefined
+  const accion = confirmar && { label: t('checkout.confirmNewTotal'), onClick: confirmar }
   // codex-w3-r1 #1: el pedido anterior salió con su sesión y quizá ya se creó: sólo se termina entrando otra vez (nunca se repite sin ella).
   if (f?.kind === 'sesionParaTerminar')
     return (
@@ -45,7 +53,7 @@ function UltimoEnvio() {
           ...(perdido ? [`${perdido}.`] : []),
           t('checkout.packChangedTotal', { total: formatMXN(f.total, store.locale) }),
         ].join(' ')}
-        action={{ label: t('checkout.confirmNewTotal'), onClick: () => void send(store, f.body) }} />
+        action={accion} />
     )
   // W3 (1h·4): la sesión se cerró entre cotizar y pedir. Entrar otra vez es lo primero (es lo que ella quería).
   if (f?.kind === 'priceChanged' && f.motivo === 'SIN_SESION')
@@ -53,9 +61,9 @@ function UltimoEnvio() {
       <div class="avq-o-why">
         <Notice role="alert" tone="warn" title={t('cart.benefits.sessionTitle')} text={t('cart.benefits.sessionText')} />
         <button type="button" class="avq-o-btn avq-o-btn--primary" onClick={() => store.go('entrar')}>{t('cart.benefits.signInAgain')}</button>
-        <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => void send(store, f.body)}>
+        {confirmar && <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={confirmar}>
           {t('checkout.orderWithout', { total: formatMXN(f.total, store.locale) })}
-        </button>
+        </button>}
       </div>
     )
   // W3 (1h·3): un beneficio ya no está (otro pedido usó el premio): dice POR QUÉ cambió y nunca crea un folio más caro sin el toque.
@@ -63,17 +71,16 @@ function UltimoEnvio() {
     return (
       <div class="avq-o-why">
         <Notice role="alert" tone="warn" title={perdido} text={t('checkout.newTotal', { total: formatMXN(f.total, store.locale) })} />
-        <button type="button" class="avq-o-btn avq-o-btn--primary" onClick={() => void send(store, f.body)}>
+        {confirmar && <button type="button" class="avq-o-btn avq-o-btn--primary" onClick={confirmar}>
           <span>{t('checkout.confirmNewTotal')}</span> <span>{formatMXN(f.total, store.locale)}</span>
-        </button>
+        </button>}
         <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => { c.feedback.value = null; store.go('cart') }}>{t('checkout.backToOrder')}</button>
       </div>
     )
   }
   if (f?.kind === 'priceChanged')
     return (
-      <Notice role="alert" tone="warn" text={t('checkout.priceChanged', { total: formatMXN(f.total, store.locale) })}
-        action={{ label: t('checkout.confirmNewTotal'), onClick: () => void send(store, f.body) }} />
+      <Notice role="alert" tone="warn" text={t('checkout.priceChanged', { total: formatMXN(f.total, store.locale) })} action={accion} />
     )
   if (f?.kind === 'error') {
     // Por el texto (es lo único que trae): el envío sin red llega con `common.offline` (`errorText`), y «el precio cambió; revisa tu
