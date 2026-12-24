@@ -1908,8 +1908,8 @@ describe('hz:cf6cbc51:D5 · una cita con un saldo que sirve para varios servicio
   const conCreditos = () => screen.queryByRole('button', { name: /Pagar con créditos/ })
   const reservar = () => screen.getByRole('button', { name: 'Reserva cita' }) as HTMLButtonElement
   const mandado = () => vi.mocked(api.createReservation).mock.calls[0][1]
-  async function citaDeDosServicios() {
-    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [venue.products[0], facial] })
+  async function citaDeDosServicios(propio = venue.products[0]) {
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [propio, facial] })
     render(<BookingFlow props={props()} />); await flush()
     for (const nombre of [/Servicio propio/, /Facial/]) {
       fireEvent.click(screen.getByRole('button', { name: nombre })); await flush()
@@ -1954,6 +1954,14 @@ describe('hz:cf6cbc51:D5 · una cita con un saldo que sirve para varios servicio
     fireEvent.click(screen.getByRole('button', { name: /Usar 1 crédito \(8 en total\)/ })); await flush()
     expect(mandado()).toMatchObject({ productIds: ['service-a', 'service-b'], creditItemBalanceId: 's' })
     expect(mandado().creditItemBalanceIds).toBeUndefined()
+  })
+
+  it('hz:99e19f75:D2: si el primero es gratis, no se le ofrece gastar la sesión en él aunque el otro sea de paga', async () => {
+    anaConCreditos([compartido(1)])
+    await citaDeDosServicios({ ...venue.products[0], price: 0 })
+    fireEvent.click(reservar()); await flush()
+    expect(mandado()).toMatchObject({ productIds: ['service-a', 'service-b'] })
+    expect(mandado().creditItemBalanceId).toBeUndefined()
   })
 
   it('al reservar manda un id por servicio aunque se repita', async () => {
