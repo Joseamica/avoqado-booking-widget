@@ -1,4 +1,4 @@
-import { cuandoAbrimos } from './hours'
+import { hastaCuando } from './hours'
 import type { SalidaDisponible } from './salida'
 import type { SalidaDeLaTienda } from './store'
 import type { CreateOrderBody, PaymentMode, StoreInfo } from './types'
@@ -50,16 +50,19 @@ export const aQuien = (t: TFunction, negocio: string, telefono?: string | null):
 
 /**
  * hz:be9ff982:D1: lo que se dice de un pedido que todavía no se prepara, IGUAL en su seguimiento (`titulo` y `detalle`) y en «Mi cuenta» (`linea`);
- * `null` si no espera nada. Manda `pagado`, nunca el estado de la tarjeta: sin confirmar no se dice pagado, vencido ni que no se cobró. Antes de
- * llamarla, quien pinta ya vio que no hay devolución (gana siempre) ni es para la salida de una clase (tiene su hora).
+ * `null` si no espera nada. Manda `pagado`, nunca el estado de la tarjeta: sin confirmar no se dice pagado, vencido ni que no se cobró. «Venció» y
+ * «pide tu devolución» sólo los dice el SERVIDOR (`vencido`): si aquí ya pasó la hora y él no lo ha dicho (sin red, o un teléfono adelantado), va
+ * `PASO_LA_HORA`. Antes de llamarla, quien pinta ya vio que no hay devolución (gana siempre) ni es para la salida de una clase (tiene su hora).
  */
 export function textoDeEspera(
   t: TFunction, { alLlegar: al, enEspera }: { alLlegar?: PagadoAlLlegar; enEspera?: true },
   { negocio, telefono, tz, locale, ahora }: { negocio: string; telefono?: string | null; tz: string; locale: 'es' | 'en'; ahora: Date },
 ) {
-  const estado = al ? (!al.pagado ? 'CONFIRMANDO' : al.vencido ? 'VENCIDO' : 'AL_LLEGAR') : enEspera ? 'SIN_HORA' : null
+  const estado = al
+    ? !al.pagado ? 'CONFIRMANDO' : al.vencido ? 'VENCIDO' : ahora.getTime() >= Date.parse(al.valeHasta) ? 'PASO_LA_HORA' : 'AL_LLEGAR'
+    : enEspera ? 'SIN_HORA' : null
   if (!estado) return null
-  const vars = { quien: aQuien(t, negocio, telefono), hasta: al ? cuandoAbrimos(al.valeHasta, tz, locale, ahora) : '' }
+  const vars = { quien: aQuien(t, negocio, telefono), hasta: al ? hastaCuando(al.valeHasta, tz, locale, ahora) : '' }
   const dice = (k: string) => t(`alLlegar.espera.${estado}.${k}`, vars)
   return { estado, titulo: dice('titulo'), detalle: dice('detalle'), linea: dice('linea') } as const
 }

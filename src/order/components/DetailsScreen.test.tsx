@@ -1672,6 +1672,21 @@ describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () =>
     expect(pie()).toEqual(["Your card is charged now and your order is prepared when you get to the register. Valid until today at 10:30 PM. If you can't make it, ask Flautas at 55 1234 5678 for your refund."])
   })
 
+  it('lo que se dice antes de pagar va ligado a su opción, para quien la escucha', async () => {
+    show(CERRADA)
+    const radio = (n: string) => screen.getByLabelText(n) as HTMLInputElement
+    expect(radio(CON_TARJETA).getAttribute('aria-describedby')).toBeNull() // en caja, ese texto no está
+    fireEvent.click(radio(CON_TARJETA))
+    expect(document.getElementById(radio(CON_TARJETA).getAttribute('aria-describedby')!)!.textContent).toBe(ANTES_DE_PAGAR)
+    expect(radio('Pagar en caja al llegar').getAttribute('aria-describedby')).toBeNull()
+  })
+
+  it('la página se quedó abierta y esa hora ya pasó: la fecha completa, nunca «hoy»', () => {
+    vi.setSystemTime(new Date('2026-12-05T17:00:00.000Z')) // el día siguiente en el negocio
+    show(DORMIDA, conSesion)
+    expect(pie()).toEqual([ANTES_DE_PAGAR.replace('hoy a las 22:30', 'el viernes 4 de diciembre a las 22:30')])
+  })
+
   it('OPEN con la caja dormida: en caja va sin modalidad, tarjeta va AL_LLEGAR con lo que vio', async () => {
     vi.mocked(createOrder).mockReturnValue(new Promise(() => {}))
     show(DORMIDA, conSesion)
@@ -1707,6 +1722,10 @@ describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () =>
     await tocarPedir()
     await act(async () => { s.info.value = { ...s.info.value!, tarjetaAlLlegar: { valeHasta: '2026-12-06T06:30:00.000Z', abrimos: null } } })
     expect(pie()).toEqual([ANTES_DE_PAGAR])
+    // Y si la de ese pedido ya pasó, con su fecha completa.
+    vi.setSystemTime(new Date('2026-12-05T08:30:00.000Z'))
+    await act(async () => { s.info.value = { ...s.info.value! } })
+    expect(pie()).toEqual([ANTES_DE_PAGAR.replace('hoy a las 22:30', 'el viernes 4 de diciembre a las 22:30')])
     vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
     await flush()
@@ -1721,6 +1740,7 @@ describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () =>
     expect(screen.getByText('Tu pedido sigue en camino: reintenta para saber si llegó.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull()
     expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
+    expect(screen.getByLabelText(CON_TARJETA).getAttribute('aria-describedby')).toBeNull() // esa nota no está mientras espera
     expect(screen.getAllByRole('radio').every(r => (r as HTMLInputElement).disabled)).toBe(true)
     // Abrió la caja mientras tanto: lo que se reintenta sigue siendo lo que eligió, y así se llama.
     await act(async () => { s.info.value = { ...s.info.value!, status: 'OPEN', reason: null, alLlegar: null, tarjetaAlLlegar: null, paymentModes: { payAtPickup: true, cardOnline: true } } })

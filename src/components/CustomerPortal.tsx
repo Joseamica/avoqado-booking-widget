@@ -237,7 +237,8 @@ export function CustomerPortal({
   // con la pestaña a la vista, hasta 24 h desde que esta vista vio cada una, como el seguimiento (Ruling 56): el banco puede regresarla.
   // Oculta, espera a que vuelva (la relectura de siempre al volver retoma la cuenta). Limpieza final (2): las 24 h son de cada pedido
   // (su `trackingToken`), así un pintado de paso sin la fila (la relectura sola, mientras trae otra vez «Ver más») no las reinicia.
-  const devoluciones = [...(data?.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
+  const pedidos = [...(data?.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
+  const devoluciones = pedidos
     .filter(p => p.pagoEnLinea === true && !!(p.refundedAt || p.refund || p.refundRequestedAt))
     .map(p => p.trackingToken)
   const conDevolucion = devoluciones.length > 0
@@ -249,6 +250,16 @@ export function CustomerPortal({
     const id = setTimeout(() => { if (document.visibilityState === 'visible') void releerSola.current() }, DEVOLUCION_RELEE_MS)
     return () => clearTimeout(id)
   }, [cuenta, devoluciones.join()])
+
+  // hz:be9ff982:D1: a la hora en que deja de valer lo que ya pagó, se repinta con lo mismo que ya se leyó (`esperaDe`), sin otra lectura. `tic`: si
+  // el reloj despertó antes de tiempo, vuelve a esperar.
+  const [tic, setTic] = useState(0)
+  const vence = Math.min(...pedidos.flatMap(p => (p.alLlegar ? Date.parse(p.alLlegar.valeHasta) : [])).filter(ms => ms > Date.now()))
+  useEffect(() => {
+    if (vence === Infinity) return
+    const id = setTimeout(() => setTic(n => n + 1), Math.min(vence - Date.now(), 2 ** 31 - 1)) // el tope de `setTimeout`: 24 días
+    return () => clearTimeout(id)
+  }, [vence, tic])
 
   // D657: sin cobro en línea no se ofrecen paquetes (como BookingFlow y PaymentSelector: sólo `false` apaga; sin el dato, servidor
   // viejo, como antes). Sólo el de ESTE negocio (`cobroPorNegocio`, arriba). Se lee al pintar: si la página relee ESTE negocio,
@@ -775,7 +786,6 @@ export function CustomerPortal({
       negocio: negocio || ficha?.name || t('cuenta.elNegocio'), telefono: venuePhone ?? ficha?.phone, tz: timezone, locale, ahora: new Date(),
     })?.linea ?? null
   }
-  const pedidos = [...(data.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
   const tarjetas: MiTarjeta[] = [...(data.tarjetas?.items ?? []), ...(extra.tarjetas?.items ?? [])]
   const descuentos = [...(data.descuentos?.items ?? []), ...(extra.descuentos?.items ?? [])]
   const sigue = (l: Lista) => (extra[l] ? extra[l]!.nextCursor : data[l]?.nextCursor ?? null)

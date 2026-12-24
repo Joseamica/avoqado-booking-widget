@@ -1930,22 +1930,30 @@ describe('las fechas de tus reservas salen en el idioma de la página, no en el 
 })
 
 describe('hz:be9ff982:D1: «Mi cuenta» con lo que pagó con tarjeta y se prepara cuando llegue', () => {
+  const SLUG = 'estudio-norte'
   const HOY = '2026-11-11T16:50:00.000Z'
   const VALE = '2026-11-12T04:00:00.000Z' // hoy a las 22:00 en CDMX
-  const VENCIDO = 'Tu pedido venció sin que lo recogieras. Pide tu devolución a Flautas al 55 1234 5678 con tu folio.'
+  const VENCIDO = 'Tu pedido venció sin que lo recogieras. Pide tu devolución a Estudio Norte al 55 1234 5678 con tu folio.'
   const conTarjeta = (over: Record<string, unknown> = {}, al: Record<string, unknown> | null = {}) => PEDIDO(1, {
     folio: 'W7K3P', estado: 'ACCEPTED', pagado: true, pagoEnLinea: true, tarjeta: 'COBRADA', creadoEl: HOY,
     ...(al ? { alLlegar: { pagado: true, valeHasta: VALE, vencido: false, ...al } } : {}), ...over,
   })
+  const REVISA = 'Pagado · revisa con el negocio'
   const CONFIRMANDO = [{ pagado: false, tarjeta: 'APARTADA' }, { pagado: false }] as const
   /** Lo que se lee en «Tu pedido de hoy» y en su renglón de «Mis pedidos». */
   async function ve(pedido: any, extra: Record<string, unknown> = {}, locale: 'es' | 'en' = 'es') {
     cleanup()
     cuentasNuevasParaPruebas()
-    anaAdentro()
+    state.bindCustomerSessionToVenue(SLUG)
+    guardarSesion(SLUG, { token: 'tok-A', customer: CLIENTE, contactos: [TEL], guardadaEn: Date.now() })
+    state.entroAqui(SLUG, leerSesion(SLUG)!)
     vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ pedidos: { items: [pedido], total: 1, nextCursor: null } }))
-    renderPortal(locale, { negocio: 'Flautas', venuePhone: '55 1234 5678', ...extra })
-    const renglon = (await screen.findByText(/^W7K3P · \$/)).closest('button')!
+    renderPortal(locale, { venueSlug: SLUG, negocio: 'Estudio Norte', venuePhone: '55 1234 5678', ...extra })
+    await screen.findByText(/^W7K3P · \$/)
+    return loQueDice(locale)
+  }
+  function loQueDice(locale: 'es' | 'en' = 'es') {
+    const renglon = screen.getByText(/^W7K3P · \$/).closest('button')!
     const deHoy = screen.queryByText(locale === 'es' ? 'Tu pedido de hoy' : "Today's order")?.parentElement
     return {
       deHoy: deHoy ? [...deHoy.children].slice(1).map(n => n.textContent) : null,
@@ -1986,11 +1994,47 @@ describe('hz:be9ff982:D1: «Mi cuenta» con lo que pagó con tarjeta y se prepar
       deHoy: ['W7K3P · pagado', VENCIDO], renglon: [VENCIDO, 'Pagado con tarjeta'],
     })
     // En la página de reservas nadie le pasa el nombre ni el teléfono: salen de la ficha de ESE negocio, nunca de la de otro.
-    const ficha = { slug: 'testarudo', name: 'Flautas', phone: '55 1234 5678', timezone: 'America/Mexico_City' } as any
+    const ficha = { slug: SLUG, name: 'Estudio Norte', phone: '55 1234 5678', timezone: 'America/Mexico_City' } as any
     state.venueInfo.value = ficha
     expect((await ve(conTarjeta({}, { vencido: true }), { negocio: undefined, venuePhone: undefined })).renglon[0]).toBe(VENCIDO)
     state.venueInfo.value = { ...ficha, slug: 'otro' }
-    expect((await ve(conTarjeta({}, { vencido: true }), { negocio: undefined, venuePhone: undefined })).renglon[0]).not.toMatch(/Flautas|1234/)
+    expect((await ve(conTarjeta({}, { vencido: true }), { negocio: undefined, venuePhone: undefined })).renglon[0]).not.toMatch(/Estudio Norte|1234/)
+  })
+
+  it('abierta, cambia sola al pasar su hora, sin volver a leer; y sin conexión, también al reabrirla', async () => {
+    const extra = { timezone: 'America/Tijuana' } // las 20:00 del 11 en el negocio; en el teléfono (CDMX), las 22:00
+    vi.setSystemTime(new Date(Date.parse(VALE) - 30))
+    expect(await ve(conTarjeta(), extra)).toEqual({
+      deHoy: ['W7K3P · pagado', 'Pagado · se prepara al llegar'], renglon: ['Pagado · se prepara al llegar', 'Pagado con tarjeta'],
+    })
+    // Todo lo que se pide al abrir ya terminó (nada más la repinta) y el reloj ya despertó antes de tiempo una vez.
+    await act(async () => { await new Promise(ok => setTimeout(ok, 60)) })
+    expect(loQueDice().renglon[0]).toBe('Pagado · se prepara al llegar')
+    const lecturas = vi.mocked(api.getCustomerPortal).mock.calls.length
+    vi.setSystemTime(new Date(VALE))
+    await waitFor(() => expect(loQueDice()).toEqual({ deHoy: ['W7K3P · pagado', REVISA], renglon: [REVISA, 'Pagado con tarjeta'] }))
+    expect(api.getCustomerPortal).toHaveBeenCalledTimes(lecturas)
+    // Ya pasada la medianoche del negocio, sin conexión: la relectura falla y se queda lo cierto; también al cerrarla y volverla a abrir.
+    vi.setSystemTime(new Date('2026-11-12T08:30:00.000Z'))
+    vi.mocked(api.getCustomerPortal).mockRejectedValue(new TypeError('Failed to fetch'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(api.getCustomerPortal).toHaveBeenCalledTimes(lecturas + 1))
+    await flushAll()
+    expect(loQueDice().renglon[0]).toBe(REVISA)
+    cleanup()
+    renderPortal('es', { venueSlug: SLUG, negocio: 'Estudio Norte', ...extra })
+    expect(loQueDice().renglon[0]).toBe(REVISA)
+    await flushAll()
+    expect(loQueDice().renglon[0]).toBe(REVISA)
+  })
+
+  it('pasada su hora, «venció» sólo lo dice el SERVIDOR, y sin confirmar sigue «Confirmando tu pago…»', async () => {
+    vi.setSystemTime(new Date('2026-11-12T05:00:00.000Z'))
+    expect((await ve(conTarjeta())).renglon[0]).toBe(REVISA)
+    expect((await ve(conTarjeta({}, { vencido: true }))).renglon[0]).toBe(VENCIDO)
+    expect((await ve(conTarjeta(...CONFIRMANDO))).renglon).toEqual(['Confirmando tu pago…'])
+    expect((await ve(conTarjeta({ refundRequestedAt: HOY }))).renglon).toEqual(['Devolviendo…'])
+    expect((await ve(conTarjeta(), {}, 'en')).renglon[0]).toBe('Paid · check with the business')
   })
 
   it('la devolución gana siempre, y su titular no dice «preparando» ni «pagado»', async () => {

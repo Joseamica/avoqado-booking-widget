@@ -583,6 +583,11 @@
         "detalle": "Show your order number at the register. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
         "linea": "Paid · prepared when you arrive"
       },
+      "PASO_LA_HORA": {
+        "titulo": "Paid",
+        "detalle": "It was valid until {{hasta}}. If you haven't picked it up yet, check with {{quien}} using your order number.",
+        "linea": "Paid · check with the business"
+      },
       "CONFIRMANDO": {
         "titulo": "Confirming your payment…",
         "detalle": "This screen updates by itself.",

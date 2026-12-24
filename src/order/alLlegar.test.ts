@@ -97,19 +97,37 @@ describe('hz:be9ff982:D1: la tarjeta «al llegar»', () => {
       })
     })
 
+    it('pasó su hora y el SERVIDOR no lo ha dicho: «Pagado», hasta cuándo valía y con quién revisarlo; «venció» sólo lo dice él', () => {
+      // A la hora exacta y ya pasada la medianoche del negocio.
+      for (const iso of [TARJETA.valeHasta, '2026-12-05T06:00:00.000Z']) {
+        const ahora = new Date(iso)
+        expect(dice(al(), { ahora })).toEqual({
+          estado: 'PASO_LA_HORA', titulo: 'Pagado',
+          detalle: 'Valía hasta el viernes 4 de diciembre a las 22:00. Si todavía no lo recoges, revísalo con Flautas al 55 1234 5678 con tu folio.',
+          linea: 'Pagado · revisa con el negocio',
+        })
+        expect(dice(al({ vencido: true }), { ahora })!.estado).toBe('VENCIDO')
+        expect(dice(al({ pagado: false }), { ahora })!.estado).toBe('CONFIRMANDO')
+        expect(dice({ enEspera: true }, { ahora })!.estado).toBe('SIN_HORA')
+      }
+      expect(dice(al(), { ahora: new Date('2026-12-05T03:59:59.999Z') })!.estado).toBe('AL_LLEGAR')
+    })
+
     it('`enEspera` solo: pagado, y todavía no se prepara; sin ninguno, nada que decir', () => {
       expect(dice({ enEspera: true })!.titulo).toBe('Pagado · todavía no se prepara')
       expect(dice({})).toBeNull()
     })
 
     it('«Mi cuenta» dice lo mismo con su propio traductor, y en inglés también', () => {
-      const casos = [al(), al({ pagado: false }), al({ vencido: true }), { enEspera: true as const }]
+      const casos = [al(), al({ valeHasta: '2026-12-04T17:00:00.000Z' }), al({ pagado: false }), al({ vencido: true }), { enEspera: true as const }]
       for (const p of casos) {
         expect(textoDeEspera(createT('es'), p, ctx)).toEqual(dice(p))
         const en = textoDeEspera(createT('en'), p, { ...ctx, locale: 'en' })!
         expect(Object.values(en).join(' ')).not.toMatch(/alLlegar\.|\{\{|preparing it/)
       }
       expect(textoDeEspera(createOrderT('en'), al(), { ...ctx, locale: 'en' })!.titulo).toBe('Paid · prepared when you arrive')
+      expect(textoDeEspera(createOrderT('en'), al(), { ...ctx, locale: 'en', ahora: new Date('2026-12-05T06:00:00.000Z') })!.detalle)
+        .toBe("It was valid until Friday, December 4 at 10:00 PM. If you haven't picked it up yet, check with Flautas at 55 1234 5678 using your order number.")
     })
   })
 })

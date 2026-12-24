@@ -30,6 +30,10 @@ describe('storeStatus con «pedir y pagar al llegar»', () => {
     const cerrada = { status: 'CLOSED' as const, requiresAcceptance: false, alLlegar: { permitido: true as const, abrimos: abre, valeHasta: vale } }
     expect(storeStatus(infoOf({ ...cerrada, tarjetaAlLlegar: { valeHasta: vale, abrimos: abre } }), t, 'es').text)
       .toBe('Puedes pedir ahora y pagar con tarjeta o al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
+    // Sin conexión, con esa hora ya pasada: su fecha completa, nunca «hoy».
+    vi.setSystemTime(new Date('2026-12-11T07:00:00Z'))
+    expect(storeStatus(infoOf({ ...cerrada, tarjetaAlLlegar: { valeHasta: vale, abrimos: abre } }), t, 'es').text).toContain('Vale hasta el jueves 10 de diciembre a las 22:00.')
+    vi.setSystemTime(new Date('2026-12-10T18:00:00Z'))
     expect(storeStatus(infoOf({ ...cerrada, tarjetaAlLlegar: null }), t, 'es').text)
       .toBe('Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
   })

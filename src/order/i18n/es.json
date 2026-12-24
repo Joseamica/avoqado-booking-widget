@@ -480,6 +480,11 @@
         "detalle": "Enseña tu folio en caja. Vale hasta {{hasta}}. Si no puedes ir, pide tu devolución a {{quien}}.",
         "linea": "Pagado · se prepara al llegar"
       },
+      "PASO_LA_HORA": {
+        "titulo": "Pagado",
+        "detalle": "Valía hasta {{hasta}}. Si todavía no lo recoges, revísalo con {{quien}} con tu folio.",
+        "linea": "Pagado · revisa con el negocio"
+      },
       "CONFIRMANDO": {
         "titulo": "Confirmando tu pago…",
         "detalle": "Esta pantalla se actualiza sola.",

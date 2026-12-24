@@ -1290,6 +1290,25 @@ describe('hz:be9ff982:D1: el seguimiento también avisa a «Mi cuenta» cuando v
     }
     document.removeEventListener('avoqado:folio-cambio', oido)
   })
+
+  it('y cuando cambia su devolución: en camino, hecha, cerrada o regresada por el banco', async () => {
+    const d = (over: Partial<Tracking> = {}) =>
+      tr({ status: 'ACCEPTED', paid: true, canCancel: false, paymentMode: 'CARD_ONLINE', requiresAcceptance: false, cardStatus: 'CAPTURED', ...over })
+    const oido = vi.fn()
+    document.addEventListener('avoqado:folio-cambio', oido)
+    await show(d())
+    const refundedAt = '2026-10-17T21:00:00Z'
+    const pasos: [Partial<Tracking>, number][] = [
+      [{ refund: { status: 'PENDING', medio: 'TARJETA' } }, 10_000], [{ refund: { status: 'DONE', medio: 'TARJETA' } }, 10_000],
+      [{ refund: { status: 'DONE', medio: 'TARJETA' }, refundedAt }, 10_000], [{ refund: { status: 'REVERSED', medio: 'TARJETA' }, refundedAt }, 10 * 60_000],
+    ]
+    for (const [i, [over, ms]] of pasos.entries()) {
+      vi.mocked(getTracking).mockResolvedValue(d(over))
+      await tick(ms)
+      expect(oido, JSON.stringify(over)).toHaveBeenCalledTimes(i + 1)
+    }
+    document.removeEventListener('avoqado:folio-cambio', oido)
+  })
 })
 
 describe('W5: el seguimiento dice lo que ganó y lo que regresó (S14)', () => {
@@ -2355,6 +2374,62 @@ describe('hz:be9ff982:D1: pagado con tarjeta con la caja apagada, se prepara cua
     await tick(10_000)
     expect(heading()).toBe('Devolviendo tu pago…')
     expect(money()).toBe('Tu devolución va en camino a tu tarjeta.')
+  })
+
+  it('sin conexión y ya pasó su hora: ni «se prepara» ni «Vale hasta hoy»; hasta cuándo valía y con quién revisarlo, sin decir que venció', async () => {
+    await show(al())
+    vi.mocked(getTracking).mockRejectedValue(new ApiError('Sin conexión', 0, undefined, undefined, true))
+    // A su hora (22:30 del 4 en Tijuana) y ya pasada la medianoche del negocio.
+    for (const ahora of [VALE, '2026-12-05T08:00:00.000Z']) {
+      vi.setSystemTime(new Date(ahora))
+      await tick(10_000)
+      expect(screen.getByText('Sin conexión; reintentando…')).toBeTruthy()
+      expect(heading(), ahora).toBe('Pagado')
+      expect(detalle()).toBe('Valía hasta el viernes 4 de diciembre a las 22:30. Si todavía no lo recoges, revísalo con Flautas al 555 123 4567 con tu folio.')
+      expect(screen.getByText('W7K3P')).toBeTruthy()
+      expect(screen.getByText(/PAGADO/)).toBeTruthy() // es cierto: se queda
+      expect(paso()).toBe('Pagado')
+      expect(texto()).not.toMatch(FALSO_ESPERANDO)
+      expect(texto()).not.toMatch(/hoy|venció|devolución|cuando llegues/)
+    }
+    // Vuelve la conexión: manda lo que diga el SERVIDOR, también si para él todavía no vence (el reloj del teléfono puede ir adelantado).
+    vi.mocked(getTracking).mockResolvedValue(al())
+    await tick(10_000)
+    expect(heading()).toBe('Pagado')
+    vi.mocked(getTracking).mockResolvedValue(al({ vencido: true }))
+    await tick(10_000)
+    expect(heading()).toBe('Tu pedido venció sin que lo recogieras')
+    cleanup()
+    await show(al({ pagado: false }))
+    expect(heading()).toBe('Confirmando tu pago…')
+  })
+
+  it('la misma compra en otra pestaña se reusa mientras el banco confirma; pagada o rechazada, otra igual ya es nueva', async () => {
+    const cuerpo: CreateOrderBody = {
+      items: [{ productId: 'p1', quantity: 1, modifiers: [] }], paymentMode: 'CARD_ONLINE', expectedTotal: '170.00', customer: { name: 'Ana' },
+      modalidad: 'AL_LLEGAR', abrimosVisto: null, valeHastaVisto: VALE,
+    }
+    const abrir = async (r: Tracking) => {
+      vi.mocked(getTracking).mockResolvedValue(r)
+      const s = makeStore(null, null)
+      const { key } = beginAttempt(s.slug, cuerpo)!
+      settleAttempt(s.slug, { trackingToken: 'T'.repeat(32) })
+      s.trackingToken.value = 'T'.repeat(32)
+      render(withStore(s, <TrackingScreen />))
+      await flush()
+      return { slug: s.slug, key }
+    }
+    const confirmando = await abrir(al({ pagado: false }))
+    expect(beginAttempt(confirmando.slug, cuerpo)!.key).toBe(confirmando.key)
+    sessionStorage.clear()
+    // «Pedir algo más» con otro carrito no se queda amarrado a ésa.
+    expect(beginAttempt(confirmando.slug, { ...cuerpo, items: [{ productId: 'p1', quantity: 2, modifiers: [] }] })!.key).not.toBe(confirmando.key)
+    for (const r of [al(), al({ pagado: false }, { status: 'REJECTED', rejectReason: 'PAYMENT_FAILED', cardStatus: null, alLlegar: undefined })]) {
+      cleanup()
+      sessionStorage.clear()
+      const resuelto = await abrir(r)
+      expect(beginAttempt(resuelto.slug, cuerpo)!.key, r.status).not.toBe(resuelto.key)
+    }
   })
 
   it('con la devolución en camino o hecha dice la devolución, nunca «se prepara cuando llegues»', async () => {

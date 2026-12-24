@@ -193,8 +193,9 @@ export function TrackingScreen() {
       avisarSiCambio(store.host, store.slug, token, lastValid, r) // W4: «Mi cuenta» se vuelve a leer
       lastValid = r
       setReadAt(Date.now())
-      // Ronda 2 #1: su pago ya se resolvió (pagado o no completado): la misma compra en otra pestaña ya es una nueva.
-      if (r.status !== 'AWAITING_PAYMENT') soltarCompraConTarjeta(store.slug, token)
+      // Ronda 2 #1: su pago ya se resolvió (pagado o no completado): la misma compra en otra pestaña ya es una nueva. Mientras el banco confirma
+      // el que se prepara al llegar (hz:be9ff982:D1), todavía no.
+      if (r.status !== 'AWAITING_PAYMENT' && r.alLlegar?.pagado !== false) soltarCompraConTarjeta(store.slug, token)
       refundSince = refundOpen(r) ? refundSince ?? Date.now() : null
       refundedSince = r.paymentMode === 'CARD_ONLINE' && r.refundedAt ? refundedSince ?? Date.now() : null
       // D661: una relectura al volver a la vista puede traer una devolución en camino: entonces el sondeo se reanuda (si no lleva 2 h).

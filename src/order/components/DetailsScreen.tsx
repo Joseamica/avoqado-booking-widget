@@ -7,7 +7,7 @@ import { API_BASE } from '../api'
 import { alCarrito, buildOrderBody, checkoutOf, cuerpoFijo, empezarDeNuevo, errorText, llenarConSuCuenta, send, telefonoDeLaSesion } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { esPack, traePaquete } from '../cart'
-import { cuandoAbrimos } from '../hours'
+import { hastaCuando } from '../hours'
 import { formatMXN } from '../money'
 import { phoneE164 } from '../phone'
 import { detectCountryFromFullNumber } from '../../data/countries'
@@ -209,7 +209,8 @@ export function DetailsScreen() {
                   <label class="avq-o-opt__main">
                     <span class="avq-o-opt__mark">
                       {/* Ronda 3 (Minor 4) y Ruling 83: con «Pedir» en camino, o un pedido pendiente, no se cambia (se manda el de ese pedido). */}
-                      <input class="avq-o-opt__input" type="radio" name={`${id}-pay`} checked={payment === m} disabled={busy || pendiente} onChange={() => elegir(m)} />
+                      <input class="avq-o-opt__input" type="radio" name={`${id}-pay`} checked={payment === m} disabled={busy || pendiente} onChange={() => elegir(m)}
+                        aria-describedby={m === 'CARD_ONLINE' && valeHasta && nadie && !pendiente ? `${id}-nota` : undefined} />
                     </span>
                     <span class="avq-o-opt__text">{t(m === 'CARD_ONLINE' ? ((card ? valeHasta : tarjeta) ? 'details.payCardAlLlegar' : 'details.payCard')
                       : sinCaja ? 'details.payCounterAlLlegar' : modoNadie ? 'details.payCounter' : 'details.payPickup')}</span>
@@ -264,9 +265,9 @@ export function DetailsScreen() {
         </p>
         {/* D661: con «Pagar ahora», antes de pagar, qué pasa con su dinero. Pasada por familias (Ruling 87): sólo lo que la promesa garantiza
             (se cobra al abrirlo; si nadie lo abre a tiempo, no; sin recoger o arrepentida, no se devuelve solo): nunca saldo a favor ni un destino. */}
-        {nadie && !pendiente && <p class="avq-o-confirm__pay">{
+        {nadie && !pendiente && <p id={valeHasta && `${id}-nota`} class="avq-o-confirm__pay">{
           valeHasta ? t('details.cardAlLlegarNote', {
-            hasta: cuandoAbrimos(valeHasta, info?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date()), quien: aQuien(t, venue, info?.contact?.phone),
+            hasta: hastaCuando(valeHasta, info?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date()), quien: aQuien(t, venue, info?.contact?.phone),
           })
             : card ? t('details.cardNadieNote', { negocio: venue }) : t('details.payAtCounter')}</p>}
         {/* «Al llegar»: el total es estimado; lo elegido (cupón, puntos) se aplica al pagar en caja. Para una salida, dónde y cuándo se paga ya lo

@@ -1851,6 +1851,25 @@ describe('pedir y pagar al llegar', () => {
       expect(assign).toHaveBeenCalledTimes(1)
     })
 
+    it('su sesión vence a medio camino: al entrar otra vez sale el MISMO pedido (llave y cuerpo), nunca un segundo cobro', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      api.createOrder.mockRejectedValueOnce(offline()) // pudo llegar
+      await send(store, body)
+      api.createOrder.mockRejectedValueOnce(new ApiError('Tu sesión ya no es válida.', 401, 'CUSTOMER_TOKEN_INVALID'))
+      await retry(store)
+      expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'sesionParaTerminar' })
+      store.info.value = { ...cerrada, tarjetaAlLlegar: { valeHasta: '2026-12-06T04:00:00.000Z', abrimos: null } } as StoreInfo
+      guardarSesion(store.slug, { ...sesion('tok-A2'), guardadaEn: Date.now() } as any)
+      entroEnLaTienda(store, sesion('tok-A2') as any)
+      const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce({ ...borrador, replay: true })
+      await retry(store)
+      expect(api.createOrder).toHaveBeenCalledTimes(3)
+      expect(sent(2)).toEqual({ ...sent(0), token: 'tok-A2' })
+      expect(sent(2).body.valeHastaVisto).toBe(TARJETA.valeHasta)
+      expect(assign).toHaveBeenCalledTimes(1)
+    })
+
     it('sin sesión: a entrar, sin mandar ni guardar nada (como la tarjeta de «Nadie» de hoy)', async () => {
       const { store, body } = armar(cerrada, 'CARD_ONLINE', false)
       expect(await submitOrder(store, body)).toEqual({ kind: 'entrarParaPagar' })
