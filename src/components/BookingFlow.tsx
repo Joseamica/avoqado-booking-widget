@@ -387,8 +387,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const [holdReleaseFailed, setHoldReleaseFailed] = useState(false)
   const [guestDraft, setGuestDraft] = useState<GuestFormData | null>(null)
   const reservationSubmittingRef = useRef(false)
-  // hz:a71fa74a:D4: el último apartado pedido, mientras no contesta (`fin`).
-  const apartadoEnCurso = useRef<{ clave: string; fin: Promise<unknown> } | null>(null)
+  // hz:a71fa74a:D4: el último apartado pedido, mientras no contesta (`fin`). `id` lo escoge la página (D7): si la respuesta se pierde, pasa a
+  // `slotHoldToken` y a `apartadoSinConfirmar`, y con él se reserva o se suelta.
+  const apartadoEnCurso = useRef<{ id: string; clave: string; fin: Promise<unknown> } | null>(null)
+  const apartadoSinConfirmar = useRef<string | null>(null)
   // Task 13: «Confirma tu reserva». La nota para su coach, la forma de pago que eligió con «Cambiar» (de ESA clase; si ya no vale,
   // se vuelve al default) y la revisión tras un error de red. Todo en el estado de ESTA instancia, nunca en las señales compartidas.
   const [notaDeClase, setNotaDeClase] = useState('')
@@ -1161,10 +1163,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const clave = JSON.stringify([props.venue, pedido])
     const anterior = apartadoEnCurso.current
     if (anterior?.clave === clave) return // regresó y eligió lo mismo: ése, no otro que chocaría con el suyo
-    const este = { clave, fin: Promise.resolve() as Promise<unknown> }
+    // D7: el viejo se suelta por su número sin esperar su respuesta, que puede no llegar nunca.
+    if (anterior) void api.cancelHold(props.venue, anterior.id).catch(() => {})
+    const este = { id: api.nuevoNumeroDeApartado(), clave, fin: Promise.resolve() as Promise<unknown> }
     apartadoEnCurso.current = este
-    const respuesta = api.createHold(props.venue, pedido, customerToken.value ?? undefined)
+    const respuesta = api.createHold(props.venue, { ...pedido, holdId: este.id }, customerToken.value ?? undefined)
       .then(async res => {
+        // D7: la reserva ya va con este número: queda confirmado. Soltarlo aquí se lo quitaría a media reserva.
+        if (apartadoEnCurso.current !== este && slotHoldToken.value === res.holdId) {
+          apartadoSinConfirmar.current = null
+          slotHoldExpiresAt.value = new Date(res.expiresAt).getTime()
+          return
+        }
         // Ya no es el suyo (cambió de hora, o la reserva salió sin esperarlo más): se suelta y nunca viaja con otra hora.
         if (apartadoEnCurso.current !== este) return api.cancelHold(props.venue, res.holdId).catch(() => {})
         if (step.value !== requestedAtStep) {
@@ -1197,11 +1207,16 @@ export function BookingFlow({ props }: BookingFlowProps) {
         if (err?.status && err.status !== 404) {
           showToast(err?.data?.message ?? t('errors.generic'), 'error')
         }
+        // D7: sin respuesta (o el SERVIDOR tronó) pudo quedar: se reserva o se suelta con su número.
+        if (!err?.status || err.status >= 500) {
+          if (step.value === requestedAtStep) slotHoldToken.value = apartadoSinConfirmar.current = este.id
+          else void api.cancelHold(props.venue, este.id).catch(() => {})
+        }
         // Old backend (404) or a transient network failure: keep the legacy
         // visual countdown and let authoritative create enforce availability.
       })
     // Sin apartado propio, espera también a que se suelte el viejo: podría chocar con él.
-    este.fin = respuesta.then(() => (slotHoldToken.value ? undefined : anterior?.fin)).finally(() => {
+    este.fin = respuesta.then(() => (slotHoldToken.value && slotHoldToken.value !== apartadoSinConfirmar.current ? undefined : anterior?.fin)).finally(() => {
       if (apartadoEnCurso.current === este) apartadoEnCurso.current = null
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1215,7 +1230,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   useEffect(() => {
     if (flowType.value !== 'appointments') return // la señal, como el apartado
     const handler = () => {
-      const token = slotHoldToken.value
+      const token = slotHoldToken.value ?? apartadoEnCurso.current?.id
       if (!token) return
       const url = api.holdReleaseUrl(props.venue, token)
       // sendBeacon doesn't natively support DELETE — but our server's route
@@ -2157,10 +2172,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const lugaresMandados = selectedSpotIds.value
     try {
       // hz:a71fa74a:D4: sin esto la reserva salía sin su apartado y el SERVIDOR la rechazaba por el apartado de ella misma.
-      if (!clase && apartadoEnCurso.current) {
-        await Promise.race([apartadoEnCurso.current.fin, new Promise(listo => setTimeout(listo, ESPERA_DEL_APARTADO_MS))])
-        apartadoEnCurso.current = null // si llega después, se suelta
+      const enCurso = apartadoEnCurso.current
+      if (!clase && enCurso) {
+        await Promise.race([enCurso.fin, new Promise(listo => setTimeout(listo, ESPERA_DEL_APARTADO_MS))])
+        const sinRespuesta = apartadoEnCurso.current === enCurso
+        apartadoEnCurso.current = null // si llega después con otro número, se suelta
         if (selectedSlot.value?.startsAt !== slot.startsAt) return // el apartado contestó que ese horario ya no está: ya se le dijo
+        if (sinRespuesta && !slotHoldToken.value) slotHoldToken.value = apartadoSinConfirmar.current = enCurso.id // D7
       }
       const spots = lugaresMandados
       const creditBalanceId = typeof creditPayload === 'string' ? creditPayload : undefined
@@ -2230,7 +2248,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // Compatibilidad r1 #1: esta página cobra por servicio aunque no haya podido cotizar; sin la marca, el SERVIDOR la tomaría
         // por la página publicada y le aplicaría la regla vieja (sólo el primer servicio).
         ...(!clase ? { cobroPorServicio: true as const } : {}),
-        holdId: slotHoldToken.value ?? undefined,
+        // D7: si no supo si su apartado quedó, lo dice aparte: el SERVIDOR lo usa si existe y si no, sigue sin él.
+        ...(slotHoldToken.value && slotHoldToken.value === apartadoSinConfirmar.current
+          ? { holdIdSinConfirmar: slotHoldToken.value }
+          : { holdId: slotHoldToken.value ?? undefined }),
         successUrl,
         cancelUrl,
       }, (clase

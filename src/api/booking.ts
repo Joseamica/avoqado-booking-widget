@@ -173,6 +173,13 @@ export interface CreateHoldRequest {
   staffId?: string
   modifierSelections?: ModifierSelection[]
   windowSemantics?: 'base'
+  /** hz:a71fa74a:D7: el número que escogió la página (`nuevoNumeroDeApartado`). Un SERVIDOR de antes lo ignora y contesta el suyo. */
+  holdId?: string
+}
+
+/** cuid v1 (`c` + 24), como los del SERVIDOR. Sin `randomUUID`: falta fuera de HTTPS. */
+export function nuevoNumeroDeApartado(): string {
+  return 'c' + Array.from(crypto.getRandomValues(new Uint8Array(24)), b => (b % 36).toString(36)).join('')
 }
 
 export interface CreateHoldResponse {
