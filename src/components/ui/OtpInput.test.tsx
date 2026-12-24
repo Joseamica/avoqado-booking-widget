@@ -91,6 +91,20 @@ describe('OtpInput', () => {
     expect(boxes[2].style.border).toBe(idle)
   })
 
+  // hz:a71fa74a:D12: en un iPhone, dentro de un iframe, apagar la caja suelta el cursor y el paso siguiente abre fuera de la vista.
+  it('reservas: mientras se verifica, las cajas conservan el cursor y no aceptan cambios', () => {
+    const onChange = vi.fn(), onComplete = vi.fn()
+    const { rerender } = render(<OtpInput value="123456" onChange={onChange} onComplete={onComplete} />)
+    const boxes = screen.getAllByRole('textbox') as HTMLInputElement[]
+    act(() => boxes[5].focus())
+    rerender(<OtpInput value="123456" onChange={onChange} onComplete={onComplete} disabled />)
+    expect(document.activeElement).toBe(boxes[5])
+    expect(boxes.every(b => b.readOnly && !b.disabled)).toBe(true)
+    fireEvent.keyDown(boxes[5], { key: 'Backspace' })
+    fireEvent.paste(boxes[5], { clipboardData: { getData: () => '654321' } })
+    expect(onChange).not.toHaveBeenCalled(); expect(onComplete).not.toHaveBeenCalled()
+  })
+
   it('OtpInput look=tienda: al deshabilitarse con foco (verificando el código) la caja suelta el borde de acento', () => {
     const idle = css('border', '1px solid #DADADA')
     const props = { value: '123456', onChange: vi.fn(), onComplete: vi.fn(), look: 'tienda' as const }

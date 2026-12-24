@@ -84,6 +84,7 @@ interface BookingFlowProps {
 const MANAGE_STEP = 99
 /** hz:a71fa74a:D9: el widget de la página que se tocó al último (las señales del flujo son de todos los que haya). */
 let ultimoTocado: object | null = null
+const CAMPO_INVISIBLE = { position: 'absolute', top: 0, left: 0, width: '1px', height: '1px', padding: 0, border: 0, opacity: 0, fontSize: '16px', pointerEvents: 'none' } as const
 /** hz:a71fa74a:D4: lo más que «Reserva cita» espera al apartado que sigue en camino; pasado eso, la reserva sale sin él (es opcional). */
 const ESPERA_DEL_APARTADO_MS = 5_000
 
@@ -550,6 +551,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
     punto?.focus()
     if (punto) setTimeout(() => punto.blur(), 400)
   }, [pantalla])
+  // Si la pantalla nueva espera al SERVIDOR, el iPhone sólo se mueve si un campo tuvo el cursor desde el toque: éste, puesto donde se tocó.
+  const puente = useRef<HTMLInputElement>(null)
+  async function conCursor(enviar: () => Promise<void>) {
+    const p = puente.current
+    const enFoco = p && (p.getRootNode() as Document | ShadowRoot).activeElement
+    if (!enFoco?.matches('input, textarea, select')) p?.focus()
+    try { await enviar() } finally { if (p) setTimeout(() => p.blur(), 400) }
+  }
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
   function empezarFlujo(conservaCuenta = false) {
@@ -2952,7 +2961,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
   )
 
   return (
-    <div style={accentOverride} onClickCapture={() => { ultimoTocado = inicioDeLaPantalla }}>
+    <div style={accentOverride} onClickCapture={e => {
+      ultimoTocado = inicioDeLaPantalla
+      if (puente.current) puente.current.style.top = `${e.clientY - inicioDeLaPantalla.current!.getBoundingClientRect().top}px`
+    }}>
       {/* Venue header — suppressed when the host page already shows the brand
           (e.g. book.avoqado.io's topnav). External embeds keep it. */}
       {!props.hideVenueHeader && (
@@ -3020,7 +3032,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
       {/* Antes de los avisos, para que se vean con el paso. 80 px por el encabezado fijo de la página (64). */}
       <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px', position: 'relative' }}>
-        {safariEnIframe && <input key={pantalla} readOnly tabIndex={-1} aria-hidden="true" style={{ position: 'absolute', top: 0, left: 0, width: '1px', height: '500px', padding: 0, border: 0, opacity: 0, fontSize: '16px', pointerEvents: 'none' }} />}
+        {safariEnIframe && <input key={pantalla} readOnly tabIndex={-1} aria-hidden="true" style={{ ...CAMPO_INVISIBLE, height: '500px' }} />}
+        {safariEnIframe && <input key="puente" ref={puente} readOnly tabIndex={-1} aria-hidden="true" style={CAMPO_INVISIBLE} />}
       </div>
 
       {/* Fase 0.B — bookingAccess: the server told us at sign-in whether this
@@ -3624,7 +3637,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   venueInfo={info}
                   selectedSlot={selectedSlot.value}
                   selectedSpotCount={selectedSpotIds.value.length}
-                  onSubmit={data => { void confirmarClase(data) }}
+                  onSubmit={data => { void conCursor(() => confirmarClase(data)) }}
                   isSubmitting={isLoading.value}
                   t={t}
                   initialData={guestDraft}
@@ -3754,7 +3767,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                       venueInfo={info}
                       selectedSlot={selectedSlot.value}
                       selectedSpotCount={selectedSpotIds.value.length}
-                      onSubmit={handleFormSubmit}
+                      onSubmit={data => { void conCursor(() => handleFormSubmit(data)) }}
                       isSubmitting={isLoading.value}
                       t={t}
                       initialData={guestDraft}

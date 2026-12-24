@@ -4452,6 +4452,44 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     } finally { state.clearCustomerSession('studio-a') }
   })
 
+  // hz:a71fa74a:D12, medido en un iPhone: si la pantalla nueva espera al SERVIDOR, sólo se mueve si un campo tuvo el cursor desde el toque.
+  it.each(['con paquete: cambia a «Usar crédito»', 'el SERVIDOR falla: se queda y suelta el cursor'])('D12 Safari en un iframe, «Reserva cita» que espera, %s', async cual => {
+    vi.stubGlobal('GestureEvent', class {})
+    const self = vi.spyOn(window, 'self', 'get').mockReturnValue({} as any)
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({
+      ...venue, slug, name: 'Studio A', products: [{ ...venue.products[0], requireCreditForBooking: true }],
+    }))
+    guardarSesion('studio-a', {
+      token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
+      contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
+    } as any)
+    state.bindCustomerSessionToVenue('studio-a')
+    state.entroAqui('studio-a', leerSesion('studio-a')!)
+    vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
+    let responde!: (v: any) => void, falla!: (e: any) => void
+    vi.mocked(api.getCustomerCredits).mockReturnValue(new Promise((si, no) => { responde = si; falla = no }) as any)
+    const conCursor = () => document.activeElement as HTMLInputElement
+    try {
+      await openAppointmentForm()
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      await reservar()
+      const puente = conCursor()
+      expect([puente.tagName, puente.readOnly], 'mientras espera, un campo de sólo lectura tiene el cursor').toEqual(['INPUT', true])
+      if (cual.startsWith('con')) {
+        await act(async () => responde({ customer: { id: 'c1' }, purchases: [{
+          id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE',
+          itemBalances: [{ id: 'b-5', productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }],
+        }] })); await flush()
+        expect(screen.getByText('Usar crédito')).toBeTruthy()
+        expect(conCursor().tagName).toBe('INPUT')
+        expect(conCursor(), 'lo toma el de la pantalla nueva').not.toBe(puente)
+      } else {
+        await act(async () => falla({ status: 403, data: { code: 'PLAN_REQUIRED', message: 'x' } })); await flush()
+      }
+      await vi.waitFor(() => expect(document.activeElement).toBe(document.body), 1000)
+    } finally { state.clearCustomerSession('studio-a'); self.mockRestore(); vi.unstubAllGlobals() }
+  })
+
   it('hz:99e19f75:D2 — una cita gratis se reserva sin ofrecerle gastar una sesión de su paquete', async () => {
     vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({
       ...venue, slug, name: 'Studio A', products: [{ ...venue.products[0], type: 'APPOINTMENTS_SERVICE', price: 0 }],

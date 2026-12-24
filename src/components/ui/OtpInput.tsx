@@ -29,6 +29,7 @@ export function OtpInput({ value, onChange, onComplete, disabled, length = 6, lo
   } : undefined
 
   function emit(next: string) {
+    if (disabled) return
     const clean = next.replace(/\D/g, '').slice(0, length)
     onChange(clean)
     if (clean.length === length) onComplete(clean)
@@ -81,7 +82,8 @@ export function OtpInput({ value, onChange, onComplete, disabled, length = 6, lo
           inputMode="numeric"
           maxLength={1}
           value={digits[i] ?? ''}
-          disabled={disabled}
+          disabled={disabled && tienda}
+          readOnly={disabled} // apagarla suelta el cursor, y en un iPhone el paso siguiente abriría fuera de la vista (hz:a71fa74a:D12)
           onInput={e => onInput(i, e)}
           onKeyDown={e => onKeyDown(i, e)}
           onFocus={e => { (e.target as HTMLInputElement).select(); if (tienda) setActive(i) }}
