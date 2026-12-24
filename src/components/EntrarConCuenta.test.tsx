@@ -54,19 +54,17 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
-  vi.unstubAllEnvs()
   vi.restoreAllMocks()
 })
 
 describe('W2: entrar a la cuenta', () => {
-  it('WhatsApp primero; correo de respaldo; Google sólo con su id y en avoqado.io', async () => {
+  it('WhatsApp primero; correo de respaldo; Google sólo en avoqado.io', async () => {
     show()
     expect(screen.getByRole('heading', { name: 'Entra a tu cuenta' })).toBeTruthy()
     expect(screen.getByText('Para usar tus premios, puntos y saldo en Mindform. Sin contraseña: te mandamos un código.')).toBeTruthy()
     expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Seguir con WhatsApp', 'Seguir con correo'])
     cleanup()
 
-    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'cliente.apps.googleusercontent.com')
     const renderButton = vi.fn()
     ;(window as any).google = { accounts: { id: { initialize: vi.fn(), renderButton } } }
     // Incrustado en la página del negocio, Google no reconoce el origen: no se ofrece.
@@ -84,8 +82,19 @@ describe('W2: entrar a la cuenta', () => {
     expect(lista.lastElementChild?.getAttribute('data-testid')).toBe('avq-entrar-google')
   })
 
+  // hz:0ce0cab8:D5: la clave venía sólo del publicador de GitHub, y la compilación de Cloudflare salía sin el botón.
+  it('el botón de Google trae su clave sin depender del ambiente de quien compila', async () => {
+    const initialize = vi.fn()
+    ;(window as any).google = { accounts: { id: { initialize, renderButton: vi.fn() } } }
+    dom.reconfigure({ url: 'https://book.avoqado.io/mindform' })
+    show()
+    await act(async () => {})
+    expect(initialize).toHaveBeenCalledWith(
+      expect.objectContaining({ client_id: expect.stringMatching(/^\d+-\w+\.apps\.googleusercontent\.com$/) }),
+    )
+  })
+
   it('Google oculto dentro de Instagram o Facebook: dice que abra la página en su navegador', () => {
-    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'cliente.apps.googleusercontent.com')
     const renderButton = vi.fn()
     ;(window as any).google = { accounts: { id: { initialize: vi.fn(), renderButton } } }
     dom.reconfigure({ url: 'https://pedidos.avoqado.io/mindform' })
@@ -102,7 +111,6 @@ describe('W2: entrar a la cuenta', () => {
   })
 
   it('Google confiable ⇒ entra; correo no confiable ⇒ el código llega a su correo y se confirma ahí', async () => {
-    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'cliente.apps.googleusercontent.com')
     let alEntrar: (r: { credential: string }) => void = () => {}
     ;(window as any).google = {
       accounts: { id: { initialize: vi.fn(o => { alEntrar = o.callback }), renderButton: vi.fn() } },
@@ -485,7 +493,6 @@ describe('D17: el SERVIDOR dice que el código NO salió (503 OTP_SEND_FAILED) �
     await screen.findByText(/^Pedimos tu código por WhatsApp/)
   })
   it('codex-r4: Google con un correo que hay que confirmar y el correo no salió ⇒ el aviso traducido (no el texto crudo del SERVIDOR)', async () => {
-    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'cliente.apps.googleusercontent.com')
     let alEntrar: (r: { credential: string }) => void = () => {}
     ;(window as any).google = { accounts: { id: { initialize: vi.fn(o => { alEntrar = o.callback }), renderButton: vi.fn() } } }
     dom.reconfigure({ url: 'https://book.avoqado.io/mindform' })

@@ -41,6 +41,9 @@ interface Props {
 const ESPERA_S = 30
 // Los navegadores de Instagram y Facebook no dejan entrar con Google (Google bloquea las vistas web incrustadas).
 const EN_APP = /Instagram|FBAN|FBAV|FB_IAB|FBIOS/i
+// D655: el cliente web «Avoqado Consumer Web» del proyecto «avoqado» (avoqado-d0a24); sus orígenes permitidos traen book.avoqado.io y
+// pedidos.avoqado.io (13-nov). Es público, no secreto. Va aquí y no en el ambiente: Cloudflare y GitHub compilan cada quien (hz:0ce0cab8:D5).
+const ID_DE_GOOGLE = '219752736783-5b44tjebar2d766nij3l5r3vj2rmqjib.apps.googleusercontent.com'
 
 const titulo = { fontSize: '18px', fontWeight: '700', color: 'var(--avq-fg, #111827)', margin: '0 0 6px' }
 const texto = { fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)', margin: 0 }
@@ -103,9 +106,8 @@ export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sin
     else encabezado.current?.focus({ preventScroll: true })
   }, [paso])
 
-  const idGoogle = import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined
   // Fuera de avoqado.io Google no reconoce el origen (su cliente web sólo autoriza book. y pedidos.): ahí no se ofrece.
-  const google = !idGoogle || !esDeAvoqado() ? null : EN_APP.test(navigator.userAgent) ? 'enApp' : 'boton'
+  const google = !esDeAvoqado() ? null : EN_APP.test(navigator.userAgent) ? 'enApp' : 'boton'
 
   const destino = () => (canal === 'phone' ? { phone: phoneE164(dial, numero) } : { email: correo.trim() })
   // Como se lee en México: «55 4442 2262»; de otro país, con su lada.
@@ -280,7 +282,7 @@ export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sin
         <div data-testid="avq-entrar-opciones" style={columna}>
           <Button fullWidth onClick={() => { setCanal('phone'); setError(null); setPaso('contacto') }}>{t('entrar.whatsapp')}</Button>
           <Button variant="outline" fullWidth onClick={() => { setCanal('email'); setError(null); setPaso('contacto') }}>{t('entrar.correo')}</Button>
-          {google === 'boton' && <BotonDeGoogle clientId={idGoogle!} onCredencial={c => void conGoogle(c)} />}
+          {google === 'boton' && <BotonDeGoogle clientId={ID_DE_GOOGLE} onCredencial={c => void conGoogle(c)} />}
           {google === 'enApp' && <p style={{ ...texto, fontSize: '13px', textAlign: 'center' }}>{t('entrar.googleEnApp')}</p>}
         </div>
         {ocupado && <div role="status" style={{ display: 'flex', justifyContent: 'center' }}><Spinner size={18} /></div>}
