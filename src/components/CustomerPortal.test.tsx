@@ -2078,6 +2078,106 @@ describe('hz:be9ff982:D1: «Mi cuenta» con lo que pagó con tarjeta y se prepar
       expect(lecturas()).toBe(al + 4)
     })
 
+    it('la relectura sola va callada: ni «Actualizando…» ni quitar el aviso de la falla antes de tiempo; la que ella pide, como siempre', async () => {
+      await abrir(conTarjeta())
+      const AVISO = 'Sin conexión. Te enseñamos lo último que supimos.'
+      const dice = () => [screen.queryByText('Actualizando…') && 'Actualizando…', screen.queryByText(AVISO) && 'aviso'].filter(Boolean)
+      const espera = () => {
+        let ok!: (v: unknown) => void, no!: (e: unknown) => void
+        vi.mocked(api.getCustomerPortal).mockImplementationOnce(() => new Promise((a, b) => { ok = a; no = b }) as any)
+        const luego = (f: () => void) => act(async () => { f() }).then(flushAll)
+        return { llega: (v: unknown) => luego(() => ok(v)), falla: () => luego(() => no(new TypeError('Failed to fetch'))) }
+      }
+      let lectura = espera()
+      const al = lecturas()
+      await pasan(60)
+      expect(lecturas()).toBe(al + 1)
+      expect(dice()).toEqual([])
+      await lectura.falla()
+      expect(dice()).toEqual(['aviso']) // si falla, se dice como hoy
+      lectura = espera()
+      await pasan(60)
+      expect(lecturas()).toBe(al + 2)
+      expect(dice()).toEqual(['aviso']) // mientras vuelve a intentar, sigue
+      await lectura.falla()
+      lectura = espera()
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+      await flushAll()
+      expect(dice()).toEqual(['Actualizando…'])
+      await pasan(60) // la suya sigue en camino: la sola no se le encima
+      expect(lecturas()).toBe(al + 3)
+      await lectura.falla()
+      expect(dice()).toEqual(['aviso'])
+      contesta(conTarjeta(DEVUELTO, null))
+      await pasan(60)
+      expect(dice()).toEqual([])
+      expect(renglon('W7K3P')).toContain('Devuelto')
+    })
+
+    describe('con «Ver más», la página que ella pidió no se va', () => {
+      const PRIMERA = PORTAL({ pedidos: { items: [ultimo], total: 3, nextCursor: 'c1' } })
+      const PAGINAS: Record<string, any> = {
+        c1: { items: [conTarjeta()], total: 3, nextCursor: 'c2' },
+        c2: { items: [conTarjeta({ folio: 'W0003', trackingToken: 'tt-3' })], total: 3, nextCursor: null },
+      }
+      const folios = () => screen.getAllByRole('button', { name: /^W\w{4} · \$/ }).map(b => b.textContent!.slice(0, 5))
+      const verMas = async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Ver más pedidos' }))
+        await flushAll()
+      }
+      /** La siguiente llamada se queda en camino hasta que se suelta con lo que devuelve esto. */
+      const detener = (f: any) => {
+        let llega!: (v: unknown) => void
+        vi.mocked(f).mockImplementationOnce(() => new Promise(r => { llega = r }))
+        return async (v: unknown) => { await act(async () => { llega(v) }); await flushAll() }
+      }
+      beforeEach(async () => {
+        await abrir(ultimo)
+        cleanup()
+        cuentasNuevasParaPruebas()
+        vi.mocked(api.getCustomerPortal).mockReset().mockResolvedValue(PRIMERA)
+        vi.mocked(api.listarMisPedidos).mockReset().mockImplementation((async (_s: string, _t: string, cursor: string) => PAGINAS[cursor]) as any)
+        renderPortal('es', { venueSlug: SLUG, negocio: 'Estudio Norte' })
+        await flushAll()
+        await verMas()
+        expect(folios()).toEqual(['W0002', 'W7K3P'])
+      })
+
+      it('la pide con la relectura sola en camino: ésa se descarta, y la siguiente las trae todas', async () => {
+        const suelta = detener(api.getCustomerPortal)
+        await pasan(60)
+        expect(lecturas()).toBe(2)
+        await verMas()
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+        await suelta(PRIMERA)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+        await pasan(60)
+        expect(lecturas()).toBe(3)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+      })
+
+      it('la pide mientras la relectura sola vuelve a traer las páginas: su toque sí cuenta', async () => {
+        const suelta = detener(api.listarMisPedidos)
+        await pasan(60)
+        await verMas()
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+        await suelta(PAGINAS.c1)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+      })
+
+      it('mientras su página viene en camino, la relectura sola no arranca; después, al minuto', async () => {
+        const suelta = detener(api.listarMisPedidos)
+        await verMas()
+        await pasan(60)
+        expect(lecturas()).toBe(1)
+        await suelta(PAGINAS.c2)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+        await pasan(60)
+        expect(lecturas()).toBe(2)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+      })
+    })
+
     it('también el que se está confirmando; escondida no lee, y a las 24 h de verlo deja de leer sola', async () => {
       await abrir(conTarjeta(...CONFIRMANDO))
       let al = lecturas()

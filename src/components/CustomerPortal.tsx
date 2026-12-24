@@ -167,6 +167,8 @@ export function CustomerPortal({
   const [numeroNuevo, setNumeroNuevo] = useState<{ epoca: number; numero: string } | null>(null)
   const idCodigo = useId()
   const enVuelo = useRef({ mas: false, guardar: false })
+  /** hz:be9ff982:D1: cuántas veces pidió «Ver más». La relectura sola que salió antes de un toque ya no pinta: se llevaría su página. */
+  const toquesVerMas = useRef(0)
 
   // Profile edit state
   const [editingProfile, setEditingProfile] = useState(false)
@@ -241,7 +243,8 @@ export function CustomerPortal({
   // Oculta, espera a que vuelva (la relectura de siempre al volver retoma la cuenta). Limpieza final (2): las 24 h son de cada pedido
   // (su `trackingToken`), así un pintado de paso sin la fila (la relectura sola, mientras trae otra vez «Ver más») no las reinicia.
   // hz:be9ff982:D1 (Ruling 50): igual con los que esperan a que ella llegue (pagados o confirmando), cada minuto mientras haya alguno: los
-  // reembolsan, vencen o los recoge en cualquier aparato. Una sola relectura para todos, al ritmo del más corto.
+  // reembolsan, vencen o los recoge en cualquier aparato. Una sola relectura para todos, al ritmo del más corto. No arranca con otra lectura
+  // o un «Ver más» en camino: el minuto empieza cuando terminan.
   const pedidos = [...(data?.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
   const devoluciones = pedidos
     .filter(p => p.pagoEnLinea === true && !!(p.refundedAt || p.refund || p.refundRequestedAt))
@@ -255,10 +258,10 @@ export function CustomerPortal({
     for (const k of [...devoluciones, ...alLlegar]) if (!vistasDesde.current.has(k)) vistasDesde.current.set(k, ahora)
     const vigila = (k: string) => ahora < vistasDesde.current.get(k)! + VIGILA_MS
     const cada = alLlegar.some(vigila) ? AL_LLEGAR_RELEE_MS : devoluciones.some(vigila) ? DEVOLUCION_RELEE_MS : null
-    if (!cada) return
+    if (!cada || cuenta.leyendo || trayendo) return
     const id = setTimeout(() => { if (document.visibilityState === 'visible') void releerSola.current() }, cada)
     return () => clearTimeout(id)
-  }, [cuenta, devoluciones.join(), alLlegar.join()])
+  }, [cuenta, devoluciones.join(), alLlegar.join(), trayendo])
 
   // hz:be9ff982:D1: a la hora en que deja de valer lo que ya pagó, se repinta con lo mismo que ya se leyó (`esperaDe`), sin otra lectura. `tic`: si
   // el reloj despertó antes de tiempo, vuelve a esperar.
@@ -313,6 +316,7 @@ export function CustomerPortal({
    * Limpieza final (2): la relectura sola (Ruling 85) no encoge «Ver más». Trae la primera página y, si ya había páginas siguientes, las vuelve
    * a traer desde el cursor nuevo hasta cubrir las filas que había (más las que la primera empujó; a lo más 10 páginas por lista), así nada
    * se queda viejo bajo «Actualizado a las…». Mientras llegan se ven las de antes; si una lista falla, regresa a su primera página.
+   * hz:be9ff982:D1: si mientras tanto ella pide «Ver más», lo que falte de esta relectura se descarta; la siguiente las trae todas.
    */
   async function releerConMas() {
     const tkn = tokenActual()
@@ -320,38 +324,34 @@ export function CustomerPortal({
     const paginas = mas.base === antes ? mas.listas : {}
     const deCuando = mas.leidaEn ?? leidaAntes
     if (!tkn) return
-    const nueva = await leerCuenta(venueSlug, sup, tkn)
+    const toque = toquesVerMas.current
+    const nueva = await leerCuenta(venueSlug, sup, tkn, () => toquesVerMas.current === toque)
     const listas = (Object.keys(paginas) as Lista[]).filter(l => paginas[l]?.items.length)
     if (!nueva || !listas.length) return
     const epoca = epocaDe(venueSlug, sup)
-    const vigente = () => cuentaDe(venueSlug, sup).peek().data === nueva && epocaDe(venueSlug, sup) === epoca
+    const vigente = () => cuentaDe(venueSlug, sup).peek().data === nueva && epocaDe(venueSlug, sup) === epoca && toquesVerMas.current === toque
     setMas({ base: nueva, listas: paginas, leidaEn: deCuando })
-    enVuelo.current.mas = true
-    try {
-      const frescas: typeof paginas = {}
-      for (const lista of listas) {
-        const listar = lista === 'pedidos' ? api.listarMisPedidos : lista === 'tarjetas' ? api.listarMisTarjetas : api.listarMisDescuentos
-        const empujadas = lista === 'pedidos'
-          ? (nueva.pedidos?.items ?? []).filter(p => !antes?.pedidos?.items.some(v => v.trackingToken === p.trackingToken)).length : 0
-        const cubrir = paginas[lista]!.items.length + empujadas
-        let cursor = nueva[lista]?.nextCursor ?? null
-        const items: any[] = []
-        try {
-          for (let i = 0; cursor && items.length < cubrir && i < RELEER_MAS_PAGINAS; i++) {
-            const r = await listar(venueSlug, tkn, cursor, sup)
-            if (!vigente()) return
-            items.push(...r.items)
-            cursor = r.nextCursor
-          }
-          frescas[lista] = { items, nextCursor: cursor }
-        } catch {
-          /* esa lista regresa a su primera página (lo de antes ya no sería de esta lectura) */
+    const frescas: typeof paginas = {}
+    for (const lista of listas) {
+      const listar = lista === 'pedidos' ? api.listarMisPedidos : lista === 'tarjetas' ? api.listarMisTarjetas : api.listarMisDescuentos
+      const empujadas = lista === 'pedidos'
+        ? (nueva.pedidos?.items ?? []).filter(p => !antes?.pedidos?.items.some(v => v.trackingToken === p.trackingToken)).length : 0
+      const cubrir = paginas[lista]!.items.length + empujadas
+      let cursor = nueva[lista]?.nextCursor ?? null
+      const items: any[] = []
+      try {
+        for (let i = 0; cursor && items.length < cubrir && i < RELEER_MAS_PAGINAS; i++) {
+          const r = await listar(venueSlug, tkn, cursor, sup)
+          if (!vigente()) return
+          items.push(...r.items)
+          cursor = r.nextCursor
         }
+        frescas[lista] = { items, nextCursor: cursor }
+      } catch {
+        /* esa lista regresa a su primera página (lo de antes ya no sería de esta lectura) */
       }
-      if (vigente()) setMas({ base: nueva, listas: frescas })
-    } finally {
-      enVuelo.current.mas = false
     }
+    if (vigente()) setMas({ base: nueva, listas: frescas })
   }
   const releerSola = useRef(releerConMas)
   releerSola.current = releerConMas
@@ -364,6 +364,7 @@ export function CustomerPortal({
     const cursor = extra[lista] ? extra[lista]!.nextCursor : base?.[lista]?.nextCursor
     if (!tkn || !base || !cursor || enVuelo.current.mas) return
     enVuelo.current.mas = true
+    toquesVerMas.current++
     const epoca = epocaDe(venueSlug, sup)
     setTrayendo(lista)
     setFallaMas(null)

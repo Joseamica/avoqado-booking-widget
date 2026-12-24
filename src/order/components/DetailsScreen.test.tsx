@@ -1752,10 +1752,10 @@ describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () =>
     fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
     vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('Ya tienes pedidos guardados en este negocio.', 409, 'TOO_MANY_PENDING_ORDERS'))
     await tocarPedir()
-    const aviso = screen.getByText('Ya tienes varios pedidos en espera en este negocio. Recógelos primero o pide directo en caja.').closest('.avq-o-notice')!
+    const aviso = screen.getByText('Ya tienes varios pedidos en espera o sin terminar de pagar en este negocio. Recógelos o termínalos antes de pedir otro, o pide directo en caja.').closest('.avq-o-notice')!
     expect(aviso.classList.contains('avq-o-notice--warn')).toBe(true)
     expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
-    expect(document.body.textContent).not.toMatch(/sin terminar|esperando respuesta/)
+    expect(document.body.textContent).not.toMatch(/pagos con tarjeta sin terminar|esperando respuesta/)
   })
 
   it('un carrito con paquete nunca ofrece tarjeta', async () => {

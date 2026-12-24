@@ -1901,7 +1901,7 @@ describe('pedir y pagar al llegar', () => {
       checkoutOf(store).draft.value = { ...checkoutOf(store).draft.value, payment: medio }
       expect(body.modalidad).toBe('AL_LLEGAR')
       api.createOrder.mockRejectedValueOnce(new ApiError('Ya tienes pedidos guardados en este negocio.', 409, 'TOO_MANY_PENDING_ORDERS'))
-      const message = 'Ya tienes varios pedidos en espera en este negocio. Recógelos primero o pide directo en caja.'
+      const message = 'Ya tienes varios pedidos en espera o sin terminar de pagar en este negocio. Recógelos o termínalos antes de pedir otro, o pide directo en caja.'
       expect(await send(store, body)).toEqual({ kind: 'error', message, retryable: false })
       expect(checkoutOf(store).feedback.value).toEqual({ kind: 'error', message, retryable: false })
       expect(checkoutOf(store).draft.value.payment).toBe(medio)

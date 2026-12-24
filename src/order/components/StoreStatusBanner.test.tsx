@@ -39,7 +39,8 @@ describe('storeStatus con «pedir y pagar al llegar»', () => {
   })
   it('en inglés', () => {
     const s = storeStatus(infoOf({ status: 'OFFLINE', alLlegar: { permitido: true, abrimos: null, valeHasta: vale } }), createOrderT('en'), 'en')
-    expect(s.title).toBe('No one is at the register right now')
+    expect(s.title).toBe('No one is at the counter right now')
+    expect(s.text).toContain('when you get to the counter.')
   })
   it('regresión: sin alLlegar, el texto de hoy', () => {
     expect(storeStatus(infoOf({ status: 'OFFLINE', requiresAcceptance: false, alLlegar: null }), t, 'es').title).toBe('Pide directo en caja')

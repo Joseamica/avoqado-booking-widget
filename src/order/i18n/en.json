@@ -31,7 +31,7 @@
     "range": "{{open}} to {{close}}"
   },
   "store": {
-    "alLlegar": { "offlineTitle": "No one is at the register right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "textConTarjeta": "You can order now and pay by card or when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "chip": "Pay on arrival" },
+    "alLlegar": { "offlineTitle": "No one is at the counter right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "textConTarjeta": "You can order now and pay by card or when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "chip": "Pay on arrival" },
     "disabled": "This business is not taking online orders right now.",
     "notFound": "We could not find this business.",
     "loadFailed": "We could not load the store.",
@@ -247,7 +247,7 @@
     "sesionCambio": "Your session changed while your order was being sent. If it arrived, you’ll see it in “My account” when you sign in."
   },
   "checkout": {
-    "alLlegar": { "submit": "Order and pay on arrival", "estimado": "Estimated total {{total}} · your coupon and points are applied when you pay at the register", "estimadoSinBeneficios": "Estimated total {{total}} · you pay when you arrive at the register", "cambio": "How you can order has changed. Review your order and confirm again.", "enEspera": "You already have several orders waiting at this business. Pick them up first or order directly at the counter.", "actualizando": "Updating…" },
+    "alLlegar": { "submit": "Order and pay on arrival", "estimado": "Estimated total {{total}} · your coupon and points are applied when you pay at the counter", "estimadoSinBeneficios": "Estimated total {{total}} · you pay when you arrive at the counter", "cambio": "How you can order has changed. Review your order and confirm again.", "enEspera": "You already have several orders waiting or with an unfinished payment at this business. Pick them up or finish them before ordering again, or order directly at the counter.", "actualizando": "Updating…" },
     "pending": "Your previous order was not confirmed because of the connection. Retry to find out if it went through.",
     "pendingSesion": "Your session ended before your previous order was confirmed. You're signed in now: retry to finish it.",
     "priceChanged": "The price changed: the new total is {{total}}. Do you confirm?",
@@ -461,7 +461,7 @@
   "guardado": {
     "title": "Your order {{folio}}",
     "state": "Not being prepared yet",
-    "sub": "Pay at the register when you arrive: that's when it gets prepared.",
+    "sub": "Pay at the counter when you arrive: that's when it gets prepared.",
     "valeHasta": "Valid until {{when}}",
     "abrimos": "We open {{when}}",
     "total": "Estimated total {{total}}",
