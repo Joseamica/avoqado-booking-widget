@@ -4548,7 +4548,7 @@ describe('hz:a71fa74a:D9 · cada paso abre con su inicio a la vista', () => {
       expect(puntos).toHaveLength(veces)
       expect(new Set(puntos).size, 'uno nuevo por pantalla: Safari no mueve nada al enfocar el mismo').toBe(veces)
       expect(puntos.every(p => p.readOnly), 'de sólo lectura: no abre el teclado').toBe(true)
-      expect(document.activeElement).toBe(document.body)
+      await vi.waitFor(() => expect(document.activeElement).toBe(document.body), 1000) // lo suelta a los 400 ms: antes, el iPhone no mueve nada
     } finally { foco.mockRestore(); self?.mockRestore(); vi.unstubAllGlobals() }
   })
 

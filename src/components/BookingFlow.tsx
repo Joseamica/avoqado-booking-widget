@@ -543,12 +543,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (ultimoTocado !== inicioDeLaPantalla) return
     inicioDeLaPantalla.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
     // hz:a71fa74a:D12: dentro de un iframe de otro sitio, Safari no deja que eso mueva la página de afuera y el paso abría arriba de lo que se ve.
-    // Lo único que la mueve es el foco de un campo: uno invisible y de sólo lectura (no abre el teclado) al inicio de la pantalla. Va después del
-    // scroll, que si no lo anula, y es nuevo en cada pantalla (`key`): enfocar dos veces el mismo no mueve nada. Avisarle al sitio no serviría:
-    // el panel da el iframe justo para los que bloquean <script>.
+    // Lo único que la mueve es el foco de un campo: uno invisible y de sólo lectura (no abre el teclado) al inicio de la pantalla. Medido en un iPhone:
+    // si se suelta enseguida o mide 1 px no mueve nada; con 500 px y 400 ms, sí. Va después del scroll, que si no lo anula, y es nuevo en cada
+    // pantalla (`key`): enfocar dos veces el mismo tampoco. Avisarle al sitio no serviría: el panel da el iframe justo para los que bloquean <script>.
     const punto = inicioDeLaPantalla.current?.querySelector('input')
     punto?.focus()
-    punto?.blur()
+    if (punto) setTimeout(() => punto.blur(), 400)
   }, [pantalla])
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
