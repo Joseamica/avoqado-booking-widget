@@ -16,15 +16,15 @@ import {
   buildOrderBody, checkoutOf, cotizar, entroEnLaTienda, isDefinitive, nav, phoneToVerify, retry, salioEnLaTienda, send, storageWorks, submitOrder,
   verifyPhone,
 } from './checkout'
-import { toQuoteItems } from './cart'
+import { setAparte, toQuoteItems } from './cart'
 import { createOrderStore, type OrderStore } from './store'
 import { loadLastOrder, loadSession, saveSession } from './session'
 import { aplicarRenovacion, borrarSesion, documentoNuevoParaPruebas, guardarSesion, leerSesion, paginaDe, registrarSalida } from '../lib/sesionDeCliente'
 import { clearCustomerSession, setCustomerSession, tokenParaMandar } from '../state/booking'
-import { pendingAttempt } from './attempt'
+import { beginAttempt, pendingAttempt } from './attempt'
 import { phoneE164 } from './phone'
 import type { CartLine, ProductLine } from './cart'
-import type { CreatedCardOrder, CreatedOrder, Quote, StoreInfo } from './types'
+import type { CreateOrderBody, CreatedCardOrder, CreatedOrder, Quote, QuoteLine, StoreInfo } from './types'
 
 const KEY_RE = /^[A-Za-z0-9_-]{32,64}$/
 const PHONE = phoneE164('52', '55 4442 2262')
@@ -2339,5 +2339,80 @@ describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () =
       const f = checkoutOf(store).feedback.value
       expect(f?.kind === 'priceChanged' && JSON.stringify(f.body)).toBe(esperado('190.00'))
     })
+  })
+})
+
+describe('lo que cubre su paquete (hz:a5bfc2b4:D1)', () => {
+  const shake = line({ lineId: 's', productId: 'p-shake', quantity: 2 })
+  const taco = line({ lineId: 't', productId: 'p-taco', quantity: 1, modifiers: [] })
+  const compra: CartLine = { kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }
+  /** Un renglón cotizado; `cubre` = las unidades que salen de su paquete. */
+  const ql = (lineIndex: number, cubre?: number): QuoteLine => ({
+    productId: 'p', name: 'x', quantity: 1, unitPrice: 85, modifiers: [], note: null, lineTotal: 85, lineIndex,
+    ...(cubre === undefined ? {} : { conPaquete: { unidades: cubre, quedan: 9 } }),
+  })
+  const datos = { customer: { name: 'Ana López', phone: PHONE }, note: null }
+  function conCubierto(cart: CartLine[], lines: QuoteLine[], over: Partial<Quote> = {}) {
+    const { store } = setup()
+    checkoutOf(store) // la página abierta: un cambio del carrito suelta su cotización
+    store.cart.value = cart
+    store.quote.value = quoteOf(105, { lines, ...over })
+    return { store, body: buildOrderBody(store, datos) }
+  }
+
+  it('el cuerpo lleva las unidades cubiertas de la cotización que se ve, cada una en SU renglón (por `lineIndex`, con un paquete de por medio)', () => {
+    const { store, body } = conCubierto([compra, taco, shake], [ql(2, 1), ql(1)], {
+      packs: [{ lineIndex: 0, creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, lineTotal: 1500, packVersion: 'v-10' }],
+    })
+    const [, t, s] = toQuoteItems(store.cart.value)
+    expect(body.items).toStrictEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-10' }, t, { ...s, conPaquete: 1 }])
+  })
+
+  it('SERVIDOR viejo (no contesta `conPaquete`) o nada cubierto (0): el cuerpo es idéntico al de hoy', () => {
+    const deHoy = JSON.stringify(setup({ total: 105 }).body.items)
+    for (const lines of [[], [ql(0)], [ql(0, 0)]]) expect(JSON.stringify(conCubierto([line()], lines).body.items)).toBe(deHoy)
+  })
+
+  it('409: el cuerpo a confirmar lleva lo cubierto de la cotización NUEVA (0 ⇒ sin el campo) y conserva «aparte»; nada sale sin su toque', async () => {
+    const { store, body } = conCubierto([shake, setAparte([taco], 't', true)[0]], [ql(0, 2), ql(1)])
+    expect(body.items).toMatchObject([{ conPaquete: 2 }, { aparte: true }])
+    const [s, t] = toQuoteItems(store.cart.value)
+    // En otro lado gastó uno; al confirmar, el otro.
+    api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(190, { lines: [ql(0, 1), ql(1)] }) }))
+      .mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(275, { lines: [ql(0), ql(1)] }) }))
+    for (const [i, items] of [[{ ...s, conPaquete: 1 }, t], [s, t]].entries()) {
+      const f = checkoutOf(store).feedback.value
+      await send(store, f?.kind === 'priceChanged' ? f.body : body)
+      expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'priceChanged', total: [190, 275][i] })
+      expect((checkoutOf(store).feedback.value as { body: CreateOrderBody }).body.items).toStrictEqual(items)
+      expect(buildOrderBody(store, datos).items).toStrictEqual(items) // «Pedir» en lugar de «Confirmar» manda lo mismo
+    }
+    expect(api.createOrder).toHaveBeenCalledTimes(2)
+    expect(sent(1).key).not.toBe(sent(0).key)
+  })
+
+  it('respuesta perdida: «Reintentar» manda el MISMO cuerpo y la misma llave aunque la cotización de ahora ya no lo cubra; al crearse, se vacía el carrito', async () => {
+    const { store, body } = conCubierto([shake], [ql(0, 2)])
+    api.createOrder.mockRejectedValueOnce(offline()).mockResolvedValueOnce(created({ replay: true }))
+    await send(store, body)
+    store.quote.value = quoteOf(190, { lines: [ql(0)] })
+    await retry(store)
+    expect(sent(0).body.items[0].conPaquete).toBe(2)
+    expect(sent(1)).toEqual(sent(0))
+    expect(store.cart.value).toEqual([])
+  })
+
+  it('para una salida, al recargar: lo cubierto no es un cambio de ella; «Pagarlo aparte» sí', () => {
+    const abrir = (cart: CartLine[]) => {
+      const store = createOrderStore(`chk${++n}`, { locale: 'es', salida: { codigo: 'RES-1', verTienda: () => {}, verSalida: () => {} } })
+      store.cart.value = cart
+      beginAttempt(store.ambito, { ...setup().body, items: [{ ...toQuoteItems([shake])[0], conPaquete: 1 }] })
+      return store
+    }
+    const store = abrir([shake])
+    expect(checkoutOf(store).cambio).toBe(false)
+    store.cart.value = setAparte(store.cart.value, 's', true)
+    expect(checkoutOf(store).cambio).toBe(true)
+    expect(checkoutOf(abrir(setAparte([shake], 's', true))).cambio).toBe(true)
   })
 })

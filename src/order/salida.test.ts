@@ -113,8 +113,8 @@ describe('la tienda para una salida', () => {
     expect(carta[1].headers).toEqual({ Authorization: 'Bearer tok-ana' })
     expect(deSiempre[0]).toBe(`${API_BASE}/venues/studio-a/ordering/menu`)
     expect(deSiempre[1].headers).toEqual({})
-    expect(JSON.parse(cotiza[1].body)).toEqual({ items: [{ productId: 'p1', quantity: 1 }], salidaCodigo: 'OK-1' })
-    expect(JSON.parse(cotizaDeSiempre[1].body)).toEqual({ items: [{ productId: 'p1', quantity: 1 }] })
+    expect(JSON.parse(cotiza[1].body)).toEqual({ items: [{ productId: 'p1', quantity: 1 }], usarPaquetes: true, salidaCodigo: 'OK-1' })
+    expect(JSON.parse(cotizaDeSiempre[1].body)).toEqual({ items: [{ productId: 'p1', quantity: 1 }], usarPaquetes: true })
   })
 })
 

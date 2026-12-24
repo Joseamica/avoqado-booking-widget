@@ -113,6 +113,10 @@ export interface QuoteItem {
   quantity: number
   modifiers?: { modifierId: string; quantity?: number }[]
   note?: string
+  /** hz:a5bfc2b4:D1: ella eligió «Pagarlo aparte»: no se cubre con su paquete. Va al cotizar y al pedir. */
+  aparte?: true
+  /** hz:a5bfc2b4:D1, sólo en `/orders`: las unidades que VIO cubiertas. Si ya no alcanzan, el SERVIDOR contesta 409 `PRICE_CHANGED`. */
+  conPaquete?: number
 }
 export interface QuoteLine {
   productId: string
@@ -124,6 +128,10 @@ export interface QuoteLine {
   lineTotal: number
   /** Renglón (desde 0) del carrito al que pertenece; un SERVIDOR viejo no lo manda (se empareja por posición). */
   lineIndex?: number
+  /** hz:a5bfc2b4:D1, opcional: las unidades que cubre su paquete (ya descontadas en `lineTotal`; los extras no) y cuántas le quedarían. */
+  conPaquete?: { unidades: number; quedan: number }
+  /** hz:a5bfc2b4:D1, opcional: las que su paquete podría cubrir si ella no lo pagara `aparte`. */
+  podrias?: number
 }
 /** Lo que trae un paquete: `sessions` = las sesiones de los renglones NO ilimitados (`null` si todo es ilimitado); `validityDays` `null` = no vence. */
 export interface PackContents {

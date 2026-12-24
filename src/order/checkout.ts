@@ -133,9 +133,18 @@ function beneficiosCotizados(store: OrderStore, q: Quote): EleccionDeBeneficios 
   return sinLosDe(ofrecido, q.descartados ?? [])
 }
 
-/** Paquete en el folio: cada paquete va con la versión de la cotización que la clienta está viendo. Un carrito sin paquetes no cambia. */
-const conVersion = (items: QuoteItem[], q: Quote): QuoteItem[] =>
-  items.map(i => (i.creditPackId ? { ...i, packVersion: q.packs?.find(p => p.creditPackId === i.creditPackId)?.packVersion } : i))
+/**
+ * Lo que la clienta está viendo en `q`, la cotización de ESTOS `items` (`lineIndex` es su posición). Paquete en el folio: cada paquete que compra
+ * va con su versión. hz:a5bfc2b4:D1: cada producto, con las unidades que cubre su paquete; si ya no cubre nada, sin el campo. Sin nada de eso
+ * (o con un SERVIDOR viejo) los renglones no cambian.
+ */
+const conLoCotizado = (items: QuoteItem[], q: Quote): QuoteItem[] =>
+  items.map((i, n) => {
+    if (i.creditPackId) return { ...i, packVersion: q.packs?.find(p => p.creditPackId === i.creditPackId)?.packVersion }
+    const { conPaquete: _, ...resto } = i
+    const unidades = q.lines.find(l => l.lineIndex === n)?.conPaquete?.unidades ?? 0
+    return unidades > 0 ? { ...resto, conPaquete: unidades } : resto
+  })
 
 export function buildOrderBody(
   store: OrderStore,
@@ -154,7 +163,7 @@ export function buildOrderBody(
   const paymentMode = (!enCaja && input.paymentMode) || 'PAY_AT_PICKUP'
   const modalidad = store.salida ? camposDeSalida(store.salida) : camposDeModalidad(info, paymentMode)
   return {
-    items: conVersion(toQuoteItems(store.cart.value), quote),
+    items: conLoCotizado(toQuoteItems(store.cart.value), quote),
     paymentMode,
     expectedTotal: expectedTotalFromQuote(quote.total),
     customer: { name: input.customer.name.trim(), ...(input.customer.phone ? { phone: input.customer.phone } : {}), ...(email ? { email } : {}) },
@@ -519,9 +528,9 @@ export function storageWorks(): boolean {
 /** Abre la página de pago (Stripe). Un objeto para que las pruebas lo cambien: jsdom no navega. */
 export const nav = { assign: (url: string): void => location.assign(url) }
 
-/** ¿El mismo carrito? Sin `packVersion`: el carrito no la lleva (la pone la cotización al pedir). */
+/** ¿El mismo carrito? Sin `packVersion` ni `conPaquete`: el carrito no los lleva (los pone la cotización al pedir). `aparte` sí es suyo. */
 const sameItems = (a: QuoteItem[], b: QuoteItem[]) => {
-  const texto = (items: QuoteItem[]) => JSON.stringify(items, (k, v) => (k === 'packVersion' ? undefined : v))
+  const texto = (items: QuoteItem[]) => JSON.stringify(items, (k, v) => (k === 'packVersion' || k === 'conPaquete' ? undefined : v))
   return texto(a) === texto(b)
 }
 
@@ -666,7 +675,7 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
       const fuera: BeneficioElegido[] = details.descartados ?? details.quote.descartados ?? []
       const { beneficios: antes, ...resto } = attempt.body
       const beneficios = sinSesion ? undefined : sinLosDe(antes, fuera)
-      const items = conVersion(resto.items, quote)
+      const items = conLoCotizado(resto.items, quote)
       const paquetes = quote.packs?.filter(p => resto.items.some(i => i.creditPackId === p.creditPackId && i.packVersion !== p.packVersion)) ?? []
       return {
         kind: 'priceChanged',

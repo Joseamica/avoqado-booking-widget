@@ -79,8 +79,8 @@ export function newAttemptKey(): string {
 
 /**
  * Guarda el intento y lo devuelve; `null` si no se pudo guardar (y entonces NO se envía). Si ya hay uno sin desenlace devuelve
- * ESE (su llave y su cuerpo): nunca hay dos llaves vivas para el mismo negocio. Con tarjeta o «al llegar», la misma compra de otra pestaña
- * (ronda 2 #1; Plan 2 r1 #2).
+ * ESE (su llave y su cuerpo): nunca hay dos llaves vivas para el mismo negocio. Con tarjeta, «al llegar» o con algo cubierto por su paquete,
+ * la misma compra de otra pestaña (ronda 2 #1; Plan 2 r1 #2; hz:a5bfc2b4:D1).
  * `identidad`: la de la sesión con que sale (sin ella, su token).
  */
 export function beginAttempt(
@@ -90,15 +90,17 @@ export function beginAttempt(
   if (pending) return pending
   // Plan 2 r1 #2: «al llegar» se comparte igual (una respuesta perdida + otra pestaña no guarda dos folios); se suelta al resolverse. El de la
   // salida de una clase no (hz:a5bfc2b4:D1): el SERVIDOR ya admite uno por reserva, y a la llave de uno cancelado le contesta el cancelado.
-  const conTarjeta = body.paymentMode === 'CARD_ONLINE' || (body.modalidad === 'AL_LLEGAR' && !body.salidaCodigo)
-  const compras = conTarjeta ? comprasEnCurso(ambito) : []
+  // Lo cubierto por su paquete también se comparte: dos pestañas con el mismo carrito gastarían dos.
+  const compartida = body.paymentMode === 'CARD_ONLINE'
+    || (!body.salidaCodigo && (body.modalidad === 'AL_LLEGAR' || body.items.some(i => i.conPaquete)))
+  const compras = compartida ? comprasEnCurso(ambito) : []
   const huella = huellaDe(body, identidad)
   const misma = compras.find(c => c.huella === huella)?.attempt ?? null
   try {
     // Dentro del try: sin `crypto` tampoco hay llave, y sin llave no se envía.
     const attempt: PendingAttempt = misma ?? { key: newAttemptKey(), body, startedAt: Date.now(), token }
     sessionStorage.setItem(storageKey(ambito), JSON.stringify(attempt))
-    if (conTarjeta && !misma) guardarCompras(ambito, [...compras, { attempt, huella, hasta: Date.now() + COMPRA_MS }])
+    if (compartida && !misma) guardarCompras(ambito, [...compras, { attempt, huella, hasta: Date.now() + COMPRA_MS }])
     return attempt
   } catch {
     return null

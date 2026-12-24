@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addLine, addPack, estimateCents, importesPorRenglon, lineIdDelIndice, loadCart, removeLine, saveCart, setQuantity, toQuoteItems, traePaquete, type Cart, type CartLine, type ProductLine } from './cart'
+import { addLine, addPack, estimateCents, importesPorRenglon, lineIdDelIndice, loadCart, removeLine, saveCart, setAparte, setQuantity, toQuoteItems, traePaquete, type Cart, type CartLine, type ProductLine } from './cart'
 
 const flauta = (over: Partial<Omit<ProductLine, 'lineId'>> = {}): Omit<ProductLine, 'lineId'> => ({
   productId: 'p-flauta',
@@ -271,5 +271,46 @@ describe('paquetes en el carrito', () => {
     expect(estimateCents(cart)).toBe(120000 + 8500)
     expect(traePaquete(cart)).toBe(true)
     expect(traePaquete(addLine([], flauta()))).toBe(false)
+  })
+})
+
+describe('«Pagarlo aparte» (hz:a5bfc2b4:D1)', () => {
+  const pack = { creditPackId: 'cp1', name: 'Paquete de 10 clases', unitPrice: 1200 }
+
+  it('setAparte lo pone y lo quita; quitado, el renglón y lo que viaja quedan como si nunca lo hubiera tocado', () => {
+    const cart = addLine(addLine([], flauta()), flauta({ productId: 'p-taco' }))
+    const aparte = setAparte(cart, cart[0].lineId, true)
+    expect(toQuoteItems(aparte)).toStrictEqual([
+      { productId: 'p-flauta', quantity: 1, modifiers: [], aparte: true },
+      { productId: 'p-taco', quantity: 1, modifiers: [] },
+    ])
+    const regreso = setAparte(aparte, cart[0].lineId, false)
+    expect(regreso).toStrictEqual(cart)
+    expect(toQuoteItems(regreso)).toStrictEqual(toQuoteItems(cart))
+  })
+
+  it('un paquete que se compra no se paga «aparte»: setAparte no lo toca', () => {
+    const cart = addPack([], pack)
+    expect(setAparte(cart, cart[0].lineId, true)).toStrictEqual(cart)
+  })
+
+  it('agregar otra vez el mismo producto a un renglón aparte lo suma ahí, y cambiar la cantidad lo conserva', () => {
+    const una = addLine([], flauta())
+    let cart = addLine(setAparte(una, una[0].lineId, true), flauta({ quantity: 2 }))
+    expect(cart).toHaveLength(1)
+    expect(cart[0]).toMatchObject({ quantity: 3, aparte: true })
+    cart = setQuantity(cart, cart[0].lineId, 1)
+    expect(cart[0]).toMatchObject({ quantity: 1, aparte: true })
+  })
+
+  it('se guarda; un carrito viejo no lo trae y se lee igual; un `aparte` raro se ignora sin tirar el renglón', () => {
+    const [l] = addLine([], flauta())
+    const leer = (slug: string, guardado: unknown) => {
+      sessionStorage.setItem(`avq_order_cart:${slug}`, JSON.stringify([guardado]))
+      return loadCart(slug)
+    }
+    expect(leer('aparte', { ...l, aparte: true })).toStrictEqual([{ ...l, aparte: true }])
+    expect(leer('viejo', l)).toStrictEqual([l])
+    for (const [i, raro] of ['true', 1, false, null, {}].entries()) expect(leer(`raro${i}`, { ...l, aparte: raro }), String(raro)).toStrictEqual([l])
   })
 })
