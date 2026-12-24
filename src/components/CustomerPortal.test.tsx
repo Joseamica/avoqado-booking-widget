@@ -2028,6 +2028,92 @@ describe('hz:be9ff982:D1: «Mi cuenta» con lo que pagó con tarjeta y se prepar
     expect(loQueDice().renglon[0]).toBe(REVISA)
   })
 
+  describe('abierta, se entera sola de lo que pasa con cualquiera de ellos', () => {
+    let visible = true
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-11-11T17:00:00.000Z'))
+      visible = true
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (visible ? 'visible' : 'hidden') })
+    })
+    afterEach(() => { delete (document as any).visibilityState })
+    const ultimo = conTarjeta({ folio: 'W0002', trackingToken: 'tt-2' })
+    const DEVUELTO = { estado: 'CANCELLED_BY_STAFF', refundedAt: HOY, refund: { status: 'DONE', medio: 'TARJETA' } }
+    const contesta = (...items: any[]) => vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ pedidos: { items, total: items.length, nextCursor: null } }))
+    const lecturas = () => vi.mocked(api.getCustomerPortal).mock.calls.length
+    const renglon = (folio: string) => screen.getByText(new RegExp(`^${folio} · \\$`)).closest('button')!.textContent
+    const pasan = async (seg: number) => {
+      await act(async () => { vi.advanceTimersByTime(seg * 1000) })
+      await flushAll()
+    }
+    async function abrir(...items: any[]) {
+      state.bindCustomerSessionToVenue(SLUG)
+      guardarSesion(SLUG, { token: 'tok-A', customer: CLIENTE, contactos: [TEL], guardadaEn: Date.now() })
+      state.entroAqui(SLUG, leerSesion(SLUG)!)
+      contesta(...items)
+      renderPortal('es', { venueSlug: SLUG, negocio: 'Estudio Norte', venuePhone: '55 1234 5678' })
+      await flushAll()
+    }
+
+    it('devuelven el que no es el último: se ve al minuto, con UNA relectura para todos', async () => {
+      await abrir(ultimo, conTarjeta())
+      const al = lecturas()
+      contesta(ultimo, conTarjeta(DEVUELTO, null))
+      await pasan(59)
+      expect(lecturas()).toBe(al)
+      expect(renglon('W7K3P')).toContain('Pagado · se prepara al llegar')
+      await pasan(1)
+      expect(lecturas()).toBe(al + 1)
+      expect(renglon('W7K3P')).toContain('Devuelto')
+      expect(renglon('W7K3P')).not.toContain('Pagado con tarjeta')
+      await pasan(60)
+      expect(lecturas()).toBe(al + 2) // queda otro en espera
+      // El último llega: ya sólo hay una devolución, y ésa sigue cada 10 min.
+      contesta({ ...ultimo, alLlegar: undefined }, conTarjeta(DEVUELTO, null))
+      await pasan(60)
+      expect(renglon('W0002')).toContain('Preparando')
+      await pasan(9 * 60)
+      expect(lecturas()).toBe(al + 3)
+      await pasan(60)
+      expect(lecturas()).toBe(al + 4)
+    })
+
+    it('también el que se está confirmando; escondida no lee, y a las 24 h de verlo deja de leer sola', async () => {
+      await abrir(conTarjeta(...CONFIRMANDO))
+      let al = lecturas()
+      contesta(conTarjeta())
+      await pasan(60)
+      expect(renglon('W7K3P')).toContain('Pagado · se prepara al llegar')
+      expect(lecturas()).toBe(++al)
+      visible = false
+      await pasan(10 * 60)
+      expect(lecturas()).toBe(al)
+      visible = true
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      await flushAll()
+      expect(lecturas()).toBe(++al)
+      // La devolución cuenta sus propias 24 h, desde que se ve: no hereda las que ya llevaba esperando.
+      vi.setSystemTime(new Date('2026-11-12T16:30:00.000Z'))
+      contesta(conTarjeta(DEVUELTO, null))
+      await pasan(60)
+      expect(lecturas()).toBe(++al)
+      vi.setSystemTime(new Date('2026-11-12T18:00:00.000Z'))
+      await pasan(10 * 60)
+      expect(lecturas()).toBe(++al)
+      await pasan(10 * 60)
+      expect(lecturas()).toBe(++al)
+      cleanup()
+      cuentasNuevasParaPruebas()
+      await abrir(conTarjeta())
+      al = lecturas()
+      vi.setSystemTime(Date.now() + 24 * 60 * 60_000)
+      await pasan(60) // la que ya estaba agendada
+      expect(lecturas()).toBe(++al)
+      await pasan(30 * 60)
+      expect(lecturas()).toBe(al)
+    })
+  })
+
   it('pasada su hora, «venció» sólo lo dice el SERVIDOR, y sin confirmar sigue «Confirmando tu pago…»', async () => {
     vi.setSystemTime(new Date('2026-11-12T05:00:00.000Z'))
     expect((await ve(conTarjeta())).renglon[0]).toBe(REVISA)

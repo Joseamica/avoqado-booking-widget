@@ -247,7 +247,7 @@
     "sesionCambio": "Tu sesión cambió mientras se mandaba tu pedido. Si llegó, lo ves en «Mi cuenta» al entrar."
   },
   "checkout": {
-    "alLlegar": { "submit": "Pedir y pagar al llegar", "estimado": "Total estimado {{total}} · tu cupón y tus puntos se aplican al pagar en caja", "estimadoSinBeneficios": "Total estimado {{total}} · pagas al llegar a caja", "cambio": "Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.", "actualizando": "Actualizando…" },
+    "alLlegar": { "submit": "Pedir y pagar al llegar", "estimado": "Total estimado {{total}} · tu cupón y tus puntos se aplican al pagar en caja", "estimadoSinBeneficios": "Total estimado {{total}} · pagas al llegar a caja", "cambio": "Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.", "enEspera": "Ya tienes varios pedidos en espera en este negocio. Recógelos primero o pide directo en caja.", "actualizando": "Actualizando…" },
     "pending": "Tu pedido anterior no se confirmó por la conexión. Reintenta para saber si llegó.",
     "pendingSesion": "Se cerró tu sesión antes de confirmar tu pedido anterior. Ya entraste: reintenta para terminarlo.",
     "priceChanged": "El precio cambió: el nuevo total es {{total}}. ¿Confirmas?",
@@ -426,6 +426,7 @@
       "paidTodayOn": "Pagado el {{date}} a las {{time}}",
       "paidToday": "Pagado hoy",
       "live": "En vivo · {{time}}",
+      "leido": "Leído a las {{time}}",
       "offline": "Sin conexión: te enseñamos lo último que supimos; se actualiza solo al volver.",
       "tab": "¡Listo! · {{venue}}",
       "reminderTitle": "Tu folio {{folio}}",

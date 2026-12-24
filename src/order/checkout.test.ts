@@ -1894,6 +1894,21 @@ describe('pedir y pagar al llegar', () => {
       expect(sent(1).key).not.toBe(sent(0).key)
     })
 
+    it.each(['CARD_ONLINE', 'PAY_AT_PICKUP'] as const)('ya tiene varios en espera (%s): lo mismo en los dos medios, sin cambiarle la forma de pago', async medio => {
+      const { store, body } = armar(cerrada, medio)
+      if (medio === 'PAY_AT_PICKUP') guardarSesion(store.slug, { ...sesion('tok-A'), phone: PHONE, guardadaEn: Date.now() } as any)
+      if (medio === 'PAY_AT_PICKUP') entroEnLaTienda(store, { ...sesion('tok-A'), phone: PHONE } as any)
+      checkoutOf(store).draft.value = { ...checkoutOf(store).draft.value, payment: medio }
+      expect(body.modalidad).toBe('AL_LLEGAR')
+      api.createOrder.mockRejectedValueOnce(new ApiError('Ya tienes pedidos guardados en este negocio.', 409, 'TOO_MANY_PENDING_ORDERS'))
+      const message = 'Ya tienes varios pedidos en espera en este negocio. Recógelos primero o pide directo en caja.'
+      expect(await send(store, body)).toEqual({ kind: 'error', message, retryable: false })
+      expect(checkoutOf(store).feedback.value).toEqual({ kind: 'error', message, retryable: false })
+      expect(checkoutOf(store).draft.value.payment).toBe(medio)
+      expect(store.cart.value).toEqual([line()])
+      expect(pendingAttempt(store.slug)).toBeNull()
+    })
+
     /** Tres pestañas con el mismo carrito; a la segunda el SERVIDOR le contesta `segunda`. */
     const tresPestanas = async (segunda: object) => {
       vi.spyOn(nav, 'assign').mockImplementation(() => {})

@@ -991,6 +991,35 @@ describe('W3: seguimiento del folio', () => {
     const css = STORE_CSS
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[^}]*\.avq-o-live__dot/)
   })
+  it('hz:be9ff982:D1: sin una lectura reciente no dice «En vivo» ni corre el reloj: el sello y «Leído a las…», hasta que vuelve', async () => {
+    const pagado = folio({ status: 'ACCEPTED', paid: true, canCancel: false })
+    const dice = () => [screen.queryByText('PAGADO') && 'PAGADO', document.querySelector('.avq-o-live')?.textContent, !!document.querySelector('.avq-o-live__dot')]
+    await showF(pagado)
+    await tick(10_000)
+    expect(dice()).toEqual(['PAGADO', 'En vivo · 13:00:10', true])
+    // Sin red, o el servidor falla: desde la primera lectura que no llega.
+    for (const falla of [new ApiError('Sin conexión', 0, undefined, undefined, true), new ApiError('x', 500)]) {
+      vi.mocked(getTracking).mockRejectedValue(falla)
+      await tick(10_000)
+      expect(dice()).toEqual(['PAGADO', 'Leído a las 13:00', false])
+    }
+    await tick(5 * 60_000)
+    expect(dice()).toEqual(['PAGADO', 'Leído a las 13:00', false]) // la hora de la lectura, no la de ahora
+    vi.mocked(getTracking).mockResolvedValue(pagado)
+    await tick(10_000)
+    expect(dice()).toEqual(['PAGADO', 'En vivo · 13:05:40', true])
+    // La red ni falla ni contesta: tampoco es «En vivo» para siempre.
+    vi.mocked(getTracking).mockReturnValue(new Promise(() => {}))
+    await tick(25_000)
+    expect(dice()[1]).toMatch(/^En vivo/) // una respuesta lenta no lo quita
+    await tick(10_000)
+    expect(dice()).toEqual(['PAGADO', 'Leído a las 13:05', false])
+    cleanup()
+    await showF(pagado, 'en')
+    vi.mocked(getTracking).mockRejectedValue(new ApiError('x', 500))
+    await tick(10_000)
+    expect(document.querySelector('.avq-o-live')!.textContent).toBe('Last checked at 1:00 PM')
+  })
   it('listo: «¡Listo para recoger!», «Pasa por él y enseña esta pantalla.» y la pestaña «¡Listo! · Flautas» (se restaura al salir)', async () => {
     document.title = 'Pedir'
     const { r } = await showF(folio({ status: 'READY', paid: true, canCancel: false }))

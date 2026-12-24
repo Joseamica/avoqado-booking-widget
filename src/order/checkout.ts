@@ -696,6 +696,8 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
           : store.info.value?.paymentModes?.payAtPickup ? 'checkout.cardNotAccepted' : 'checkout.cardNotAcceptedOnly'),
       }
     if (cardNadie && e.code === 'CARD_ONLINE_QUEUE_FULL') return { kind: 'tarjetaNoDisponible', message: t('checkout.cardNadieBusy') }
+    // hz:be9ff982:D1 (Ruling 49): «al llegar» el tope cuenta también los ya pagados, y es uno para los dos medios: ni «sin terminar» ni pasarla a caja.
+    if (alLlegar && e.code === 'TOO_MANY_PENDING_ORDERS') return { kind: 'error', message: t('checkout.alLlegar.enEspera'), retryable: false }
     // Ronda 1 M5: el tope por cliente (cuenta páginas de pago sin terminar; en «Nadie» nadie «responde») y el monto fuera de lo que se paga
     // con tarjeta. En caja sí se puede.
     if (cardNadie && e.code === 'TOO_MANY_PENDING_ORDERS') return { kind: 'tarjetaNoDisponible', message: t('checkout.cardNadiePending') }

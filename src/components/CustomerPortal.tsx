@@ -104,7 +104,10 @@ effect(() => {
 const FINALES = new Set(['COMPLETED', 'REJECTED', 'EXPIRED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF', 'PAYMENT_NOT_COMPLETED'])
 /** Ruling 85: una devolución a la vista se relee cada 10 min, hasta 24 h (los del seguimiento, Ruling 56). */
 const DEVOLUCION_RELEE_MS = 10 * 60_000
-const DEVOLUCION_VIGILA_MS = 24 * 60 * 60_000
+/** hz:be9ff982:D1 (Ruling 50): el que se paga con tarjeta y espera a que ella llegue, cada minuto. */
+const AL_LLEGAR_RELEE_MS = 60_000
+/** Lo que se vigila, cada uno desde que esta vista lo vio. */
+const VIGILA_MS = 24 * 60 * 60_000
 // ponytail: la relectura sola vuelve a traer a lo más 10 páginas de «Ver más» por lista (200 filas); más allá, esa lista regresa a lo que
 // alcance a cubrir. Subirlo si alguien de verdad abre más.
 const RELEER_MAS_PAGINAS = 10
@@ -237,19 +240,25 @@ export function CustomerPortal({
   // con la pestaña a la vista, hasta 24 h desde que esta vista vio cada una, como el seguimiento (Ruling 56): el banco puede regresarla.
   // Oculta, espera a que vuelva (la relectura de siempre al volver retoma la cuenta). Limpieza final (2): las 24 h son de cada pedido
   // (su `trackingToken`), así un pintado de paso sin la fila (la relectura sola, mientras trae otra vez «Ver más») no las reinicia.
+  // hz:be9ff982:D1 (Ruling 50): igual con los que esperan a que ella llegue (pagados o confirmando), cada minuto mientras haya alguno: los
+  // reembolsan, vencen o los recoge en cualquier aparato. Una sola relectura para todos, al ritmo del más corto.
   const pedidos = [...(data?.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
   const devoluciones = pedidos
     .filter(p => p.pagoEnLinea === true && !!(p.refundedAt || p.refund || p.refundRequestedAt))
     .map(p => p.trackingToken)
   const conDevolucion = devoluciones.length > 0
+  // Con su propia llave: la devolución de uno que ya esperaba cuenta sus 24 h desde que se ve.
+  const alLlegar = pedidos.filter(p => p.alLlegar).map(p => `${p.trackingToken}|alLlegar`)
   const vistasDesde = useRef(new Map<string, number>())
   useEffect(() => {
     const ahora = Date.now()
-    for (const tt of devoluciones) if (!vistasDesde.current.has(tt)) vistasDesde.current.set(tt, ahora)
-    if (!devoluciones.some(tt => ahora < vistasDesde.current.get(tt)! + DEVOLUCION_VIGILA_MS)) return
-    const id = setTimeout(() => { if (document.visibilityState === 'visible') void releerSola.current() }, DEVOLUCION_RELEE_MS)
+    for (const k of [...devoluciones, ...alLlegar]) if (!vistasDesde.current.has(k)) vistasDesde.current.set(k, ahora)
+    const vigila = (k: string) => ahora < vistasDesde.current.get(k)! + VIGILA_MS
+    const cada = alLlegar.some(vigila) ? AL_LLEGAR_RELEE_MS : devoluciones.some(vigila) ? DEVOLUCION_RELEE_MS : null
+    if (!cada) return
+    const id = setTimeout(() => { if (document.visibilityState === 'visible') void releerSola.current() }, cada)
     return () => clearTimeout(id)
-  }, [cuenta, devoluciones.join()])
+  }, [cuenta, devoluciones.join(), alLlegar.join()])
 
   // hz:be9ff982:D1: a la hora en que deja de valer lo que ya pagó, se repinta con lo mismo que ya se leyó (`esperaDe`), sin otra lectura. `tic`: si
   // el reloj despertó antes de tiempo, vuelve a esperar.

@@ -22,6 +22,8 @@ import { optionsText } from './lineOptions'
 const POLL_MS = 10_000
 /** Un pedido guardado (pagar al llegar) cambia poco: se relee cada minuto (y al volver a la pestaña). */
 const GUARDADO_POLL_MS = 60_000
+/** «En vivo» sólo con una lectura así de reciente: caben una perdida y una respuesta lenta. */
+const EN_VIVO_MS = 3 * POLL_MS
 /** Los 4 pasos del avance, en orden. Rechazado, vencido y cancelado no tienen paso: ahí no se pinta el avance. */
 const STEPS = ['received', 'preparing', 'ready', 'completed'] as const
 const STEP_OF: Partial<Record<OnlineOrderStatus, number>> = { PENDING_ACCEPTANCE: 0, ACCEPTED: 1, READY: 2, COMPLETED: 3 }
@@ -446,6 +448,8 @@ export function TrackingScreen() {
   const left = Math.ceil(msLeft / 60_000)
   const shownName = tracking.customerName || who
   const clock = new Intl.DateTimeFormat(store.locale === 'en' ? 'en-US' : 'es-MX', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now)
+  // hz:be9ff982:D1 (H5): es lo que la cajera mira para creerle a la pantalla. Si la última lectura falló, o no hay una reciente, no lo dice.
+  const enVivo = !problem && readAt != null && now - readAt < EN_VIVO_MS
   // Algo que recoger: esperando, en preparación o listo. Un estado que la tienda no conoce no se da por confirmado.
   const toPickUp = step !== undefined && tracking.status !== 'COMPLETED'
   const card = tracking.paymentMode === 'CARD_ONLINE'
@@ -669,7 +673,12 @@ export function TrackingScreen() {
               <span class="avq-o-paid__items">{tracking.items.map(it => (it.quantity > 1 ? `${it.quantity} × ${it.name}` : it.name)).join(' · ')}</span>
               <span class="avq-o-paid__who">{paidWho}</span>
             </div>
-            {tracking.status !== 'COMPLETED' && <p class="avq-o-live"><span class="avq-o-live__dot" aria-hidden="true" /><span>{t('tracking.folio.live', { time: clock })}</span></p>}
+            {tracking.status !== 'COMPLETED' && (
+              <p class="avq-o-live">
+                {enVivo && <span class="avq-o-live__dot" aria-hidden="true" />}
+                <span>{enVivo ? t('tracking.folio.live', { time: clock }) : t('tracking.folio.leido', { time: time(new Date(readAt ?? now).toISOString()) })}</span>
+              </p>
+            )}
           </>
         )}
         {tracking.orderNumber && !folioPaid && (

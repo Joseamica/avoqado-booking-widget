@@ -31,7 +31,7 @@
     "range": "{{open}} to {{close}}"
   },
   "store": {
-    "alLlegar": { "offlineTitle": "No one is at the register right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "textConTarjeta": "You can order now and pay by card or when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "chip": "Pay on arrival" },
+    "alLlegar": { "offlineTitle": "No one is at the register right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "textConTarjeta": "You can order now and pay by card or when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "chip": "Pay on arrival" },
     "disabled": "This business is not taking online orders right now.",
     "notFound": "We could not find this business.",
     "loadFailed": "We could not load the store.",
@@ -212,8 +212,8 @@
     "payPickup": "Pay at pickup",
     "payCounter": "Pay at the counter",
     "payCardAlLlegar": "Pay now by card · prepared when you arrive",
-    "payCounterAlLlegar": "Pay at the register when you arrive",
-    "cardAlLlegarNote": "Your card is charged now and your order is prepared when you get to the register. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
+    "payCounterAlLlegar": "Pay at the counter when you arrive",
+    "cardAlLlegarNote": "Your card is charged now and your order is prepared when you get to the counter. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
     "payCardNote": "You pay now by card.",
     "helperNadie": "With your name they find you at the counter and hand you your order.",
     "note": "Note for the business (optional)",
@@ -247,7 +247,7 @@
     "sesionCambio": "Your session changed while your order was being sent. If it arrived, you’ll see it in “My account” when you sign in."
   },
   "checkout": {
-    "alLlegar": { "submit": "Order and pay on arrival", "estimado": "Estimated total {{total}} · your coupon and points are applied when you pay at the register", "estimadoSinBeneficios": "Estimated total {{total}} · you pay when you arrive at the register", "cambio": "How you can order has changed. Review your order and confirm again.", "actualizando": "Updating…" },
+    "alLlegar": { "submit": "Order and pay on arrival", "estimado": "Estimated total {{total}} · your coupon and points are applied when you pay at the register", "estimadoSinBeneficios": "Estimated total {{total}} · you pay when you arrive at the register", "cambio": "How you can order has changed. Review your order and confirm again.", "enEspera": "You already have several orders waiting at this business. Pick them up first or order directly at the counter.", "actualizando": "Updating…" },
     "pending": "Your previous order was not confirmed because of the connection. Retry to find out if it went through.",
     "pendingSesion": "Your session ended before your previous order was confirmed. You're signed in now: retry to finish it.",
     "priceChanged": "The price changed: the new total is {{total}}. Do you confirm?",
@@ -426,6 +426,7 @@
       "paidTodayOn": "Paid on {{date}} at {{time}}",
       "paidToday": "Paid today",
       "live": "Live · {{time}}",
+      "leido": "Last checked at {{time}}",
       "offline": "No connection: we're showing you the last thing we knew; it updates by itself when you're back online.",
       "tab": "Ready! · {{venue}}",
       "reminderTitle": "Your order number {{folio}}",
@@ -477,7 +478,7 @@
     "espera": {
       "AL_LLEGAR": {
         "titulo": "Paid · prepared when you arrive",
-        "detalle": "Show your order number at the register. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
+        "detalle": "Show your order number at the counter. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
         "linea": "Paid · prepared when you arrive"
       },
       "PASO_LA_HORA": {

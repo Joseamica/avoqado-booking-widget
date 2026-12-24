@@ -1667,9 +1667,9 @@ describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () =>
     s.quote.value = { ok: true, lines: [], subtotal: 170, total: 170, minOrderAmount: 0, issues: [] }
     s.go('details')
     render(withStore(s, <DetailsScreen />))
-    expect(opciones().map(o => o[0])).toEqual(['Pay now by card · prepared when you arrive', 'Pay at the register when you arrive'])
+    expect(opciones().map(o => o[0])).toEqual(['Pay now by card · prepared when you arrive', 'Pay at the counter when you arrive'])
     fireEvent.click(screen.getByLabelText('Pay now by card · prepared when you arrive'))
-    expect(pie()).toEqual(["Your card is charged now and your order is prepared when you get to the register. Valid until today at 10:30 PM. If you can't make it, ask Flautas at 55 1234 5678 for your refund."])
+    expect(pie()).toEqual(["Your card is charged now and your order is prepared when you get to the counter. Valid until today at 10:30 PM. If you can't make it, ask Flautas at 55 1234 5678 for your refund."])
   })
 
   it('lo que se dice antes de pagar va ligado a su opción, para quien la escucha', async () => {
@@ -1745,6 +1745,17 @@ describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () =>
     // Abrió la caja mientras tanto: lo que se reintenta sigue siendo lo que eligió, y así se llama.
     await act(async () => { s.info.value = { ...s.info.value!, status: 'OPEN', reason: null, alLlegar: null, tarjetaAlLlegar: null, paymentModes: { payAtPickup: true, cardOnline: true } } })
     expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja', false]])
+  })
+
+  it('ya tiene varios en espera: se dice en ámbar y su tarjeta sigue elegida (en caja tampoco pasaría)', async () => {
+    show(CERRADA, conSesion)
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('Ya tienes pedidos guardados en este negocio.', 409, 'TOO_MANY_PENDING_ORDERS'))
+    await tocarPedir()
+    const aviso = screen.getByText('Ya tienes varios pedidos en espera en este negocio. Recógelos primero o pide directo en caja.').closest('.avq-o-notice')!
+    expect(aviso.classList.contains('avq-o-notice--warn')).toBe(true)
+    expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
+    expect(document.body.textContent).not.toMatch(/sin terminar|esperando respuesta/)
   })
 
   it('un carrito con paquete nunca ofrece tarjeta', async () => {

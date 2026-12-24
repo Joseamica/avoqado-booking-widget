@@ -580,7 +580,7 @@
     "espera": {
       "AL_LLEGAR": {
         "titulo": "Paid · prepared when you arrive",
-        "detalle": "Show your order number at the register. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
+        "detalle": "Show your order number at the counter. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
         "linea": "Paid · prepared when you arrive"
       },
       "PASO_LA_HORA": {
