@@ -313,10 +313,11 @@
     "validity": "Válido por {{days}} días",
     "validityOne": "Válido por 1 día",
     "noExpiry": "Sin expiración",
-    "validityFromFirst": "{{days}} días desde tu primera clase",
-    "validityFromFirstOne": "1 día desde tu primera clase",
-    "notStarted": "Empieza en tu primera clase · {{days}} días",
-    "notStartedOne": "Empieza en tu primera clase · 1 día",
+    "reserva": { "clase": "clase", "cita": "cita", "claseOCita": "clase o cita" },
+    "validityFromFirst": "{{days}} días desde tu primera {{reserva}}",
+    "validityFromFirstOne": "1 día desde tu primera {{reserva}}",
+    "notStarted": "Empieza en tu primera {{reserva}} · {{days}} días",
+    "notStartedOne": "Empieza en tu primera {{reserva}} · 1 día",
     "willExpire": "Tu paquete vencerá el {{date}}",
     "willExpireInstead": "Tu paquete vencerá el {{date}} en lugar del {{antes}}",
     "hasCredits": "Tienes créditos disponibles para esta clase",
@@ -657,8 +658,8 @@
       "vence": "vence el {{fecha}}",
       "vencen": "vencen el {{fecha}}",
       "primerasVencen": "las primeras vencen el {{fecha}}",
-      "empiezan": "Empiezan en tu primera clase",
-      "algunasEmpiezan": "Algunas empiezan en tu primera clase"
+      "empiezan": "Empiezan en tu primera {{reserva}}",
+      "algunasEmpiezan": "Algunas empiezan en tu primera {{reserva}}"
     },
     "tuPaquete": {
       "sesiones": "Tu paquete: {{restante}} de {{total}}",

@@ -392,6 +392,8 @@ export interface CustomerCreditBalance {
     expiresAt?: string
     /** hz:79185340:D6: `null`/ausente = compra normal; con número y sin `expiresAt`, sin estrenar (sus días empiezan en la primera clase). */
     daysFromFirstClass?: number | null
+    /** hz:05efe1a4:D2: sólo sin estrenar: los tipos de todo lo que trae la compra, aunque aquí no vengan todos sus saldos. */
+    productTypes?: string[]
     status: string
     itemBalances: {
       id: string
@@ -555,6 +557,8 @@ export interface CustomerPortalData {
       expiresAt: string | null
       /** hz:79185340:D6: con número y `expiresAt: null`, sin estrenar. */
       daysFromFirstClass?: number | null
+      /** hz:05efe1a4:D2: como en `CustomerCreditBalance`. */
+      productTypes?: string[]
       status: string
       amountPaid: number
       itemBalances: Array<{
@@ -678,6 +682,8 @@ export interface CompraDelKiosco {
     /** Calculado por el SERVIDOR con todos los renglones; `unlimited` si alguno lo es. */
     totalClasses?: number | null
     unlimited?: boolean
+    /** hz:05efe1a4:D2: los tipos de lo que trae el paquete. Un SERVIDOR anterior no los manda. */
+    productTypes?: string[]
     /** Zona de la sucursal, para la vigencia (como la D3). */
     timeZone?: string | null
     amountPaidCents: number

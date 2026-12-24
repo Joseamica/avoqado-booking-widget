@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import type { CustomerCreditBalance } from '../types'
 import type { TFunction } from '../i18n'
-import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga, venceAntes, venceEl } from '../lib/credits'
+import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga, tiposDeLaCompra, venceAntes, venceEl } from '../lib/credits'
 import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 
 interface CreditSelectorProps {
@@ -33,7 +33,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
       .flatMap(p =>
         p.itemBalances
           .filter(b => cubreLaClase(b, productId) && b.remainingQuantity > 0)
-          .map(b => ({ ...b, packName: p.creditPack.name, expiresAt: p.expiresAt, diasDesdePrimera: p.daysFromFirstClass }))
+          .map(b => ({ ...b, packName: p.creditPack.name, expiresAt: p.expiresAt, diasDesdePrimera: p.daysFromFirstClass, tipos: tiposDeLaCompra(p) }))
       )
     // D679: un Ilimitado cubre 1 lugar (es personal) y sólo horarios antes de que venza; su 99,999 no cuenta.
     const suff = matching.filter(b => cubreLugares(b, seats, 1, startsAt))
@@ -88,7 +88,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
             : seats > 1
               ? t('creditPacks.willUseN', { count: seats })
               : sufficient.every(b => b.unlimited)
-                ? venceEl(t, sufficient[0].expiresAt, timezone, sufficient[0].diasDesdePrimera)
+                ? venceEl(t, sufficient[0].expiresAt, timezone, sufficient[0].diasDesdePrimera, sufficient[0].tipos)
                 : t('creditPacks.hasCredits')}
         </span>
       </div>
@@ -149,7 +149,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
                 <span style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)' }}>
                   {balance.unlimited ? (
                     canUse
-                      ? `${venceEl(t, balance.expiresAt, timezone, balance.diasDesdePrimera)} · ${t('creditPacks.inYourName')}`
+                      ? `${venceEl(t, balance.expiresAt, timezone, balance.diasDesdePrimera, balance.tipos)} · ${t('creditPacks.inYourName')}`
                       : avisoDelPaquete(t, balance, startsAt, timezone)
                   ) : (
                     <>

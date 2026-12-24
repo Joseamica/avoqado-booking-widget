@@ -123,8 +123,9 @@
       "goodFor": "good for {{clases}}",
       "validity": "valid for {{n}} days",
       "validityOne": "valid for 1 day",
-      "validityFromFirst": "{{n}} days from your first class",
-      "validityFromFirstOne": "1 day from your first class",
+      "reserva": { "clase": "class", "cita": "appointment", "claseOCita": "class or appointment" },
+      "validityFromFirst": "{{n}} days from your first {{reserva}}",
+      "validityFromFirstOne": "1 day from your first {{reserva}}",
       "noExpiry": "no expiration"
     },
     "totalShort": "Total",

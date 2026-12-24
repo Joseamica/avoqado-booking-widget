@@ -164,6 +164,16 @@ describe('hz:79185340:D6 · «Mi cuenta» con vigencia desde la primera clase', 
     expect(screen.getByText(cabecera)).toBeTruthy()
     expect(screen.queryByText(/Expira|Expires/)).toBeNull()
   })
+  it('hz:05efe1a4:D2 · una compra de citas dice «primera cita», y el paquete en venta también', async () => {
+    const facial = { ...yoga, id: 'facial', name: 'Facial', type: 'APPOINTMENTS_SERVICE' }
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([{ ...NUEVA, itemBalances: [{ ...NUEVA.itemBalances[0], product: facial }] }]))
+    vi.mocked(api.getCreditPacks).mockResolvedValue([{ ...PAQUETE_ILIMITADO, validityStartsOnFirstClass: true, items: [{ ...PAQUETE_ILIMITADO.items[0], product: facial }] }] as any)
+    renderPortal()
+    await screen.findByText('Hola, Ana')
+    expect(await screen.findByText('Ilimitado · Empieza en tu primera cita · 30 días')).toBeTruthy()
+    expect(screen.getByText('Empieza en tu primera cita · 30 días')).toBeTruthy()
+    expect(await screen.findByText('30 días desde tu primera cita')).toBeTruthy()
+  })
   it('un paquete normal sin estrenar también dice cuándo empieza, en lugar de «Expira»', async () => {
     vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([MENSUAL]))
     renderPortal()

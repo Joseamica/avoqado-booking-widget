@@ -3,7 +3,7 @@
  * `credits.ts`, no se reescriben aquí.
  */
 import type { CustomerCreditBalance, Product } from "../types";
-import { cubreLaClase, cubreLugares } from "./credits";
+import { cubreLaClase, cubreLugares, tiposDeLaCompra } from "./credits";
 
 export type OpcionDePaquete = {
   /** El saldo que se manda al SERVIDOR: exactamente el de la opción enseñada. */
@@ -21,6 +21,8 @@ export type OpcionDePaquete = {
    * «Empieza en tu primera clase · 30 días». Ausente = compra normal o un SERVIDOR viejo.
    */
   diasDesdePrimera?: number | null;
+  /** hz:05efe1a4:D2: los tipos de todo lo que trae la compra (palabras: «primera clase» o «primera cita»). */
+  tipos?: (string | null | undefined)[];
   /** La compra sólo trae saldos de esta clase (palabras: «sesiones de …» en vez de «créditos»). */
   soloEstaClase: boolean;
   /** hz:cf6cbc51:D5: sólo si el saldo sirve para varias: ¿todas son clases? (palabras: «clases» o «créditos»). */
@@ -77,7 +79,7 @@ export function opcionesQueCubren(
         original: b.originalQuantity,
         ilimitado,
         vence,
-        ...(typeof compra.daysFromFirstClass === "number" ? { diasDesdePrimera: compra.daysFromFirstClass } : {}),
+        ...(typeof compra.daysFromFirstClass === "number" ? { diasDesdePrimera: compra.daysFromFirstClass, tipos: tiposDeLaCompra(compra) } : {}),
         soloEstaClase,
         ...(b.covers ? { sonClases: b.covers.every((c) => c.type === "CLASS") } : {}),
         clases: cuantasCubre(b),
