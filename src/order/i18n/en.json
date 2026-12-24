@@ -242,7 +242,7 @@
     "startOver": "Start over",
     "startOverRepeats": "If your order already arrived, starting over may repeat it.",
     "cardNadieNote": "Your card is charged when {{negocio}} opens your order; if nobody opens it in time, you aren't charged. If you don't pick it up or change your mind, it isn't refunded automatically: {{negocio}} decides.",
-    "premiosTitulo": "Do you have rewards or a package at {{venue}}?",
+    "premiosTitulo": "Do you have rewards or a pack at {{venue}}?",
     "premiosTexto": "Sign in to use them on this order.",
     "premiosEntrar": "Sign in"
   },
