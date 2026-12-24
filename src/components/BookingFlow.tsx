@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { batch, effect, useSignal } from '@preact/signals'
 import type { WidgetProps, PublicClassSessionSlot, OperatingHours, PublicVenueInfo } from '../types'
 import type { PublicSlot } from '../types'
@@ -82,6 +82,8 @@ interface BookingFlowProps {
 }
 
 const MANAGE_STEP = 99
+/** hz:a71fa74a:D9: el widget de la página que se tocó al último (las señales del flujo son de todos los que haya). */
+let ultimoTocado: object | null = null
 /** hz:a71fa74a:D4: lo más que «Reserva cita» espera al apartado que sigue en camino; pasado eso, la reserva sale sin él (es opcional). */
 const ESPERA_DEL_APARTADO_MS = 5_000
 
@@ -526,6 +528,19 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // customer enters via /<slug> with no flow segment. Picking a CTA flips
   // flowType in-memory + rewrites the URL so a refresh keeps the choice.
   const [showLanding, setShowLanding] = useState(props.flowType === undefined || props.flowType === 'unified')
+
+  // hz:a71fa74a:D9: al cambiar de pantalla la página se quedaba donde estaba y, en el celular, la nueva empezaba arriba de lo que se ve:
+  // los datos quedaban escondidos y «Reserva cita» parecía no servir. Se lleva la vista a su inicio; `nearest` no mueve nada si ya se ve.
+  // Sólo si lo último que se tocó fue ESTE widget: al cargar, o con otro igual en la página, el sitio donde está pegado no brinca.
+  const inicioDeLaPantalla = useRef<HTMLDivElement>(null)
+  const pantalla = [
+    step.value === config.timeStep ? config.dateStep : step.value, // el día y la hora son la misma pantalla
+    showLanding, classDetailActive, seatPickerActive, detailViewProduct?.product.id,
+    showPaymentSelector, showCreditSelector, showNoCreditsBuyPrompt, !!revision,
+  ].join()
+  useLayoutEffect(() => {
+    if (ultimoTocado === inicioDeLaPantalla) inicioDeLaPantalla.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+  }, [pantalla])
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
   function empezarFlujo(conservaCuenta = false) {
@@ -2928,7 +2943,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   )
 
   return (
-    <div style={accentOverride}>
+    <div style={accentOverride} onClickCapture={() => { ultimoTocado = inicioDeLaPantalla }}>
       {/* Venue header — suppressed when the host page already shows the brand
           (e.g. book.avoqado.io's topnav). External embeds keep it. */}
       {!props.hideVenueHeader && (
@@ -2993,6 +3008,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         onChoose={setTzPreference}
         t={t}
       />
+
+      {/* Antes de los avisos, para que se vean con el paso. 80 px por el encabezado fijo de la página (64). */}
+      <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px' }} />
 
       {/* Fase 0.B — bookingAccess: the server told us at sign-in whether this
           customer can book here (plan → public booking → approval). Say it up

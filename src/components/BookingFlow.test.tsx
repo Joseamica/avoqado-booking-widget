@@ -931,17 +931,17 @@ describe('BookingFlow booking repair', () => {
   it('D687: un rechazo del SERVIDOR sale UNA vez (el aviso que se queda, sin el toast repetido) y se lleva a la vista', async () => {
     const MSG = 'Ya tienes un lugar en esta clase con tu Ilimitado.'
     const scroll = vi.fn()
-    Element.prototype.scrollIntoView = scroll
     try {
       vi.mocked(api.createReservation).mockRejectedValueOnce({ status: 400, data: { code: 'CREDIT_UNLIMITED_SAME_CLASS', message: MSG } })
       await openAppointmentForm()
+      Element.prototype.scrollIntoView = scroll
       fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
       fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
       fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush()
       expect(screen.getAllByText(MSG)).toHaveLength(1)
       expect(screen.getByRole('alert').textContent).toBe(MSG)
       expect(state.toastMessage.value).toBeNull()
-      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll.mock.contexts).toEqual([screen.getByRole('alert')])
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
@@ -4500,5 +4500,59 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     await openAppointmentForm()
     await llenar(); await reservar()
     expect(state.selectedSlot.value).toBeNull()
+  })
+})
+
+describe('hz:a71fa74a:D9 · cada paso abre con su inicio a la vista', () => {
+  const scroll = vi.fn()
+  beforeEach(() => { Element.prototype.scrollIntoView = scroll })
+  afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView })
+  /** Lo que se llevó a la vista desde la última vez: una sola cosa, sin animación, que va antes del contenido del paso. */
+  const llevaAlInicioDe = (contenido: Element, cual: string) => {
+    expect(scroll, cual).toHaveBeenCalledTimes(1)
+    // `nearest`: si el inicio ya se ve, el navegador no mueve nada.
+    expect(scroll.mock.calls[0][0], cual).toEqual({ block: 'nearest', behavior: 'instant' })
+    expect((scroll.mock.contexts[0] as Element).compareDocumentPosition(contenido) & Node.DOCUMENT_POSITION_FOLLOWING, cual).toBeTruthy()
+    scroll.mockClear()
+  }
+
+  it('citas: al cargar no se mueve nada, el día y la hora son la misma pantalla, y elegir la hora lleva al inicio de «Tus datos»', async () => {
+    render(<BookingFlow props={props()} />); await flush()
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
+    expect(state.step.value).toBe(2) // cambió el paso, no la pantalla: el calendario se queda donde lo tocó
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+    llevaAlInicioDe(screen.getByLabelText(/Teléfono/), 'tus datos')
+    fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); await flush()
+    llevaAlInicioDe(screen.getByRole('button', { name: '8 de octubre de 2026' }), 'atrás')
+  })
+
+  it('pegado en otro sitio: si el paso cambia sin que la clienta haya tocado el widget, la página no brinca', async () => {
+    render(<BookingFlow props={props()} />); await flush()
+    await act(async () => { state.selectedDate.value = '2026-10-08'; state.step.value = 3 }); await flush()
+    expect(screen.getByLabelText(/Teléfono/)).toBeTruthy()
+    expect(scroll).not.toHaveBeenCalled()
+  })
+
+  it('clases: el detalle y «Confirma tu reserva» también abren en su inicio; sin datos, el foco va al teléfono', async () => {
+    const clase = { ...venue.products[0], id: 'class-a', name: 'Lagree', price: 325, duration: 50, type: 'CLASS' as const, upfrontPolicy: 'at_venue' as const }
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [clase] })
+    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [{
+      startsAt: '2026-10-08T21:00:00Z', endsAt: '2026-10-08T21:50:00Z', available: true, classSessionId: 's-15',
+      productId: 'class-a', productName: 'Lagree', remaining: 8, capacity: 10, enrolled: 2, takenSpotIds: [],
+    }] } as any)
+    window.history.replaceState({}, '', '/studio-a/classes')
+    render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush(); await flush()
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Lagree.*15:00/ })); await flush()
+    llevaAlInicioDe(screen.getByRole('button', { name: 'Reservar' }), 'detalle')
+    fireEvent.click(screen.getByRole('button', { name: 'Reservar' })); await flush()
+    const telefono = screen.getByLabelText(/Teléfono/)
+    llevaAlInicioDe(telefono, 'confirma tu reserva')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar reserva' })); await flush()
+    expect(document.activeElement).toBe(telefono)
+    expect(scroll.mock.contexts).toEqual([telefono])
+    expect(api.createReservation).not.toHaveBeenCalled()
   })
 })
