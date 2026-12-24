@@ -6,6 +6,7 @@ import { formatMXN } from '../money'
 import { cuandoSales } from '../salida'
 import type { GuardadoVista } from '../types'
 import { optionsText } from './lineOptions'
+import { Notice } from './StoreStatusBanner'
 
 /** Qué hace al llegar (la llave del texto), igual en su vale y en «Mi cuenta». hz:a5bfc2b4:D1: en $0 no hay nada que pagar. */
 export const queHacerAlLlegar = (g: GuardadoVista) =>
@@ -50,6 +51,7 @@ export function GuardadoCard({ guardado: g, tz, locale, onCancel, cancelando, en
         {/* Plan 2 r1 #5: una apertura que ya pasó (franja que cruza medianoche, visto de madrugada) no se anuncia. */}
         {conHoras && g.abrimos && Date.parse(g.abrimos) > now.getTime() && <p>{t('guardado.abrimos', { when: cuandoAbrimos(g.abrimos, tz, locale, now) })}</p>}
       </div>
+      {g.beneficioRegresado && <Notice tone="ok" title={t('tracking.benefits.returned')} text={t('tracking.benefits.returnedHint')} />}
       <div class="avq-o-ticket">
         <div class="avq-o-ticket__folio">
           <span class="avq-o-ticket__label">{t('tracking.folioLabel')}</span>

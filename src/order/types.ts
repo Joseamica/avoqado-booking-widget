@@ -357,6 +357,8 @@ export interface GuardadoVista {
   salida?: { hora: string; clase: string }
   /** hz:a5bfc2b4:D1, opcional: la zona del negocio, como en `Tracking` (un SERVIDOR viejo no la manda: la de `/info`). */
   venueTimezone?: string
+  /** hz:a5bfc2b4:D1, opcional, como en `Tracking`: lo que usó en este pedido ya regresó a su cuenta. */
+  beneficioRegresado?: boolean
 }
 export type TrackingResponse = Tracking | { guardado: GuardadoVista }
 

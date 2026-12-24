@@ -1963,6 +1963,27 @@ describe('pedido guardado (pagar al llegar)', () => {
     expect(screen.getByText("You don't have to pay anything").nextElementSibling?.textContent)
       .toBe("Tell the counter your order number when you arrive: that's when it gets prepared.")
   })
+  it('hz:a5bfc2b4:D1: cancelado o vencido con `beneficioRegresado`, el mismo aviso del folio; sin el campo, nada', async () => {
+    for (const status of ['CANCELADO', 'VENCIDO'] as const) {
+      await showG({ guardado: gv({ status, beneficioRegresado: true }) })
+      expect(screen.getByText('Tus beneficios regresaron a tu cuenta').closest('.avq-o-notice--ok')!.textContent, status).toContain('Úsalos en tu próximo pedido.')
+      cleanup()
+      await showG({ guardado: gv({ status }) })
+      expect(screen.queryByText(/regresaron/), status).toBeNull()
+      cleanup()
+    }
+    await showG({ guardado: gv({ status: 'CANCELADO', beneficioRegresado: true }) }, tijuana, 'en')
+    expect(screen.getByText('Your rewards went back to your account')).toBeTruthy()
+  })
+  it('hz:a5bfc2b4:D1: al cancelarlo ella, el aviso sale con la respuesta, aunque la relectura falle', async () => {
+    vi.mocked(cancelOrder).mockResolvedValue({ guardado: gv({ status: 'CANCELADO', beneficioRegresado: true }) })
+    await showG({ guardado: gv() })
+    expect(screen.queryByText(/regresaron/)).toBeNull()
+    vi.mocked(getTracking).mockRejectedValue(offline())
+    await confirmCancel()
+    expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
+    expect(screen.getByText('Tus beneficios regresaron a tu cuenta')).toBeTruthy()
+  })
   async function confirmCancel(double = false) {
     fireEvent.click(cancelBtn()!)
     expect(screen.getByText('¿Cancelar tu pedido? No se ha cobrado nada.')).toBeTruthy()
