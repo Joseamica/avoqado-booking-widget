@@ -539,7 +539,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
     showPaymentSelector, showCreditSelector, showNoCreditsBuyPrompt, !!revision,
   ].join()
   useLayoutEffect(() => {
-    if (ultimoTocado === inicioDeLaPantalla) inicioDeLaPantalla.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+    if (ultimoTocado !== inicioDeLaPantalla) return
+    inicioDeLaPantalla.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+    // hz:a71fa74a:D12: dentro de un iframe de otro sitio, en Safari eso no mueve la página de afuera y «Tus datos» abría arriba de lo que se ve;
+    // sólo la mueve el foco de un campo, y después del scroll (antes, el scroll lo anula). Avisarle al sitio no serviría: el panel da el iframe
+    // justo para los que bloquean <script>. `GestureEvent` sólo existe en Safari.
+    if (window.self !== window.top && 'GestureEvent' in window) inicioDeLaPantalla.current?.parentElement?.querySelector<HTMLElement>('form input')?.focus()
   }, [pantalla])
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */

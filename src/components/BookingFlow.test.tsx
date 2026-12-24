@@ -4528,6 +4528,24 @@ describe('hz:a71fa74a:D9 · cada paso abre con su inicio a la vista', () => {
     llevaAlInicioDe(screen.getByRole('button', { name: '8 de octubre de 2026' }), 'atrás')
   })
 
+  // hz:a71fa74a:D12: en Safari, dentro de un iframe de otro sitio, sólo el foco de un campo mueve la página de afuera.
+  it.each([
+    ['Safari, en un iframe', true, true, true],
+    ['Safari, sin iframe', true, false, false],
+    ['otro navegador, en un iframe', false, true, false],
+  ])('«Tus datos» en %s: el cursor sólo se pone solo si hace falta', async (_cual, safari, iframe, conFoco) => {
+    if (safari) vi.stubGlobal('GestureEvent', class {})
+    const self = iframe ? vi.spyOn(window, 'self', 'get').mockReturnValue({} as any) : null
+    try {
+      render(<BookingFlow props={props()} />); await flush()
+      fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+      const telefono = screen.getByLabelText(/Teléfono/)
+      expect(document.activeElement === telefono).toBe(conFoco)
+      llevaAlInicioDe(telefono, 'tus datos')
+    } finally { self?.mockRestore(); vi.unstubAllGlobals() }
+  })
+
   it('pegado en otro sitio: si el paso cambia sin que la clienta haya tocado el widget, la página no brinca', async () => {
     render(<BookingFlow props={props()} />); await flush()
     await act(async () => { state.selectedDate.value = '2026-10-08'; state.step.value = 3 }); await flush()
