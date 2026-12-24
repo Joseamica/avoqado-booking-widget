@@ -114,6 +114,10 @@ const fecha = (t: TFunction, iso: string, timeZone?: string) =>
 export const reservaDe = (t: TFunction, tipos: Parameters<typeof palabrasDelPaquete>[0]): string =>
   t(`creditPacks.reserva.${palabrasDelPaquete(tipos).reserva}`)
 
+/** hz:05efe1a4:D3: la misma palabra en plural: «clases», «citas» o «clases o citas». */
+export const reservasDe = (t: TFunction, tipos: Parameters<typeof palabrasDelPaquete>[0]): string =>
+  t(`creditPacks.reservas.${palabrasDelPaquete(tipos).reserva}`)
+
 /** hz:05efe1a4:D2: los tipos de TODA una compra; `productTypes` cuenta también los saldos que esta respuesta no trae. */
 export const tiposDeLaCompra = (c: { productTypes?: string[]; itemBalances: Parameters<typeof tiposDe>[0] }) =>
   c.productTypes ?? tiposDe(c.itemBalances)
@@ -153,14 +157,14 @@ export function venceEl(
 }
 
 /** Por qué un paquete no paga esta reserva: vence antes del horario (normal o Ilimitado), o es un Ilimitado personal (1 lugar). */
-export function avisoDelPaquete(t: TFunction, b: Saldo, startsAt?: string | null, timeZone?: string): string {
+export function avisoDelPaquete(t: TFunction, b: Saldo & Parameters<typeof tiposDe>[0][number], startsAt?: string | null, timeZone?: string): string {
   // hz:58b8415a:D2: si el SERVIDOR ya dijo por qué (para este horario), se dice eso.
   const motivo = b.sirve === false && b.paraHorario === startsAt ? b.motivo : undefined
   if (motivo === 'YA_EN_LA_CLASE') return t('creditPacks.unlimitedAlreadyInClass')
   if (motivo === 'PERSONAL') return t('creditPacks.unlimitedOneSeat')
   // hz:79185340:D6: el SERVIDOR (o la fecha `noAntesDe` del saldo) dice que su Ilimitado ya no cubre una clase tan temprana.
   if (b.noAntesDe && (motivo === 'DEJA_FUERA' || (motivo !== 'VENCE_ANTES' && !venceAntes(b, startsAt) && dejaFuera(b, startsAt)))) {
-    return t('creditPacks.unlimitedLeavesOut', { date: fecha(t, b.noAntesDe, timeZone) })
+    return t('creditPacks.unlimitedLeavesOut', { date: fecha(t, b.noAntesDe, timeZone), reservas: reservasDe(t, tiposDe([b])) })
   }
   if (motivo !== 'VENCE_ANTES' && !venceAntes(b, startsAt)) return t('creditPacks.unlimitedOneSeat')
   const date = fecha(t, b.expiresAt!, timeZone)

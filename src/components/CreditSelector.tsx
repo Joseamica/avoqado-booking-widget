@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import type { CustomerCreditBalance } from '../types'
 import type { TFunction } from '../i18n'
-import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga, tiposDeLaCompra, venceAntes, venceEl } from '../lib/credits'
+import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga, reservaDe, tiposDeLaCompra, venceAntes, venceEl } from '../lib/credits'
 import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 
 interface CreditSelectorProps {
@@ -50,6 +50,8 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
   }, [credits, productId, seats, startsAt])
 
   if (ordered.length === 0) return null
+  // hz:05efe1a4:D3: el tipo de lo que se reserva; si el saldo sirve para varios servicios, el de éste.
+  const tipoReservado = (b: (typeof ordered)[number]) => (b.covers?.find(c => c.id === productId) ?? b.product)?.type
   const ilimitadoNoCubre = insufficient.find(b => noLoPaga(b, seats, startsAt))
 
   return (
@@ -89,7 +91,7 @@ export function CreditSelector({ credits, productId, seats, onSelect, onSkip, on
               ? t('creditPacks.willUseN', { count: seats })
               : sufficient.every(b => b.unlimited)
                 ? venceEl(t, sufficient[0].expiresAt, timezone, sufficient[0].diasDesdePrimera, sufficient[0].tipos)
-                : t('creditPacks.hasCredits')}
+                : t('creditPacks.hasCredits', { reserva: reservaDe(t, [tipoReservado(sufficient[0])]) })}
         </span>
       </div>
 

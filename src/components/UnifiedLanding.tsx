@@ -2,7 +2,8 @@ import { h } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import type { Product, CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
-import { textoDeVigencia, totalDeSesiones } from '../lib/credits'
+import { reservasDe, textoDeVigencia, totalDeSesiones } from '../lib/credits'
+import { tiposDe } from '../lib/palabras'
 import { Spinner } from './ui/Spinner'
 import { precio } from '../lib/precio'
 import { ordenarPaquetes, renglonEnVenta } from '../lib/paquetes'
@@ -219,7 +220,7 @@ function PacksTab({
   return (
     <div>
       <h2 style={titleStyle()}>{t('landing.packsTitle')}</h2>
-      <p style={subtitleStyle()}>{t('landing.packsSubtitle')}</p>
+      <p style={subtitleStyle()}>{t('landing.packsSubtitle', { reservas: reservasDe(t, tiposDe(packs.flatMap(p => p.items))) })}</p>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
         {ordenarPaquetes(packs).map(pack => (

@@ -4444,6 +4444,25 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     } finally { state.clearCustomerSession('studio-a') }
   })
 
+  it('hz:05efe1a4:D3: una cita que sólo se paga con créditos lo dice como cita, no «Esta clase»', async () => {
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({
+      ...venue, slug, name: 'Studio A', products: [{ ...venue.products[0], type: 'APPOINTMENTS_SERVICE', requireCreditForBooking: true }],
+    }) as any)
+    guardarSesion('studio-a', {
+      token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
+      contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
+    } as any)
+    state.bindCustomerSessionToVenue('studio-a')
+    state.entroAqui('studio-a', leerSesion('studio-a')!)
+    vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({ customer: { id: 'c1' }, purchases: [] } as any)
+    try {
+      await openAppointmentForm()
+      await reservar()
+      expect(screen.getByText('Esta cita se paga con créditos. Compra un paquete para reservar.')).toBeTruthy()
+    } finally { state.clearCustomerSession('studio-a') }
+  })
+
   it('un 409 sin código (horario ocupado de verdad) sigue como antes', async () => {
     vi.mocked(api.createReservation).mockRejectedValueOnce({ status: 409, data: { message: 'Este horario ya no está disponible.' } })
     await openAppointmentForm()
