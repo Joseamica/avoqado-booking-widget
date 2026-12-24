@@ -220,6 +220,7 @@
     "appointmentBusyRetry": "Había mucho movimiento y tu cita no se guardó. Vuelve a tocar «{{boton}}».",
     "appointmentAmountChanged": "Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «{{boton}}».",
     "generic": "Algo salió mal. Por favor intenta de nuevo.",
+    "muchoMovimiento": "Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.",
     "reservationQueryFailed": "No pudimos consultar la reserva",
     "muchaGente": "Hay mucha gente entrando en este momento. Espera unos segundos y vuelve a intentar.",
     "cancelUnconfirmed": "No pudimos confirmar tu cancelación. Revisa tu conexión y toca «Reintentar»: no se cancela dos veces."

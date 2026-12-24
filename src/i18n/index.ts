@@ -24,3 +24,11 @@ export function createT(locale: 'en' | 'es'): TFunction {
     )
   }
 }
+
+/**
+ * El idioma de la página, para el texto que nace sin una pantalla que traiga su `t` (el cliente HTTP). Lo pone cada elemento al pintarse.
+ * ponytail: uno por página, como el resto del estado; con dos widgets en idiomas distintos manda el último que se pintó.
+ */
+let idioma: 'en' | 'es' = 'es'
+export const fijarIdioma = (locale: 'en' | 'es') => { idioma = locale }
+export const tDeLaPagina: TFunction = (key, vars) => createT(idioma)(key, vars)
