@@ -82,7 +82,9 @@ export function DetailsScreen() {
   // «Pedir» manda el que se ve, con el total nuevo (ya está en la cotización).
   const elegir = (m: PaymentMode) => {
     set({ payment: m })
-    if (c.feedback.value?.kind === 'priceChanged') c.feedback.value = null
+    // hz:be9ff982:D1: el tope «al llegar» era del envío anterior; si en éste también topa, vuelve a salir.
+    const f = c.feedback.value
+    if (f?.kind === 'priceChanged' || (f?.kind === 'error' && f.message === t('checkout.alLlegar.enEspera'))) c.feedback.value = null
   }
 
   // hz:a5bfc2b4:D1: para una salida es el WhatsApp ya probado de su cuenta (la dueña de la reserva): no se escribe aquí, porque otro número la
