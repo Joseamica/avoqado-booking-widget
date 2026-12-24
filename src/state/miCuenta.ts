@@ -57,6 +57,8 @@ export const fallaDe = (err: any): 'sinRed' | 'muchaGente' | 'generico' =>
  * algo nuevo), y sólo pinta si al llegar `sola()` dice que todavía sirve.
  */
 export async function leerCuenta(slug: string, s: Superficie, token: string, sola?: () => boolean): Promise<CustomerPortalData | null> {
+  // Nunca le quita el turno a otra: si luego se descarta, nadie apagaría su «Actualizando…».
+  if (sola && cuentaDe(slug, s).peek().leyendo) return null
   const k = llave(slug, s)
   const n = turnoNuevo(k)
   const epoca = epocaDe(slug, s)

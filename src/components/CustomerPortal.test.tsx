@@ -2165,6 +2165,21 @@ describe('hz:be9ff982:D1: «Mi cuenta» con lo que pagó con tarjeta y se prepar
         expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
       })
 
+      it('el teléfono despierta: la lectura de volver y el reloj vencido salen pegados; «Actualizando…» no se queda fijo y sigue releyendo', async () => {
+        const lenta = () => new Promise(r => setTimeout(() => r(PRIMERA), 5_000)) as any
+        vi.mocked(api.getCustomerPortal).mockImplementationOnce(lenta).mockImplementationOnce(lenta)
+        await act(async () => {
+          document.dispatchEvent(new Event('visibilitychange'))
+          vi.advanceTimersByTime(60_000) // antes de que la pantalla se repinte
+        })
+        await verMas()
+        await pasan(5)
+        expect(screen.queryByText('Actualizando…')).toBeNull()
+        const al = lecturas()
+        await pasan(60)
+        expect(lecturas()).toBe(al + 1)
+      })
+
       it('mientras su página viene en camino, la relectura sola no arranca; después, al minuto', async () => {
         const suelta = detener(api.listarMisPedidos)
         await verMas()
