@@ -31,7 +31,7 @@
     "range": "{{open}} to {{close}}"
   },
   "store": {
-    "alLlegar": { "offlineTitle": "No one is at the counter right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "textConTarjeta": "You can order now and pay by card or when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "chip": "Pay on arrival" },
+    "alLlegar": { "offlineTitle": "No one is at the counter right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "textConTarjeta": "You can order now and pay by card or when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "textSinPago": "You can order now. Your order is prepared when you get to the counter. Valid until {{until}}.", "chip": "Pay on arrival" },
     "disabled": "This business is not taking online orders right now.",
     "notFound": "We could not find this business.",
     "loadFailed": "We could not load the store.",
@@ -473,6 +473,7 @@
     "title": "Your order {{folio}}",
     "state": "Not being prepared yet",
     "sub": "Pay at the counter when you arrive: that's when it gets prepared.",
+    "subSinPago": "Tell the counter your order number when you arrive: that's when it gets prepared.",
     "valeHasta": "Valid until {{when}}",
     "abrimos": "We open {{when}}",
     "total": "Estimated total {{total}}",

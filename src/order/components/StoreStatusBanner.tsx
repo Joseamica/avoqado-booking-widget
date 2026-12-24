@@ -4,6 +4,7 @@ import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { cuandoAbrimos, formatTime, hastaCuando, todayRanges } from '../hours'
 import { esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
+import { esPack } from '../cart'
 import { cuandoSales } from '../salida'
 import { recordarSalida } from '../session'
 import type { SalidaDeLaTienda } from '../store'
@@ -50,8 +51,9 @@ export function Notice({ tone, icon, title, text, action, role = 'status' }: {
 /**
  * Lo que la tienda dice cuando no se puede pedir ahora: la frase de hoy (literal) y, si lleva, su título, el ícono y el tono. Lo
  * usan el aviso de arriba y el motivo de la barra del carrito. Con la tienda abierta no hay nada que decir: no se llama.
+ * `sinPago` (hz:a5bfc2b4:D1): lo que va a recoger quedó en $0; no se le habla de pagar.
  */
-export function storeStatus(info: StoreInfo, t: ReturnType<typeof createOrderT>, locale: 'es' | 'en') {
+export function storeStatus(info: StoreInfo, t: ReturnType<typeof createOrderT>, locale: 'es' | 'en', sinPago = false) {
   const tz = info.venue.timezone ?? 'America/Mexico_City'
   let text: string
   // CLOSED y OFFLINE no llevan título (salvo en «pedir al llegar», que pone el suyo): su frase de hoy ya empieza con él («Cerrado ahora. Hoy: …», «El restaurante no está
@@ -70,8 +72,9 @@ export function storeStatus(info: StoreInfo, t: ReturnType<typeof createOrderT>,
     // (franja posterior el mismo día): sin título, sólo el texto de «al llegar».
     title = abrimos ? t('store.alLlegar.closedTitle', { when: cuandoAbrimos(abrimos, tz, locale, now) })
       : info.status === 'OFFLINE' ? t('store.alLlegar.offlineTitle') : undefined
-    text = tarjetaAlLlegar(info) ? t('store.alLlegar.textConTarjeta', { until: hastaCuando(info.alLlegar.valeHasta, tz, locale, now) })
-      : t('store.alLlegar.text', { until: cuandoAbrimos(info.alLlegar.valeHasta, tz, locale, now) })
+    const tarjeta = tarjetaAlLlegar(info)
+    text = t(sinPago ? 'store.alLlegar.textSinPago' : tarjeta ? 'store.alLlegar.textConTarjeta' : 'store.alLlegar.text',
+      { until: (tarjeta ? hastaCuando : cuandoAbrimos)(info.alLlegar.valeHasta, tz, locale, now) })
   } else if (lastOrderAt) {
     text = t('store.lastOrder', { time: formatTime(lastOrderAt, tz, locale) })
   } else if (info.status === 'CLOSED') {
@@ -126,16 +129,11 @@ export function ClosingSoonNotice() {
 
 /**
  * hz:a5bfc2b4:D1: siempre a la vista en la carta, el carrito y los datos: para qué salida pide y cuándo se paga; si ya no se puede, por qué y a
- * dónde ir. Ocupa el lugar del aviso de la tienda: si está abierta o cerrada ahora no le dice nada de su salida. Con todo cubierto ($0) no le
- * pide pagar: en el carrito y en los datos (en la carta todavía puede agregar algo que sí se paga), y sin brincar mientras vuelve a cotizar.
+ * dónde ir. Ocupa el lugar del aviso de la tienda: si está abierta o cerrada ahora no le dice nada de su salida.
  */
-function FranjaDeSalida({ salida }: { salida: SalidaDeLaTienda }) {
+function FranjaDeSalida({ salida, sinPago }: { salida: SalidaDeLaTienda; sinPago: boolean }) {
   const store = useContext(OrderStoreContext)!
   const t = createOrderT(store.locale)
-  const q = store.quote.value
-  const enCero = useRef(false)
-  if (q) enCero.current = q.total === 0
-  const sinPago = enCero.current && store.cart.value.length > 0 && (store.screen.value === 'cart' || store.screen.value === 'details')
   const o = salida.oferta.value
   if (!o) return null
   if (o.permitido) {
@@ -164,12 +162,19 @@ export function VerLaTienda({ salida }: { salida: SalidaDeLaTienda }) {
   )
 }
 
-/** Aviso de por qué no se puede pedir ahora. Con la tienda abierta no pinta nada. */
+/**
+ * Aviso de por qué no se puede pedir ahora. Con la tienda abierta no pinta nada. hz:a5bfc2b4:D1: con todo cubierto ($0) no le pide pagar: en el
+ * carrito y en los datos (en la carta todavía puede agregar algo que sí se paga). Sin cotización, el de siempre; al volver a cotizar, no brinca.
+ */
 export function StoreStatusBanner() {
   const store = useContext(OrderStoreContext)!
   const info = store.info.value
-  if (store.salida) return <FranjaDeSalida salida={store.salida} />
+  const q = store.quote.value
+  const enCero = useRef(false)
+  if (q) enCero.current = q.total === 0
+  const sinPago = enCero.current && store.cart.value.some(l => !esPack(l)) && (store.screen.value === 'cart' || store.screen.value === 'details')
+  if (store.salida) return <FranjaDeSalida salida={store.salida} sinPago={sinPago} />
   if (!info || info.status === 'OPEN') return null
-  const s = storeStatus(info, createOrderT(store.locale), store.locale)
+  const s = storeStatus(info, createOrderT(store.locale), store.locale, sinPago)
   return <Notice tone={s.tone} icon={s.icon} title={s.title} text={s.text} />
 }

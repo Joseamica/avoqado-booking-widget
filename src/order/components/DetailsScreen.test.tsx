@@ -1838,7 +1838,8 @@ describe('hz:a5bfc2b4:D1: todo cubierto ($0), no hay nada que pagar', () => {
   it('«al llegar»: ni «Pedir y pagar al llegar» ni total estimado; se guarda igual, para cuando llegue', async () => {
     con(0, { ...AL, ...conTarjeta }, conSesion)
     expect(screen.getByText(NADA)).toBeTruthy()
-    expect(screen.queryByText(/Total estimado/)).toBeNull()
+    expect(screen.getByText(/^Puedes pedir ahora\. Tu pedido se prepara cuando llegues a caja\. Vale hasta /)).toBeTruthy()
+    expect(pantalla()).not.toMatch(DE_PAGO)
     expect(screen.queryByRole('button', { name: 'Pedir y pagar al llegar' })).toBeNull()
     vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
     fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })

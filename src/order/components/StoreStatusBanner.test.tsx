@@ -42,6 +42,18 @@ describe('storeStatus con «pedir y pagar al llegar»', () => {
     expect(s.title).toBe('No one is at the counter right now')
     expect(s.text).toContain('when you get to the counter.')
   })
+  it('hz:a5bfc2b4:D1: con todo cubierto ($0) no habla de pagar, aunque también se ofrezca la tarjeta; el título y la hora, iguales', () => {
+    const cerrada = infoOf({ status: 'CLOSED', requiresAcceptance: false, alLlegar: { permitido: true, abrimos: abre, valeHasta: vale } })
+    const s = storeStatus(cerrada, t, 'es', true)
+    expect(s.title).toBe('Cerrado: abrimos mañana a las 11:00')
+    expect(s.text).toBe('Puedes pedir ahora. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
+    expect(storeStatus({ ...cerrada, tarjetaAlLlegar: { valeHasta: vale, abrimos: abre } }, t, 'es', true).text).toBe(s.text)
+    expect(storeStatus(cerrada, createOrderT('en'), 'en', true).text)
+      .toBe('You can order now. Your order is prepared when you get to the counter. Valid until today at 10:00 PM.')
+    // Si no se puede pedir, el $0 no cambia nada.
+    const pausa = infoOf({ status: 'PAUSED', reason: 'MANUAL_PAUSE' })
+    expect(storeStatus(pausa, t, 'es', true)).toEqual(storeStatus(pausa, t, 'es'))
+  })
   it('regresión: sin alLlegar, el texto de hoy', () => {
     expect(storeStatus(infoOf({ status: 'OFFLINE', requiresAcceptance: false, alLlegar: null }), t, 'es').title).toBe('Pide directo en caja')
     expect(storeStatus(infoOf({ status: 'CLOSED', hours: null }), t, 'es').text).toBe('Cerrado ahora.')

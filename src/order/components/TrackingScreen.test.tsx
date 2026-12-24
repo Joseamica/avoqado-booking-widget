@@ -1833,10 +1833,10 @@ describe('pedido guardado (pagar al llegar)', () => {
   // La zona del negocio es Tijuana (UTC-8): 20:00Z = 12:00 allá (en Ciudad de México serían las 14:00).
   const tijuana = infoOf({ venue: { slug: 'a', name: 'X', timezone: 'America/Tijuana', currency: 'MXN' } })
   const offline = () => new ApiError('Sin conexión', 0, undefined, undefined, true)
-  async function showG(first: TrackingResponse, info: StoreInfo | null = tijuana) {
+  async function showG(first: TrackingResponse, info: StoreInfo | null = tijuana, locale: 'es' | 'en' = 'es') {
     vi.setSystemTime(new Date('2026-12-05T13:00:00Z'))
     vi.mocked(getTracking).mockResolvedValue(first)
-    const s = makeStore(info, null)
+    const s = makeStore(info, null, locale)
     s.trackingToken.value = 'T'.repeat(32)
     s.go('tracking')
     render(withStore(s, <TrackingScreen />))
@@ -1865,16 +1865,29 @@ describe('pedido guardado (pagar al llegar)', () => {
     expect(screen.getByText('Pedido cancelado. No se cobró nada.')).toBeTruthy()
     expect(screen.queryByText(/Apuntado|Paga en la barra/)).toBeNull()
   })
-  it('hz:a5bfc2b4:D1: en $0 no le pide pagar: para su salida, que diga su folio; para cuando llegue, que no hay nada que pagar', async () => {
+  it('hz:a5bfc2b4:D1: en $0 no le pide pagar: para su salida, que diga su folio; para cuando llegue, que no hay nada que pagar y que diga su folio', async () => {
     const salida = { hora: '2026-12-05T15:00:00.000Z', clase: 'Lagree' }
     await showG({ guardado: gv({ total: '0.00', abrimos: null, salida }) })
     expect(screen.getByText('Dile tu folio a la barra al llegar')).toBeTruthy()
-    expect(document.body.textContent).not.toMatch(/Paga /)
+    expect(document.body.textContent).not.toMatch(/Paga |a la caja/)
     cleanup()
     await showG({ guardado: gv({ total: '0.00' }) })
     expect(screen.getByText('No tienes que pagar nada')).toBeTruthy()
     expect(screen.getByText('Vale hasta hoy a las 12:00')).toBeTruthy()
-    expect(document.body.textContent).not.toMatch(/Paga |Dile tu folio/)
+    expect(screen.getByText('No tienes que pagar nada').nextElementSibling?.textContent).toBe('Dile tu folio a la caja al llegar: ahí se prepara.')
+    expect(document.body.textContent).not.toMatch(/Paga /)
+    cleanup()
+    // Con algo que pagar, como siempre; cancelado, ya no le dice qué hacer.
+    await showG({ guardado: gv() })
+    expect(screen.getByText('Paga en caja cuando llegues: ahí se prepara.')).toBeTruthy()
+    expect(screen.queryByText(/Dile tu folio/)).toBeNull()
+    cleanup()
+    await showG({ guardado: gv({ total: '0.00', status: 'CANCELADO' }) })
+    expect(screen.queryByText(/Dile tu folio|No tienes que pagar/)).toBeNull()
+    cleanup()
+    await showG({ guardado: gv({ total: '0.00' }) }, tijuana, 'en')
+    expect(screen.getByText("You don't have to pay anything").nextElementSibling?.textContent)
+      .toBe("Tell the counter your order number when you arrive: that's when it gets prepared.")
   })
   async function confirmCancel(double = false) {
     fireEvent.click(cancelBtn()!)

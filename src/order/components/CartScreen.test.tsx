@@ -1366,8 +1366,8 @@ describe('hz:a5bfc2b4:D1: el carrito con su paquete', () => {
     const total = lines.reduce((s, l) => s + l.lineTotal, 0)
     return quoteOf(total, { lines, subtotal: total })
   }
-  async function abrir(cart: CartLine[], creditos: number, { locale = 'es' as 'es' | 'en', sesion = true } = {}) {
-    const s = makeStore(infoOf(), menuOf(), locale)
+  async function abrir(cart: CartLine[], creditos: number, { locale = 'es' as 'es' | 'en', sesion = true, info = infoOf() } = {}) {
+    const s = makeStore(info, menuOf(), locale)
     if (sesion) {
       guardarSesion(s.slug, de('c1'))
       fijarPagina(s.slug, 'pedidos', loadSession(s.slug))
@@ -1405,6 +1405,33 @@ describe('hz:a5bfc2b4:D1: el carrito con su paquete', () => {
     expect(precio('Shake')).toBe('$0')
     expect(continueBtn().textContent).toBe('Continuar $0')
     expect(continueBtn().disabled).toBe(false)
+  })
+
+  it('sin nadie en caja y todo en $0: el aviso de arriba no habla de pagar, ni brinca al volver a cotizar; con algo que pagar, el de siempre', async () => {
+    const info = infoOf({ status: 'OFFLINE', reason: 'NO_DEVICE', alLlegar: { permitido: true, abrimos: null, valeHasta: new Date(Date.now() + 3_600_000).toISOString() } })
+    const DE_HOY = /^Puedes pedir ahora y pagar al llegar\. Tu pedido se prepara cuando llegues a caja\. Vale hasta /
+    const EN_CERO = /^Puedes pedir ahora\. Tu pedido se prepara cuando llegues a caja\. Vale hasta /
+    const solo = (dice: RegExp, no: RegExp) => { expect(screen.getByText(dice)).toBeTruthy(); expect(screen.queryByText(no)).toBeNull() }
+    const s = makeStore(info, menuOf())
+    s.cart.value = [{ ...shake, modifiers: [] }]
+    vi.mocked(quote).mockResolvedValue(quoteOf(0))
+    s.go('cart')
+    render(withStore(s, <CartScreen />))
+    solo(DE_HOY, EN_CERO) // todavía sin cotización
+    await flush()
+    solo(EN_CERO, DE_HOY)
+    fireEvent.click(boton('Más Shake')!)
+    expect(s.quote.value).toBeNull()
+    solo(EN_CERO, DE_HOY)
+    vi.mocked(quote).mockResolvedValue(quoteOf(95))
+    await flush()
+    solo(DE_HOY, EN_CERO)
+    cleanup()
+    await abrir([shake], 10, { info }) // sólo los extras
+    solo(DE_HOY, EN_CERO)
+    cleanup()
+    await show([{ kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 0, quantity: 1 }], quoteOf(0), info)
+    solo(DE_HOY, EN_CERO) // no hay nada que recoger
   })
 
   it('cubierto a medias: «1 con tu paquete · te quedarán 0»; y con uno, «te quedará 1»', async () => {

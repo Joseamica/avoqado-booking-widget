@@ -45,6 +45,7 @@ export function GuardadoCard({ guardado: g, tz, locale, onCancel, cancelando, en
           ? t('salida.apuntado', { cuando: tz ? cuandoSales(deSalida.hora, tz, locale, now) : '' }).trim()
           : t(vivo ? 'guardado.state' : g.status === 'VENCIDO' ? 'guardado.vencido' : 'guardado.cancelado')}</strong></p>
         {vivo && <p>{t(enDuda ? 'guardado.enDudaSub' : queHacerAlLlegar(g))}</p>}
+        {vivo && !enDuda && !deSalida && Number(g.total) === 0 && <p>{t('guardado.subSinPago')}</p>}
         {conHoras && <p>{t('guardado.valeHasta', { when: cuandoAbrimos(g.valeHasta, tz, locale, now) })}</p>}
         {/* Plan 2 r1 #5: una apertura que ya pasó (franja que cruza medianoche, visto de madrugada) no se anuncia. */}
         {conHoras && g.abrimos && Date.parse(g.abrimos) > now.getTime() && <p>{t('guardado.abrimos', { when: cuandoAbrimos(g.abrimos, tz, locale, now) })}</p>}
