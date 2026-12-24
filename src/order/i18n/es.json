@@ -291,6 +291,7 @@
     "premioUsedGeneric": "Tu premio ya se usó en otro pedido",
     "pointsGone": "Tus puntos ya no alcanzan",
     "couponGone": "Tu cupón ya no está disponible",
+    "packShort": "Tu paquete ya no alcanza para este pedido",
     "newTotal": "El nuevo total es {{total}}. ¿Confirmas?",
     "backToOrder": "Volver a mi pedido",
     "orderWithout": "Pedir sin beneficios · {{total}}",

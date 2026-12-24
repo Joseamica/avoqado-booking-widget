@@ -59,7 +59,8 @@ export type SubmitResult =
   | { kind: 'tarjetaNoDisponible'; message: string }
   /**
    * `body` = el cuerpo enviado con el total nuevo (sin lo que ya no está): se manda (con OTRA llave) sólo si la persona confirma.
-   * `motivo` (W3): `SIN_SESION` = la sesión se cerró (va sin beneficios); un beneficio = ése ya no está (p. ej. el premio se usó).
+   * `motivo` (W3): `SIN_SESION` = la sesión se cerró (va sin beneficios); `PAQUETE` = su paquete cubre menos que al pedir (hz:a5bfc2b4:D1); un
+   * beneficio = ése ya no está (p. ej. el premio se usó). `descartados`: los que ya no están, también con `PAQUETE`.
    * `paquetes` (paquete en el folio): lo que cambió es un paquete (`PACK_CHANGED`); los que cambiaron, como quedaron.
    * hz:a5bfc2b4:D1: `body` null = con el total nuevo no se puede mandar igual (`paraConfirmar`): sin «Confirmar», «Pedir» lo arma con lo que se ve.
    */
@@ -106,7 +107,7 @@ export function errorText(t: T, e: unknown): string {
 }
 
 /** W3: por qué cambió el precio al pedir. */
-export type Motivo = 'SIN_SESION' | BeneficioElegido
+export type Motivo = 'SIN_SESION' | 'PAQUETE' | BeneficioElegido
 
 /** Lo elegido sin lo que ya no está (`fuera`); `undefined` si no queda nada. */
 function sinLosDe(e: EleccionDeBeneficios | undefined, fuera: BeneficioElegido[]): EleccionDeBeneficios | undefined {
@@ -146,6 +147,9 @@ const conLoCotizado = (items: QuoteItem[], q: Quote): QuoteItem[] =>
     const unidades = q.lines.find(l => l.lineIndex === n)?.conPaquete?.unidades ?? 0
     return unidades > 0 ? { ...resto, conPaquete: unidades } : resto
   })
+
+/** Las unidades que paga su paquete en estos renglones. */
+const cubiertas = (items: QuoteItem[]) => items.reduce((n, i) => n + (i.conPaquete ?? 0), 0)
 
 export function buildOrderBody(
   store: OrderStore,
@@ -194,7 +198,10 @@ const borradorVacio = (): CheckoutDraft => ({ note: '', name: '', dial: '52', na
 export type Feedback =
   | { kind: 'sesionParaTerminar'; gen?: Generacion }
   /** `premio`: la etiqueta del premio que ya se usó (para decirlo: «Tu café gratis ya se usó en otro pedido»). `paquetes`: los que cambiaron. */
-  | { kind: 'priceChanged'; total: number; body: CreateOrderBody | null; motivo?: Motivo; premio?: string; paquetes?: QuotePack[]; gen?: Generacion }
+  | {
+      kind: 'priceChanged'; total: number; body: CreateOrderBody | null; motivo?: Motivo; descartados?: BeneficioElegido[]; premio?: string
+      paquetes?: QuotePack[]; gen?: Generacion
+    }
   /** hz:a5bfc2b4:D1: entró a media compra y su paquete cubre algo (`recotizarAlEntrar`): lo ve antes de pedir. */
   | { kind: 'paqueteCubre'; total: number; gen?: Generacion }
   /** `tono`: no es un fallo, es algo que revisar antes de pedir otra vez (ámbar); sin él lo decide `CheckoutStatus` por el texto. */
@@ -743,13 +750,15 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
       const { beneficios: antes, ...resto } = base ?? attempt.body
       const beneficios = sinSesion ? undefined : sinLosDe(antes, fuera)
       const items = conLoCotizado(resto.items, quote)
+      const motivo: Motivo | undefined = sinSesion ? 'SIN_SESION' : cubiertas(resto.items) > cubiertas(items) ? 'PAQUETE' : fuera[0]
       const paquetes = quote.packs?.filter(p => resto.items.some(i => i.creditPackId === p.creditPackId && i.packVersion !== p.packVersion)) ?? []
       return {
         kind: 'priceChanged',
         quote,
         body: base && { ...resto, items, ...(beneficios ? { beneficios } : {}), expectedTotal: expectedTotalFromQuote(quote.total) },
         ...(e.code === 'PACK_CHANGED' || paquetes.length ? { paquetes } : {}),
-        ...(sinSesion ? { motivo: 'SIN_SESION' as const } : fuera[0] ? { motivo: fuera[0], descartados: fuera } : {}),
+        ...(motivo ? { motivo } : {}),
+        ...(!sinSesion && fuera[0] ? { descartados: fuera } : {}),
       }
     }
     // Paquete en el folio: la sesión venció entre «Agregar» y «Pedir». Nada se creó (el intento ya se soltó): a entrar, de vuelta al carrito.
@@ -897,7 +906,8 @@ export async function send(store: OrderStore, body: CreateOrderBody): Promise<Su
         store.quote.value = r.quote
         c.feedback.value = {
           kind: 'priceChanged', total: r.quote.total, body: r.body, gen: generacionDe(store.slug),
-          ...(r.motivo ? { motivo: r.motivo } : {}), ...(r.motivo === 'PREMIO' && premio ? { premio } : {}),
+          ...(r.motivo ? { motivo: r.motivo } : {}), ...(r.descartados ? { descartados: r.descartados } : {}),
+          ...(r.descartados?.[0] === 'PREMIO' && premio ? { premio } : {}),
           ...(r.paquetes ? { paquetes: r.paquetes } : {}),
         }
       } else {

@@ -39,10 +39,16 @@ function UltimoEnvio() {
       <Notice role="alert" tone="warn" title={t('cart.benefits.sessionTitle')} text={t('checkout.finishSignedIn')}
         action={{ label: t('cart.benefits.signInAgain'), onClick: () => store.go('entrar') }} />
     )
-  // W3 (1h·3): el beneficio que ya no está, dicho con su causa.
-  const perdido = f?.kind !== 'priceChanged' || !f.motivo || f.motivo === 'SIN_SESION' ? null
-    : f.motivo === 'PREMIO' ? (f.premio ? t('checkout.premioUsed', { premio: enFrase(f.premio) }) : t('checkout.premioUsedGeneric'))
-    : f.motivo === 'PUNTOS' ? t('checkout.pointsGone') : t('checkout.couponGone')
+  // W3 (1h·3): lo que ya no está, dicho con su causa. hz:a5bfc2b4:D1: su paquete cubre menos (gastó sus créditos en otro lado); si además se
+  // perdió un beneficio, se dicen los dos.
+  const p = f?.kind === 'priceChanged' && f.motivo !== 'SIN_SESION' ? f : null
+  const beneficio = p?.motivo === 'PAQUETE' ? p.descartados?.[0] : p?.motivo
+  const perdido = [
+    p?.motivo === 'PAQUETE' && t('checkout.packShort'),
+    beneficio === 'PREMIO' && (p?.premio ? t('checkout.premioUsed', { premio: enFrase(p.premio) }) : t('checkout.premioUsedGeneric')),
+    beneficio === 'PUNTOS' && t('checkout.pointsGone'),
+    beneficio === 'CUPON' && t('checkout.couponGone'),
+  ].filter(Boolean).join('. ')
   // Paquete en el folio: cambió el paquete (y quizá también se perdió un beneficio: se dicen los dos). El aviso dice lo que trae AHORA y su
   // precio: también sale donde no se ve el renglón (la carta, tras «Reintentar»), y con «Confirmar» acepta ESE paquete.
   if (f?.kind === 'priceChanged' && f.paquetes)

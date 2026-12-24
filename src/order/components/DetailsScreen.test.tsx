@@ -1947,13 +1947,77 @@ describe('revisión de hz:a5bfc2b4:D1: «Tus datos» con su paquete', () => {
     fireEvent.click(confirmBtn())
     await flush()
     expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00' })
-    expect(screen.getByText('El precio cambió: el nuevo total es $95. ¿Confirmas?')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe('Tu paquete ya no alcanza para este pedidoEl nuevo total es $95. ¿Confirmas?')
+    expect(screen.queryByRole('button', { name: /^Confirmar \$95$/ })).toBeNull()
     expect(screen.getByText('Pagas ahora con tarjeta.')).toBeTruthy()
     vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar pedido $95' }))
     await flush()
     expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ paymentMode: 'CARD_ONLINE', expectedTotal: '95.00' })
+  })
+
+  /** Pide con `antes` unidades cubiertas y el SERVIDOR contesta que ahora son `ahora` (otro teléfono gastó su paquete). */
+  async function gastaronSuPaquete(antes: number, ahora: number, details: object = {}, locale: 'es' | 'en' = 'es', code = 'PRICE_CHANGED') {
+    const con = (total: number, unidades: number): Quote => ({
+      ...cubierta(total), lines: [{ ...cubierta(total).lines[0], conPaquete: unidades ? { unidades, quedan: 0 } : undefined }],
+      oferta: { premio: { id: 'pr1', etiqueta: 'Café gratis' }, puntos: null, cupon: false },
+    })
+    const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(), locale)
+    conSesion(s.slug)
+    s.cart.value = [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 3, note: null, modifiers: [] }]
+    s.quote.value = con(0, antes)
+    const c = checkoutOf(s)
+    c.eleccion.value = { premioId: 'pr1' }
+    c.draft.value = { ...c.draft.value, name: 'Ana López' }
+    s.go('details')
+    render(withStore(s, <DetailsScreen />))
+    await pastGuard()
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, code, { quote: con(100, ahora), ...details }, false, true))
+    fireEvent.click(screen.getByRole('button', { name: /^(Pedir|Order) \$0$/ }))
+    await flush()
+    return s
+  }
+  const botonesDe100 = () => screen.getAllByRole('button').map(b => b.textContent).filter(x => x!.includes('$100'))
+
+  it.each([
+    ['todo', 1, 0, {}, 'Tu paquete ya no alcanza para este pedido'],
+    ['una parte (3 → 1)', 3, 1, {}, 'Tu paquete ya no alcanza para este pedido'],
+    ['y además su premio', 1, 0, { descartados: ['PREMIO'] }, 'Tu paquete ya no alcanza para este pedido. Tu café gratis ya se usó en otro pedido'],
+  ])('su paquete se gastó en otro teléfono (%s): el aviso dice la causa, con un solo «Confirmar»', async (_, antes, ahora, details, causa) => {
+    const s = await gastaronSuPaquete(antes, ahora, details)
+    expect(screen.getByRole('alert').textContent).toBe(`${causa}El nuevo total es $100. ¿Confirmas?`)
+    expect(botonesDe100()).toEqual(['Confirmar $100'])
+    expect(checkoutOf(s).eleccion.value).toEqual('descartados' in details ? {} : { premioId: 'pr1' })
+    await pastGuard()
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar $100' }))
+    await flush()
+    const { items, expectedTotal } = vi.mocked(createOrder).mock.lastCall![1]
+    expect([items[0].conPaquete, expectedTotal]).toEqual([ahora || undefined, '100.00'])
+  })
+
+  it('…y en inglés', async () => {
+    await gastaronSuPaquete(1, 0, {}, 'en')
+    expect(screen.getByRole('alert').textContent).toBe('Your pack no longer covers this orderThe new total is $100. Confirm?')
+  })
+
+  it.each([['más', 1, 2], ['lo mismo', 1, 1], ['nada, ni antes', 0, 0]])('si la cotización nueva cubre %s, el aviso es el de siempre', async (_, antes, ahora) => {
+    await gastaronSuPaquete(antes, ahora)
+    expect(screen.getByRole('alert').textContent).toContain('El precio cambió: el nuevo total es $100. ¿Confirmas?')
+    expect(screen.queryByText(/ya no alcanza/)).toBeNull()
+  })
+
+  it('si cambió un paquete que compra, manda «El paquete de tu pedido cambió», y su causa va en el texto, como la de un beneficio', async () => {
+    await gastaronSuPaquete(1, 0, {}, 'es', 'PACK_CHANGED')
+    expect(screen.getByRole('alert').textContent).toBe('El paquete de tu pedido cambióTu paquete ya no alcanza para este pedido. El total es $100. ¿Confirmas?Confirmar')
+    expect(botonesDe100()).toEqual([])
+  })
+
+  it('si se cerró su sesión, manda eso aunque su paquete ya no cubra', async () => {
+    await gastaronSuPaquete(1, 0, { motivo: 'SIN_SESION' })
+    expect(screen.getByText('Tu sesión se cerró')).toBeTruthy()
+    expect(screen.queryByText(/ya no alcanza/)).toBeNull()
+    expect(botonesDe100()).toEqual(['Pedir sin beneficios · $100'])
   })
 
   it.each([

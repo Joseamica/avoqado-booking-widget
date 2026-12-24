@@ -291,6 +291,7 @@
     "premioUsedGeneric": "Your reward was already used on another order",
     "pointsGone": "You no longer have enough points",
     "couponGone": "Your coupon is no longer available",
+    "packShort": "Your pack no longer covers this order",
     "newTotal": "The new total is {{total}}. Confirm?",
     "backToOrder": "Back to my order",
     "orderWithout": "Order without rewards · {{total}}",
