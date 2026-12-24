@@ -152,3 +152,29 @@ describe('hz:cf6cbc51:D5 · un saldo que sirve para varias clases', () => {
     expect(p.onSelect).toHaveBeenCalledWith('s', 'yoga') // el servicio que se reserva, no la primera clase del saldo
   })
 })
+
+describe('hz:05efe1a4:D3 · «para esta clase» o «para esta cita», según lo que se reserva', () => {
+  const con = (saldo: object) => ({
+    customer: { id: 'c1', firstName: 'Ana' },
+    purchases: [{
+      id: 'p9', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE',
+      itemBalances: [{ id: 'b9', productId: 'yoga', originalQuantity: 5, remainingQuantity: 5, ...saldo }],
+    }],
+  }) as unknown as CustomerCreditBalance
+  const encabezado = (saldo: object) => {
+    render(<CreditSelector {...props(1, con(saldo))} />)
+    return screen.getByRole('status').textContent
+  }
+  it('una clase lee lo mismo que hoy', () => {
+    expect(encabezado({ product: { id: 'yoga', name: 'Yoga', type: 'CLASS' } })).toBe('Tienes créditos disponibles para esta clase')
+  })
+  it('una cita lee «para esta cita»', () => {
+    expect(encabezado({ product: { id: 'yoga', name: 'Facial', type: 'APPOINTMENTS_SERVICE' } })).toBe('Tienes créditos disponibles para esta cita')
+  })
+  it('con un saldo que sirve para las dos, manda el servicio que se reserva', () => {
+    expect(encabezado({
+      productId: 'barre', product: { id: 'barre', name: 'Barre', type: 'CLASS' },
+      covers: [{ id: 'barre', name: 'Barre', type: 'CLASS' }, { id: 'yoga', name: 'Facial', type: 'APPOINTMENTS_SERVICE' }],
+    })).toBe('Tienes créditos disponibles para esta cita')
+  })
+})

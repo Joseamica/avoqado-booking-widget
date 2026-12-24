@@ -3,7 +3,7 @@ import { useMemo } from 'preact/hooks'
 import type { CobroDeLaCita, CustomerCreditBalance, Product, UpfrontPolicy } from '../types'
 import type { TFunction } from '../i18n'
 import { precio } from '../lib/precio'
-import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga, tiposDeLaCompra, venceEl } from '../lib/credits'
+import { avisoDelPaquete, cubreLaClase, cubreLugares, noLoPaga, reservaDe, tiposDeLaCompra, venceEl } from '../lib/credits'
 import { pagaAntes } from '../lib/eleccionDePaquete'
 import { lineaDeVencimiento } from '../lib/vencimientoAlReservar'
 import { Icono } from './ui/Icono'
@@ -230,7 +230,7 @@ export function PaymentSelector({
                   {t('payment.buyPack')}
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '2px' }}>
-                  {t('payment.buyPackHint')}
+                  {t('payment.buyPackHint', { reserva: reservaDe(t, [product.type]) })}
                 </div>
               </div>
             </div>

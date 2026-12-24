@@ -147,7 +147,7 @@ describe('hz:79185340:D6 · «Pagar con créditos» de una cita', () => {
     const ilimitado = compra('u', 99999, { daysFromFirstClass: undefined, expiresAt: '2027-03-01T06:00:00Z' }, { unlimited: true, noAntesDe: '2027-01-20T06:00:00Z' })
     pintar([ilimitado], '2027-01-12T17:00:00Z')
     expect(screen.queryByRole('button', { name: /Pagar con créditos/ })).toBeNull()
-    expect(screen.getByText(/tu Ilimitado cubre clases desde el 20 de enero/)).toBeTruthy()
+    expect(screen.getByText(/tu Ilimitado cubre citas desde el 20 de enero/)).toBeTruthy()
   })
 
   it('el mismo Ilimitado sí se ofrece en una cita desde noAntesDe', () => {

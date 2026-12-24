@@ -225,7 +225,8 @@ describe('hz:79185340:D6 · Ilimitado y noAntesDe (reservar «al revés»)', () 
   const NO_ANTES = '2027-01-13T06:00:00Z' // 13 de enero, 00:00 en CDMX
   const DOCE = '2027-01-12T17:00:00Z'
   const TRECE = '2027-01-13T17:00:00Z'
-  const ili = { ...ILIMITADO, expiresAt: '2027-02-12T06:00:00Z', noAntesDe: NO_ANTES }
+  const CLASE = { product: { type: 'CLASS' } } // lo manda el SERVIDOR en cada saldo
+  const ili = { ...ILIMITADO, ...CLASE, expiresAt: '2027-02-12T06:00:00Z', noAntesDe: NO_ANTES }
   const TEXTO_ES = 'Con lo que ya reservaste, tu Ilimitado cubre clases desde el 13 de enero. Elige otra fecha o cancela tu última reserva.'
 
   it('cubreLugares: la clase del 12-ene no la paga; la del 13-ene sí (el límite es la fecha, como expiresAt)', () => {
@@ -243,6 +244,15 @@ describe('hz:79185340:D6 · Ilimitado y noAntesDe (reservar «al revés»)', () 
     expect(avisoDelPaquete(en, ili, DOCE, 'America/Mexico_City')).toBe(
       "With what you've already booked, your unlimited pass covers classes from January 13 onward. Choose another date or cancel your last booking.",
     )
+  })
+  it.each([
+    ['citas', { product: { type: 'APPOINTMENTS_SERVICE' } }, 'cubre citas desde', 'covers appointments from'],
+    ['clases y citas', { covers: [{ id: 'a', type: 'CLASS' }, { id: 'b', type: 'APPOINTMENTS_SERVICE' }] }, 'cubre clases o citas desde', 'covers classes or appointments from'],
+    ['un tipo que no conoce', { product: { type: 'ALGO_NUEVO' } }, 'cubre clases o citas desde', 'covers classes or appointments from'],
+  ])('hz:05efe1a4:D3: con un Ilimitado de %s, el aviso usa su palabra', (_, saldo, enEs, enEn) => {
+    const b = { ...ili, product: undefined, ...saldo }
+    expect(avisoDelPaquete(es, b, DOCE, 'America/Mexico_City')).toContain(enEs)
+    expect(avisoDelPaquete(en, b, DOCE, 'America/Mexico_City')).toContain(enEn)
   })
   it('el veredicto del SERVIDOR con DEJA_FUERA (para ese horario) dice lo mismo, con la fecha del saldo', () => {
     const dice = { ...ili, sirve: false, motivo: 'DEJA_FUERA' as const, paraHorario: DOCE, paraLugares: 1 }
@@ -263,7 +273,7 @@ describe('hz:79185340:D6 · Ilimitado y noAntesDe (reservar «al revés»)', () 
   })
   // Codex código r1 H2: el SERVIDOR frena con `noAntesDe` TODOS los saldos de la compra (`exigirPeriodo`), no sólo el Ilimitado.
   it('un saldo NORMAL de esa compra que deja fuera la clase también «no la paga», con el mismo porqué (no «compra otro paquete»)', () => {
-    const normal = { remainingQuantity: 5, expiresAt: '2027-02-12T06:00:00Z', noAntesDe: NO_ANTES }
+    const normal = { ...CLASE, remainingQuantity: 5, expiresAt: '2027-02-12T06:00:00Z', noAntesDe: NO_ANTES }
     expect(cubreLugares(normal, 1, 1, DOCE)).toBe(false)
     expect(noLoPaga(normal, 1, DOCE)).toBe(true)
     expect(avisoDelPaquete(es, normal, DOCE, 'America/Mexico_City')).toBe(TEXTO_ES)

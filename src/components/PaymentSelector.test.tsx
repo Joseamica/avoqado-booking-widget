@@ -169,3 +169,17 @@ describe('hz:cf6cbc51:D5 · un saldo que sirve para varias clases', () => {
     expect(screen.getByText('Necesitas 4 y solo tienes 3. Compra más.')).toBeTruthy()
   })
 })
+
+describe('hz:05efe1a4:D3 · «Comprar un paquete» dice lo que se reserva', () => {
+  const sinSaldo: CustomerCreditBalance = { customer: { id: 'c1' }, purchases: [] }
+  it.each([
+    ['CLASS', 'es', 'Reservas con créditos en lugar de pagar cada clase'],
+    ['CLASS', 'en', 'Book with credits instead of paying each class'],
+    ['APPOINTMENTS_SERVICE', 'es', 'Reservas con créditos en lugar de pagar cada cita'],
+    ['APPOINTMENTS_SERVICE', 'en', 'Book with credits instead of paying each appointment'],
+    [undefined, 'es', 'Reservas con créditos en lugar de pagar cada clase o cita'],
+  ] as const)('%s en %s', (type, locale, texto) => {
+    render(<PaymentSelector {...props('2026-12-20T16:00:00Z')} product={{ ...yoga, type } as Product} credits={sinSaldo} t={createT(locale)} />)
+    expect(screen.getByText(texto)).toBeTruthy()
+  })
+})
