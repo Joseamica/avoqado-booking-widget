@@ -398,7 +398,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const turnoDeHorarios = useRef(0)
   // hz:a71fa74a:D7 (auditoría r2 #1): el número de la reserva que sale sin apartado (mesa, evento, apartado rechazado). El SERVIDOR lo guarda
   // en la reserva y, si vuelve a tocar tras perder la respuesta, le contesta la misma.
-  const numeroSinApartado = useRef<{ hora: string; id: string } | null>(null)
+  const numeroSinApartado = useRef<{ pedido: string; id: string } | null>(null)
   // Task 13: «Confirma tu reserva». La nota para su coach, la forma de pago que eligió con «Cambiar» (de ESA clase; si ya no vale,
   // se vuelve al default) y la revisión tras un error de red. Todo en el estado de ESTA instancia, nunca en las señales compartidas.
   const [notaDeClase, setNotaDeClase] = useState('')
@@ -2216,8 +2216,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
       if (!clase && porSoltar.current.size > 0 && (!slotHoldToken.value || slotHoldToken.value === apartadoSinConfirmar.current)) {
         await Promise.race([soltarPendientes(), tope])
       }
-      if (!clase && numeroSinApartado.current?.hora !== slot.startsAt) {
-        numeroSinApartado.current = { hora: slot.startsAt, id: api.nuevoNumeroDeApartado() }
+      // Otra hora, otro servicio u otras personas es otra reserva (auditoría r3 #1); corregir el teléfono, no.
+      const pedido = JSON.stringify([slot.startsAt, selectedProduct.value?.id, selectedProducts.value.map(p => p.id), data.partySize])
+      if (!clase && numeroSinApartado.current?.pedido !== pedido) {
+        numeroSinApartado.current = { pedido, id: api.nuevoNumeroDeApartado() }
       }
       const spots = lugaresMandados
       const creditBalanceId = typeof creditPayload === 'string' ? creditPayload : undefined

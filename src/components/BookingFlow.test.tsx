@@ -714,6 +714,21 @@ describe('BookingFlow booking repair', () => {
       expect(state.bookingResult.value?.confirmationCode).toBe('NEW-A')
     })
 
+    it('un restaurante: si cambia las personas antes de volver a tocar, es otra reserva y lleva otro número; el teléfono no', async () => {
+      vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [] })
+      vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+      await openAppointmentForm()
+      await tocarReserva()
+      fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5587654321' } })
+      fireEvent.click(boton()); await flush()
+      fireEvent.input(screen.getByLabelText(/personas/i), { target: { value: '6' } })
+      fireEvent.click(boton()); await flush()
+      const [uno, dos, tres] = sinConfirmar()
+      expect(dos).toBe(uno)
+      expect(tres).toMatch(/^c[a-z0-9]{24}$/)
+      expect(tres).not.toBe(uno)
+    })
+
     it('se va a pagar el anticipo: suelta el apartado que pudo llegar tarde (el de la cita por pagar no lo toca el SERVIDOR)', async () => {
       const salida = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
       vi.mocked(api.holdReleaseUrl).mockImplementation((slug, id) => `https://api/${slug}/${id}`)
