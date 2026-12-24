@@ -291,10 +291,10 @@ export function DetailsScreen() {
             hasta: hastaCuando(valeHasta, info?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date()), quien: aQuien(t, venue, info?.contact?.phone),
           })
             : card ? t('details.cardNadieNote', { negocio: venue }) : t('details.payAtCounter')}</p>}
-        {/* «Al llegar»: el total es estimado; lo elegido (cupón, puntos) se aplica al pagar en caja. Para una salida, dónde y cuándo se paga ya lo
-            dice la franja. */}
+        {/* «Al llegar»: el total es estimado; lo elegido (cupón, puntos) que sí se pudo usar se aplica al pagar en caja. Para una salida, dónde y
+            cuándo se paga ya lo dice la franja. */}
         {alLlegar && !pendiente && !sinPago && q && <p class="avq-o-confirm__pay">{t(
-          Object.values(c.eleccion.value).some(Boolean) ? 'checkout.alLlegar.estimado' : salida ? 'guardado.total' : 'checkout.alLlegar.estimadoSinBeneficios',
+          beneficiosCotizados(store, q) ? 'checkout.alLlegar.estimado' : salida ? 'guardado.total' : 'checkout.alLlegar.estimadoSinBeneficios',
           { total: formatMXN(q.total, store.locale) })}</p>}
         <CheckoutStatus />
         {/* La relectura tras el cambio falló: el error de red de siempre y «Reintentar» relee. */}

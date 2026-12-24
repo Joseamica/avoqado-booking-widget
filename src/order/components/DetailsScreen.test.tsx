@@ -1291,8 +1291,11 @@ describe('pedir y pagar al llegar', () => {
       expect(screen.getByText('Escribe un teléfono válido.')).toBeTruthy()
       expect(boton().disabled).toBe(true)
       expect(screen.getByText('Total estimado $170 · pagas al llegar a caja')).toBeTruthy()
-      await act(() => { checkoutOf(s).eleccion.value = { cupon: 'ANA10' } })
+      const conCupon = { ...s.quote.value!, oferta: { premio: null, puntos: null, cupon: true } }
+      await act(() => { s.quote.value = conCupon; checkoutOf(s).eleccion.value = { cupon: 'ANA10' } })
       expect(screen.getByText('Total estimado $170 · tu cupón y tus puntos se aplican al pagar en caja')).toBeTruthy()
+      await act(() => { s.quote.value = { ...conCupon, descartados: ['CUPON'] } }) // el SERVIDOR no lo aceptó: no se promete en caja
+      expect(screen.getByText('Total estimado $170 · pagas al llegar a caja')).toBeTruthy()
       cleanup()
     }
   })
