@@ -34,7 +34,7 @@ const sesion = (c: Cuenta) => ({
 
 const bien = (data: unknown, status = 200) => ({ status, body: { success: true, data } })
 const mal = (status: number, code: string, details?: object) => ({ status, body: { success: false, code, error: code, message: code, details } })
-const OFERTA = { premio: { id: 'pr1', etiqueta: 'Shake gratis' }, puntos: null, cupon: false }
+const OFERTA = { premio: { id: 'pr1', etiqueta: 'Shake gratis' }, puntos: null, cupon: true }
 /** `quote.service` + `cubrir`: el paquete y el premio son de la cuenta que pide; sin ella, o con otra, el precio de lista. */
 function cotiza(c: Cuenta | undefined, body: any) {
   let clases = c?.clases ?? 0
@@ -49,7 +49,7 @@ function cotiza(c: Cuenta | undefined, body: any) {
   })
   const lista = lines.reduce((s: number, l: any) => s + l.lineTotal, 0)
   const total = lista - (c?.id === 'c1' && body.beneficios?.premioId ? Math.min(100, lista) : 0)
-  return { ok: true, lines, subtotal: lista, total, minOrderAmount: 0, issues: [], ...(c?.id === 'c1' ? { oferta: OFERTA } : {}) }
+  return { ok: true, lines, subtotal: lista, total, minOrderAmount: 0, issues: [], ...(c?.id === 'c1' ? { oferta: OFERTA, ...(body.beneficios?.cupon ? { descartados: ['CUPON'] } : {}) } : {}) }
 }
 function crea(c: Cuenta | undefined, body: any) {
   const card = body.paymentMode === 'CARD_ONLINE'
@@ -168,7 +168,7 @@ const confirmaSuWhatsapp = async (tel = '5510000001') => {
   await toca('Enviar código')
   await escribe(ui().getAllByRole('textbox')[0], '123456')
 }
-const AVISO = 'Te avisamos a tu WhatsApp, 55 1000 0001.'
+const AVISO = 'Tu pedido va con tu WhatsApp, 55 1000 0001.'
 const SE_PIDE = 'Al pedir te pedimos confirmar tu WhatsApp.'
 const estaConfirmando = () => !!ui().queryByRole('heading', { name: 'Confirma tu WhatsApp' })
 const nuncaSeCerro = () => {
@@ -383,6 +383,21 @@ describe('sin nada de su cuenta, como siempre', () => {
     expect(campoTel()!.value.replace(/\D/g, '')).toBe('5510000001')
     await toca('Confirmar pedido $100')
     expect(ui().getByRole('heading', { name: 'Escribe tu código' })).toBeTruthy()
+  })
+
+  it('un cupón que no se pudo usar no es de su cuenta: el campo, y con tarjeta sale sin confirmar nada', async () => {
+    cuentas[0].clases = 0
+    await alCarrito()
+    await act(async () => { checkoutOf(store()).eleccion.value = { cupon: 'VENCIDO' } })
+    await pasan(350)
+    expect(store().quote.value?.descartados).toEqual(['CUPON'])
+    await aTusDatos()
+    expect(ui().queryByText(SE_PIDE)).toBeNull()
+    await escribe(campoTel()!, '5510000001')
+    await toca('Confirmar pedido $100')
+    expect(estaConfirmando()).toBe(false)
+    expect(pedidos()[0].body).toMatchObject({ paymentMode: 'CARD_ONLINE', customer: { phone: SUYO } })
+    expect(pedidos()[0].body.beneficios).toBeUndefined()
   })
 
   it('sin sesión: el campo, y el código de siempre', async () => {

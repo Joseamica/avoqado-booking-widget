@@ -1362,7 +1362,7 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     expect(store.info.value?.requiresAcceptance).toBe(true) // aparece el campo de WhatsApp
     expect(api.getInfo).toHaveBeenCalledTimes(1)
     expect(checkoutOf(store).feedback.value).toEqual({
-      kind: 'error', message: 'Este negocio cambió cómo recibe pedidos. Escribe tu WhatsApp para pedir.', retryable: false,
+      kind: 'error', message: 'Este negocio cambió cómo recibe pedidos: ahora pide tu WhatsApp. Revisa tus datos y pide otra vez.', retryable: false,
     })
     expect(store.cart.value).toEqual([line()])
     // Otro 400 de validación sin código (no el del teléfono) sigue siendo el error de siempre.

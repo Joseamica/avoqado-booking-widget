@@ -5,7 +5,7 @@ import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
 import {
-  alCarrito, buildOrderBody, checkoutOf, cuerpoFijo, empezarDeNuevo, errorText, llenarConSuCuenta, send, telefonoDeLaSesion, telefonoParaDecir,
+  alCarrito, beneficiosCotizados, buildOrderBody, checkoutOf, cuerpoFijo, empezarDeNuevo, errorText, llenarConSuCuenta, send, telefonoDeLaSesion, telefonoParaDecir,
 } from '../checkout'
 import { pendingAttempt, seComparte } from '../attempt'
 import { esPack, traePaquete } from '../cart'
@@ -94,10 +94,11 @@ export function DetailsScreen() {
   // hz:a5bfc2b4:D1: para una salida es el WhatsApp ya probado de su cuenta (la dueña de la reserva): no se escribe aquí, porque otro número la
   // metería a otra cuenta. Se lee al tocar (`confirm`).
   const phone = phoneE164(d.dial, d.national)
-  // Lo mismo si el pedido lleva algo de su cuenta (lo que cubre su paquete, su premio, puntos o cupón): el SERVIDOR sólo lo da si el teléfono
-  // es el que esa cuenta probó. Una vez que lo llevó se queda hasta salir de aquí: el campo no va y viene mientras se vuelve a cotizar.
+  // Lo mismo si el pedido lleva algo de su cuenta (lo que cubre su paquete, su premio, puntos o cupón; lo que eligió y no se pudo usar no
+  // cuenta): el SERVIDOR sólo lo da si el teléfono es el que esa cuenta probó. Una vez que lo llevó se queda hasta salir de aquí: el campo no
+  // va y viene mientras se vuelve a cotizar.
   const llevoLoSuyo = useRef(false)
-  if (q?.lines.some(l => l.conPaquete?.unidades) || Object.values(c.eleccion.value).some(Boolean)) llevoLoSuyo.current = true
+  if (q && (q.lines.some(l => l.conPaquete?.unidades) || beneficiosCotizados(store, q))) llevoLoSuyo.current = true
   const deSuCuenta = !salida && !nadie && c.conSesion.value && llevoLoSuyo.current
   const suTelefono = deSuCuenta ? telefonoParaDecir(store) : null
   const name = d.name.trim()

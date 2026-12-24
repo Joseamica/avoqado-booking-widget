@@ -120,7 +120,7 @@ function sinLosDe(e: EleccionDeBeneficios | undefined, fuera: BeneficioElegido[]
 }
 
 /** W3: lo elegido que la cotización ofreció y no descartó: lo mismo con que se calculó su total (el `expectedTotal`). */
-function beneficiosCotizados(store: OrderStore, q: Quote): EleccionDeBeneficios | undefined {
+export function beneficiosCotizados(store: OrderStore, q: Quote): EleccionDeBeneficios | undefined {
   const e = checkouts.get(store)?.eleccion.value ?? {} // sin abrir la página: armar el cuerpo no es abrir la tienda
   // Sin nada de beneficios en la cotización, se cotizó sin sesión: no se manda nada (sería `SIN_SESION`).
   if (!q.oferta && !q.aplicados && !q.beneficios) return undefined
