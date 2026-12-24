@@ -214,6 +214,8 @@
     "back": "Volver al pedido",
     "helper": "Con tu nombre te entregan el pedido en el mostrador.",
     "phoneHelp": "Aquí te mandamos un código para confirmar tu pedido.",
+    "phoneSuyo": "Te avisamos a tu WhatsApp, {{phone}}.",
+    "phoneSePide": "Al pedir te pedimos confirmar tu WhatsApp.",
     "summary": "{{n}} productos, para recoger",
     "summaryOne": "1 producto, para recoger",
     "taxIncluded": "IVA incluido",

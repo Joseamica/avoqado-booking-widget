@@ -1940,7 +1940,7 @@ describe('revisión de hz:a5bfc2b4:D1: «Tus datos» con su paquete', () => {
   it('de $0 a algo que pagar donde sólo se paga con tarjeta: sin «Confirmar»; el total nuevo, cómo se paga y «Confirmar pedido», que ya sale con tarjeta', async () => {
     const s = show({ paymentModes: { payAtPickup: false, cardOnline: true } }, conSesion)
     act(() => { s.quote.value = cubierta(0) })
-    fill()
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } }) // su WhatsApp es el de su cuenta: no se escribe
     accept()
     await pastGuard()
     vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PRICE_CHANGED', { quote: { ...cubierta(95), lines: [] } }, false, true))

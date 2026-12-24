@@ -424,6 +424,11 @@ function sesionDeLaTienda(store: OrderStore): OrderingSession | null {
 
 /** Pedir sin caja prendida: el teléfono de la sesión de la tienda, para que «Tus datos» nazca con él. */
 export const telefonoDeLaSesion = (store: OrderStore): string | null => sesionDeLaTienda(store)?.phone ?? null
+/** El mismo, para pintarlo: leerlo aquí nunca suelta la sesión (si ya no es la guardada, `null`; eso se decide al tocar). */
+export const telefonoParaDecir = (store: OrderStore): string | null => {
+  const s = loadSession(store.slug)
+  return s?.identidad === paginaDe(store.slug, 'pedidos')?.identidad ? s?.phone ?? null : null
+}
 
 /**
  * hz:a5bfc2b4:D1: para una salida siempre hay sesión: «Tus datos» nace con el nombre y el correo de su cuenta, y ella los puede cambiar. Una sola

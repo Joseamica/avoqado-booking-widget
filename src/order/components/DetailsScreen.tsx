@@ -1,16 +1,19 @@
 import { h } from 'preact'
-import { useContext, useEffect, useId, useLayoutEffect, useState } from 'preact/hooks'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { aQuien, esAlLlegar, pagaEnLinea, puedePedir, soloTarjeta, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
-import { alCarrito, buildOrderBody, checkoutOf, cuerpoFijo, empezarDeNuevo, errorText, llenarConSuCuenta, send, telefonoDeLaSesion } from '../checkout'
+import {
+  alCarrito, buildOrderBody, checkoutOf, cuerpoFijo, empezarDeNuevo, errorText, llenarConSuCuenta, send, telefonoDeLaSesion, telefonoParaDecir,
+} from '../checkout'
 import { pendingAttempt, seComparte } from '../attempt'
 import { esPack, traePaquete } from '../cart'
 import { hastaCuando } from '../hours'
 import { formatMXN } from '../money'
 import { phoneE164 } from '../phone'
 import { detectCountryFromFullNumber } from '../../data/countries'
+import { comoSeLee } from '../../components/CambiarNumero'
 import { CountryPhoneInput } from '../../components/ui/CountryPhoneInput'
 import { ClosingSoonNotice, Notice, StoreStatusBanner } from './StoreStatusBanner'
 import { CheckoutStatus } from './CheckoutStatus'
@@ -91,12 +94,18 @@ export function DetailsScreen() {
   // hz:a5bfc2b4:D1: para una salida es el WhatsApp ya probado de su cuenta (la dueña de la reserva): no se escribe aquí, porque otro número la
   // metería a otra cuenta. Se lee al tocar (`confirm`).
   const phone = phoneE164(d.dial, d.national)
+  // Lo mismo si el pedido lleva algo de su cuenta (lo que cubre su paquete, su premio, puntos o cupón): el SERVIDOR sólo lo da si el teléfono
+  // es el que esa cuenta probó. Una vez que lo llevó se queda hasta salir de aquí: el campo no va y viene mientras se vuelve a cotizar.
+  const llevoLoSuyo = useRef(false)
+  if (q?.lines.some(l => l.conPaquete?.unidades) || Object.values(c.eleccion.value).some(Boolean)) llevoLoSuyo.current = true
+  const deSuCuenta = !salida && !nadie && c.conSesion.value && llevoLoSuyo.current
+  const suTelefono = deSuCuenta ? telefonoParaDecir(store) : null
   const name = d.name.trim()
   const email = d.email.trim()
   const missing =
     name.length < 2 || name.length > 80 ? t('details.needName')
     : nadie ? null
-    : !salida && !(d.dial === '52' ? /^\+52\d{10}$/ : /^\+\d{8,15}$/).test(phone) ? t('details.needPhone')
+    : !salida && !deSuCuenta && !(d.dial === '52' ? /^\+52\d{10}$/ : /^\+\d{8,15}$/).test(phone) ? t('details.needPhone')
     : email && (!EMAIL_RE.test(email) || email.length > 120) ? t('details.needEmail')
     : !d.accepted ? t('details.needAccept')
     : null
@@ -131,8 +140,13 @@ export function DetailsScreen() {
     // contando la hora del TOQUE (`tapTime`), no la de atenderlo. La raíz de la tienda (OrderApp) ya descarta los toques de los 400 ms que
     // siguen a un cambio de pantalla; ésta es la guarda propia del botón, medida desde que se pinta esta pantalla.
     if (!canSend || tapTime(e) - shownAt < ENTRY_GUARD_MS) return
-    const tel = salida ? telefonoDeLaSesion(store) : phone
-    if (!tel) return // su sesión se acaba de cerrar: la tienda ya le pide entrar
+    const tel = salida || deSuCuenta ? telefonoDeLaSesion(store) : phone
+    if (!tel) {
+      // Su cuenta todavía no prueba un WhatsApp: a confirmarlo. O su sesión se acaba de cerrar: el carrito lo dice y se cotiza sin ella (para una
+      // salida, la tienda ya le pide entrar).
+      if (deSuCuenta) store.go(c.conSesion.value ? 'whatsapp' : 'cart')
+      return
+    }
     void send(store, buildOrderBody(store, {
       customer: nadie ? { name } : { name, phone: tel, ...(email ? { email } : {}) },
       note: d.note || null,
@@ -174,7 +188,8 @@ export function DetailsScreen() {
             </div>
           )}
         </>) : <>
-        {!salida && <div class="avq-o-field">
+        {deSuCuenta && <p class="avq-o-help">{suTelefono ? t('details.phoneSuyo', { phone: comoSeLee(suTelefono) }) : t('details.phoneSePide')}</p>}
+        {!salida && !deSuCuenta && <div class="avq-o-field">
           <label for={`${id}-phone`}>{t('details.phone')}</label>
           <CountryPhoneInput look="tienda" inputId={`${id}-phone`} dialCode={d.dial} nationalNumber={d.national}
             onDialCodeChange={dial => set({ dial })} onNationalNumberChange={national => set({ national })}

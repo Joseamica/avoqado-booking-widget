@@ -35,6 +35,8 @@ interface Props {
    * tu WhatsApp», empieza con el que ya tiene su ficha y también acepta ése. Nunca termina en otra cuenta.
    */
   confirmar?: Pick<ClienteDeSesion, 'id' | 'phone'>
+  /** Con `confirmar`: es para un pedido de la tienda que lleva algo de su cuenta, no para su salida. Se llega tocando «Pedir». */
+  paraPedido?: boolean
   /** Pulido W6: en la tienda, su flecha es el ÚNICO «atrás»: del código se regresa al número con ella, sin «← Atrás» propio. */
   alCambiarAtras?: (atras: (() => void) | null) => void
   /** Un 401 que no es `CUSTOMER_REAUTH_REQUIRED`, o la sesión que lo pidió ya no está guardada: se suelta (nunca la de otra persona). */
@@ -56,7 +58,7 @@ const enlace = {
   color: 'var(--avq-accent, #6366f1)', fontWeight: '500', fontSize: '13px',
 }
 
-export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar, onVolver, on401, alCambiarAtras, confirmar }: Props) {
+export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar, onVolver, on401, alCambiarAtras, confirmar, paraPedido }: Props) {
   const [paso, setPaso] = useState<Paso>('numero')
   // El de su ficha, si lo tiene; uno viejo de 10 dígitos viene sin lada.
   const [inicial] = useState(() => detectCountryFromFullNumber(confirmar?.phone ?? '') ?? { dial: DEFAULT_DIAL, national: confirmar?.phone ?? '' })
@@ -81,7 +83,7 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
   // que se ve al cargar la página: ahí, si lo mueve, lo decide quien la monta.
   const alAbrir = useRef(true)
   useEffect(() => {
-    if (!alAbrir.current || !confirmar) encabezado.current?.focus({ preventScroll: true })
+    if (!alAbrir.current || !confirmar || paraPedido) encabezado.current?.focus({ preventScroll: true })
     alAbrir.current = false
   }, [paso])
   const alNumero = () => { setError(null); setPaso('numero') }
@@ -104,9 +106,9 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
     }
     if (code === 'TELEFONO_DE_OTRA_FICHA' && !confirmar) return setPaso('otraFicha')
     if (code === 'TELEFONO_DE_OTRA_FICHA') {
-      // Entrar con él la llevaría a otra cuenta, que no es la de su reserva: sólo sirve otro número.
+      // Entrar con él la llevaría a otra cuenta, que no es la de su reserva ni la de su paquete: sólo sirve otro número.
       setPaso('numero')
-      return setError({ texto: t('salida.deOtraCuenta'), sinRed: false })
+      return setError({ texto: t(paraPedido ? 'salida.deOtraCuentaPedido' : 'salida.deOtraCuenta'), sinRed: false })
     }
     // Sólo un rechazo del SERVIDOR invalida el código escrito; sin red el mismo sigue sirviendo.
     if (enCodigo && e?.status) setCodigo('')
@@ -262,7 +264,7 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
 
   return (
     <form class="avq-animate-in" style={columna} onSubmit={enviar}>
-      {confirmar ? cabeza(t('salida.confirmaTuWhatsapp'), t('salida.confirmaIntro')) : cabeza(t('cambiarNumero.titulo'), t('cambiarNumero.intro'))}
+      {confirmar ? cabeza(t('salida.confirmaTuWhatsapp'), t(paraPedido ? 'salida.confirmaIntroPedido' : 'salida.confirmaIntro')) : cabeza(t('cambiarNumero.titulo'), t('cambiarNumero.intro'))}
       <div>
         <label style={etiqueta}>{t(confirmar ? 'salida.tuWhatsapp' : 'cambiarNumero.etiqueta')}</label>
         <CountryPhoneInput

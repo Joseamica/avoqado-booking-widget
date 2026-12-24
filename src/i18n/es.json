@@ -616,8 +616,10 @@
     "verMiPedido": "Ver mi pedido",
     "confirmaTuWhatsapp": "Confirma tu WhatsApp",
     "confirmaIntro": "Es lo que falta para pedir algo para tu salida. El número que confirmes queda en tu cuenta.",
+    "confirmaIntroPedido": "Es lo que falta para tu pedido. El número que confirmes queda en tu cuenta.",
     "tuWhatsapp": "Tu WhatsApp",
     "deOtraCuenta": "Ese WhatsApp ya está en otra cuenta de este negocio. Confirma con otro número.",
+    "deOtraCuentaPedido": "Ese WhatsApp ya está en otra cuenta de este negocio. Confirma con otro número, o pide en caja que junten tus dos cuentas.",
     "espera": {
       "listo": "Lo tienes listo {{cuando}}",
       "CLASE_CANCELADA": "Tu clase se canceló. Si prefieres tu dinero, pídelo en la barra.",

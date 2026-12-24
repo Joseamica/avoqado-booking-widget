@@ -591,14 +591,6 @@ describe('hz:a5bfc2b4:D1: al verificar el código, lo que su paquete cubre no se
     expect(vi.mocked(createOrder).mock.calls[0][1]).toEqual(body)
   })
 
-  it('ya había visto ese precio con su paquete (entró por correo y sólo probaba su WhatsApp): sale solo, no se le vuelve a preguntar', async () => {
-    const visto = { ...body, items: [{ ...body.items[0], conPaquete: 1 }], expectedTotal: '85.00' }
-    enElCodigo(visto)
-    vi.mocked(quote).mockResolvedValue(cotizada(85, 1))
-    await escribir()
-    expect(vi.mocked(createOrder).mock.calls[0][1]).toEqual(visto)
-  })
-
   it('no se pudo cotizar: al carrito; nunca sale con el precio completo', async () => {
     const { s } = enElCodigo()
     vi.mocked(quote).mockRejectedValue(new ApiError('Sin conexión', 0, undefined, undefined, true))

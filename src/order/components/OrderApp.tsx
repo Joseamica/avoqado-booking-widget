@@ -29,7 +29,7 @@ import { VenueMark, logoOf } from './VenueMark'
 import { focusLost, tapTime } from './focus'
 
 /** Las pantallas a las que se llega «hacia adelante»: al cambiar a una de ellas la tienda sube a su inicio y se enfoca su titular. */
-const ARRIVALS: ReadonlySet<string> = new Set(['cart', 'details', 'otp', 'tracking'])
+const ARRIVALS: ReadonlySet<string> = new Set(['cart', 'details', 'otp', 'tracking', 'whatsapp'])
 /** Como los de `EntrarConCuenta` y `CambiarNumero`, que ocupan ese mismo lugar. */
 const tituloDePuerta = { margin: 0, fontSize: '18px', fontWeight: '700', textAlign: 'center' }
 /** Durante cuánto, tras cambiar la vista (la pantalla, o abrir o cerrar la ficha), la tienda ignora los toques: el segundo de un doble toque. */
@@ -239,11 +239,13 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   }
   const hasBrand = !!(name || logo)
   const hero = hasBrand && !puerta && (screen === 'menu' || screen === 'product') && !pid
-  const compact = hasBrand && (puerta || screen === 'details' || screen === 'otp' || screen === 'entrar' || screen === 'cuenta')
+  const compact = hasBrand && (puerta || screen === 'details' || screen === 'otp' || screen === 'entrar' || screen === 'cuenta' || screen === 'whatsapp')
   // W4: «Entrar» sin sesión de la tienda; con ella, «Mi cuenta». Los dos llevan a «Mi cuenta» (sin sesión, a entrar).
   // D16: sin sesión, «Entrar» no sale si el SERVIDOR dice que el negocio no tiene nada de cuenta (sin el campo, como antes). Con sesión,
   // «Mi cuenta» sale siempre: ahí están sus pedidos y su «Cerrar sesión» (codex-d16-r1 #1).
   const conSesion = checkoutOf(store).conSesion.value
+  // Sin su sesión no hay a qué cuenta ligarle el número: al carrito, que lo dice y se cotiza sin ella.
+  useLayoutEffect(() => { if (screen === 'whatsapp' && !conSesion) store.go('cart') }, [screen, conSesion])
   const hayCuenta = conSesion || info?.cuentaConBeneficios !== false
   const tz = info?.venue.timezone ?? 'America/Mexico_City'
   return (
@@ -323,6 +325,17 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
           {/* Con un paquete en el pedido se entra para comprarlo (sin cuenta no se vende), se llegue por donde se llegue: se dice eso. */}
           <EntrarConCuenta slug={store.slug} negocio={name} t={createT(store.locale)} onEntro={r => entroEnLaTienda(store, r, paraPagar.current ? 'details' : 'cart')} alCambiarAtras={prestarAtras}
             introAlInicio={traePaquete(store.cart.value) ? t('entrar.paquete') : undefined} />
+        </div>
+      )}
+      {/* hz:a5bfc2b4:D1: su pedido lleva algo de su cuenta, que todavía no prueba un WhatsApp (entró con su correo o con Google): se liga a ESA
+          cuenta, sin volver a entrar, y regresa a «Tus datos» con lo que escribió y el precio que ya vio. */}
+      {screen === 'whatsapp' && conSesion && (
+        <div class="avq-o-entrar">
+          <button type="button" class="avq-o-back" aria-label={t(pasoAtras ? 'entrar.atras' : 'entrar.back')}
+            onClick={() => (pasoAtras ? pasoAtras() : store.go('details'))}><Back /></button>
+          <CambiarNumero slug={store.slug} superficie="pedidos" t={createT(store.locale)} paraPedido confirmar={paginaDe(store.slug, 'pedidos')?.datos as ClienteDeSesion}
+            token={() => paginaDe(store.slug, 'pedidos')?.token ?? null} onListo={r => { entroEnLaTienda(store, r, null); store.go('details') }}
+            onReentrar={() => store.go('entrar')} on401={(_e, tkn) => soltar401(store, tkn)} alCambiarAtras={prestarAtras} />
         </div>
       )}
       {/* W4: «Mi cuenta» es la misma de reservas, con la sesión de la TIENDA; su folio de este aparato va arriba con la línea exacta. */}

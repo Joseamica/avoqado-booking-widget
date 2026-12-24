@@ -214,6 +214,8 @@
     "back": "Back to your order",
     "helper": "They'll hand over your order by your name.",
     "phoneHelp": "We'll send a code here to confirm your order.",
+    "phoneSuyo": "We'll message you on your WhatsApp, {{phone}}.",
+    "phoneSePide": "When you order, we'll ask you to confirm your WhatsApp.",
     "summary": "{{n}} items, for pickup",
     "summaryOne": "1 item, for pickup",
     "taxIncluded": "VAT included",

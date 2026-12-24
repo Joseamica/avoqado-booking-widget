@@ -10,8 +10,8 @@ import { loadSession } from './session'
 import { abrirPagina, alCambiarLaPagina, ambitoDeSalida, sesionParaMandar, soltarLaPagina } from '../lib/sesionDeCliente'
 import type { Menu, Quote, StoreInfo } from './types'
 
-/** `entrar` (W3): «Entrar otra vez» dentro de la tienda (`EntrarConCuenta`). `cuenta` (W4): «Mi cuenta» (sin sesión, entrar). */
-export type Screen = 'menu' | 'product' | 'cart' | 'details' | 'otp' | 'tracking' | 'entrar' | 'cuenta'
+/** `entrar` (W3): «Entrar otra vez» dentro de la tienda (`EntrarConCuenta`). `cuenta` (W4): «Mi cuenta» (sin sesión, entrar). `whatsapp`: confirmar el suyo. */
+export type Screen = 'menu' | 'product' | 'cart' | 'details' | 'otp' | 'tracking' | 'entrar' | 'cuenta' | 'whatsapp'
 export type PaymentReturn = 'returned' | 'cancelled' | null
 
 /**
