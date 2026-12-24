@@ -308,9 +308,13 @@ describe('volver a la carta', () => {
     expect(s.trackingToken.value).toBeNull()
     expect(s.screen.value).toBe('menu')
   })
-  it('M3: si el seguimiento nunca carga (falla el servidor), también ofrece «Pedir algo más»', async () => {
+  // Antes (M3) lo ofrecía aunque nunca cargara: así se podía pedir y pagar otra vez un pedido que quizá ya está pagado (hz:be9ff982:D1).
+  it('si el seguimiento no ha cargado (falla el servidor), no ofrece «Pedir algo más»; con la primera lectura, sí', async () => {
     const s = await show(new ApiError('x', 500))
     expect(screen.getByText('No pudimos actualizar tu pedido; reintentando…')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Pedir algo más' })).toBeNull()
+    vi.mocked(getTracking).mockResolvedValue(tr({ status: 'ACCEPTED', canCancel: false }))
+    await tick(10_000)
     fireEvent.click(screen.getByRole('button', { name: 'Pedir algo más' }))
     expect(s.trackingToken.value).toBeNull()
     expect(s.screen.value).toBe('menu')
@@ -637,7 +641,7 @@ describe('fase 2: de regreso de Stripe (?pago)', () => {
     expect(abandonPayment).not.toHaveBeenCalled()
   })
 
-  it('hz:be9ff982:D1: ?pago=1 y el servidor no contesta: «Confirmando tu pago…», que no pague otra vez, y sin «Pedir algo más» hasta tener una lectura', async () => {
+  it('hz:be9ff982:D1: ?pago=1 y el servidor no contesta: «Confirmando tu pago…», que no pague otra vez, y sin «Pedir algo más» hasta tener una lectura; sin ?pago=1, igual', async () => {
     const LINEA = 'Si ya pagaste, no pagues otra vez: esta página se actualiza sola.'
     const dice = () => ({
       titular: document.querySelector('.avq-o-title')?.textContent, aviso: document.querySelector('.avq-o-notice')?.textContent,
@@ -659,13 +663,20 @@ describe('fase 2: de regreso de Stripe (?pago)', () => {
       await tick(10_000)
       expect(dice()).toMatchObject({ aviso: undefined, linea: false, pedirMas: true })
       cleanup()
-      // Sin venir de pagar, igual que siempre.
+      // Recargó, y la dirección ya no trae `?pago=1`: no se sabe nada del pedido. Lo mismo, sin afirmar que se está confirmando un pago.
       vi.mocked(getTracking).mockRejectedValue(falla)
       back(null)
       await flush()
-      expect(dice()).toEqual({ titular: undefined, aviso, linea: false, pedirMas: true })
+      expect(dice()).toEqual({ titular: undefined, aviso, linea: true, pedirMas: false })
+      await tick(10_000)
+      expect(dice()).toEqual({ titular: undefined, aviso, linea: true, pedirMas: false })
+      vi.mocked(getTracking).mockResolvedValue(tr({ paymentMode: 'CARD_ONLINE', cardStatus: 'AUTHORIZED', orderNumber: '42', canCancel: true }))
+      await tick(10_000)
+      expect(dice()).toMatchObject({ aviso: undefined, linea: false, pedirMas: true })
+      expect(screen.getByRole('button', { name: 'Cancelar pedido' })).toBeTruthy()
       cleanup()
     }
+    vi.mocked(getTracking).mockRejectedValue(new ApiError('x', 500))
     back('returned', 'en')
     await flush()
     expect(screen.getByRole('heading', { name: 'Confirming your payment…' })).toBeTruthy()
