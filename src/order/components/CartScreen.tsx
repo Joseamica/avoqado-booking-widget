@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { esAlLlegar, puedePedir } from '../alLlegar'
+import { esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
@@ -344,7 +344,7 @@ export function CartScreen() {
         </p>
         {/* Con tarjeta en línea (fase 2) se elige cómo pagar en «Tus datos»: aquí sólo el IVA. */}
         {q?.beneficios?.calculados === false && <p class="avq-o-total__tax">{t('cart.benefits.later')}</p>}
-        <p class="avq-o-total__tax">{info?.paymentModes.cardOnline || traePaquete(cart) || store.salida ? t('details.taxIncluded') : t('cart.taxPickup')}</p>
+        <p class="avq-o-total__tax">{info?.paymentModes.cardOnline || tarjetaAlLlegar(info) || traePaquete(cart) || store.salida ? t('details.taxIncluded') : t('cart.taxPickup')}</p>
       </div>
       <div class="avq-o-cartfoot">
         <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!q?.ok || !open || paqueteAlLlegar}

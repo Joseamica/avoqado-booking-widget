@@ -3,7 +3,7 @@ import { useContext } from 'preact/hooks'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { cuandoAbrimos, formatTime, todayRanges } from '../hours'
-import { esAlLlegar, puedePedir } from '../alLlegar'
+import { esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
 import { cuandoSales } from '../salida'
 import { recordarSalida } from '../session'
 import type { SalidaDeLaTienda } from '../store'
@@ -70,7 +70,7 @@ export function storeStatus(info: StoreInfo, t: ReturnType<typeof createOrderT>,
     // (franja posterior el mismo día): sin título, sólo el texto de «al llegar».
     title = abrimos ? t('store.alLlegar.closedTitle', { when: cuandoAbrimos(abrimos, tz, locale, now) })
       : info.status === 'OFFLINE' ? t('store.alLlegar.offlineTitle') : undefined
-    text = t('store.alLlegar.text', { until: cuandoAbrimos(info.alLlegar.valeHasta, tz, locale, now) })
+    text = t(tarjetaAlLlegar(info) ? 'store.alLlegar.textConTarjeta' : 'store.alLlegar.text', { until: cuandoAbrimos(info.alLlegar.valeHasta, tz, locale, now) })
   } else if (lastOrderAt) {
     text = t('store.lastOrder', { time: formatTime(lastOrderAt, tz, locale) })
   } else if (info.status === 'CLOSED') {

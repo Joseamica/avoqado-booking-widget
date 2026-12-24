@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { esAlLlegar, puedePedir } from '../alLlegar'
+import { esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { addPack, esPack, MAX_LINES } from '../cart'
 import { checkoutOf } from '../checkout'
@@ -281,7 +281,7 @@ export function MenuScreen() {
           (los 30 min son sólo de la caja). */}
       {info.status === 'OPEN' && info.requiresAcceptance === false && (
         <Notice tone="neutral" title={t(info.paymentModes?.cardOnline ? 'store.cardOrCounterNoticeTitle' : 'store.counterNoticeTitle')}
-          text={t(info.paymentModes?.cardOnline ? 'store.cardOrCounterNoticeText' : 'store.counterNoticeText')} />
+          text={t(info.paymentModes?.cardOnline ? 'store.cardOrCounterNoticeText' : tarjetaAlLlegar(info) ? 'store.counterNoticeTextConTarjeta' : 'store.counterNoticeText')} />
       )}
       <ClosingSoonNotice />
       {menu.truncated && <Notice tone="neutral" text={t('menu.truncated')} />}

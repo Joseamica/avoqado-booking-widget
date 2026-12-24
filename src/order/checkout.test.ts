@@ -1796,6 +1796,86 @@ describe('pedir y pagar al llegar', () => {
     }
   })
 
+  describe('hz:be9ff982:D1: con tarjeta', () => {
+    // Su ventana, distinta a propósito de la de `alLlegar`: es la que tiene que viajar.
+    const TARJETA = { valeHasta: '2026-12-05T04:00:00.000Z', abrimos: '2026-12-04T15:00:00.000Z' }
+    const cerrada = { ...alInfo, status: 'CLOSED', reason: 'OUTSIDE_HOURS', requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: false }, tarjetaAlLlegar: TARJETA } as StoreInfo
+    const dormida = { ...cerrada, status: 'OPEN', reason: null, alLlegar: { permitido: false, abrimos: null, valeHasta: null } } as StoreInfo
+    const borrador = { trackingToken: 'D'.repeat(32), checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_al', status: 'AWAITING_PAYMENT', total: '170.00', replay: false }
+    const armar = (over: StoreInfo, paymentMode: 'CARD_ONLINE' | 'PAY_AT_PICKUP', sesionAbierta = true) => {
+      const slug = `alc${++n}`
+      if (sesionAbierta) guardarSesion(slug, { ...sesion('tok-A'), guardadaEn: Date.now() } as any)
+      const store = createOrderStore(slug, { locale: 'es' })
+      store.cart.value = [line()]
+      store.quote.value = quoteOf(170)
+      store.info.value = over
+      store.go('details')
+      checkoutOf(store)
+      return { store, body: buildOrderBody(store, { customer: paymentMode === 'CARD_ONLINE' ? { name: 'Ana' } : { name: 'Ana', phone: PHONE }, note: null, paymentMode }) }
+    }
+
+    it('manda CARD_ONLINE + AL_LLEGAR + valeHastaVisto, con su sesión y sin teléfono, y abre la página de pago', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce(borrador)
+      expect((await send(store, body)).kind).toBe('created')
+      expect(sent().body).toEqual({
+        items: toQuoteItems([line()]), paymentMode: 'CARD_ONLINE', expectedTotal: '170.00', customer: { name: 'Ana' }, channel: 'LINK',
+        modalidad: 'AL_LLEGAR', abrimosVisto: TARJETA.abrimos, valeHastaVisto: TARJETA.valeHasta,
+      })
+      expect(sent().token).toBe('tok-A')
+      expect(assign).toHaveBeenCalledWith(borrador.checkoutUrl)
+    })
+
+    it('OPEN con la caja dormida: en caja va sin modalidad, tarjeta va AL_LLEGAR', () => {
+      expect(armar(dormida, 'PAY_AT_PICKUP').body).toEqual({
+        items: toQuoteItems([line()]), paymentMode: 'PAY_AT_PICKUP', expectedTotal: '170.00', customer: { name: 'Ana', phone: PHONE }, channel: 'LINK',
+      })
+      expect(armar(dormida, 'CARD_ONLINE').body).toMatchObject({ paymentMode: 'CARD_ONLINE', modalidad: 'AL_LLEGAR', valeHastaVisto: TARJETA.valeHasta })
+      // Cerrada y en caja: la de siempre, con la ventana de `alLlegar`.
+      expect(armar(cerrada, 'PAY_AT_PICKUP').body).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', modalidad: 'AL_LLEGAR', abrimosVisto: null, valeHastaVisto: VALE })
+    })
+
+    it('respuesta perdida: el reintento lleva la ventana que vio y su misma llave, aunque /info ya diga otra', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      api.createOrder.mockRejectedValueOnce(offline())
+      await send(store, body)
+      expect(checkoutOf(store).pending.value).toBe(true)
+      store.info.value = { ...cerrada, status: 'OPEN', reason: null, paymentModes: { payAtPickup: true, cardOnline: true }, alLlegar: null, tarjetaAlLlegar: null } as StoreInfo
+      const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce({ ...borrador, replay: true })
+      await retry(store)
+      expect(api.createOrder).toHaveBeenCalledTimes(2)
+      expect(sent(1)).toEqual(sent(0))
+      expect(sent(1).body.valeHastaVisto).toBe(TARJETA.valeHasta)
+      expect(assign).toHaveBeenCalledTimes(1)
+    })
+
+    it('sin sesión: a entrar, sin mandar ni guardar nada (como la tarjeta de «Nadie» de hoy)', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE', false)
+      expect(await submitOrder(store, body)).toEqual({ kind: 'entrarParaPagar' })
+      expect(api.createOrder).not.toHaveBeenCalled()
+      expect(pendingAttempt(store.slug)).toBeNull()
+    })
+
+    it('409 MODALIDAD_CAMBIO: nada se creó, se relee /info y el siguiente «Pedir» lleva la ventana nueva con otra llave', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      const nueva = { valeHasta: '2026-12-06T04:00:00.000Z', abrimos: null }
+      api.createOrder.mockRejectedValueOnce(cambio())
+      api.getInfo.mockResolvedValueOnce({ ...cerrada, tarjetaAlLlegar: nueva })
+      api.getMenu.mockResolvedValueOnce({ generatedAt: '', truncated: false, categories: [] })
+      expect((await send(store, body)).kind).toBe('modalidadCambio')
+      await flush()
+      expect(pendingAttempt(store.slug)).toBeNull()
+      expect(store.infoVieja.value).toBe(false)
+      vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce(borrador)
+      await send(store, buildOrderBody(store, { customer: { name: 'Ana' }, note: null, paymentMode: 'CARD_ONLINE' }))
+      expect(sent(1).body.valeHastaVisto).toBe(nueva.valeHasta)
+      expect(sent(1).key).not.toBe(sent(0).key)
+    })
+  })
+
   it('(b) tienda OPEN con alLlegar {permitido:false}: el cuerpo es el de hoy y la compra con tarjeta comparte llave igual que con el interruptor apagado', async () => {
     const { store } = setup({ sessionPhone: null })
     const hoy = buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null, paymentMode: 'CARD_ONLINE' })

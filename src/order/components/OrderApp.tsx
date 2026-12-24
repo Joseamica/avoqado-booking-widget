@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { esAlLlegar } from '../alLlegar'
+import { esAlLlegar, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext, type Screen } from '../store'
 import { ApiError, getTracking } from '../api'
 import { createOrderT } from '../i18n'
@@ -134,14 +134,14 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // tienda no abierta no hay chips: el aviso de abajo (pausa, cerrado…) ocupa su lugar.
   const chips = () => {
     // «Nadie» sin aparato que cobre folios: sólo el chip que lo dice (el aviso de abajo explica qué hacer).
-    if (esAlLlegar(info)) return <div class="avq-o-chips"><span class="avq-o-chip">{t('store.alLlegar.chip')}</span></div>
+    if (esAlLlegar(info)) return <div class="avq-o-chips"><span class="avq-o-chip">{t(tarjetaAlLlegar(info) ? 'store.cardOrCounterChip' : 'store.alLlegar.chip')}</span></div>
     if (info?.status === 'OFFLINE' && info.requiresAcceptance === false)
       return <div class="avq-o-chips"><span class="avq-o-chip">{t('store.noDeviceChip')}</span></div>
     if (info?.status !== 'OPEN') return null
     const until = closesAt(info.hours, new Date(), info.venue.timezone ?? 'America/Mexico_City')
     const { payAtPickup, cardOnline } = info.paymentModes ?? {}
     // D661: «Nadie» con tarjeta en línea: se paga en línea (con su cuenta) o en caja.
-    const payChip = info.requiresAcceptance === false ? (cardOnline ? 'store.cardOrCounterChip' : 'store.payAtCounterChip')
+    const payChip = info.requiresAcceptance === false ? (cardOnline || tarjetaAlLlegar(info) ? 'store.cardOrCounterChip' : 'store.payAtCounterChip')
       : cardOnline ? (payAtPickup ? 'store.cardOrPickupChip' : 'store.cardChip') : payAtPickup ? 'store.payAtPickupChip' : null
     return (
       <div class="avq-o-chips">
@@ -335,6 +335,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
             t={createT(store.locale)}
             superficie="pedidos"
             negocio={name}
+            venuePhone={info?.contact?.phone}
             onBack={() => store.go('menu')}
             onManageBooking={secret => nav.assign(`https://book.avoqado.io/${encodeURIComponent(store.slug)}?manage=${encodeURIComponent(secret)}`)}
             onVerPedido={tt => { store.trackingToken.value = tt; store.go('tracking') }}

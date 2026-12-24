@@ -1234,6 +1234,22 @@ describe('«Nadie»: avisos del menú', () => {
     expect(screen.queryByText('Tarjeta o al recoger')).toBeNull()
   })
 
+  it('hz:be9ff982:D1: la tarjeta que se cobra ahora y se prepara al llegar también se anuncia, abierta sin caja que conteste o cerrada', () => {
+    const tarjetaAlLlegar = { valeHasta: new Date(Date.now() + 3_600_000).toISOString(), abrimos: null }
+    render(withStore(nadie({ paymentModes: { payAtPickup: true, cardOnline: false }, tarjetaAlLlegar }), <OrderApp />))
+    expect(screen.getByText('En línea o en caja')).toBeTruthy()
+    expect(screen.getByText('Paga en caja para que lo preparen')).toBeTruthy()
+    expect(screen.getByText('Después de pedir tienes 30 min para pasar a pagar. Con tarjeta pagas ahora y se prepara cuando llegues.')).toBeTruthy()
+    cleanup()
+    const cerrada = { status: 'CLOSED' as const, alLlegar: { permitido: true as const, abrimos: null, valeHasta: tarjetaAlLlegar.valeHasta } }
+    render(withStore(nadie({ ...cerrada, tarjetaAlLlegar }), <OrderApp />))
+    expect(screen.getByText('En línea o en caja')).toBeTruthy()
+    expect(screen.queryByText('Pagas al llegar')).toBeNull()
+    cleanup()
+    render(withStore(nadie(cerrada), <OrderApp />)) // sin la oferta, como hoy
+    expect(screen.getByText('Pagas al llegar')).toBeTruthy()
+  })
+
   it('sin aparato que cobre folios: chip «No está recibiendo pedidos ahora», «Pide directo en caja» y se puede ver el menú', () => {
     const s = nadie({ status: 'OFFLINE', reason: 'NO_DEVICE' })
     render(withStore(s, <OrderApp />))

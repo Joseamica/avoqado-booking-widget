@@ -1928,3 +1928,94 @@ describe('las fechas de tus reservas salen en el idioma de la página, no en el 
     expect(screen.getByText(anterior)).toBeTruthy()
   })
 })
+
+describe('hz:be9ff982:D1: «Mi cuenta» con lo que pagó con tarjeta y se prepara cuando llegue', () => {
+  const HOY = '2026-11-11T16:50:00.000Z'
+  const VALE = '2026-11-12T04:00:00.000Z' // hoy a las 22:00 en CDMX
+  const VENCIDO = 'Tu pedido venció sin que lo recogieras. Pide tu devolución a Flautas al 55 1234 5678 con tu folio.'
+  const conTarjeta = (over: Record<string, unknown> = {}, al: Record<string, unknown> | null = {}) => PEDIDO(1, {
+    folio: 'W7K3P', estado: 'ACCEPTED', pagado: true, pagoEnLinea: true, tarjeta: 'COBRADA', creadoEl: HOY,
+    ...(al ? { alLlegar: { pagado: true, valeHasta: VALE, vencido: false, ...al } } : {}), ...over,
+  })
+  const CONFIRMANDO = [{ pagado: false, tarjeta: 'APARTADA' }, { pagado: false }] as const
+  /** Lo que se lee en «Tu pedido de hoy» y en su renglón de «Mis pedidos». */
+  async function ve(pedido: any, extra: Record<string, unknown> = {}, locale: 'es' | 'en' = 'es') {
+    cleanup()
+    cuentasNuevasParaPruebas()
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ pedidos: { items: [pedido], total: 1, nextCursor: null } }))
+    renderPortal(locale, { negocio: 'Flautas', venuePhone: '55 1234 5678', ...extra })
+    const renglon = (await screen.findByText(/^W7K3P · \$/)).closest('button')!
+    const deHoy = screen.queryByText(locale === 'es' ? 'Tu pedido de hoy' : "Today's order")?.parentElement
+    return {
+      deHoy: deHoy ? [...deHoy.children].slice(1).map(n => n.textContent) : null,
+      renglon: [...renglon.querySelectorAll('small, span span')].slice(1).map(n => n.textContent),
+    }
+  }
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-11T17:00:00.000Z'))
+  })
+  afterEach(() => { vi.useRealTimers(); state.venueInfo.value = null })
+
+  it('«Mi cuenta» enseña «Pagado · se prepara al llegar» con su folio', async () => {
+    const onVerPedido = vi.fn()
+    expect(await ve(conTarjeta(), { onVerPedido })).toEqual({
+      deHoy: ['W7K3P · pagado', 'Pagado · se prepara al llegar'], renglon: ['Pagado · se prepara al llegar', 'Pagado con tarjeta'],
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Ver' }))
+    expect(onVerPedido).toHaveBeenCalledWith('tt-1')
+    expect((await ve(conTarjeta({ enEspera: true }))).renglon[0]).toBe('Pagado · se prepara al llegar') // con las dos, gana `alLlegar`
+    expect((await ve(conTarjeta(), {}, 'en')).deHoy).toEqual(['W7K3P · paid', 'Paid · prepared when you arrive'])
+  })
+
+  it('lo pagó anoche y vale hasta hoy: también es «Tu pedido de hoy»', async () => {
+    expect((await ve(conTarjeta({ creadoEl: '2026-11-11T04:00:00.000Z' }))).deHoy).toEqual(['W7K3P · pagado', 'Pagado · se prepara al llegar'])
+  })
+
+  it('confirmando (también si ya pasó su hora): ni pagado, ni apartada, ni por pagar, ni preparando', async () => {
+    for (const vencido of [false, true]) {
+      expect(await ve(conTarjeta(CONFIRMANDO[0], { ...CONFIRMANDO[1], vencido }))).toEqual({
+        deHoy: ['W7K3P · en curso', 'Confirmando tu pago…'], renglon: ['Confirmando tu pago…'],
+      })
+    }
+  })
+
+  it('vencido: a quién pedirle la devolución, con su folio', async () => {
+    expect(await ve(conTarjeta({}, { vencido: true }))).toEqual({
+      deHoy: ['W7K3P · pagado', VENCIDO], renglon: [VENCIDO, 'Pagado con tarjeta'],
+    })
+    // En la página de reservas nadie le pasa el nombre ni el teléfono: salen de la ficha de ESE negocio, nunca de la de otro.
+    const ficha = { slug: 'testarudo', name: 'Flautas', phone: '55 1234 5678', timezone: 'America/Mexico_City' } as any
+    state.venueInfo.value = ficha
+    expect((await ve(conTarjeta({}, { vencido: true }), { negocio: undefined, venuePhone: undefined })).renglon[0]).toBe(VENCIDO)
+    state.venueInfo.value = { ...ficha, slug: 'otro' }
+    expect((await ve(conTarjeta({}, { vencido: true }), { negocio: undefined, venuePhone: undefined })).renglon[0]).not.toMatch(/Flautas|1234/)
+  })
+
+  it('la devolución gana siempre, y su titular no dice «preparando» ni «pagado»', async () => {
+    for (const [over, linea] of [
+      [{ refundRequestedAt: HOY }, 'Devolviendo…'],
+      [{ refund: { status: 'PENDING', medio: 'TARJETA' } }, 'Devolviendo…'],
+      [{ refundedAt: HOY, refund: { status: 'DONE', medio: 'TARJETA' } }, 'Devuelto'],
+    ] as const) {
+      expect(await ve(conTarjeta(over)), JSON.stringify(over)).toEqual({ deHoy: ['W7K3P · en curso', linea], renglon: [linea] })
+    }
+  })
+
+  it('con `enEspera` y sin `alLlegar`: «Todavía no se prepara»', async () => {
+    expect(await ve(conTarjeta({ enEspera: true }, null))).toEqual({
+      deHoy: ['W7K3P · pagado', 'Todavía no se prepara'], renglon: ['Todavía no se prepara', 'Pagado con tarjeta'],
+    })
+  })
+
+  it('el de este aparato dice lo mismo que su renglón, no «preparando» con la línea de su seguimiento', async () => {
+    const pedidoDeHoy = { folio: 'W7K3P', estado: 'ACCEPTED', pagado: true, linea: 'Tu pedido W7K3P está pagado', trackingToken: 'tt-1' }
+    expect((await ve(conTarjeta(), { pedidoDeHoy })).deHoy).toEqual(['W7K3P · pagado', 'Pagado · se prepara al llegar'])
+    expect((await ve(conTarjeta(...CONFIRMANDO), { pedidoDeHoy: { ...pedidoDeHoy, pagado: false } })).deHoy).toEqual(['W7K3P · en curso', 'Confirmando tu pago…'])
+    // Ya llegó (o un SERVIDOR viejo, sin los campos): como hoy.
+    expect(await ve(conTarjeta({}, null), { pedidoDeHoy })).toEqual({
+      deHoy: ['W7K3P · preparando', 'Tu pedido W7K3P está pagado'], renglon: ['Preparando', 'Pagado con tarjeta'],
+    })
+  })
+})

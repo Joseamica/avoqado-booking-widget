@@ -35,9 +35,9 @@ export function emitStoreLoaded(target: EventTarget, detail: StoreLoadedDetail):
 export const FOLIO_CAMBIO = 'avoqado:folio-cambio'
 export interface FolioCambioDetail { slug: string; trackingToken: string; status: OnlineOrderStatus; paid: boolean }
 
-/** Avisa sólo si `antes` existe y cambió su estado o su «pagado» (la primera lectura no es un cambio). */
+/** Avisa sólo si `antes` existe y cambió su estado, su «pagado» o su espera (hz:be9ff982:D1: venció, o ya llegó); la primera lectura no es un cambio. */
 export function avisarSiCambio(target: EventTarget | null, slug: string, trackingToken: string, antes: Tracking | null, ahora: Tracking): void {
-  if (!antes || (antes.status === ahora.status && !!antes.paid === !!ahora.paid)) return
+  if (!antes || (antes.status === ahora.status && !!antes.paid === !!ahora.paid && antes.alLlegar?.vencido === ahora.alLlegar?.vencido)) return
   const detail: FolioCambioDetail = { slug, trackingToken, status: ahora.status, paid: !!ahora.paid }
   ;(target ?? document).dispatchEvent(new CustomEvent(FOLIO_CAMBIO, { detail, bubbles: true, composed: true }))
 }

@@ -31,7 +31,7 @@
     "range": "{{open}} a {{close}}"
   },
   "store": {
-    "alLlegar": { "offlineTitle": "Ahorita no hay nadie en caja", "closedTitle": "Cerrado: abrimos {{when}}", "text": "Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta {{until}}.", "chip": "Pagas al llegar" },
+    "alLlegar": { "offlineTitle": "Ahorita no hay nadie en caja", "closedTitle": "Cerrado: abrimos {{when}}", "text": "Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta {{until}}.", "textConTarjeta": "Puedes pedir ahora y pagar con tarjeta o al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta {{until}}.", "chip": "Pagas al llegar" },
     "disabled": "Este negocio no recibe pedidos en línea por el momento.",
     "notFound": "No encontramos este negocio.",
     "loadFailed": "No pudimos cargar la tienda.",
@@ -63,6 +63,7 @@
     "counterNoticeTitle": "Paga en caja para que lo preparen",
     "cardOrCounterNoticeTitle": "Paga en línea con tarjeta o en caja para que lo preparen",
     "counterNoticeText": "Después de pedir tienes 30 min para pasar a pagar.",
+    "counterNoticeTextConTarjeta": "Después de pedir tienes 30 min para pasar a pagar. Con tarjeta pagas ahora y se prepara cuando llegues.",
     "cardOrCounterNoticeText": "Con tarjeta, se cobra cuando el negocio abra tu pedido. En caja, tienes 30 min para pasar a pagar.",
     "noDeviceChip": "No está recibiendo pedidos ahora",
     "noDeviceTitle": "Pide directo en caja",
@@ -210,6 +211,9 @@
     "payCard": "Pagar ahora con tarjeta",
     "payPickup": "Pagar al recoger",
     "payCounter": "Pagar en caja",
+    "payCardAlLlegar": "Pagar con tarjeta ahora · se prepara cuando llegues",
+    "payCounterAlLlegar": "Pagar en caja al llegar",
+    "cardAlLlegarNote": "Se te cobra ahora y tu pedido se prepara cuando llegues a caja. Vale hasta {{hasta}}. Si no puedes ir, pide tu devolución a {{quien}}.",
     "payCardNote": "Pagas ahora con tarjeta.",
     "helperNadie": "Con tu nombre te encuentran en caja y te entregan tu pedido.",
     "note": "Nota para el negocio (opcional)",
@@ -383,7 +387,6 @@
         "pay": "Pasa a pagar en caja",
         "paid": "¡Pagado! Lo están preparando",
         "espera": "Pagado · lo tienes listo {{cuando}}",
-        "esperaSinHora": "Pagado · todavía no se prepara",
         "ready": "¡Listo para recoger!",
         "completed": "Entregado",
         "expired": "Se canceló tu pedido",
@@ -468,6 +471,31 @@
     "enDuda": "Estamos revisando si se canceló.",
     "enDudaSub": "Se actualiza solo en cuanto haya conexión.",
     "reminder": "Tu pedido {{folio}} · se prepara al llegar"
+  },
+  "alLlegar": {
+    "quien": "{{negocio}} al {{telefono}}",
+    "espera": {
+      "AL_LLEGAR": {
+        "titulo": "Pagado · se prepara cuando llegues",
+        "detalle": "Enseña tu folio en caja. Vale hasta {{hasta}}. Si no puedes ir, pide tu devolución a {{quien}}.",
+        "linea": "Pagado · se prepara al llegar"
+      },
+      "CONFIRMANDO": {
+        "titulo": "Confirmando tu pago…",
+        "detalle": "Esta pantalla se actualiza sola.",
+        "linea": "Confirmando tu pago…"
+      },
+      "VENCIDO": {
+        "titulo": "Tu pedido venció sin que lo recogieras",
+        "detalle": "Pide tu devolución a {{quien}} con tu folio.",
+        "linea": "Tu pedido venció sin que lo recogieras. Pide tu devolución a {{quien}} con tu folio."
+      },
+      "SIN_HORA": {
+        "titulo": "Pagado · todavía no se prepara",
+        "detalle": "Enseña esta pantalla al recoger.",
+        "linea": "Todavía no se prepara"
+      }
+    }
   },
   "salida": {
     "para": "Para tu salida {{cuando}} · {{clase}}",

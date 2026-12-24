@@ -658,6 +658,11 @@ export interface MiTarjeta { id: string; last4: string; saldo: number; venceEl: 
  */
 export interface SalidaDePedido { hora: string; clase: string; sale?: string; motivo?: 'CLASE_CANCELADA' | 'BARRA_CERRADA' }
 /**
+ * hz:be9ff982:D1: lo pagó con tarjeta con la caja apagada y se prepara cuando ella llegue. Sólo viene mientras la espera. `pagado: false`: el
+ * banco todavía confirma. `vencido`: pasó `valeHasta` (ISO) sin que lo recogiera.
+ */
+export interface PagadoAlLlegar { pagado: boolean; valeHasta: string; vencido: boolean }
+/**
  * `estado`: el de `OnlineOrder` (`PENDING_ACCEPTANCE`, `COMPLETED`…); `creadoEl` ISO. D661 ronda 2 #2 (Ruling 55), opcionales (un
  * servidor viejo no los manda): `pagoEnLinea` = se pagó con tarjeta en línea; `tarjeta` = cómo va ese dinero; las marcas (ISO) y
  * `refund` = las mismas del seguimiento.
@@ -674,6 +679,7 @@ export interface MiPedido {
   salida?: SalidaDePedido
   /** hz:a5bfc2b4:D1: ya está pagado y todavía no se prepara. Viene siempre que espera, aunque `salida` no venga o no traiga `sale`. */
   enEspera?: true
+  alLlegar?: PagadoAlLlegar
 }
 /** `vigenteHasta` ISO o `null` (sin vencimiento). */
 export interface MiDescuento { nombre: string; tipo: string; valor: number; vigenteHasta: string | null }

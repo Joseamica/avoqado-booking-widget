@@ -406,6 +406,12 @@ describe('carrito cotizado por el servidor', () => {
     expect(screen.getByText('IVA incluido')).toBeTruthy()
   })
 
+  it('hz:be9ff982:D1: tampoco si la tarjeta se ofrece con la caja apagada', async () => {
+    await show([flautas], quoteOf(170), infoOf({ requiresAcceptance: false, tarjetaAlLlegar: { valeHasta: new Date(Date.now() + 3_600_000).toISOString(), abrimos: null } }))
+    expect(screen.queryByText('IVA incluido. Pagas al recoger.')).toBeNull()
+    expect(screen.getByText('IVA incluido')).toBeTruthy()
+  })
+
   it('W5: en inglés los motivos salen por código, con los valores de la respuesta; un código desconocido usa el message', async () => {
     const withGroup = product({
       modifierGroups: [{

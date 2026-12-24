@@ -16,6 +16,7 @@ import {
 import { cuentaDe, leerCuenta } from '../state/miCuenta'
 import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
 import { FOLIO_CAMBIO, trackingUrl, type FolioCambioDetail } from '../order/events'
+import { textoDeEspera } from '../order/alLlegar'
 import { formatTime } from '../order/hours'
 import { lineaDeEspera } from '../order/salida'
 import { precio } from '../lib/precio'
@@ -28,7 +29,7 @@ import { PedirParaLaSalida } from './PedirParaLaSalida'
 interface CustomerPortalProps {
   venueSlug: string
   timezone: string
-  /** Venue phone — used in the empty state of "Buy credits" so customers can reach out. */
+  /** Venue phone — used in the empty state of "Buy credits" so customers can reach out, and to ask for a refund (hz:be9ff982:D1). */
   venuePhone?: string | null
   t: TFunction
   onBack: () => void
@@ -764,10 +765,16 @@ export function CustomerPortal({
     : p.notPickedUpAt ? t('cuenta.noLoRecogiste')
     : null
   // hz:a5bfc2b4:D1: ya pagado, espera la hora de su salida: todavía nadie lo prepara. Lo dice la lista de su cuenta; el pedido que recuerda este
-  // aparato (`pedidoDeHoy`) nunca es de una salida (`checkout.ts`).
-  const esperaDe = (p: MiPedido) =>
-    p.salida?.sale ? lineaDeEspera(t, p.salida, timezone, intl === 'en-US' ? 'en' : 'es', new Date())
-      : p.enEspera ? t('salida.espera.sinHora') : null
+  // aparato (`pedidoDeHoy`) nunca es de una salida (`checkout.ts`). hz:be9ff982:D1: o espera a que ella llegue, con el texto de su seguimiento;
+  // en la página de reservas, el nombre y el teléfono salen de la ficha de ESTE negocio (`venueInfo` la pisan los widgets de otros).
+  const esperaDe = (p: MiPedido) => {
+    const locale = intl === 'en-US' ? 'en' : 'es'
+    if (p.salida?.sale) return lineaDeEspera(t, p.salida, timezone, locale, new Date())
+    const ficha = venueInfo.value?.slug === venueSlug ? venueInfo.value : null
+    return textoDeEspera(t, p, {
+      negocio: negocio || ficha?.name || t('cuenta.elNegocio'), telefono: venuePhone ?? ficha?.phone, tz: timezone, locale, ahora: new Date(),
+    })?.linea ?? null
+  }
   const pedidos = [...(data.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
   const tarjetas: MiTarjeta[] = [...(data.tarjetas?.items ?? []), ...(extra.tarjetas?.items ?? [])]
   const descuentos = [...(data.descuentos?.items ?? []), ...(extra.descuentos?.items ?? [])]
@@ -784,18 +791,22 @@ export function CustomerPortal({
   const guardadoSuyo = pedidoDeHoy?.estado === 'GUARDADO' && guardadoVisible(pedidoDeHoy.cliente, true, data.customer?.id)
     && !apuntados.some(a => a.trackingToken === pedidoDeHoy.trackingToken)
   const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, enLinea: false, espera: false }
-    : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
+    : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado && !esperaDe(suyoDelAparato)
     ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true, espera: false }
     : (() => {
-        // hz:a5bfc2b4:D1: el de una salida también es de hoy si su clase termina hoy (lo pudo pagar la víspera).
+        // hz:a5bfc2b4:D1: el de una salida también es de hoy si su clase termina hoy (lo pudo pagar la víspera); el que se prepara al llegar, si vale
+        // hasta hoy (hz:be9ff982:D1).
         const p = suyoDelAparato && !FINALES.has(suyoDelAparato.estado) ? suyoDelAparato
-          : pedidos.find(x => !FINALES.has(x.estado) && [x.creadoEl, x.salida?.hora].some(iso =>
+          : pedidos.find(x => !FINALES.has(x.estado) && [x.creadoEl, x.salida?.hora, x.alLlegar?.valeHasta].some(iso =>
               iso && new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso)) === hoy))
         if (!p) return null
         const enLinea = p.pagoEnLinea === true
         const espera = esperaDe(p)
+        const marca = enLinea ? marcaDe(p) : null
+        // Mientras espera nunca dice «preparando»: pagado, o «en curso» si el banco todavía confirma o ya hay una devolución.
+        const pagadoYEspera = !!espera && !marca && p.alLlegar?.pagado !== false
         const linea = enLinea
-          ? marcaDe(p) ?? (p.estado === 'READY' ? t('cuenta.lineaListo')
+          ? marca ?? espera ?? (p.estado === 'READY' ? t('cuenta.lineaListo')
             : p.tarjeta === 'COBRADA' ? t('cuenta.pagadoConTarjeta')
             : p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada')
             : null)
@@ -805,7 +816,10 @@ export function CustomerPortal({
           : p.estado === 'PENDING_ACCEPTANCE' ? t('cuenta.pagaEnCaja')
           : p.estado === 'AWAITING_PAYMENT' ? t('cuenta.estados.AWAITING_PAYMENT')
           : t('cuenta.lineaPreparando')
-        return { folio: p.folio, estado: p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken, enLinea, espera: !!espera }
+        return {
+          folio: p.folio, estado: espera && !pagadoYEspera ? 'OTRO' : p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken, enLinea,
+          espera: pagadoYEspera,
+        }
       })()
   const paraTuSalida = (iso: string) => {
     const hora = formatTime(iso, timezone, intl === 'en-US' ? 'en' : 'es')

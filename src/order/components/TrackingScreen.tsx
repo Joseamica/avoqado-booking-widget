@@ -1,5 +1,6 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useRef, useState } from 'preact/hooks'
+import { textoDeEspera } from '../alLlegar'
 import { ApiError, abandonPayment, cancelOrder, getTracking } from '../api'
 import { errorText, nav } from '../checkout'
 import { avisarSiCambio } from '../events'
@@ -72,10 +73,12 @@ export const partialLine = (r: Tracking, t: ReturnType<typeof createOrderT>, loc
 /**
  * D661: un «Nadie» con tarjeta ya cobrado (y todavía para recoger) se ve como el folio pagado: «¡Pagado!», PAGADO y «En vivo».
  * hz:a5bfc2b4:D1: un folio con `refundedAt` no: es el de una salida que la barra devolvió antes de prepararlo (cierra `COMPLETED`).
+ * hz:be9ff982:D1: pagado «al llegar», sólo cuando el banco ya confirmó y mientras no venza.
  */
 const folioPaidOf = (r: Tracking) =>
   (isFolioOf(r) && !r.refundedAt && !FOLIO_VOID.has(r.status) && (r.paid || FOLIO_PAID.has(r.status)))
-  || (isNadieCard(r) && FOLIO_PAID.has(r.status) && (r.paid || r.cardStatus === 'CAPTURED') && !nadieCardClosedOut(r))
+  || (isNadieCard(r) && FOLIO_PAID.has(r.status) && (r.paid || r.cardStatus === 'CAPTURED') && !nadieCardClosedOut(r)
+    && (!r.alLlegar || (r.alLlegar.pagado && !r.alLlegar.vencido)))
 
 // Íconos de «Cómo llegar» y «Llamar» (de la maqueta; sólo se usan aquí).
 const Pin = () => (
@@ -98,7 +101,7 @@ const Phone = () => (
  * D661 (tarjeta en «Nadie»): apartado, «Avisando a…»; cobrado, como el folio pagado; luego «no pudo atender», «No lo recogiste»,
  * «Devolviendo…» o «Devuelto», con el estado y el medio de la devolución (regresada por el banco, en el titular). Con la devolución en
  * camino sigue consultando hasta 2 h, y al volver a la vista relee aunque el pedido ya sea final. «Mi equipo» y el folio pagado en caja
- * no cambian.
+ * no cambian. hz:be9ff982:D1: el que se prepara cuando ella llegue dice lo de `textoDeEspera`, igual que «Mi cuenta».
  */
 export function TrackingScreen() {
   const store = useContext(OrderStoreContext)!
@@ -425,9 +428,16 @@ export function TrackingScreen() {
   const nadieCard = isNadieCard(tracking)
   // Folio de «Nadie»: pagado en caja (o dinero que llegó tarde a uno vencido) pasa a «PAGADO»; cancelado por alguien, no.
   const folioPaid = folioPaidOf(tracking)
-  // D661: el de tarjeta de «Nadie» avanza por los pasos del folio (Pedido, Pagado, Listo, Entregado); devuelto o no recogido, sin pasos.
+  // Pagado, y todavía nadie lo prepara: espera a que ella llegue (hz:be9ff982:D1). La devolución gana siempre, y el de la salida de una clase
+  // con su hora la dice (`folioHead`).
+  const espera = tracking.salida?.sale || tracking.status === 'READY' || isFinalStatus(tracking.status) || nadieCardClosedOut(tracking) ? null
+    : textoDeEspera(t, tracking, {
+      negocio: tracking.venueName, telefono: tracking.venueContact?.phone ?? store.info.value?.contact?.phone, tz, locale: store.locale, ahora: new Date(),
+    })
+  // D661: el de tarjeta de «Nadie» avanza por los pasos del folio (Pedido, Pagado, Listo, Entregado); devuelto, no recogido o vencido, sin pasos.
   const step = isFolio || nadieCard
-    ? folioPaid ? (tracking.status === 'COMPLETED' ? 3 : tracking.status === 'READY' ? 2 : 1) : tracking.status === 'PENDING_ACCEPTANCE' ? 0 : undefined
+    ? folioPaid ? (tracking.status === 'COMPLETED' ? 3 : tracking.status === 'READY' ? 2 : 1)
+      : tracking.status === 'PENDING_ACCEPTANCE' || espera?.estado === 'CONFIRMANDO' ? 0 : undefined
     : STEP_OF[tracking.status]
   const offline = problem === 'store.reconnecting'
   // Sin hora del servidor en la respuesta: reloj del aparato, y pasada la hora límite no hay cuenta (nunca «Faltan 1 min»).
@@ -462,8 +472,6 @@ export function TrackingScreen() {
       if (salida?.sale)
         return salida.motivo ? [t('tracking.paid'), lineaDeEspera(t, salida, tz, store.locale, new Date(now))]
           : [f('head.espera', { cuando: aQueHora(salida.hora, tz, store.locale, new Date(now)) }), f('sub.paid')]
-      // Espera, pero no se sabe para cuándo: a su cuenta le pusieron el nombre de otra ficha y el SERVIDOR ya no le dice su clase.
-      if (tracking.enEspera) return [f('head.esperaSinHora'), f('sub.paid')]
       return [f('head.paid'), tracking.estimatedReadyAt ? f('sub.paidEta', { time: time(tracking.estimatedReadyAt) }) : f('sub.paid')]
     }
     if (tracking.refundedAt) return [t('tracking.nadie.head.refunded'), null]
@@ -488,7 +496,7 @@ export function TrackingScreen() {
       return [t(released ? 'tracking.nadie.head.goneFree' : 'tracking.nadie.head.gone', negocio), null]
     return null
   }
-  const [head, sub] = folioHead() ?? nadieHead() ?? ((): [string, string | null] => {
+  const [head, sub] = (espera ? [espera.titulo, espera.detalle] as const : null) ?? folioHead() ?? nadieHead() ?? ((): [string, string | null] => {
     switch (tracking.status) {
       case 'PENDING_ACCEPTANCE': return [t('tracking.head.PENDING_ACCEPTANCE'), t('tracking.sub.waiting', { time: time(tracking.acceptDeadlineAt) })]
       case 'ACCEPTED':
@@ -548,7 +556,9 @@ export function TrackingScreen() {
   const paidDate = tracking.paidAt
     ? new Intl.DateTimeFormat(store.locale === 'en' ? 'en-US' : 'es-MX', { timeZone: tz, day: 'numeric', month: 'short' }).format(Date.parse(tracking.paidAt)).replace('.', '')
     : ''
-  const paidWho = tracking.paidAt
+  // Lo que se paga en línea y espera a que llegue no trae su hora, y pudo ser de la víspera: sólo su nombre.
+  const paidWho = nadieCard && espera && !tracking.paidAt ? shownName
+    : tracking.paidAt
     ? paidOnOtherDay
       ? shownName ? t('tracking.folio.paidByOn', { name: shownName, date: paidDate, time: time(tracking.paidAt) }) : t('tracking.folio.paidTodayOn', { date: paidDate, time: time(tracking.paidAt) })
       : shownName ? t('tracking.folio.paidByAt', { name: shownName, time: time(tracking.paidAt) }) : t('tracking.folio.paidTodayAt', { time: time(tracking.paidAt) })

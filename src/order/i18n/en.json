@@ -31,7 +31,7 @@
     "range": "{{open}} to {{close}}"
   },
   "store": {
-    "alLlegar": { "offlineTitle": "No one is at the register right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "chip": "Pay on arrival" },
+    "alLlegar": { "offlineTitle": "No one is at the register right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "textConTarjeta": "You can order now and pay by card or when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "chip": "Pay on arrival" },
     "disabled": "This business is not taking online orders right now.",
     "notFound": "We could not find this business.",
     "loadFailed": "We could not load the store.",
@@ -63,6 +63,7 @@
     "counterNoticeTitle": "Pay at the counter so they prepare it",
     "cardOrCounterNoticeTitle": "Pay online by card or at the counter so they prepare it",
     "counterNoticeText": "After ordering you have 30 min to come and pay.",
+    "counterNoticeTextConTarjeta": "After ordering you have 30 min to come and pay. By card, you pay now and it's prepared when you arrive.",
     "cardOrCounterNoticeText": "By card, you're charged when the business opens your order. At the counter, you have 30 min to come and pay.",
     "noDeviceChip": "Not taking orders right now",
     "noDeviceTitle": "Order directly at the counter",
@@ -210,6 +211,9 @@
     "payCard": "Pay now by card",
     "payPickup": "Pay at pickup",
     "payCounter": "Pay at the counter",
+    "payCardAlLlegar": "Pay now by card · prepared when you arrive",
+    "payCounterAlLlegar": "Pay at the register when you arrive",
+    "cardAlLlegarNote": "Your card is charged now and your order is prepared when you get to the register. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
     "payCardNote": "You pay now by card.",
     "helperNadie": "With your name they find you at the counter and hand you your order.",
     "note": "Note for the business (optional)",
@@ -383,7 +387,6 @@
         "pay": "Go pay at the counter",
         "paid": "Paid! They are preparing it",
         "espera": "Paid · ready {{cuando}}",
-        "esperaSinHora": "Paid · not being prepared yet",
         "ready": "Ready for pickup!",
         "completed": "Picked up",
         "expired": "Your order was cancelled",
@@ -468,6 +471,31 @@
     "enDuda": "Checking whether it was cancelled.",
     "enDudaSub": "This updates by itself once you're back online.",
     "reminder": "Your order {{folio}} · prepared when you arrive"
+  },
+  "alLlegar": {
+    "quien": "{{negocio}} at {{telefono}}",
+    "espera": {
+      "AL_LLEGAR": {
+        "titulo": "Paid · prepared when you arrive",
+        "detalle": "Show your order number at the register. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
+        "linea": "Paid · prepared when you arrive"
+      },
+      "CONFIRMANDO": {
+        "titulo": "Confirming your payment…",
+        "detalle": "This screen updates by itself.",
+        "linea": "Confirming your payment…"
+      },
+      "VENCIDO": {
+        "titulo": "Your order expired before you picked it up",
+        "detalle": "Ask {{quien}} for your refund with your order number.",
+        "linea": "Your order expired before you picked it up. Ask {{quien}} for your refund with your order number."
+      },
+      "SIN_HORA": {
+        "titulo": "Paid · not being prepared yet",
+        "detalle": "Show this screen when you pick it up.",
+        "linea": "Not being prepared yet"
+      }
+    }
   },
   "salida": {
     "para": "For when your class ends {{cuando}} · {{clase}}",

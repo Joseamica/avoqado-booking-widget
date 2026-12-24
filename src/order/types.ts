@@ -1,4 +1,4 @@
-import type { CreditPackPublic, SalidaDePedido } from '../types'
+import type { CreditPackPublic, PagadoAlLlegar, SalidaDePedido } from '../types'
 
 // Espejo del contrato público de «Pedidos en línea» (avoqado-server, rutas /venues/:slug/ordering/* y /auth/otp/*).
 // Nombres exactos del servidor; dinero en PESOS como `number`, salvo `expectedTotal` y `CreatedOrder.total` («206.00»).
@@ -38,6 +38,11 @@ export interface StoreInfo {
    */
   paymentModes: { payAtPickup: boolean; cardOnline?: boolean }
   alLlegar?: AlLlegarInfo | null
+  /**
+   * hz:be9ff982:D1, aditivo: con la caja apagada, la tarjeta se ofrece igual (se cobra al pedir y se prepara cuando ella llegue), con esta ventana
+   * (ISO). También puede venir con `OPEN` si ninguna caja contesta (`cardOnline: false`): ahí pagar en caja sigue siendo un pedido de ahora.
+   */
+  tarjetaAlLlegar?: { valeHasta: string; abrimos: string | null } | null
   /**
    * D661, aditivo: el SERVIDOR puede devolver como saldo a favor. La tienda ya no lo usa para prometer nada (pasada por familias, Ruling
    * 87): devolver, y a dónde, lo decide el negocio, y «No lo recogió» se queda con el cobro.
@@ -214,7 +219,7 @@ export interface CreateOrderBody {
   channel?: 'QR' | 'LINK'
   /** W3 (S11): lo que eligió usar; sólo con sesión (sin ella el SERVIDOR responde `PRICE_CHANGED` con `motivo: 'SIN_SESION'`). */
   beneficios?: EleccionDeBeneficios
-  /** Pedir y pagar al llegar: sólo con la tienda cerrada; lo que la clienta VIO, para que el SERVIDOR detecte si cambió. */
+  /** «Al llegar» (pagar en caja con la tienda cerrada, o con tarjeta: hz:be9ff982:D1); lo que la clienta VIO, para que el SERVIDOR detecte si cambió. */
   modalidad?: Modalidad
   abrimosVisto?: string | null
   valeHastaVisto?: string
@@ -325,6 +330,7 @@ export interface Tracking {
   salida?: SalidaDePedido
   /** hz:a5bfc2b4:D1, opcional: ya está pagado y todavía no se prepara. Viene siempre que espera, aunque `salida` no venga o no traiga `sale`. */
   enEspera?: true
+  alLlegar?: PagadoAlLlegar
 }
 
 /** Un pedido guardado (pagar al llegar): el seguimiento lo enseña como vale, sin estado de cocina. */

@@ -639,6 +639,19 @@ describe('W4: «Mi cuenta» de la tienda al volver a abrirla', () => {
     expect(bookingApi.getCustomerPortal).toHaveBeenCalledTimes(2)
   })
 
+  it('hz:be9ff982:D1: lo pagado que venció dice a quién pedirle la devolución, con el teléfono de la tienda', async () => {
+    const s = tiendaConAna()
+    s.info.value = { ...s.info.value!, contact: { address: null, phone: '55 1234 5678' } }
+    vi.mocked(bookingApi.getCustomerPortal).mockResolvedValue({ ...portalDeAna(), pedidos: { total: 1, nextCursor: null, items: [{
+      folio: 'W7K3P', estado: 'ACCEPTED', pagado: true, total: 134, trackingToken: 'T'.repeat(32), creadoEl: '2026-10-17T19:12:00Z', pagoEnLinea: true, tarjeta: 'COBRADA',
+      alLlegar: { pagado: true, valeHasta: '2026-10-17T19:30:00Z', vencido: true },
+    }] } })
+    s.go('cuenta')
+    render(withStore(s, <OrderApp />))
+    await flush()
+    expect(screen.getAllByText('Tu pedido venció sin que lo recogieras. Pide tu devolución a Flautas al 55 1234 5678 con tu folio.').length).toBeGreaterThan(0)
+  })
+
   it('sin sesión, la entrada dice el nombre del negocio de la tienda', async () => {
     const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(product()))
     s.go('cuenta')

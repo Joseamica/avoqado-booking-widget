@@ -575,6 +575,31 @@
     "sinCuentaAyuda": "You don't need an account to order: your name is enough.",
     "pedirSinCuenta": "Order without an account"
   },
+  "alLlegar": {
+    "quien": "{{negocio}} at {{telefono}}",
+    "espera": {
+      "AL_LLEGAR": {
+        "titulo": "Paid · prepared when you arrive",
+        "detalle": "Show your order number at the register. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
+        "linea": "Paid · prepared when you arrive"
+      },
+      "CONFIRMANDO": {
+        "titulo": "Confirming your payment…",
+        "detalle": "This screen updates by itself.",
+        "linea": "Confirming your payment…"
+      },
+      "VENCIDO": {
+        "titulo": "Your order expired before you picked it up",
+        "detalle": "Ask {{quien}} for your refund with your order number.",
+        "linea": "Your order expired before you picked it up. Ask {{quien}} for your refund with your order number."
+      },
+      "SIN_HORA": {
+        "titulo": "Paid · not being prepared yet",
+        "detalle": "Show this screen when you pick it up.",
+        "linea": "Not being prepared yet"
+      }
+    }
+  },
   "salida": {
     "titulo": "Want something for after class?",
     "listo": "It'll be ready when your class ends, {{hora}}.",
@@ -588,7 +613,6 @@
     "deOtraCuenta": "That WhatsApp is already on another account at this business. Confirm with a different number.",
     "espera": {
       "listo": "It'll be ready {{cuando}}",
-      "sinHora": "Not being prepared yet",
       "CLASE_CANCELADA": "Your class was cancelled. If you'd rather have your money back, ask at the bar.",
       "BARRA_CERRADA": "Your class ends after the bar closes. Ask at the bar to have it made earlier or to get your money back.",
       "otro": "Show this screen when you pick it up."

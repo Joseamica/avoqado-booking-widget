@@ -26,6 +26,13 @@ describe('storeStatus con «pedir y pagar al llegar»', () => {
     expect(s.title).toBeUndefined()
     expect(s.text).toBe('Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
   })
+  it('hz:be9ff982:D1: si también se ofrece la tarjeta, lo dice; con `null`, el texto de hoy', () => {
+    const cerrada = { status: 'CLOSED' as const, requiresAcceptance: false, alLlegar: { permitido: true as const, abrimos: abre, valeHasta: vale } }
+    expect(storeStatus(infoOf({ ...cerrada, tarjetaAlLlegar: { valeHasta: vale, abrimos: abre } }), t, 'es').text)
+      .toBe('Puedes pedir ahora y pagar con tarjeta o al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
+    expect(storeStatus(infoOf({ ...cerrada, tarjetaAlLlegar: null }), t, 'es').text)
+      .toBe('Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:00.')
+  })
   it('en inglés', () => {
     const s = storeStatus(infoOf({ status: 'OFFLINE', alLlegar: { permitido: true, abrimos: null, valeHasta: vale } }), createOrderT('en'), 'en')
     expect(s.title).toBe('No one is at the register right now')

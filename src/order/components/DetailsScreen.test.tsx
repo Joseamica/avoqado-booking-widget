@@ -1602,3 +1602,154 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     expect(screen.getByText('Pagar ahora con tarjeta')).toBeTruthy()
   })
 })
+
+describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () => {
+  // 00:30 del día 5 en CDMX (la zona de estas pruebas, la del «teléfono»); en Tijuana, la del negocio, todavía es el 4 a las 22:30.
+  const VALE = '2026-12-05T06:30:00.000Z'
+  const TARJETA = { valeHasta: VALE, abrimos: '2026-12-04T23:00:00.000Z' }
+  const TIJUANA = { slug: 'a', name: 'Flautas', timezone: 'America/Tijuana', currency: 'MXN' }
+  const CERRADA = {
+    venue: TIJUANA, status: 'CLOSED' as const, reason: 'OUTSIDE_HOURS' as const, requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: false },
+    alLlegar: { permitido: true as const, abrimos: TARJETA.abrimos, valeHasta: VALE }, tarjetaAlLlegar: TARJETA,
+  }
+  const DORMIDA = { ...CERRADA, status: 'OPEN' as const, reason: null, alLlegar: { permitido: false as const, abrimos: null, valeHasta: null } }
+  const ANTES_DE_PAGAR = 'Se te cobra ahora y tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:30. Si no puedes ir, pide tu devolución a Flautas al 55 1234 5678.'
+  const CON_TARJETA = 'Pagar con tarjeta ahora · se prepara cuando llegues'
+  const conSesion = (slug: string) => {
+    saveSession(slug, { token: 'tok', phone: '+525544422262', name: null, savedAt: Date.now() })
+    fijarPagina(slug, 'pedidos', loadSession(slug))
+  }
+  const opciones = () => screen.queryAllByRole('radio').map(r => [r.closest('label')!.textContent, (r as HTMLInputElement).checked])
+  const pie = () => [...document.querySelectorAll('.avq-o-confirm__pay')].map(p => p.textContent)
+  const boton = () => screen.getByRole('button', { name: /^Pedir|Actualizando…|Enviando…/ }) as HTMLButtonElement
+  const enviado = () => vi.mocked(createOrder).mock.lastCall![1]
+  async function tocarPedir() {
+    await pastGuard()
+    fireEvent.click(boton())
+    await flush()
+  }
+  beforeEach(() => { vi.setSystemTime(new Date('2026-12-04T20:00:00.000Z')) })
+
+  it('con tarjetaAlLlegar y sin tarjeta de ahora se ofrecen las dos', () => {
+    show(CERRADA)
+    // Sin sesión sale elegida la caja (la regla de «Nadie» de hoy): el formulario de «al llegar», con su teléfono.
+    expect(opciones()).toEqual([[CON_TARJETA, false], ['Pagar en caja al llegar', true]])
+    expect(screen.getByLabelText('WhatsApp')).toBeTruthy()
+    expect(boton().textContent).toBe('Pedir y pagar al llegar')
+    cleanup()
+    show(CERRADA, conSesion)
+    expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
+    cleanup()
+    show(DORMIDA)
+    expect(opciones()).toEqual([[CON_TARJETA, false], ['Pagar en caja', true]])
+    expect(screen.queryByLabelText('WhatsApp')).toBeNull()
+    expect(pie()).toEqual(['Pagas en caja: tarjeta o efectivo.'])
+  })
+
+  it('el texto antes de pagar trae día y hora en la zona del negocio y el teléfono', () => {
+    // Abierta y por cerrar: «Si no pasas a pagar antes, tu pedido se cancela» es de la caja, no de quien ya pagó.
+    for (const tienda of [CERRADA, { ...DORMIDA, closesAt: '2026-12-04T20:20:00.000Z' }]) {
+      show(tienda)
+      expect(document.body.textContent).not.toContain('Se te cobra ahora')
+      fireEvent.click(screen.getByLabelText(CON_TARJETA))
+      expect(pie()).toEqual([ANTES_DE_PAGAR])
+      expect(screen.getByText('Para pagar en línea, entra a tu cuenta.')).toBeTruthy()
+      expect(screen.queryByLabelText('WhatsApp')).toBeNull() // la tarjeta va con su cuenta: ni teléfono ni código
+      expect(boton().textContent).toBe('Pedir $170')
+      // Nada de lo que dicen la tarjeta de ahora ni la caja.
+      expect(document.body.textContent).not.toMatch(/cuando Flautas abra|no se te cobra|pagas al llegar a caja|tu pedido se cancela/)
+      cleanup()
+    }
+  })
+
+  it('en inglés', () => {
+    const s = makeStore(infoOf({ ...CERRADA, contact: { address: null, phone: '55 1234 5678' } }), menuOf(), 'en')
+    s.quote.value = { ok: true, lines: [], subtotal: 170, total: 170, minOrderAmount: 0, issues: [] }
+    s.go('details')
+    render(withStore(s, <DetailsScreen />))
+    expect(opciones().map(o => o[0])).toEqual(['Pay now by card · prepared when you arrive', 'Pay at the register when you arrive'])
+    fireEvent.click(screen.getByLabelText('Pay now by card · prepared when you arrive'))
+    expect(pie()).toEqual(["Your card is charged now and your order is prepared when you get to the register. Valid until today at 10:30 PM. If you can't make it, ask Flautas at 55 1234 5678 for your refund."])
+  })
+
+  it('OPEN con la caja dormida: en caja va sin modalidad, tarjeta va AL_LLEGAR con lo que vio', async () => {
+    vi.mocked(createOrder).mockReturnValue(new Promise(() => {}))
+    show(DORMIDA, conSesion)
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await tocarPedir()
+    expect(enviado()).toMatchObject({ paymentMode: 'CARD_ONLINE', modalidad: 'AL_LLEGAR', abrimosVisto: TARJETA.abrimos, valeHastaVisto: VALE, customer: { name: 'Ana López' } })
+    cleanup()
+    show(DORMIDA, conSesion)
+    fireEvent.click(screen.getByLabelText('Pagar en caja'))
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await tocarPedir()
+    expect(enviado().paymentMode).toBe('PAY_AT_PICKUP')
+    expect(enviado()).not.toHaveProperty('modalidad')
+    expect(enviado()).not.toHaveProperty('valeHastaVisto')
+  })
+
+  it('cerrada con sesión: al pasar a «Pagar en caja al llegar» el teléfono ya viene puesto, y manda el pedido de siempre', async () => {
+    vi.mocked(createOrder).mockReturnValue(new Promise(() => {}))
+    show(CERRADA, conSesion)
+    await flush()
+    fireEvent.click(screen.getByLabelText('Pagar en caja al llegar'))
+    expect((screen.getByPlaceholderText('10 dígitos') as HTMLInputElement).value.replace(/\D/g, '')).toBe('5544422262')
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    accept()
+    await tocarPedir()
+    expect(enviado()).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', modalidad: 'AL_LLEGAR', valeHastaVisto: VALE, customer: { name: 'Ana López', phone: '+525544422262' } })
+  })
+
+  it('«El precio cambió»: mientras lo confirma, el texto dice la ventana del pedido que se va a mandar, no la de un /info más nuevo', async () => {
+    const s = show(CERRADA, conSesion)
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PRICE_CHANGED', { quote: { ok: true, lines: [], subtotal: 180, total: 180, minOrderAmount: 0, issues: [] } }, false, true))
+    await tocarPedir()
+    await act(async () => { s.info.value = { ...s.info.value!, tarjetaAlLlegar: { valeHasta: '2026-12-06T06:30:00.000Z', abrimos: null } } })
+    expect(pie()).toEqual([ANTES_DE_PAGAR])
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
+    await flush()
+    expect(enviado()).toMatchObject({ expectedTotal: '180.00', paymentMode: 'CARD_ONLINE', valeHastaVisto: VALE })
+  })
+
+  it('con el pedido pendiente no se empieza de nuevo: sólo «Reintentar» (la regla de la tarjeta de hoy)', async () => {
+    const s = show(CERRADA, conSesion)
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('Sin conexión', 0, undefined, undefined, true))
+    await tocarPedir()
+    expect(screen.getByText('Tu pedido sigue en camino: reintenta para saber si llegó.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull()
+    expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
+    expect(screen.getAllByRole('radio').every(r => (r as HTMLInputElement).disabled)).toBe(true)
+    // Abrió la caja mientras tanto: lo que se reintenta sigue siendo lo que eligió, y así se llama.
+    await act(async () => { s.info.value = { ...s.info.value!, status: 'OPEN', reason: null, alLlegar: null, tarjetaAlLlegar: null, paymentModes: { payAtPickup: true, cardOnline: true } } })
+    expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja', false]])
+  })
+
+  it('un carrito con paquete nunca ofrece tarjeta', async () => {
+    for (const tienda of [CERRADA, DORMIDA]) {
+      const s = show(tienda, conSesion)
+      await act(async () => { s.cart.value = [{ kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }] })
+      expect(opciones()).toEqual([])
+      expect(document.body.textContent).not.toContain('Se te cobra ahora')
+      cleanup()
+    }
+  })
+
+  it('sin tarjetaAlLlegar (apagada, o un SERVIDOR viejo), todo igual que hoy', async () => {
+    for (const tienda of [CERRADA, DORMIDA]) {
+      const { tarjetaAlLlegar: _, ...vieja } = tienda
+      show(vieja, conSesion)
+      await flush()
+      const deAntes = document.body.innerHTML.replace(/:r?\w+:|id="[^"]*"|for="[^"]*"/g, '')
+      expect(opciones()).toEqual([])
+      expect(document.body.textContent).not.toMatch(/tarjeta ahora|Se te cobra|devolución/)
+      cleanup()
+      show({ ...tienda, tarjetaAlLlegar: null }, conSesion)
+      await flush()
+      expect(document.body.innerHTML.replace(/:r?\w+:|id="[^"]*"|for="[^"]*"/g, '')).toBe(deAntes)
+      cleanup()
+    }
+  })
+})

@@ -1,12 +1,13 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useLayoutEffect, useState } from 'preact/hooks'
-import { esAlLlegar, puedePedir } from '../alLlegar'
+import { aQuien, esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { API_BASE } from '../api'
-import { alCarrito, buildOrderBody, checkoutOf, empezarDeNuevo, errorText, llenarConSuCuenta, medioFijo, send, telefonoDeLaSesion } from '../checkout'
+import { alCarrito, buildOrderBody, checkoutOf, cuerpoFijo, empezarDeNuevo, errorText, llenarConSuCuenta, send, telefonoDeLaSesion } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { esPack, traePaquete } from '../cart'
+import { cuandoAbrimos } from '../hours'
 import { formatMXN } from '../money'
 import { phoneE164 } from '../phone'
 import { detectCountryFromFullNumber } from '../../data/countries'
@@ -29,6 +30,8 @@ const ENTRY_GUARD_MS = 400
  * (primera y elegida) y, si el negocio lo acepta, «Pagar al recoger»; sólo con tarjeta no hay selector. Con tarjeta no se pide el código.
  * D661: en «Nadie» con tarjeta en línea, «Pagar ahora con tarjeta» (elegida sólo con sesión) o «Pagar en caja»; la tarjeta va con su
  * cuenta (sin sesión, a entrar) y el pie dice antes de pagar qué pasa con su dinero.
+ * hz:be9ff982:D1: con la caja apagada, la tarjeta se cobra ahora y el pedido se prepara cuando ella llegue: el pie dice eso, hasta cuándo vale y a
+ * quién pedirle la devolución. La modalidad la decide el medio: en caja sigue siendo «al llegar» (cerrada) o de ahora (abierta).
  */
 export function DetailsScreen() {
   const store = useContext(OrderStoreContext)!
@@ -40,33 +43,41 @@ export function DetailsScreen() {
   const set = (patch: Partial<typeof d>) => { c.draft.value = { ...c.draft.value, ...patch } }
   const info = store.info.value
   const q = store.quote.value
-  // Pedir sin caja prendida: «al llegar» pide el teléfono (como «Mi equipo», con su código) y se paga en caja: sin opción de tarjeta.
-  // Para la salida de una clase (hz:a5bfc2b4:D1) lo es siempre, también si la oferta se acaba de cerrar: nunca la de pagar en caja.
+  // Pedir sin caja prendida: la tienda sólo recibe pedidos «al llegar». Para la salida de una clase (hz:a5bfc2b4:D1) lo es siempre, también si
+  // la oferta se acaba de cerrar: nunca la de pagar en caja.
   const { salida } = store
-  const alLlegar = !!salida || esAlLlegar(info)
+  const sinCaja = !!salida || esAlLlegar(info)
   // Nace con el teléfono de la sesión, si hay y todavía no escribió uno (después de pintar: leer la sesión puede soltarla).
   // Para una salida, el teléfono es el de su cuenta y no se escribe aquí: lo que se llena es su nombre y su correo.
   useEffect(() => {
     if (salida) return llenarConSuCuenta(store)
-    const tel = alLlegar && !c.draft.value.national && telefonoDeLaSesion(store)
+    const tel = sinCaja && !c.draft.value.national && telefonoDeLaSesion(store)
     const partes = tel ? detectCountryFromFullNumber(tel) : null
     if (partes) set(partes)
   }, [])
-  // «Nadie»: sólo nombre y nota, sin teléfono ni código (se paga en caja). Un servidor viejo = «Mi equipo». D661: con tarjeta en línea
-  // también se elige «Pagar ahora con tarjeta» (con su cuenta) o «Pagar en caja», que en «Nadie» siempre existe.
-  const nadie = info?.requiresAcceptance === false && !alLlegar
+  // D661: en «Nadie», con tarjeta en línea también se elige «Pagar ahora con tarjeta» (con su cuenta) o «Pagar en caja», que siempre existe.
+  const modoNadie = info?.requiresAcceptance === false
   const modes = info?.paymentModes
+  const tarjeta = tarjetaAlLlegar(info)
+  const enLinea = !!tarjeta || (!sinCaja && !!modes?.cardOnline)
   // Paquete en el folio: un pedido con paquete se paga en la caja (nunca en línea) y no se guarda para después («Al llegar»).
   const paquete = traePaquete(store.cart.value)
-  const choose = !alLlegar && !paquete && !!modes?.cardOnline && (nadie || modes.payAtPickup)
+  const choose = !paquete && enLinea && (modoNadie || !!modes?.payAtPickup)
   // Sin elegir: en «Mi equipo» la tarjeta (no pide código); en «Nadie» sólo con sesión, porque sin ella «Pedir» llevaría a entrar
   // (ronda 1, Ruling 46). Las dos opciones siguen a la vista. Pasada por familias (Ruling 83): con un pedido en camino o la pregunta del
-  // precio a la vista, el medio que se ve es el que se manda (`medioFijo`); con el pedido en camino, además, el radio no se mueve.
+  // precio a la vista, el medio que se ve es el que se manda (`cuerpoFijo`); con el pedido en camino, además, el radio no se mueve.
   const pendiente = c.pending.value
-  const payment: PaymentMode = medioFijo(store) ?? (alLlegar || paquete || !modes?.cardOnline ? 'PAY_AT_PICKUP'
+  const fijo = cuerpoFijo(store)
+  const payment: PaymentMode = fijo?.paymentMode ?? (paquete || !enLinea ? 'PAY_AT_PICKUP'
     : !choose ? 'CARD_ONLINE'
-    : d.payment ?? (nadie && !c.conSesion.value ? 'PAY_AT_PICKUP' : 'CARD_ONLINE'))
+    : d.payment ?? (modoNadie && !c.conSesion.value ? 'PAY_AT_PICKUP' : 'CARD_ONLINE'))
   const card = payment === 'CARD_ONLINE'
+  // La tarjeta «al llegar»: hasta cuándo vale lo que se va a mandar.
+  const valeHasta = !card ? undefined : fijo ? fijo.valeHastaVisto : tarjeta?.valeHasta
+  // Pagar «al llegar» en caja pide el teléfono (como «Mi equipo», con su código).
+  const alLlegar = sinCaja && !valeHasta
+  // «Nadie»: sólo nombre y nota, sin teléfono ni código (en caja, o con tarjeta y su cuenta). Un servidor viejo = «Mi equipo».
+  const nadie = modoNadie && !alLlegar
   // Ronda 2 #5 (Ruling 58): «El precio cambió · Confirmar» lleva el cuerpo con el medio de antes: al cambiar de medio la pregunta se va y
   // «Pedir» manda el que se ve, con el total nuevo (ya está en la cotización).
   const elegir = (m: PaymentMode) => {
@@ -132,7 +143,8 @@ export function DetailsScreen() {
   return (
     <div class="avq-o-details">
       <StoreStatusBanner />
-      <ClosingSoonNotice />
+      {/* «Si no pasas a pagar antes, tu pedido se cancela» no es para quien paga ahora y llega después. */}
+      {!valeHasta && <ClosingSoonNotice />}
       <button type="button" class="avq-o-back" aria-label={t('details.back')} onClick={() => store.go('cart')}><Back /></button>
       <div class="avq-o-form">
         <div class="avq-o-form__intro">
@@ -199,7 +211,8 @@ export function DetailsScreen() {
                       {/* Ronda 3 (Minor 4) y Ruling 83: con «Pedir» en camino, o un pedido pendiente, no se cambia (se manda el de ese pedido). */}
                       <input class="avq-o-opt__input" type="radio" name={`${id}-pay`} checked={payment === m} disabled={busy || pendiente} onChange={() => elegir(m)} />
                     </span>
-                    <span class="avq-o-opt__text">{t(m === 'CARD_ONLINE' ? 'details.payCard' : nadie ? 'details.payCounter' : 'details.payPickup')}</span>
+                    <span class="avq-o-opt__text">{t(m === 'CARD_ONLINE' ? ((card ? valeHasta : tarjeta) ? 'details.payCardAlLlegar' : 'details.payCard')
+                      : sinCaja ? 'details.payCounterAlLlegar' : modoNadie ? 'details.payCounter' : 'details.payPickup')}</span>
                   </label>
                 </div>
               ))}
@@ -251,7 +264,11 @@ export function DetailsScreen() {
         </p>
         {/* D661: con «Pagar ahora», antes de pagar, qué pasa con su dinero. Pasada por familias (Ruling 87): sólo lo que la promesa garantiza
             (se cobra al abrirlo; si nadie lo abre a tiempo, no; sin recoger o arrepentida, no se devuelve solo): nunca saldo a favor ni un destino. */}
-        {nadie && !pendiente && <p class="avq-o-confirm__pay">{card ? t('details.cardNadieNote', { negocio: venue }) : t('details.payAtCounter')}</p>}
+        {nadie && !pendiente && <p class="avq-o-confirm__pay">{
+          valeHasta ? t('details.cardAlLlegarNote', {
+            hasta: cuandoAbrimos(valeHasta, info?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date()), quien: aQuien(t, venue, info?.contact?.phone),
+          })
+            : card ? t('details.cardNadieNote', { negocio: venue }) : t('details.payAtCounter')}</p>}
         {/* «Al llegar»: el total es estimado; lo elegido (cupón, puntos) se aplica al pagar en caja. Para una salida, dónde y cuándo se paga ya lo
             dice la franja. */}
         {alLlegar && !pendiente && q && <p class="avq-o-confirm__pay">{t(

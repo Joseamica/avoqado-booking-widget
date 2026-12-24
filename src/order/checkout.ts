@@ -19,7 +19,7 @@ import {
   abrirPagina, alCambiarLaPagina, clienteDelToken, entrarAqui, epocaDe, epocaDelNegocio, fijarPagina, paginaDe, salidaDe, sesionParaMandar,
   soltarLaPagina, type ClienteDeSesion, type SesionEmitida,
 } from '../lib/sesionDeCliente'
-import { camposDeModalidad, camposDeSalida } from './alLlegar'
+import { camposDeModalidad, camposDeSalida, esAlLlegar, tarjetaAlLlegar } from './alLlegar'
 import { toQuoteItems } from './cart'
 import { expectedTotalFromQuote } from './money'
 import { createOrderT } from './i18n'
@@ -147,11 +147,15 @@ export function buildOrderBody(
   const note = input.note?.trim()
   const beneficios = beneficiosCotizados(store, quote)
   // Pedir sin caja prendida: la modalidad y la ventana que la clienta VE en el toque viajan en este cuerpo (y en `lastBody`): el envío tras
-  // el código y cada reintento de la misma llave mandan lo visto, aunque `/info` cambie después. «Al llegar» se paga siempre en caja.
-  const modalidad = store.salida ? camposDeSalida(store.salida) : camposDeModalidad(store.info.value)
+  // el código y cada reintento de la misma llave mandan lo visto, aunque `/info` cambie después. «Al llegar» se paga en caja, salvo con la
+  // tarjeta que /info ofrece para eso (hz:be9ff982:D1); para la salida de una clase, siempre en caja.
+  const info = store.info.value
+  const enCaja = !!store.salida || (esAlLlegar(info) && !tarjetaAlLlegar(info))
+  const paymentMode = (!enCaja && input.paymentMode) || 'PAY_AT_PICKUP'
+  const modalidad = store.salida ? camposDeSalida(store.salida) : camposDeModalidad(info, paymentMode)
   return {
     items: conVersion(toQuoteItems(store.cart.value), quote),
-    paymentMode: modalidad.modalidad ? 'PAY_AT_PICKUP' : input.paymentMode ?? 'PAY_AT_PICKUP',
+    paymentMode,
     expectedTotal: expectedTotalFromQuote(quote.total),
     customer: { name: input.customer.name.trim(), ...(input.customer.phone ? { phone: input.customer.phone } : {}), ...(email ? { email } : {}) },
     channel: store.channel,
@@ -469,18 +473,19 @@ export function salioEnLaTienda(store: OrderStore): void {
 }
 
 /**
- * Pasada por familias (Ruling 83): lo que se manda es SIEMPRE el medio que se ve. Con un intento pendiente, el suyo (lo que «Reintentar»
+ * Pasada por familias (Ruling 83): el pedido que ya no cambia con lo que se toca: lo que se manda es SIEMPRE el medio que se ve (y, «al llegar»,
+ * la hora que se dijo: hz:be9ff982:D1). Con un intento pendiente, el suyo (lo que «Reintentar»
  * manda; mientras, el radio no se mueve); con «El precio cambió» a la vista, el de su cuerpo (lo que «Confirmar» manda; cambiar el radio
  * quita la pregunta, Ruling 58). Limpieza final (1): con un envío en camino, el que va (su intento guardado o, antes de guardarlo, lo que
  * se pidió mandar): «Confirmar» quita la pregunta al salir y `pending` se pone al llegar la respuesta. `null`: el que elija la persona.
  */
-export function medioFijo(store: OrderStore): PaymentMode | null {
+export function cuerpoFijo(store: OrderStore): CreateOrderBody | null {
   const c = checkoutOf(store)
   const f = c.feedback.value
-  const guardado = () => pendingAttempt(store.ambito)?.body.paymentMode
-  return (c.busy.value ? guardado() ?? c.lastBody.value?.paymentMode : null)
+  const guardado = () => pendingAttempt(store.ambito)?.body
+  return (c.busy.value ? guardado() ?? c.lastBody.value : null)
     ?? (c.pending.value ? guardado() : null)
-    ?? (f?.kind === 'priceChanged' ? f.body.paymentMode : null)
+    ?? (f?.kind === 'priceChanged' ? f.body : null)
 }
 
 /**
@@ -566,7 +571,8 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
   const anon = !card && !phone
   // D661: la tarjeta de «Nadie» va sin teléfono y SIEMPRE con la sesión (de ella es el apartado y su saldo a favor).
   const cardNadie = card && !phone
-  // Pedir sin caja prendida: «al llegar» lleva teléfono verificado y se paga en caja; su intento sigue la regla de la tarjeta (Ruling 111).
+  // Pedir sin caja prendida: «al llegar» en caja lleva teléfono verificado; su intento sigue la regla de la tarjeta (Ruling 111). Con tarjeta
+  // (hz:be9ff982:D1) es la tarjeta de «Nadie»: va con la sesión, sin teléfono.
   const alLlegar = (pending?.body ?? body).modalidad === 'AL_LLEGAR'
   let attempt = pending
   // codex-w3-r3 #3: en un reintento se lee la sesión de la página para que la pantalla se entere si se perdió («Tu sesión se cerró»,

@@ -575,6 +575,31 @@
     "sinCuentaAyuda": "Para pedir no necesitas cuenta: basta tu nombre.",
     "pedirSinCuenta": "Pedir sin cuenta"
   },
+  "alLlegar": {
+    "quien": "{{negocio}} al {{telefono}}",
+    "espera": {
+      "AL_LLEGAR": {
+        "titulo": "Pagado · se prepara cuando llegues",
+        "detalle": "Enseña tu folio en caja. Vale hasta {{hasta}}. Si no puedes ir, pide tu devolución a {{quien}}.",
+        "linea": "Pagado · se prepara al llegar"
+      },
+      "CONFIRMANDO": {
+        "titulo": "Confirmando tu pago…",
+        "detalle": "Esta pantalla se actualiza sola.",
+        "linea": "Confirmando tu pago…"
+      },
+      "VENCIDO": {
+        "titulo": "Tu pedido venció sin que lo recogieras",
+        "detalle": "Pide tu devolución a {{quien}} con tu folio.",
+        "linea": "Tu pedido venció sin que lo recogieras. Pide tu devolución a {{quien}} con tu folio."
+      },
+      "SIN_HORA": {
+        "titulo": "Pagado · todavía no se prepara",
+        "detalle": "Enseña esta pantalla al recoger.",
+        "linea": "Todavía no se prepara"
+      }
+    }
+  },
   "salida": {
     "titulo": "¿Algo para cuando salgas?",
     "listo": "Lo tienes listo a tu salida, {{hora}}.",
@@ -588,7 +613,6 @@
     "deOtraCuenta": "Ese WhatsApp ya está en otra cuenta de este negocio. Confirma con otro número.",
     "espera": {
       "listo": "Lo tienes listo {{cuando}}",
-      "sinHora": "Todavía no se prepara",
       "CLASE_CANCELADA": "Tu clase se canceló. Si prefieres tu dinero, pídelo en la barra.",
       "BARRA_CERRADA": "Tu clase termina con la barra ya cerrada. Pide en la barra que lo preparen antes o que te regresen tu dinero.",
       "otro": "Enseña esta pantalla al recoger."
