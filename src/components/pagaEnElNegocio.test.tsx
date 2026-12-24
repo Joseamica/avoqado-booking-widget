@@ -106,4 +106,35 @@ describe('el mismo número en el resumen y en «Gracias por tu reserva»', () =>
     expect(texto()).toContain('A pagar en la cita')
     expect(texto()).toContain('Pagarás en la cita.')
   })
+
+  it('hz:99e19f75:D2 — una cita gratis dice $0, no «Variable», y no le dice a la clienta que va a pagar', () => {
+    const valoracion = { ...consulta, name: 'Valoración', price: 0 } as Product
+    const resumen = render(<AppointmentSummarySidebar products={[valoracion]} totalPrice={0} totalDuration={60} t={t} />)
+    expect(resumen.container.textContent).toContain('$0 ·')
+    expect(resumen.container.textContent).not.toContain('Variable')
+    cleanup()
+
+    render(
+      <AppointmentConfirmation venueInfo={venue} selectedProducts={[valoracion]} aPagarEnLaCita={0}
+        booking={{ ...reserva, owesAtVenue: false, depositAmount: null,
+          cobro: { aPagarHoy: 0, aPagarEnLaCita: 0, total: 0, precioVariable: false, forma: 'SIN_COBRO' } }}
+        onReschedule={vi.fn()} onCancel={vi.fn()} onBookAgain={vi.fn()} locale="es" t={t} />,
+    )
+    expect(texto()).toContain('Gracias por tu reserva')
+    expect(texto()).not.toMatch(/a pagar en la cita|Pagarás/i)
+  })
+
+  // `SIN_COBRO` es «hoy no se cobra en línea», no «gratis»: lo que manda es el total.
+  it.each([
+    ['cita de $500 que se paga al llegar', 500, 500],
+    ['valoración gratis con un extra de $80', 0, 80],
+  ])('hz:99e19f75:D2 — %s: sin cobro en línea, sigue diciendo cuánto se paga en la cita', (_caso, precio, debe) => {
+    render(
+      <AppointmentConfirmation venueInfo={venue} selectedProducts={[{ ...consulta, price: precio } as Product]} aPagarEnLaCita={debe}
+        booking={{ ...reserva, owesAtVenue: false, depositAmount: null,
+          cobro: { aPagarHoy: 0, aPagarEnLaCita: debe, total: debe, precioVariable: false, forma: 'SIN_COBRO' } }}
+        onReschedule={vi.fn()} onCancel={vi.fn()} onBookAgain={vi.fn()} locale="es" t={t} />,
+    )
+    expect(texto()).toContain(`Pagarás $${debe} en la cita.`)
+  })
 })

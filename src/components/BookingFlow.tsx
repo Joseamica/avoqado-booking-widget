@@ -2520,7 +2520,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // spend them — the server answers 401 CUSTOMER_AUTH_REQUIRED otherwise, and
     // a guest booking with a balanceId is rejected BEFORE anything is created.
     const sessionToken = customerToken.value
-    if (productId && sessionToken) {
+    // hz:99e19f75:D2: si el servicio por el que se pregunta es gratis, no se le ofrece gastar una sesión en él (la clase gratis ya lo
+    // hacía). En una cita con otro servicio de paga se paga al llegar: el SERVIDOR aplicaría la sesión al primero, o sea al gratis.
+    const gratis = selectedProduct.value?.price != null && Number(selectedProduct.value.price) === 0
+    const algunoExigePaquete = requiresCredit || selectedProducts.value.some(p => p.requireCreditForBooking === true)
+    if (productId && sessionToken && (!gratis || algunoExigePaquete)) {
       try {
         const credits = await api.getCustomerCredits(
           props.venue,
