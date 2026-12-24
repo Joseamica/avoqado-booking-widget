@@ -272,6 +272,8 @@ export interface CreatedCardOrder {
   status: string
   total: string
   replay: boolean
+  /** hz:be9ff982:D1, opcional: sólo en la repetición de uno que espera a que ella llegue; `pagado: false`, el banco sigue confirmando. */
+  alLlegar?: PagadoAlLlegar
 }
 
 export interface TrackingItem {

@@ -737,8 +737,12 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
   if (tardio) checkoutOf(store).referencia.value++
   // Stripe sólo con un borrador que espera el pago y su liga: una repetición que ya avanzó o venció va al seguimiento (`send`). Ronda 2 #1:
   // mientras esa página siga abierta, la misma compra en otra pestaña la reusa (attempt.ts).
-  const pagina = 'checkoutUrl' in order && order.status === 'AWAITING_PAYMENT' && /^https:\/\//.test(order.checkoutUrl) ? order.checkoutUrl : null
-  settleAttempt(ambito, pagina ? { trackingToken: order.trackingToken } : undefined)
+  const tarjeta = 'checkoutUrl' in order ? order : null
+  const pagina = tarjeta?.status === 'AWAITING_PAYMENT' && /^https:\/\//.test(tarjeta.checkoutUrl) ? tarjeta.checkoutUrl : null
+  // hz:be9ff982:D1: y mientras no se sepa si pagó, aunque ya no haya página (venció, o el banco confirma el que se prepara al llegar): soltarla
+  // abriría otra página de pago. La misma regla que el seguimiento (TrackingScreen), que la suelta en cuanto el pago se resuelve.
+  const sinResolver = tarjeta?.status === 'AWAITING_PAYMENT' || tarjeta?.alLlegar?.pagado === false
+  settleAttempt(ambito, sinResolver ? { trackingToken: order.trackingToken } : undefined)
   // Aquí (una vez por respuesta del servidor) y no en `send`: un doble toque comparte esta petición y no repite el evento.
   if (mia && store.host) emitOrderCreated(store.host, slug, { trackingToken: order.trackingToken, orderNumber })
   if (mia && pagina) nav.assign(pagina)

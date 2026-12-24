@@ -30,7 +30,7 @@ const storageKey = llaveIntentoDePedido // «Cerrar sesión» lo borra (`soltarL
  * página de pago, nunca un segundo cobro; otra clienta en el mismo navegador, o un dato corregido, es otra compra. La sesión se compara por
  * su identidad (`identidadDe`: ficha, versión y contactos probados), no por su token, que el SERVIDOR renueva (ronda 4, Minor C).
  * Pasada por familias (Ruling 82): UN registro por compra, así empezar otra compra Y no borra el de X (su copia exacta sigue recibiendo la
- * llave de X). Cada uno vive mientras su compra se puede pagar: se suelta con una respuesta que no deja su página de pago abierta, cuando
+ * llave de X). Cada uno vive mientras su compra se puede pagar: se suelta con una respuesta que ya sabe si se pagó (o un rechazo), cuando
  * el seguimiento ve el pago resuelto, al «Cerrar sesión» (`soltarLaPagina`, todos), o a los 35 min de la última vez que su página siguió
  * abierta (lo que el SERVIDOR la deja: 30 + 5); vencido, se borra al leerlo. Sin localStorage, cada pestaña la suya, como antes.
  */
@@ -159,8 +159,8 @@ export function soltarIntento(ambito: string): void {
 
 /**
  * Sólo ante una respuesta DEFINITIVA del servidor (creado, precio cambiado, carrito inválido, tienda no disponible…). Si era una compra
- * con tarjeta compartida, también suelta ESA (las demás siguen), salvo `abierta`: su borrador espera el pago con su página (sigue
- * compartida, con su seguimiento, hasta resolverse).
+ * con tarjeta compartida, también suelta ESA (las demás siguen), salvo `abierta`: todavía no se sabe si se pagó (sigue compartida, con su
+ * seguimiento, hasta resolverse).
  */
 export function settleAttempt(ambito: string, abierta?: { trackingToken: string }): void {
   const key = pendingAttempt(ambito)?.key

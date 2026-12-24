@@ -1893,6 +1893,41 @@ describe('pedir y pagar al llegar', () => {
       expect(sent(1).body.valeHastaVisto).toBe(nueva.valeHasta)
       expect(sent(1).key).not.toBe(sent(0).key)
     })
+
+    /** Tres pestañas con el mismo carrito; a la segunda el SERVIDOR le contesta `segunda`. */
+    const tresPestanas = async (segunda: object) => {
+      vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      for (const respuesta of [borrador, { ...borrador, replay: true, checkoutUrl: '', ...segunda }, borrador]) {
+        sessionStorage.clear()
+        const pestana = createOrderStore(store.slug, { locale: 'es' })
+        pestana.cart.value = [line()]
+        pestana.quote.value = quoteOf(170)
+        pestana.info.value = cerrada
+        api.createOrder.mockResolvedValueOnce(respuesta)
+        await send(pestana, body)
+        expect(pestana.screen.value).toBe('tracking')
+      }
+      expect(sent(1).key).toBe(sent(0).key)
+    }
+    const alLlegar = { pagado: false, valeHasta: TARJETA.valeHasta, vencido: false }
+
+    it.each([
+      ['el banco sigue confirmando', { status: 'ACCEPTED', alLlegar }],
+      ['su página venció y el SERVIDOR aún no sabe si pagó', { status: 'AWAITING_PAYMENT' }],
+    ])('tres pestañas, %s: la MISMA llave las tres veces, nunca otra página de pago', async (_, segunda) => {
+      await tresPestanas(segunda)
+      expect(sent(2).key).toBe(sent(0).key)
+    })
+
+    it.each([
+      ['ya pagada', { status: 'ACCEPTED', alLlegar: { ...alLlegar, pagado: true } }],
+      ['el banco no la cobró', { status: 'REJECTED' }],
+      ['no se completó el pago', { status: 'PAYMENT_NOT_COMPLETED' }],
+    ])('tres pestañas, %s: la siguiente ya es otra compra', async (_, segunda) => {
+      await tresPestanas(segunda)
+      expect(sent(2).key).not.toBe(sent(0).key)
+    })
   })
 
   it('(b) tienda OPEN con alLlegar {permitido:false}: el cuerpo es el de hoy y la compra con tarjeta comparte llave igual que con el interruptor apagado', async () => {
