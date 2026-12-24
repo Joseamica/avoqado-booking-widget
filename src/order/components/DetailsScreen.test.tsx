@@ -1781,6 +1781,8 @@ describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () =>
     expect(aviso.classList.contains('avq-o-notice--warn')).toBe(true)
     expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
     expect(document.body.textContent).not.toMatch(/pagos con tarjeta sin terminar|esperando respuesta/)
+    fireEvent.click(screen.getByLabelText('Pagar en caja al llegar')) // al cambiar de medio, el aviso del envío anterior se va
+    expect(screen.queryByText(/^Ya tienes varios pedidos/)).toBeNull()
   })
 
   it('un carrito con paquete nunca ofrece tarjeta', async () => {

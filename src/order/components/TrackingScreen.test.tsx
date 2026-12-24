@@ -591,8 +591,8 @@ describe('fase 2: de regreso de Stripe (?pago)', () => {
   const T = 'T'.repeat(32)
   const draft = (over: Partial<Tracking> = {}) =>
     tr({ paymentMode: 'CARD_ONLINE', status: 'AWAITING_PAYMENT', orderNumber: '', cardStatus: null, canCancel: false, ...over })
-  function back(ret: 'returned' | 'cancelled') {
-    const s = makeStore(null, null)
+  function back(ret: 'returned' | 'cancelled' | null, locale: 'es' | 'en' = 'es') {
+    const s = makeStore(null, null, locale)
     s.trackingToken.value = T
     s.paymentReturn = ret
     s.go('tracking')
@@ -607,6 +607,41 @@ describe('fase 2: de regreso de Stripe (?pago)', () => {
     expect(screen.getByText('Confirmando tu pago…')).toBeTruthy()
     expect(screen.queryByText('Cargando tu pedido…')).toBeNull()
     expect(abandonPayment).not.toHaveBeenCalled()
+  })
+
+  it('hz:be9ff982:D1: ?pago=1 y el servidor no contesta: «Confirmando tu pago…», que no pague otra vez, y sin «Pedir algo más» hasta tener una lectura', async () => {
+    const LINEA = 'Si ya pagaste, no pagues otra vez: esta página se actualiza sola.'
+    const dice = () => ({
+      titular: document.querySelector('.avq-o-title')?.textContent, aviso: document.querySelector('.avq-o-notice')?.textContent,
+      linea: !!screen.queryByText(LINEA), pedirMas: !!screen.queryByRole('button', { name: 'Pedir algo más' }),
+    })
+    for (const [falla, aviso] of [
+      [new ApiError('Sin conexión', 0, undefined, undefined, true), 'Sin conexión; reintentando…'],
+      [new ApiError('x', 500), 'No pudimos actualizar tu pedido; reintentando…'],
+    ] as const) {
+      vi.mocked(getTracking).mockRejectedValue(falla)
+      back('returned')
+      await flush()
+      const espera = { titular: 'Confirmando tu pago…', aviso, linea: true, pedirMas: false }
+      expect(dice()).toEqual(espera)
+      expect(document.body.textContent).not.toMatch(/[Pp]agado|no se te cobró/i) // no se sabe
+      await tick(10_000)
+      expect(dice()).toEqual(espera)
+      vi.mocked(getTracking).mockResolvedValue(tr({ paymentMode: 'CARD_ONLINE', cardStatus: 'AUTHORIZED', orderNumber: '42' }))
+      await tick(10_000)
+      expect(dice()).toMatchObject({ aviso: undefined, linea: false, pedirMas: true })
+      cleanup()
+      // Sin venir de pagar, igual que siempre.
+      vi.mocked(getTracking).mockRejectedValue(falla)
+      back(null)
+      await flush()
+      expect(dice()).toEqual({ titular: undefined, aviso, linea: false, pedirMas: true })
+      cleanup()
+    }
+    back('returned', 'en')
+    await flush()
+    expect(screen.getByRole('heading', { name: 'Confirming your payment…' })).toBeTruthy()
+    expect(screen.getByText("If you already paid, don't pay again: this page updates by itself.")).toBeTruthy()
   })
 
   it('?pago=cancelado: «Cancelando el pago…» y abandon-payment UNA vez (nunca cancel); al confirmar, «No se completó el pago»', async () => {

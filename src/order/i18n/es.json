@@ -349,6 +349,7 @@
     "restaurant": "Negocio",
     "loading": "Cargando tu pedido…",
     "updateFailed": "No pudimos actualizar tu pedido; reintentando…",
+    "noPaguesOtraVez": "Si ya pagaste, no pagues otra vez: esta página se actualiza sola.",
     "inProgress": "Tienes un pedido en curso",
     "view": "Ver",
     "orderMore": "Pedir algo más",
