@@ -20,7 +20,7 @@ import {
   soltarLaPagina, type ClienteDeSesion, type SesionEmitida,
 } from '../lib/sesionDeCliente'
 import { camposDeModalidad, camposDeSalida, esAlLlegar, tarjetaAlLlegar } from './alLlegar'
-import { toQuoteItems } from './cart'
+import { esPack, setAparte, toQuoteItems } from './cart'
 import { expectedTotalFromQuote } from './money'
 import { createOrderT } from './i18n'
 import { emitOrderCreated } from './events'
@@ -267,10 +267,15 @@ function soltarSiYaNoCuenta(store: OrderStore, c: Checkout): void {
   const f = c.feedback.peek()
   c.feedback.value = !cerrada && f?.kind === 'error' ? { ...f, retryable: false } : null
 }
-/** Lo que una clienta escribió en «Tus datos» y eligió usar (premio, puntos, cupón) no se queda para la siguiente; el carrito sí. */
-function vaciarLoSuyo(c: Checkout): void {
+/**
+ * Lo que una clienta escribió en «Tus datos» y eligió usar (premio, puntos, cupón; hz:a5bfc2b4:D1: o no usar, «Pagarlo aparte») no se queda
+ * para la siguiente; el carrito sí. Sin nada aparte no se toca: cambiarlo borra la cotización.
+ */
+function vaciarLoSuyo(store: OrderStore, c: Checkout): void {
   c.draft.value = borradorVacio()
   c.eleccion.value = {}
+  const cart = store.cart.peek()
+  if (cart.some(l => !esPack(l) && l.aparte)) store.cart.value = cart.reduce((q, l) => setAparte(q, l.lineId, false), cart)
 }
 export function checkoutOf(store: OrderStore): Checkout {
   let c = checkouts.get(store)
@@ -327,7 +332,7 @@ export function checkoutOf(store: OrderStore): Checkout {
       // Limpieza final: llegó la sesión de OTRA clienta sin su «Cerrar sesión» (tras un 401, o tras salir en reservas): lo de la anterior
       // se vacía. Si vuelve la misma, lo suyo se queda.
       const ahora = p && clienteDelToken(p.token)
-      if (ahora && c!.clienta && ahora !== c!.clienta) vaciarLoSuyo(c!)
+      if (ahora && c!.clienta && ahora !== c!.clienta) vaciarLoSuyo(store, c!)
       if (ahora) c!.clienta = ahora
     })
     // La cotización y la pregunta de «el precio cambió» valen sólo para el carrito que se cotizó: si cambia (también desde
@@ -477,7 +482,7 @@ export function salioEnLaTienda(store: OrderStore): void {
   c.sesionCerrada.value = false
   c.feedback.value = null
   c.cambioDeHora.value = false
-  vaciarLoSuyo(c)
+  vaciarLoSuyo(store, c)
   c.clienta = null
 }
 

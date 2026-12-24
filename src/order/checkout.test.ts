@@ -1722,6 +1722,41 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
       expect(c.draft.value).toEqual({ ...vacio, name: 'Ana López', note: 'sin cebolla' })
       expect(c.eleccion.value).toEqual({ cupon: 'ANA10' })
     })
+
+    it('(2) hz:a5bfc2b4:D1: «Pagarlo aparte» se va donde se van sus premios (entra otra clienta, o «Cerrar sesión»); el carrito se queda. Si vuelve ella, sigue', async () => {
+      const aparte = (s: OrderStore) => (s.cart.value[0] as { aparte?: true }).aparte
+      const abrir = () => {
+        const { store } = nadieCard({ token: jwt('c1', 1) })
+        store.cart.value = setAparte(store.cart.value, store.cart.value[0].lineId, true)
+        return store
+      }
+      const entra = (store: OrderStore, quien: any) => {
+        guardarSesion(store.slug, quien)
+        entroEnLaTienda(store, quien, 'cart')
+      }
+      const otra = abrir()
+      const eran = otra.cart.value.map(l => [l.lineId, l.quantity])
+      clearCustomerSession(otra.slug)
+      expect(aparte(otra)).toBe(true) // todavía puede volver a entrar
+      entra(otra, { ...sesionB(), token: jwt('c2', 2) })
+      expect(aparte(otra)).toBeUndefined()
+      expect(otra.cart.value.map(l => [l.lineId, l.quantity])).toEqual(eran)
+
+      const salio = abrir()
+      salioEnLaTienda(salio)
+      expect(aparte(salio)).toBeUndefined()
+
+      const vuelve = abrir()
+      clearCustomerSession(vuelve.slug)
+      entra(vuelve, { ...sesion(jwt('c1', 3)), guardadaEn: Date.now() })
+      expect(aparte(vuelve)).toBe(true)
+
+      // Sin nada aparte, el carrito ni se toca: cambiarlo borraría la cotización.
+      const { store } = nadieCard({ token: jwt('c1', 1) })
+      const antes = store.cart.value
+      salioEnLaTienda(store)
+      expect(store.cart.value).toBe(antes)
+    })
   })
 })
 

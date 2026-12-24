@@ -153,6 +153,16 @@
       "PACK_NOT_FOR_LATER": "An order with a pack is not saved for later: place it now and pay at the counter.",
       "checkOptions": "Check the options for this product."
     },
+    "withPack": {
+      "all": "With your pack · {{n}} left",
+      "allOne": "With your pack · 1 left",
+      "part": "{{u}} with your pack · {{n}} left",
+      "partOne": "{{u}} with your pack · 1 left",
+      "aside": "Pay for it separately",
+      "asideAria": "Pay for it separately: {{name}}",
+      "use": "Use my pack",
+      "useAria": "Use my pack: {{name}}"
+    },
     "benefits": {
       "premioAsk": "You have {{premio}}! Use it?",
       "premioYes": "Yes",

@@ -153,6 +153,16 @@
       "PACK_NOT_FOR_LATER": "Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.",
       "checkOptions": "Revisa las opciones de este producto."
     },
+    "withPack": {
+      "all": "Con tu paquete · te quedarán {{n}}",
+      "allOne": "Con tu paquete · te quedará 1",
+      "part": "{{u}} con tu paquete · te quedarán {{n}}",
+      "partOne": "{{u}} con tu paquete · te quedará 1",
+      "aside": "Pagarlo aparte",
+      "asideAria": "Pagarlo aparte: {{name}}",
+      "use": "Usar mi paquete",
+      "useAria": "Usar mi paquete: {{name}}"
+    },
     "benefits": {
       "premioAsk": "¡Tienes {{premio}}! ¿Lo usas?",
       "premioYes": "Sí",

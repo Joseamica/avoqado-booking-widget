@@ -4,7 +4,7 @@ import { esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
-import { esPack, importesPorRenglon, lineIdDelIndice, removeLine, setQuantity, toQuoteItems, traePaquete } from '../cart'
+import { esPack, importesPorRenglon, lineIdDelIndice, removeLine, setAparte, setQuantity, toQuoteItems, traePaquete } from '../cart'
 import { checkoutOf, cotizar, errorText } from '../checkout'
 import { formatMXN, toCents } from '../money'
 import { Notice, StoreStatusBanner } from './StoreStatusBanner'
@@ -12,7 +12,7 @@ import { Stepper } from './Stepper'
 import { VenueMark } from './VenueMark'
 import { Back, Plus } from './icons'
 import { optionsText, packContentsText } from './lineOptions'
-import type { EleccionDeBeneficios, Menu, Quote, QuoteIssue } from '../types'
+import type { EleccionDeBeneficios, Menu, Quote, QuoteIssue, QuoteLine } from '../types'
 
 const MAX_QTY = 20
 /** `MAX_CART_LINES` del servidor. */
@@ -225,7 +225,16 @@ export function CartScreen() {
   const lineTotals = cart.map(l => importes.get(l.lineId))
   // D8 (1h·2): el renglón donde quedó el premio dice «Gratis» sólo si el premio lo cubre entero (con 2 piezas o extras, no).
   const premioAp = q?.aplicados?.find(a => a.tipo === 'PREMIO' && a.lineIndex !== undefined)
-  const gratis = (i: number) => !!premioAp && lineIdDelIndice(cart, premioAp.lineIndex) === cart[i]?.lineId && lineTotals[i] !== undefined && toCents(premioAp.monto) >= toCents(lineTotals[i]!)
+  const gratis = (i: number) => !!premioAp && lineIdDelIndice(cart, premioAp.lineIndex) === cart[i]?.lineId && !!lineTotals[i] && toCents(premioAp.monto) >= toCents(lineTotals[i]!)
+
+  // hz:a5bfc2b4:D1: lo último que el SERVIDOR dijo de cada renglón, por `lineId` (quitar otro no lo corre), para que el que lleva su paquete no
+  // brinque mientras se vuelve a cotizar. Este efecto va DESPUÉS del que anula la cotización: la que dejó la visita anterior no se recuerda.
+  const conSesion = checkoutOf(store).conSesion.value
+  const anterior = useRef(new Map<string | undefined, { linea: QuoteLine; gratis: boolean }>())
+  useLayoutEffect(() => {
+    if (q && store.quote.peek() === q)
+      anterior.current = new Map(q.lines.map(x => [lineIdDelIndice(cart, x.lineIndex), { linea: x, gratis: gratis(x.lineIndex ?? -1) }]))
+  }, [q])
 
   // Vacío: la misma flecha y el mismo título que con renglones (sin la tarjeta de recolección: no hay nada que recoger), el mensaje
   // centrado con aire y «Ver la carta», que es el que hereda el foco al quitar el último renglón (arriba).
@@ -264,19 +273,39 @@ export function CartScreen() {
           const last = l.quantity <= 1
           // Debajo del nombre: las opciones del producto, o lo que trae el paquete (de la cotización, como el importe).
           const options = esPack(l) ? packContentsText(t, q?.packs?.find(p => p.lineIndex === i)?.packContents, store.locale) : optionsText(l.modifiers)
+          // hz:a5bfc2b4:D1: `p`, el renglón que su paquete cubre o podría cubrir. Mientras cotiza, el de antes (sin sesión ya no hay paquete que
+          // enseñar); si cotizar falló, sin nota ni importe: ya no se sabe si son ciertos.
+          const antes = !q && conSesion ? anterior.current.get(l.lineId) : undefined
+          const linea = q ? q.lines.find(x => x.lineIndex === i) : antes?.linea
+          const p = linea?.conPaquete || linea?.podrias ? linea : undefined
+          const cubre = q || !error ? p?.conPaquete : undefined
+          const importe = lineTotals[i] ?? (error ? undefined : p?.lineTotal)
           return (
             <li key={l.lineId} aria-label={l.name} class="avq-o-line" tabIndex={-1}>
               <div class="avq-o-line__info">
                 <span class="avq-o-line__name">{l.name}</span>
                 {options && <span class="avq-o-line__sub">{options}</span>}
                 {!esPack(l) && l.note && <span class="avq-o-line__sub">{l.note}</span>}
-                {/* Sólo el importe de la cotización, cuando llega: nunca se calcula con los precios de la carta ni del carrito. */}
-                {lineTotals[i] !== undefined && (
-                  <span class="avq-o-line__price">
-                    {gratis(i)
-                      ? <><s>{formatMXN(lineTotals[i]!, store.locale)}</s> <em class="avq-o-line__free">{t('cart.benefits.free')}</em></>
-                      : formatMXN(lineTotals[i]!, store.locale)}
+                {cubre && (
+                  <span class="avq-o-line__sub">
+                    {t(`cart.withPack.${cubre.unidades < p!.quantity ? 'part' : 'all'}${cubre.quedan === 1 ? 'One' : ''}`, { u: cubre.unidades, n: cubre.quedan })}
                   </span>
+                )}
+                {/* Sólo el importe de la cotización, cuando llega: nunca se calcula con los precios de la carta ni del carrito. */}
+                {importe !== undefined && (
+                  <span class="avq-o-line__price">
+                    {(q ? gratis(i) : antes?.gratis)
+                      ? <><s>{formatMXN(importe, store.locale)}</s> <em class="avq-o-line__free">{t('cart.benefits.free')}</em></>
+                      : formatMXN(importe, store.locale)}
+                  </span>
+                )}
+                {/* Un solo botón que cambia de nombre: conserva el foco. Mientras cotiza, `aria-disabled` y no `disabled`, por lo mismo. */}
+                {p && (
+                  <button type="button" class="avq-o-btn avq-o-btn--quiet" aria-disabled={q || error ? undefined : 'true'}
+                    aria-label={t(p.conPaquete ? 'cart.withPack.asideAria' : 'cart.withPack.useAria', { name: l.name })}
+                    onClick={() => { if (q || error) store.cart.value = setAparte(cart, l.lineId, !!p.conPaquete) }}>
+                    {t(p.conPaquete ? 'cart.withPack.aside' : 'cart.withPack.use')}
+                  </button>
                 )}
               </div>
               {/* Con cantidad 1 el «−» es un bote de basura que quita el renglón; en 20 el «+» queda aria-disabled. Los tres botones
