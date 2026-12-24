@@ -355,7 +355,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (showPortal.value) intentoDeCompra.current++
   }
   useEffect(() => {
-    // Cambió de negocio con «Entra a tu cuenta» abierta: esa ventana ya no es de esta compra.
+    // Cambió de negocio con «Entra a tu cuenta» abierta: esa ventana ya no es de esta compra. «Mi cuenta» tampoco es de este negocio;
+    // se cierra aquí y no al llegar sus datos, para no cerrar la que se pida mientras carga (hz:05efe1a4:D4).
+    showPortal.value = false
     setEntroComo(null)
     setCheckoutPack(null)
     cerrarEntrar()
@@ -516,13 +518,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const [showLanding, setShowLanding] = useState(props.flowType === undefined || props.flowType === 'unified')
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
-  function empezarFlujo() {
+  function empezarFlujo(conservaCuenta = false) {
     setClassDetailActive(false)
     setSeatPickerActive(false)
     setDetailViewProduct(null)
     const info = venueInfo.value
     // Una liga de «Gestionar mi reserva» abierta no se pierde (igual que el salto a citas de siempre).
-    if (info && step.value !== MANAGE_STEP) resetBooking(info)
+    if (info && step.value !== MANAGE_STEP) resetBooking(info, conservaCuenta)
   }
 
   /**
@@ -533,7 +535,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   function irAlFlujo(flujo: 'classes' | 'appointments', reemplazar = false) {
     flowType.value = flujo
     setShowLanding(false)
-    empezarFlujo()
+    empezarFlujo(reemplazar)
     if (props.showIdentity) {
       props.hostElement.dispatchEvent(new CustomEvent('avoqado:navigate', {
         bubbles: true, composed: true, detail: reemplazar ? { flow: flujo, replace: true } : { flow: flujo },
@@ -698,6 +700,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     host.addEventListener('_avq_show_credit_packs', onShowCreditPacks)
     host.addEventListener('_avq_show_manage', onShowManage as EventListener)
     host.addEventListener('_avq_leave_manage', onLeaveManage)
+    host.dispatchEvent(new CustomEvent('_avq_listo')) // ya hay quien oiga: widget.ts entrega lo que se pidió antes
     return () => {
       host.removeEventListener('_avq_show_account', onShowAccount)
       host.removeEventListener('_avq_show_credit_packs', onShowCreditPacks)
@@ -809,7 +812,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
-        if (step.value !== MANAGE_STEP) resetBooking(info)
+        if (step.value !== MANAGE_STEP) resetBooking(info, true)
         // Notify the hosted page (book.avoqado.io) so it can populate the
         // appointments drawer with venue contact info. Plain hosts that don't
         // listen ignore it harmlessly.

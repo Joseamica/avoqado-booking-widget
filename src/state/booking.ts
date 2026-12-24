@@ -492,7 +492,8 @@ export function getStepConfig(hasService: boolean, hasStaff: boolean = false) {
   return { totalSteps: confirmStep, serviceStep, staffStep, dateStep, timeStep, formStep, confirmStep }
 }
 
-export function resetBooking(venueData: PublicVenueInfo) {
+/** `conservaCuenta`: el reinicio lo hizo la página sola (llegaron los datos del negocio), no la clienta: no le cierra «Mi cuenta». */
+export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false) {
   // Recompute visible products with the active flowType so single-product venues
   // skip the service step in flow-filtered scenarios too.
   const all = venueData.products
@@ -517,7 +518,7 @@ export function resetBooking(venueData: PublicVenueInfo) {
   slotHoldToken.value = null
   slotHoldExpiresAt.value = null
   // Keep portalData & customerToken — they're session-level, not booking-level
-  showPortal.value = false
+  if (!conservaCuenta) showPortal.value = false
   // Class flow always lands on the date-first listing regardless of how many
   // CLASS products the venue has — picking a session sets selectedProduct from
   // the slot's productId. We use dateStep as the sentinel for "show the list"
