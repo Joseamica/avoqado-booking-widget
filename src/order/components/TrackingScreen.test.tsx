@@ -510,6 +510,34 @@ describe('fase 2: pagar con tarjeta', () => {
     expect(s.trackingToken.value).toBeNull()
   })
 
+  it('hz:a5bfc2b4:D1: se soltó porque el total cambió mientras pagaba: dice el nuevo (o que cambió) y qué hacer; nunca el texto del SERVIDOR', async () => {
+    const precio = (total: number | null) => ({ motivo: 'PRICE_CHANGED', total, descartados: [], mensaje: 'TEXTO DEL SERVIDOR' })
+    const linea = () => document.querySelector('.avq-o-track__intro p')?.textContent ?? null
+    const suelto = { status: 'PAYMENT_NOT_COMPLETED' as const, cardStatus: 'RELEASED' as const }
+    const CON = 'Mientras pagabas, el total cambió a $120. Vuelve a pedirlo si lo quieres así.'
+    for (const [over, dice] of [
+      [{ precioNuevo: precio(120) }, CON],
+      [{ precioNuevo: precio(120), requiresAcceptance: false }, CON], // la tarjeta de «Nadie»
+      [{ precioNuevo: precio(null) }, 'Mientras pagabas, el total de tu pedido cambió. Vuelve a pedirlo para ver el nuevo.'],
+      [{}, null], // nada cambió, o un SERVIDOR que no lo manda
+    ] as [Partial<Tracking>, string | null][]) {
+      await show(draft({ ...suelto, ...over }))
+      expect(screen.getByRole('heading', { name: 'No se completó el pago. No se te cobró nada.' })).toBeTruthy()
+      expect(linea()).toBe(dice)
+      expect(document.body.textContent).not.toContain('TEXTO DEL SERVIDOR')
+      cleanup()
+    }
+    // Todavía liberándose: la causa ya se dice; que no se cobró, todavía no.
+    await show(draft({ ...suelto, cardStatus: 'RELEASING', precioNuevo: precio(120) }))
+    expect(screen.getByRole('heading', { name: 'No se completó el pago.' })).toBeTruthy()
+    expect([linea(), money()]).toEqual([CON, 'Estamos liberando tu tarjeta…'])
+    const en = createOrderT('en')
+    expect([en('tracking.totalChanged', { total: '$120' }), en('tracking.totalChangedUnknown')]).toEqual([
+      'While you were paying, the total changed to $120. Order again if you still want it.',
+      'While you were paying, your order total changed. Order again to see the new one.',
+    ])
+  })
+
   it('un borrador no completado pero COBRADO afuera: no dice «No se te cobró nada»; dice que el negocio la devolverá', async () => {
     await show(draft({ status: 'PAYMENT_NOT_COMPLETED', cardStatus: 'CAPTURED' }))
     expect(screen.getByRole('heading', { name: 'No se completó el pago.' })).toBeTruthy()

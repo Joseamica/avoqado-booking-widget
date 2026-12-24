@@ -680,6 +680,21 @@ describe('fase 2: pagar con tarjeta', () => {
     expect(pendingAttempt(store.slug)).toBeNull()
   })
 
+  it('hz:a5bfc2b4:D1: con algo cubierto y el resto debajo del mínimo, donde sólo se paga con tarjeta, dice qué hacer; en lo demás, el texto de siempre', async () => {
+    const FUERA = 'El total no se puede pagar con tarjeta en línea (mínimo $10, máximo $50,000).'
+    const dice = async (total: number, unidades: number, payAtPickup: boolean) => {
+      const { store, body } = card()
+      store.info.value = { ...store.info.value!, paymentModes: { payAtPickup, cardOnline: true } }
+      api.createOrder.mockRejectedValueOnce(new ApiError('x', 400, 'CARD_AMOUNT_OUT_OF_RANGE', { minAmount: '10.00', maxAmount: '50000.00' }))
+      const items = body.items.map(i => (unidades ? { ...i, conPaquete: unidades } : i))
+      return ((await submitOrder(store, { ...body, items, expectedTotal: total.toFixed(2) })) as { message: string }).message
+    }
+    expect(await dice(8, 1, false)).toBe(`${FUERA} Agrega algo más o quita el extra.`)
+    expect(await dice(8, 0, false)).toBe(FUERA) // nada cubierto
+    expect(await dice(60_000, 1, false)).toBe(FUERA) // se pasó del máximo
+    expect(await dice(8, 1, true)).toBe(FUERA) // también se paga al recoger
+  })
+
   it('ronda 2 (Ruling 59): 400 CARD_PAYMENT_NOT_ACCEPTED ⇒ su texto sin «Reintentar», el intento se borra, /info se relee y la caja queda elegida', async () => {
     const { store, body } = card()
     store.info.value = { ...store.info.value!, paymentModes: { payAtPickup: true, cardOnline: true } }

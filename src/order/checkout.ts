@@ -807,7 +807,10 @@ async function doSubmit(store: OrderStore, body: CreateOrderBody, envio: Envio):
       : e.code === 'PLAN_REQUIRED' ? t('store.disabled')
       : e.code === 'VENUE_NOT_FOUND' ? t('store.notFound')
       : e.code === 'IDEMPOTENCY_KEY_CONFLICT' ? t('checkout.failed')
+      // hz:a5bfc2b4:D1: su paquete cubrió lo demás y lo que queda no llega al mínimo: donde sólo se paga con tarjeta, qué hacer.
       : e.code === 'CARD_AMOUNT_OUT_OF_RANGE' ? t('checkout.cardAmountOutOfRange')
+        + (soloTarjeta(store.info.value) && cubiertas(attempt.body.items) > 0 && Number(attempt.body.expectedTotal) < Number(details.minAmount)
+          ? ` ${t('checkout.cardAmountCovered')}` : '')
       : errorText(t, e)
     return { kind: 'error', message, retryable: false }
   }

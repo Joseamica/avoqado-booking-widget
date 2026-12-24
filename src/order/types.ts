@@ -341,6 +341,8 @@ export interface Tracking {
   /** hz:a5bfc2b4:D1, opcional: ya está pagado y todavía no se prepara. Viene siempre que espera, aunque `salida` no venga o no traiga `sale`. */
   enEspera?: true
   alLlegar?: PagadoAlLlegar
+  /** Opcional: la tarjeta se soltó porque el total cambió mientras pagaba. `total` (PESOS): el nuevo; `null` = no se pudo calcular. */
+  precioNuevo?: { total: number | null }
 }
 
 /** Un pedido guardado (pagar al llegar): el seguimiento lo enseña como vale, sin estado de cocina. */

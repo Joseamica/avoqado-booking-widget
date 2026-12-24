@@ -521,7 +521,13 @@ export function TrackingScreen() {
       case 'COMPLETED': return [t('tracking.head.COMPLETED'), t('tracking.sub.completed')]
       case 'AWAITING_PAYMENT': return [t('tracking.head.AWAITING_PAYMENT'), t('tracking.sub.paidWait')]
       // Sin liberar todavía (o cobrada afuera): el titular no promete «No se te cobró nada»; la línea del dinero dice qué pasa.
-      case 'PAYMENT_NOT_COMPLETED': return [t(released ? 'tracking.notCompleted' : 'tracking.card.notCompleted'), null]
+      case 'PAYMENT_NOT_COMPLETED': {
+        const nuevo = tracking.precioNuevo
+        return [
+          t(released ? 'tracking.notCompleted' : 'tracking.card.notCompleted'),
+          !nuevo ? null : nuevo.total == null ? t('tracking.totalChangedUnknown') : t('tracking.totalChanged', { total: formatMXN(nuevo.total, store.locale) }),
+        ]
+      }
       // Con tarjeta, el titular no habla del dinero (puede haberse cobrado): lo dice la línea del dinero.
       case 'REJECTED':
         if (tracking.rejectReason === 'PAYMENT_FAILED') return [t('tracking.paymentFailed'), null]
