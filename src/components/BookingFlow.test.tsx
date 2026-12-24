@@ -4258,6 +4258,30 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     } finally { state.clearCustomerSession('studio-a') }
   })
 
+  it('hz:99e19f75:D2 — una cita gratis se reserva sin ofrecerle gastar una sesión de su paquete', async () => {
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({
+      ...venue, slug, name: 'Studio A', products: [{ ...venue.products[0], type: 'APPOINTMENTS_SERVICE', price: 0 }],
+    }) as any)
+    guardarSesion('studio-a', {
+      token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
+      contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
+    } as any)
+    state.bindCustomerSessionToVenue('studio-a')
+    state.entroAqui('studio-a', leerSesion('studio-a')!)
+    vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({ customer: { id: 'c1' }, purchases: [{
+      id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE',
+      itemBalances: [{ id: 'b-5', productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }],
+    }] } as any)
+    try {
+      await openAppointmentForm()
+      await reservar()
+      expect(screen.queryByText('Usar crédito')).toBeNull()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(enviado(0))).not.toContain('b-5')
+    } finally { state.clearCustomerSession('studio-a') }
+  })
+
   it('hz:05efe1a4:D3: una cita que sólo se paga con créditos lo dice como cita, no «Esta clase»', async () => {
     vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({
       ...venue, slug, name: 'Studio A', products: [{ ...venue.products[0], type: 'APPOINTMENTS_SERVICE', requireCreditForBooking: true }],

@@ -65,8 +65,9 @@ export function AppointmentConfirmation({
     return times
   })()
 
-  // hz:99e19f75:D2: una cita gratis no se paga en ningún lado; sin esto le decíamos «Pagarás en la cita».
-  const esGratis = booking.cobro?.forma === 'SIN_COBRO' && !booking.cobro.precioVariable
+  // hz:99e19f75:D2: una cita gratis no se paga en ningún lado; sin esto le decíamos «Pagarás en la cita». Manda el total, no la
+  // forma: `SIN_COBRO` también es una cita de paga que se cobra al llegar.
+  const esGratis = booking.cobro?.total === 0 && !booking.cobro.precioVariable
   const isPayAtVenue = !esGratis && (booking.owesAtVenue || (!booking.creditRedeemed && booking.depositAmount == null))
   const hasVariablePrice = selectedProducts.some(p => p.price == null)
   // hz:cf6cbc51:D1: con el cobro del SERVIDOR, lo que se paga en la cita es TODO lo pendiente (servicios, personas y extras),
