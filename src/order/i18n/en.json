@@ -14,7 +14,8 @@
   "common": {
     "offline": "No connection. Check your internet and try again.",
     "retry": "Retry",
-    "close": "Close"
+    "close": "Close",
+    "loading": "Loading…"
   },
   "status": {
     "OPEN": "Open",
@@ -381,6 +382,8 @@
       "head": {
         "pay": "Go pay at the counter",
         "paid": "Paid! They are preparing it",
+        "espera": "Paid · ready {{cuando}}",
+        "esperaSinHora": "Paid · not being prepared yet",
         "ready": "Ready for pickup!",
         "completed": "Picked up",
         "expired": "Your order was cancelled",
@@ -462,6 +465,35 @@
     "cancelConfirm": "Cancel your order? Nothing has been charged.",
     "vencido": "This order expired: it wasn't prepared and nothing was charged.",
     "cancelado": "Order cancelled. Nothing was charged.",
+    "enDuda": "Checking whether it was cancelled.",
+    "enDudaSub": "This updates by itself once you're back online.",
     "reminder": "Your order {{folio}} · prepared when you arrive"
+  },
+  "salida": {
+    "para": "For when your class ends {{cuando}} · {{clase}}",
+    "paga": "Pay at the bar when you arrive, before your class.",
+    "apuntado": "Set for when your class ends {{cuando}}",
+    "cambio": "Your class time changed: it now ends {{cuando}}. Confirm your order for that time.",
+    "quedan": "Only {{n}} spots left for when your class ends. Remove something and try again.",
+    "quedaUno": "Only 1 spot left for when your class ends. Remove something and try again.",
+    "llena": "The bar is already full for when your class ends. You can order there directly.",
+    "yaPediste": "You already ordered for after this class.",
+    "verMiPedido": "View my order",
+    "noDisponible": "You can no longer order for after this class.",
+    "lejos": "You can't order for after this class yet. Come back starting 2 days before it.",
+    "verTienda": "Go to the store",
+    "otraVez": "To order again, find your class and tap “Order”.",
+    "fallo": "We couldn't check your class",
+    "noEsDeEstaCuenta": "That booking isn't on this account",
+    "entraConLaOtra": "If you booked with another one, sign in with it.",
+    "otraCuenta": "Sign in with another account",
+    "reentrar": "You signed in with a password: to order something for after class, sign in again with a code.",
+    "entrar": "To order something for after class. No password: we'll send you a code.",
+    "espera": {
+      "listo": "It'll be ready {{cuando}}",
+      "CLASE_CANCELADA": "Your class was cancelled. If you'd rather have your money back, ask at the bar.",
+      "BARRA_CERRADA": "Your class ends after the bar closes. Ask at the bar to have it made earlier or to get your money back.",
+      "otro": "Show this screen when you pick it up."
+    }
   }
 }

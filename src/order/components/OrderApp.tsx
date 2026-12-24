@@ -12,22 +12,25 @@ import { MenuScreen } from './MenuScreen'
 import { CartScreen } from './CartScreen'
 import { DetailsScreen } from './DetailsScreen'
 import { OtpScreen } from './OtpScreen'
+import { CambiarNumero } from '../../components/CambiarNumero'
 import { EntrarConCuenta } from '../../components/EntrarConCuenta'
 import { createT } from '../../i18n'
 import { traePaquete } from '../cart'
-import { checkoutOf, entroEnLaTienda, nav, salioEnLaTienda } from '../checkout'
-import { guardadoVisible } from '../../lib/sesionDeCliente'
+import { checkoutOf, entroEnLaTienda, errorText, horaNueva, nav, pideRevisar, salioEnLaTienda, soltar401 } from '../checkout'
+import { guardadoVisible, paginaDe, type ClienteDeSesion } from '../../lib/sesionDeCliente'
 import { CustomerPortal } from '../../components/CustomerPortal'
 import { Back } from './icons'
 import { CheckoutStatus } from './CheckoutStatus'
 import { TrackingScreen, isLapsedFolio, lateWindowOpen, partialLine, partialOf } from './TrackingScreen'
-import { Notice } from './StoreStatusBanner'
+import { Notice, VerLaTienda } from './StoreStatusBanner'
 import { STORE_CSS, accentFor, loadStoreFonts } from './theme'
 import { VenueMark, logoOf } from './VenueMark'
 import { focusLost, tapTime } from './focus'
 
 /** Las pantallas a las que se llega «hacia adelante»: al cambiar a una de ellas la tienda sube a su inicio y se enfoca su titular. */
 const ARRIVALS: ReadonlySet<string> = new Set(['cart', 'details', 'otp', 'tracking'])
+/** Como los de `EntrarConCuenta` y `CambiarNumero`, que ocupan ese mismo lugar. */
+const tituloDePuerta = { margin: 0, fontSize: '18px', fontWeight: '700', textAlign: 'center' }
 /** Durante cuánto, tras cambiar la vista (la pantalla, o abrir o cerrar la ficha), la tienda ignora los toques: el segundo de un doble toque. */
 const TAP_GUARD_MS = 400
 
@@ -60,7 +63,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   const releer = referencia.value
   const [active, setActive] = useState<{ token: string; tracking: Tracking } | { token: string; guardado: GuardadoVista; cliente?: string } | null>(null)
   useEffect(() => {
-    const last = loadLastOrder(store.slug)
+    const last = loadLastOrder(store.ambito)
     if (!last) return void setActive(null)
     if (last.trackingToken === token) return
     let off = false
@@ -70,7 +73,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
     // llega con la clienta en el menú cambia el aviso. Al ser final, se olvida y se deja de leer.
     let seen: Tracking | null = null // la última respuesta buena, para vigilar el tope aunque las lecturas fallen
     let seq = 0 // lecturas que se traslapan (intervalo y pestaña): sólo aplica la última que salió
-    const forget = () => { stop(); clearLastOrder(store.slug); setActive(null) }
+    const forget = () => { stop(); clearLastOrder(store.ambito); setActive(null) }
     const read = () => {
       if (seen && isFinalStatus(seen.status) && !lateWindowOpen(seen)) return forget()
       const mine = ++seq
@@ -91,7 +94,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
       e => {
         if (off || mine !== seq || !(e instanceof ApiError) || e.status !== 404) return
         stop()
-        clearLastOrder(store.slug)
+        clearLastOrder(store.ambito)
         setActive(null)
         store.notice.value = t('tracking.notFound')
       },
@@ -195,26 +198,47 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // la tienda no cambió nada) y la raíz, en la fase de captura, descarta los clics de los 400 ms siguientes, a la hora del TOQUE (`tapTime`):
   // ni el botón ni el navegador (una casilla, un enlace) los ven. El primer toque siempre pasa, porque llega antes del cambio que provoca;
   // un toque o una tecla de verdad, más lentos que eso, también.
+  // hz:a5bfc2b4:D1: para una salida, primero su cuenta con su WhatsApp probado. La puerta tapa la pantalla sin cambiarla: al entrar sigue donde
+  // iba, con su carrito (de «Tus datos», al carrito: lo cotizado se fue con la sesión). El código y el seguimiento no: el primero también la
+  // mete a su cuenta, el segundo no la pide.
+  const puerta = screen === 'menu' || screen === 'product' || screen === 'cart' || screen === 'details' ? store.salida?.puerta.value ?? null : null
+  // Una puerta que aparece o se va cambia la pantalla que tenía el foco: la tienda sube a su inicio y el foco va al título de la que sigue (en
+  // la carta, el nombre del negocio). «Cargando…» se anuncia solo y no lo toma. La primera vista al cargar la página no mueve nada, sea cual sea.
+  const primeraVista = useRef(true)
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el || !store.salida || puerta === 'CARGANDO') return
+    if (primeraVista.current) return void (primeraVista.current = false)
+    if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' })
+    const titulo = el.querySelector<HTMLElement>(puerta ? '.avq-o-entrar h2' : '.avq-o-title, .avq-o-hero__name')
+    if (!titulo || !focusLost(el)) return
+    titulo.tabIndex = -1
+    titulo.style.outline = 'none'
+    titulo.focus({ preventScroll: true })
+  }, [puerta])
   const pid = store.productId.value
   const changedAt = useRef(-Infinity)
   const mounted = useRef(false)
   useLayoutEffect(() => {
     if (mounted.current) changedAt.current = performance.now()
     mounted.current = true
-  }, [screen, pid, pasoAtras]) // pulido W6: un paso atrás dentro de la pantalla también cambia la vista (un doble toque no salta dos)
+  }, [screen, pid, pasoAtras, puerta]) // pulido W6: un paso atrás dentro de la pantalla también cambia la vista (un doble toque no salta dos)
   // Una pregunta que aparece («El precio cambió», «El paquete de tu pedido cambió») también: el segundo toque de «Pedir» o de «Reintentar»
-  // caería en «Confirmar» (o en «Pedir», otra vez activo) y la contestaría sin leerla. Cada pregunta es un objeto nuevo; al irse, nada.
+  // caería en «Confirmar» (o en «Pedir», otra vez activo) y la contestaría sin leerla. Cada pregunta es un objeto nuevo; al irse, nada. Lo
+  // mismo con «Tu salida cambió…» (hz:a5bfc2b4:D1), y otra vez si la hora vuelve a cambiar.
   const feedback = checkoutOf(store).feedback.value
-  const pregunta = feedback?.kind === 'priceChanged' ? feedback : null
+  const pregunta = pideRevisar(feedback) ? feedback : null
   useLayoutEffect(() => { if (pregunta) changedAt.current = performance.now() }, [pregunta])
+  const hora = horaNueva(store)
+  useLayoutEffect(() => { if (hora) changedAt.current = performance.now() }, [hora])
   const dropEarly = (e: Event) => {
     if (tapTime(e) - changedAt.current >= TAP_GUARD_MS) return
     e.preventDefault()
     e.stopPropagation()
   }
   const hasBrand = !!(name || logo)
-  const hero = hasBrand && (screen === 'menu' || screen === 'product') && !pid
-  const compact = hasBrand && (screen === 'details' || screen === 'otp' || screen === 'entrar' || screen === 'cuenta')
+  const hero = hasBrand && !puerta && (screen === 'menu' || screen === 'product') && !pid
+  const compact = hasBrand && (puerta || screen === 'details' || screen === 'otp' || screen === 'entrar' || screen === 'cuenta')
   // W4: «Entrar» sin sesión de la tienda; con ella, «Mi cuenta». Los dos llevan a «Mi cuenta» (sin sesión, a entrar).
   // D16: sin sesión, «Entrar» no sale si el SERVIDOR dice que el negocio no tiene nada de cuenta (sin el campo, como antes). Con sesión,
   // «Mi cuenta» sale siempre: ahí están sus pedidos y su «Cerrar sesión» (codex-d16-r1 #1).
@@ -252,11 +276,43 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
         <Notice tone="neutral" {...reminder(active)}
           action={{ label: t('tracking.view'), onClick: () => { store.trackingToken.value = active.token; store.go('tracking') } }} />
       )}
+      {puerta && (
+        <div class="avq-o-entrar">
+          {pasoAtras && <button type="button" class="avq-o-back" aria-label={t('entrar.atras')} onClick={pasoAtras}><Back /></button>}
+          {puerta === 'CARGANDO' ? (
+            <p role="status" class="avq-o-empty">{t('common.loading')}</p>
+          ) : puerta === 'FALLO' ? (
+            <div class="avq-o-why">
+              <h2 style={tituloDePuerta}>{t('salida.fallo')}</h2>
+              <Notice role="alert" tone={store.infoError.value?.network ? 'warn' : 'error'} icon={store.infoError.value?.network ? 'cloudOff' : 'alert'}
+                text={errorText(t, store.infoError.value)} action={{ label: t('common.retry'), onClick: () => store.salida!.releer() }} />
+            </div>
+          ) : puerta === 'AJENA' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', textAlign: 'center' }}>
+              <h2 style={tituloDePuerta}>{t('salida.noEsDeEstaCuenta')}</h2>
+              <p style={{ margin: 0 }}>{t('salida.entraConLaOtra')}</p>
+              {/* Cierra ésta (su carrito se queda) y pide entrar. */}
+              <button type="button" class="avq-o-btn avq-o-btn--primary" onClick={() => salioEnLaTienda(store)}>{t('salida.otraCuenta')}</button>
+            </div>
+          ) : puerta === 'TELEFONO' ? (
+            // Con su correo o con Google ya entró: el WhatsApp se liga a ESA cuenta (la dueña de la reserva) con su sesión, sin volver a entrar.
+            <CambiarNumero slug={store.slug} superficie="pedidos" t={createT(store.locale)} confirmar={paginaDe(store.slug, 'pedidos')?.datos as ClienteDeSesion}
+              token={() => paginaDe(store.slug, 'pedidos')?.token ?? null} onListo={r => entroEnLaTienda(store, r, screen === 'details' ? 'cart' : null)}
+              onReentrar={() => { store.salida!.puerta.value = 'REENTRAR' }} on401={(_e, tkn) => soltar401(store, tkn)} alCambiarAtras={prestarAtras} />
+          ) : (
+            // La reserva ya es de una cuenta: crear otra aquí nunca sirve.
+            <EntrarConCuenta key={puerta} slug={store.slug} negocio={name} t={createT(store.locale)} sinCuentaNueva alCambiarAtras={prestarAtras}
+              onEntro={r => entroEnLaTienda(store, r, screen === 'details' ? 'cart' : null)}
+              introAlInicio={t(puerta === 'REENTRAR' ? 'salida.reentrar' : 'salida.entrar')} />
+          )}
+          {puerta !== 'CARGANDO' && <div style={{ marginTop: '4px', textAlign: 'center' }}><VerLaTienda salida={store.salida!} /></div>}
+        </div>
+      )}
       {/* Datos y código pintan el estado del envío junto a su botón; las demás, arriba. */}
-      {(screen === 'menu' || screen === 'product' || screen === 'cart') && <CheckoutStatus />}
-      {(screen === 'menu' || screen === 'product') && <MenuScreen />}
-      {screen === 'cart' && <CartScreen />}
-      {screen === 'details' && <DetailsScreen />}
+      {!puerta && (screen === 'menu' || screen === 'product' || screen === 'cart') && <CheckoutStatus />}
+      {!puerta && (screen === 'menu' || screen === 'product') && <MenuScreen />}
+      {!puerta && screen === 'cart' && <CartScreen />}
+      {!puerta && screen === 'details' && <DetailsScreen />}
       {screen === 'otp' && <OtpScreen />}
       {/* W3 (e): «Entrar otra vez» dentro de la tienda; al entrar, la página toma esa sesión y vuelve al carrito (W4 lo reutiliza). */}
       {screen === 'entrar' && (
@@ -295,7 +351,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
           />
         </div>
       )}
-      {screen === 'tracking' && <TrackingScreen />}
+      {screen === 'tracking' && <TrackingScreen key={store.trackingToken.value} />}
     </div>
   )
 }

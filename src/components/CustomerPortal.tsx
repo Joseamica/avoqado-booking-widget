@@ -17,11 +17,13 @@ import { cuentaDe, leerCuenta } from '../state/miCuenta'
 import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
 import { FOLIO_CAMBIO, trackingUrl, type FolioCambioDetail } from '../order/events'
 import { formatTime } from '../order/hours'
+import { lineaDeEspera } from '../order/salida'
 import { precio } from '../lib/precio'
 import { ordenarPaquetes, queVioAlPagar, renglonEnVenta } from '../lib/paquetes'
 import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
+import { PedirParaLaSalida } from './PedirParaLaSalida'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -83,6 +85,10 @@ const botonQuieto = {
   display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: '44px', marginTop: '8px', padding: '0 8px',
   border: 'none', background: 'transparent', color: 'var(--avq-fg, #000)', fontSize: '15px', fontWeight: '600', cursor: 'pointer',
 }
+const filaDePedido = {
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%', minHeight: '44px', padding: '6px 0',
+  border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: 'var(--avq-fg, #000)',
+}
 const aviso = (tono: 'ambar' | 'neutro') => ({
   display: 'flex', flexDirection: 'column', gap: '2px', margin: '0 0 12px', padding: '14px 16px', borderRadius: '16px', lineHeight: '1.4',
   fontSize: '14px', background: tono === 'ambar' ? '#FFF4DE' : 'var(--avq-muted, #F3F3F3)', color: tono === 'ambar' ? '#6B4300' : 'var(--avq-fg, #000)',
@@ -101,6 +107,8 @@ const DEVOLUCION_VIGILA_MS = 24 * 60 * 60_000
 // ponytail: la relectura sola vuelve a traer a lo más 10 páginas de «Ver más» por lista (200 filas); más allá, esa lista regresa a lo que
 // alcance a cubrir. Subirlo si alguien de verdad abre más.
 const RELEER_MAS_PAGINAS = 10
+/** hz:a5bfc2b4:D1: para la salida de una clase se pide a lo más con 48 h; de las demás ni se pregunta (una llamada por reserva). */
+const SALIDA_MAX_MS = 48 * 60 * 60_000
 type Lista = 'pedidos' | 'tarjetas' | 'descuentos'
 /** «$1,234.50»: siempre con centavos, como la caja y los mockups (es y en escriben igual el dinero de México). */
 const dinero = (n: number) => '$' + new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
@@ -755,6 +763,11 @@ export function CustomerPortal({
     : p.refund ? t('cuenta.teDevolvieron')
     : p.notPickedUpAt ? t('cuenta.noLoRecogiste')
     : null
+  // hz:a5bfc2b4:D1: ya pagado, espera la hora de su salida: todavía nadie lo prepara. Lo dice la lista de su cuenta; el pedido que recuerda este
+  // aparato (`pedidoDeHoy`) nunca es de una salida (`checkout.ts`).
+  const esperaDe = (p: MiPedido) =>
+    p.salida?.sale ? lineaDeEspera(t, p.salida, timezone, intl === 'en-US' ? 'en' : 'es', new Date())
+      : p.enEspera ? t('salida.espera.sinHora') : null
   const pedidos = [...(data.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
   const tarjetas: MiTarjeta[] = [...(data.tarjetas?.items ?? []), ...(extra.tarjetas?.items ?? [])]
   const descuentos = [...(data.descuentos?.items ?? []), ...(extra.descuentos?.items ?? [])]
@@ -765,31 +778,44 @@ export function CustomerPortal({
   const suyoDelAparato = pedidoDeHoy && pedidos.find(p => p.trackingToken === pedidoDeHoy.trackingToken)
   // Plan 2 r1 #3: un folio guardado (pagar al llegar) todavía no es cuenta y el SERVIDOR no lo lista: sale tal cual lo da este aparato,
   // r2 #2: SÓLO a la ficha que lo pidió (otra cuenta en el mismo navegador cae a la regla de siempre: que su cuenta lo liste).
+  // hz:a5bfc2b4:D1: el de su salida de clase sí lo lista el SERVIDOR (`apuntados`, también a otro celular) y ése manda: trae su hora y su
+  // total, y «se prepara al llegar» no es cierto para él. Así sale una sola vez.
+  const apuntados = data.apuntados ?? []
   const guardadoSuyo = pedidoDeHoy?.estado === 'GUARDADO' && guardadoVisible(pedidoDeHoy.cliente, true, data.customer?.id)
-  const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, enLinea: false }
+    && !apuntados.some(a => a.trackingToken === pedidoDeHoy.trackingToken)
+  const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, enLinea: false, espera: false }
     : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
-    ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true }
+    ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true, espera: false }
     : (() => {
+        // hz:a5bfc2b4:D1: el de una salida también es de hoy si su clase termina hoy (lo pudo pagar la víspera).
         const p = suyoDelAparato && !FINALES.has(suyoDelAparato.estado) ? suyoDelAparato
-          : pedidos.find(x => !FINALES.has(x.estado) && new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(x.creadoEl)) === hoy)
+          : pedidos.find(x => !FINALES.has(x.estado) && [x.creadoEl, x.salida?.hora].some(iso =>
+              iso && new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso)) === hoy))
         if (!p) return null
         const enLinea = p.pagoEnLinea === true
+        const espera = esperaDe(p)
         const linea = enLinea
           ? marcaDe(p) ?? (p.estado === 'READY' ? t('cuenta.lineaListo')
             : p.tarjeta === 'COBRADA' ? t('cuenta.pagadoConTarjeta')
             : p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada')
             : null)
+          : espera ? espera
           : p.estado === 'READY' ? t('cuenta.lineaListo')
           : p.pagado ? t('cuenta.lineaPagado')
           : p.estado === 'PENDING_ACCEPTANCE' ? t('cuenta.pagaEnCaja')
           : p.estado === 'AWAITING_PAYMENT' ? t('cuenta.estados.AWAITING_PAYMENT')
           : t('cuenta.lineaPreparando')
-        return { folio: p.folio, estado: p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken, enLinea }
+        return { folio: p.folio, estado: p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken, enLinea, espera: !!espera }
       })()
+  const paraTuSalida = (iso: string) => {
+    const hora = formatTime(iso, timezone, intl === 'en-US' ? 'en' : 'es')
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso)) === hoy
+      ? t('cuenta.apuntado', { hora }) : t('cuenta.apuntadoOtroDia', { fecha: fecha(iso), hora })
+  }
   const verPedido = (tt: string) => (onVerPedido ? onVerPedido(tt) : window.location.assign(trackingUrl(venueSlug, tt)))
   const sellos = data.stampCard?.enabled && customer ? data.stampCard : null
   const hayAlgo = !!(sellos || data.puntos || data.premioDisponible || descuentos.length || tarjetas.length || data.saldoAFavor || pedidos.length
-    || hasUpcoming || hasPast || hasCredits || deHoy)
+    || apuntados.length || hasUpcoming || hasPast || hasCredits || deHoy)
   const verMasBoton = (l: Lista, etiqueta: string, mostrados: number, total: number | undefined) =>
     sigue(l) && (
       <div>
@@ -965,7 +991,9 @@ export function CustomerPortal({
         <div style={{ ...bloque, display: 'flex', alignItems: 'center', gap: '12px', background: '#EAF6EE' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ ...tituloBloque, color: '#0B6B36' }}>{t('cuenta.pedidoDeHoy')}</p>
-            <b style={{ color: '#000', letterSpacing: '0.04em' }}>{`${deHoy.folio} · ${estadoDe(deHoy.estado, deHoy.pagado, deHoy.enLinea).toLocaleLowerCase(intl)}`}</b>
+            <b style={{ color: '#000', letterSpacing: '0.04em' }}>
+              {`${deHoy.folio} · ${(deHoy.espera ? t('cuenta.pagado') : estadoDe(deHoy.estado, deHoy.pagado, deHoy.enLinea)).toLocaleLowerCase(intl)}`}
+            </b>
             {deHoy.linea && <small style={{ ...chico, color: '#3A4A3F' }}>{deHoy.linea}</small>}
           </div>
           <button type="button" style={{ ...botonBlanco, marginTop: 0, background: '#FFF', color: '#000' }} onClick={() => verPedido(deHoy.trackingToken)}>{t('cuenta.ver')}</button>
@@ -1089,22 +1117,32 @@ export function CustomerPortal({
         </form>
       )}
 
-      {pedidos.length > 0 && (
+      {(pedidos.length > 0 || apuntados.length > 0) && (
         <div style={bloque}>
           <p style={tituloBloque}>{t('cuenta.pedidos')}</p>
+          {apuntados.map(a => (
+            <button key={a.trackingToken} type="button" onClick={() => verPedido(a.trackingToken)} style={filaDePedido}>
+              <span style={{ minWidth: 0 }}>
+                <b style={{ fontSize: '14px', letterSpacing: '0.04em' }}>{`${a.folio} · ${dinero(a.total)}`}</b>
+                <small style={chico}>{paraTuSalida(a.salida.hora)}</small>
+              </span>
+            </button>
+          ))}
           {pedidos.map(p => {
             // Con tarjeta en línea (Ruling 55): una marca se dice sola (su estado la contradiría: «Entregado» de uno que no recogió);
-            // si no, su estado, «Pagado con tarjeta» sólo si se cobró y la tarjeta apartada en su línea. Sin `pagoEnLinea`, como hoy.
+            // si no, su estado, «Pagado con tarjeta» sólo si se cobró y la tarjeta apartada en su línea. Sin `pagoEnLinea`, como hoy, salvo
+            // «Devuelto»: el de una salida que la barra devolvió antes de prepararlo (hz:a5bfc2b4:D1).
             const enLinea = p.pagoEnLinea === true
-            const marca = enLinea ? marcaDe(p) : null
-            const linea = marca ?? (enLinea && p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada') : null)
+            const marca = enLinea || p.refundedAt ? marcaDe(p) : null
+            const espera = esperaDe(p)
+            const linea = marca ?? espera ?? (enLinea && p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada') : null)
             const pagado = enLinea ? p.tarjeta === 'COBRADA' : p.pagado
             return (
               <button
                 key={p.trackingToken}
                 type="button"
                 onClick={() => verPedido(p.trackingToken)}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%', minHeight: '44px', padding: '6px 0', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: 'var(--avq-fg, #000)' }}
+                style={filaDePedido}
               >
                 <span style={{ minWidth: 0 }}>
                   <b style={{ fontSize: '14px', letterSpacing: '0.04em' }}>{`${p.folio} · ${dinero(p.total)}`}</b>
@@ -1113,7 +1151,7 @@ export function CustomerPortal({
                 </span>
                 {!marca && (
                   <span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '4px' }}>
-                    <span style={pildora(false)}>{estadoDe(p.estado, p.pagado, enLinea)}</span>
+                    {!espera && <span style={pildora(false)}>{estadoDe(p.estado, p.pagado, enLinea)}</span>}
                     {pagado && <span style={pildora(true)}>{t(enLinea ? 'cuenta.pagadoConTarjeta' : 'cuenta.pagado')}</span>}
                   </span>
                 )}
@@ -1407,6 +1445,11 @@ export function CustomerPortal({
                   >
                     {t('portal.manage')}
                   </button>
+                  {end.getTime() - Date.now() <= SALIDA_MAX_MS && (
+                    <PedirParaLaSalida
+                      slug={venueSlug} codigo={res.confirmationCode} token={token} timeZone={timezone} superficie={sup} onVerPedido={onVerPedido} t={t}
+                    />
+                  )}
                 </div>
               )
             })}

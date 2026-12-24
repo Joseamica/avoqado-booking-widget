@@ -4,6 +4,9 @@ import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { cuandoAbrimos, formatTime, todayRanges } from '../hours'
 import { esAlLlegar, puedePedir } from '../alLlegar'
+import { cuandoSales } from '../salida'
+import { recordarSalida } from '../session'
+import type { SalidaDeLaTienda } from '../store'
 import type { StoreInfo } from '../types'
 
 // Íconos de trazo de los avisos (spec §9.6), del estilo de la maqueta: 24×24, trazo de 2 con puntas redondas y `currentColor`.
@@ -120,10 +123,46 @@ export function ClosingSoonNotice() {
   return <Notice tone="warn" title={t('store.closingSoonTitle', { time: formatTime(info.closesAt!, info.venue.timezone ?? 'America/Mexico_City', store.locale) })} text={t('store.closingSoonText')} />
 }
 
+/**
+ * hz:a5bfc2b4:D1: siempre a la vista en la carta, el carrito y los datos: para qué salida pide y cuándo se paga; si ya no se puede, por qué y a
+ * dónde ir. Ocupa el lugar del aviso de la tienda: si está abierta o cerrada ahora no le dice nada de su salida.
+ */
+function FranjaDeSalida({ salida }: { salida: SalidaDeLaTienda }) {
+  const store = useContext(OrderStoreContext)!
+  const t = createOrderT(store.locale)
+  const o = salida.oferta.value
+  if (!o) return null
+  if (o.permitido) {
+    const cuando = cuandoSales(o.salida, store.info.value?.venue.timezone ?? 'America/Mexico_City', store.locale, new Date())
+    return <Notice tone="neutral" icon="clock" title={t('salida.para', { cuando, clase: o.clase })} text={t('salida.paga')} />
+  }
+  const suPedido = o.trackingToken
+  if (o.motivo === 'YA_PEDISTE')
+    return <Notice tone="neutral" text={t('salida.yaPediste')}
+      action={suPedido ? { label: t('salida.verMiPedido'), onClick: () => {
+        recordarSalida(store.slug, suPedido, salida.codigo) // como al crearlo: pudo perderse la respuesta, o pidió en otro celular
+        store.trackingToken.value = suPedido
+        store.go('tracking')
+      } } : undefined} />
+  if (o.motivo === 'LLENO') return <Notice tone="warn" text={t('salida.llena')} />
+  return <Notice tone="warn" text={t(o.motivo === 'LEJOS' ? 'salida.lejos' : 'salida.noDisponible')} action={{ label: t('salida.verTienda'), onClick: () => salida.verTienda() }} />
+}
+
+/** La salida a la tienda normal donde la franja no está: la puerta de entrar y una carga que falló. */
+export function VerLaTienda({ salida }: { salida: SalidaDeLaTienda }) {
+  const store = useContext(OrderStoreContext)!
+  return (
+    <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => salida.verTienda()}>
+      {createOrderT(store.locale)('salida.verTienda')}
+    </button>
+  )
+}
+
 /** Aviso de por qué no se puede pedir ahora. Con la tienda abierta no pinta nada. */
 export function StoreStatusBanner() {
   const store = useContext(OrderStoreContext)!
   const info = store.info.value
+  if (store.salida) return <FranjaDeSalida salida={store.salida} />
   if (!info || info.status === 'OPEN') return null
   const s = storeStatus(info, createOrderT(store.locale), store.locale)
   return <Notice tone={s.tone} icon={s.icon} title={s.title} text={s.text} />

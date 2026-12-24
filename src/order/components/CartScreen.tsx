@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { esAlLlegar, puedePedir } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
@@ -158,6 +158,11 @@ export function CartScreen() {
   // W3: lo elegido también vuelve a cotizar (con la sesión de la página).
   const eleccion = checkoutOf(store).eleccion.value
   const sesionCerrada = checkoutOf(store).sesionCerrada.value
+  // hz:a5bfc2b4:D1: se cotiza a la hora en que sale de su clase; si cambia, otra vez. Al llegar aquí se vuelve a preguntar cuál es y si todavía
+  // se puede: es lo último antes de confirmar.
+  const oferta = store.salida?.oferta.value
+  const saleA = oferta?.permitido ? oferta.salida : null
+  useEffect(() => { if (store.salida) void store.refreshInfo() }, [store])
   // `offline` = no hubo respuesta usable: es un estado normal, no una falla (tarjeta ámbar con la nube tachada, como en la carta).
   const [error, setError] = useState<{ text: string; offline: boolean } | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -188,7 +193,7 @@ export function CartScreen() {
       live = false
       clearTimeout(timer)
     }
-  }, [cart, attempt, eleccion, sesionCerrada])
+  }, [cart, attempt, eleccion, sesionCerrada, saleA])
 
   // Quitar un renglón con el bote destruye el botón que tenía el foco. El foco pasa al RENGLÓN que sube a ese lugar (el siguiente; si
   // era el último, el anterior), nunca a un botón suyo: un Enter mantenido repite clics sobre lo que tiene el foco, y en el bote del
@@ -300,8 +305,8 @@ export function CartScreen() {
         })}
       </ul>
       <button ref={addMore} type="button" class="avq-o-btn avq-o-btn--quiet avq-o-more" onClick={() => store.go('menu')}><Plus />{t('cart.addMore')}</button>
-      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). */}
-      {store.info.value?.requiresAcceptance !== false && (
+      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). Para una salida, siempre aquí. */}
+      {(store.salida || store.info.value?.requiresAcceptance !== false) && (
         <div class="avq-o-cart__note">
           <label for={noteId}>{t('cart.note')}</label>
           <textarea id={noteId} class="avq-o-input" rows={2} maxLength={300} value={draft.value.note}
@@ -339,7 +344,7 @@ export function CartScreen() {
         </p>
         {/* Con tarjeta en línea (fase 2) se elige cómo pagar en «Tus datos»: aquí sólo el IVA. */}
         {q?.beneficios?.calculados === false && <p class="avq-o-total__tax">{t('cart.benefits.later')}</p>}
-        <p class="avq-o-total__tax">{info?.paymentModes.cardOnline || traePaquete(cart) ? t('details.taxIncluded') : t('cart.taxPickup')}</p>
+        <p class="avq-o-total__tax">{info?.paymentModes.cardOnline || traePaquete(cart) || store.salida ? t('details.taxIncluded') : t('cart.taxPickup')}</p>
       </div>
       <div class="avq-o-cartfoot">
         <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!q?.ok || !open || paqueteAlLlegar}

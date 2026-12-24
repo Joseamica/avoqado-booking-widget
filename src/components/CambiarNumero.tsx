@@ -2,8 +2,10 @@ import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { TFunction } from '../i18n'
 import * as api from '../api/booking'
-import { DEFAULT_DIAL, phoneE164 } from '../data/countries'
-import { epocaDelNegocio, guardarSesion, leerSesion, salidaDe, versionDelToken, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
+import { DEFAULT_DIAL, detectCountryFromFullNumber, phoneE164 } from '../data/countries'
+import {
+  epocaDelNegocio, guardarSesion, leerSesion, salidaDe, versionDelToken, type ClienteDeSesion, type SesionEmitida, type Superficie,
+} from '../lib/sesionDeCliente'
 import { Button } from './ui/Button'
 import { CountryPhoneInput } from './ui/CountryPhoneInput'
 import { OtpInput } from './ui/OtpInput'
@@ -26,7 +28,13 @@ interface Props {
   onListo: (r: SesionEmitida, numero: string) => void
   /** «Entrar otra vez» (sesión sin contacto probado) o «Entrar con mi teléfono» (el número es de otra ficha). */
   onReentrar: () => void
-  onVolver: () => void
+  /** Sin él no se pinta «Volver a mi cuenta»: la salida la pone quien la monta. */
+  onVolver?: () => void
+  /**
+   * hz:a5bfc2b4:D1: la clienta de esta sesión, que entró con su correo o con Google y todavía no prueba su WhatsApp. La pantalla dice «Confirma
+   * tu WhatsApp», empieza con el que ya tiene su ficha y también acepta ése. Nunca termina en otra cuenta.
+   */
+  confirmar?: Pick<ClienteDeSesion, 'id' | 'phone'>
   /** Pulido W6: en la tienda, su flecha es el ÚNICO «atrás»: del código se regresa al número con ella, sin «← Atrás» propio. */
   alCambiarAtras?: (atras: (() => void) | null) => void
   /** Un 401 que no es `CUSTOMER_REAUTH_REQUIRED`, o la sesión que lo pidió ya no está guardada: se suelta (nunca la de otra persona). */
@@ -48,10 +56,12 @@ const enlace = {
   color: 'var(--avq-accent, #6366f1)', fontWeight: '500', fontSize: '13px',
 }
 
-export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar, onVolver, on401, alCambiarAtras }: Props) {
+export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar, onVolver, on401, alCambiarAtras, confirmar }: Props) {
   const [paso, setPaso] = useState<Paso>('numero')
-  const [dial, setDial] = useState(DEFAULT_DIAL)
-  const [numero, setNumero] = useState('')
+  // El de su ficha, si lo tiene; uno viejo de 10 dígitos viene sin lada.
+  const [inicial] = useState(() => detectCountryFromFullNumber(confirmar?.phone ?? '') ?? { dial: DEFAULT_DIAL, national: confirmar?.phone ?? '' })
+  const [dial, setDial] = useState(inicial.dial)
+  const [numero, setNumero] = useState(inicial.national)
   const [codigo, setCodigo] = useState('')
   // codex-w5w6-r1 #2: el número al que SÍ se pidió el código, fijado al pedirlo; reenviar y confirmar van a ése, no al del campo.
   const [destino, setDestino] = useState('')
@@ -67,9 +77,12 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
     const id = setTimeout(() => setEspera(s => s - 1), 1000)
     return () => clearTimeout(id)
   }, [espera])
-  // Cada paso nuevo lleva el foco a su título; al abrirse, también (se llegó tocando «Cambiar mi número»).
+  // Cada paso nuevo lleva el foco a su título; al abrirse, también (se llegó tocando «Cambiar mi número»). Con `confirmar` puede ser lo primero
+  // que se ve al cargar la página: ahí, si lo mueve, lo decide quien la monta.
+  const alAbrir = useRef(true)
   useEffect(() => {
-    encabezado.current?.focus({ preventScroll: true })
+    if (!alAbrir.current || !confirmar) encabezado.current?.focus({ preventScroll: true })
+    alAbrir.current = false
   }, [paso])
   const alNumero = () => { setError(null); setPaso('numero') }
   useLayoutEffect(() => {
@@ -86,10 +99,15 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
     const code = e?.data?.code
     if (e?.status === 401) {
       // La sesión sirve para lo demás: sólo no probó un contacto. Cualquier otro 401 la cierra.
-      if (code === 'CUSTOMER_REAUTH_REQUIRED') return setPaso('reentrar')
+      if (code === 'CUSTOMER_REAUTH_REQUIRED') return confirmar ? onReentrar() : setPaso('reentrar')
       return on401(e, tkn)
     }
-    if (code === 'TELEFONO_DE_OTRA_FICHA') return setPaso('otraFicha')
+    if (code === 'TELEFONO_DE_OTRA_FICHA' && !confirmar) return setPaso('otraFicha')
+    if (code === 'TELEFONO_DE_OTRA_FICHA') {
+      // Entrar con él la llevaría a otra cuenta, que no es la de su reserva: sólo sirve otro número.
+      setPaso('numero')
+      return setError({ texto: t('salida.deOtraCuenta'), sinRed: false })
+    }
     // Sólo un rechazo del SERVIDOR invalida el código escrito; sin red el mismo sigue sirviendo.
     if (enCodigo && e?.status) setCodigo('')
     setError(
@@ -126,8 +144,28 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
     }
   }
 
-  const pedirCodigo = (tel: string, alLlegar: () => void) =>
-    void intentar(tkn => api.pedirCambioDeNumero(slug, tkn, tel, superficie), alLlegar)
+  // Al confirmar, el que su ficha ya tiene no es un cambio (`CUSTOMER_PHONE_SAME`): se prueba con el código de entrar. Dice de cuál es el
+  // último código que sí se pidió (sin red, el anterior sigue sirviendo).
+  const esElSuyo = useRef(false)
+  const pedir = (tkn: string, tel: string): Promise<unknown> => {
+    const pedido = api.pedirCambioDeNumero(slug, tkn, tel, superficie)
+    return !confirmar ? pedido : pedido.then(() => { esElSuyo.current = false }, async e => {
+      if (e?.data?.code !== 'CUSTOMER_PHONE_SAME') throw e
+      // Esta segunda petición sale sin sesión: si mientras tanto cerró la suya o entró otra cuenta (en otra pestaña), no se manda y se pide entrar.
+      if (leerSesion(slug)?.customer.id !== confirmar.id) throw Object.assign(new Error(), { status: 401 })
+      await api.requestOtp(slug, { phone: tel })
+      esElSuyo.current = true
+    })
+  }
+  const probar = (tkn: string, tel: string, code: string): Promise<SesionEmitida> => {
+    if (!esElSuyo.current) return api.confirmarCambioDeNumero(slug, tkn, tel, code, superficie)
+    return api.verifyOtp(slug, { phone: tel, code }).then(r => {
+      // Ese código entra a la ficha que encuentre: si no es la de esta sesión (un número repetido en el negocio), no se adopta.
+      if ('fichaNueva' in r || r.customer.id !== confirmar?.id) throw Object.assign(new Error(), { status: 409, data: { code: 'TELEFONO_DE_OTRA_FICHA' } })
+      return r
+    })
+  }
+  const pedirCodigo = (tel: string, alLlegar: () => void) => void intentar(tkn => pedir(tkn, tel), alLlegar)
   const enviar = (e: Event) => {
     e.preventDefault()
     if (!digitos) return setError({ texto: t('entrar.faltaTelefono'), sinRed: false })
@@ -143,7 +181,7 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
     if (valor.length < 6) return
     const tel = destino
     const salida = salidaDe(slug)
-    void intentar(tkn => api.confirmarCambioDeNumero(slug, tkn, tel, valor, superficie), (r, tkn) => {
+    void intentar(tkn => probar(tkn, tel, valor), (r, tkn) => {
       // Regla única de la sesión de reemplazo (codex-w5w6-r1 #1, r2 #1 y r3 #1; `inventario-reemplazo-w6.md`): el SERVIDOR ya cambió el
       // número y dejó sin valor toda sesión anterior de ESA ficha. Se escribe y se adopta salvo que, mientras iba, alguien cerrara sesión
       // a propósito (en cualquier pestaña: `salidaDe`), lo guardado sea de OTRA persona, o sea una versión MÁS NUEVA de la misma (otro
@@ -171,7 +209,7 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
       {intro && <p style={texto}>{intro}</p>}
     </div>
   )
-  const volver = (
+  const volver = onVolver && (
     <button type="button" style={{ ...enlace, color: 'var(--avq-muted-fg, #6b7280)', alignSelf: 'center' }} onClick={onVolver}>
       {t('cuenta.volverACuenta')}
     </button>
@@ -205,7 +243,7 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
             <span aria-hidden="true">← </span>{t('entrar.atras')}
           </button>
         )}
-        {cabeza(t('cambiarNumero.titulo'))}
+        {cabeza(t(confirmar ? 'salida.confirmaTuWhatsapp' : 'cambiarNumero.titulo'))}
         {/* D17: el SERVIDOR no garantiza que el WhatsApp salió: se dice que se pidió y qué hacer si no llega. */}
         <p style={{ ...texto, textAlign: 'center' }}>{t('entrar.pedimosWhatsapp', { numero: comoSeLee(destino) })}</p>
         <div>
@@ -224,9 +262,9 @@ export function CambiarNumero({ slug, superficie, t, token, onListo, onReentrar,
 
   return (
     <form class="avq-animate-in" style={columna} onSubmit={enviar}>
-      {cabeza(t('cambiarNumero.titulo'), t('cambiarNumero.intro'))}
+      {confirmar ? cabeza(t('salida.confirmaTuWhatsapp'), t('salida.confirmaIntro')) : cabeza(t('cambiarNumero.titulo'), t('cambiarNumero.intro'))}
       <div>
-        <label style={etiqueta}>{t('cambiarNumero.etiqueta')}</label>
+        <label style={etiqueta}>{t(confirmar ? 'salida.tuWhatsapp' : 'cambiarNumero.etiqueta')}</label>
         <CountryPhoneInput
           dialCode={dial}
           nationalNumber={numero}

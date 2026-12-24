@@ -690,7 +690,7 @@ describe('W4 codex-w4-r1: nada de una clienta queda a la mano de la siguiente; �
     expect(screen.queryByRole('button', { name: /W0041/ })).toBeNull() // no se pegan 41–60 sobre 1–20
     fireEvent.click(screen.getByRole('button', { name: 'Ver más pedidos' }))
     await waitFor(() => expect(vi.mocked(api.listarMisPedidos).mock.lastCall?.[2]).toBe('cur-1'))
-  })
+  }, 20_000) // 60 pedidos buscados por su nombre: ~1 s sola, pero más de 5 s con la máquina muy cargada
 
   it('un doble toque en «Ver más» pide una sola página', async () => {
     anaAdentro()

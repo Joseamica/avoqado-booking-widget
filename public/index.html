@@ -837,6 +837,7 @@
           // `canal` sólo sirve para crear el pedido: la liga de seguimiento que se comparte no lo lleva (como `pago`, se quita con URLSearchParams).
           var track = new URLSearchParams(window.location.search)
           track.delete('canal')
+          track.delete('salida') // hz:a5bfc2b4:D1: tampoco su reserva
           var trackQs = track.toString()
           try {
             history.replaceState(null, '', '/' + slug + '/pedido/' + encodeURIComponent(token) + (trackQs ? '?' + trackQs : ''))

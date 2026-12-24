@@ -1,4 +1,4 @@
-import type { CreditPackPublic } from '../types'
+import type { CreditPackPublic, SalidaDePedido } from '../types'
 
 // Espejo del contrato público de «Pedidos en línea» (avoqado-server, rutas /venues/:slug/ordering/* y /auth/otp/*).
 // Nombres exactos del servidor; dinero en PESOS como `number`, salvo `expectedTotal` y `CreatedOrder.total` («206.00»).
@@ -87,8 +87,9 @@ export interface MenuCategory { id: string; name: string; productCount: number; 
 /**
  * `paquetes` (paquete en el folio), aditivo: los paquetes de clases que se venden en la tienda (la misma forma de `/credit-packs`).
  * Sólo viene en «Nadie» y con paquetes a la venta; un SERVIDOR viejo no lo manda y la tienda sale sin «Paquetes».
+ * `salida` (hz:a5bfc2b4:D1), opcional: la hora (ISO) con que el SERVIDOR calculó la carta de una salida.
  */
-export interface Menu { generatedAt: string; truncated: boolean; categories: MenuCategory[]; paquetes?: CreditPackPublic[] }
+export interface Menu { generatedAt: string; truncated: boolean; categories: MenuCategory[]; paquetes?: CreditPackPublic[]; salida?: string }
 
 type ConPrecioDeRed<T> = Omit<T, 'price'> & { price: string | number }
 type RenglonDePaquete = CreditPackPublic['items'][number]
@@ -217,6 +218,9 @@ export interface CreateOrderBody {
   modalidad?: Modalidad
   abrimosVisto?: string | null
   valeHastaVisto?: string
+  /** hz:a5bfc2b4:D1: para la salida de qué reserva es y a qué hora sale, como se le enseñó (ISO). Van los dos o ninguno. */
+  salidaCodigo?: string
+  salidaVista?: string
 }
 
 export type OnlineOrderStatus =
@@ -317,6 +321,10 @@ export interface Tracking {
    * negocio todavía la debe.
    */
   refund?: { status: 'PENDING' | 'DONE' | 'REVERSED'; medio: 'TARJETA' | 'SALDO' | 'EFECTIVO' | 'TRANSFERENCIA' }
+  /** hz:a5bfc2b4:D1, opcional: es para la salida de esa clase; `hora` (ISO), la de hoy. */
+  salida?: SalidaDePedido
+  /** hz:a5bfc2b4:D1, opcional: ya está pagado y todavía no se prepara. Viene siempre que espera, aunque `salida` no venga o no traiga `sale`. */
+  enEspera?: true
 }
 
 /** Un pedido guardado (pagar al llegar): el seguimiento lo enseña como vale, sin estado de cocina. */
@@ -327,6 +335,10 @@ export interface GuardadoVista {
   abrimos: string | null
   total: string
   lines: Array<{ name: string | null; quantity: number; note: string | null; modifiers: Array<{ name: string | null; quantity: number }>; esPaquete?: boolean }>
+  /** hz:a5bfc2b4:D1, opcional: es para la salida de esa clase; `hora` (ISO), la de hoy. */
+  salida?: { hora: string; clase: string }
+  /** hz:a5bfc2b4:D1, opcional: la zona del negocio, como en `Tracking` (un SERVIDOR viejo no la manda: la de `/info`). */
+  venueTimezone?: string
 }
 export type TrackingResponse = Tracking | { guardado: GuardadoVista }
 

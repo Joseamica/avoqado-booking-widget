@@ -5,7 +5,7 @@ export const ORDER_CREATED = 'avoqado:pedido-creado'
 export interface OrderCreatedDetail { orderNumber: string; trackingToken: string; trackingUrl: string }
 
 /** Espejo de `ORDERING_STOREFRONT_BASE_URL` del servidor: en un host `pedidos.*` (staging incluido) se usa el propio origen. */
-const storefront = () => (location.hostname.startsWith('pedidos.') ? location.origin : 'https://pedidos.avoqado.io')
+export const storefront = () => (location.hostname.startsWith('pedidos.') ? location.origin : 'https://pedidos.avoqado.io')
 
 /** La página de seguimiento de un pedido (la misma liga del correo y del evento de creado). */
 export const trackingUrl = (slug: string, trackingToken: string): string =>
