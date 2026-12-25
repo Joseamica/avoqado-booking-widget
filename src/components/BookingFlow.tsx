@@ -869,7 +869,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // dead-end at checkout, so we hide it entirely: treat it as "no packs".
         // Free reservations are unaffected. Older backends omit canCharge
         // (undefined) → we keep the previous always-fetch behavior.
-        if (info.canCharge === false) {
+        if (info.canCharge === false || !info.publicBooking.enabled) { // hz:0e9fdf20:D1: sin reservas en línea no hay dónde enseñarlos
           creditPacks.value = []
           creditPacksLoaded.value = true
           props.hostElement.dispatchEvent(new CustomEvent('avoqado:credit-packs-loaded', {
@@ -1651,7 +1651,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
     usadas: usadas || c.sesiones, saldo: saldo ?? null, ilimitado: c.pagaCon === 'ilimitado', soloEstaClase: c.soloEstaClase, sonClases: c.sonClases,
   })
 
-  if (!info.publicBooking.enabled) {
+  const enGestion = step.value === MANAGE_STEP && manageOwnerRef.current?.venue === props.venue
+    && manageOwnerRef.current.secret === manageSecret.value
+  // hz:0e9fdf20:D1: la liga de su cita (pagar, cancelar, cambiar) abre aunque el negocio no reciba reservas en línea.
+  if (!info.publicBooking.enabled && !enGestion) {
     return (
       <div class="avq-animate-in" style={{ padding: '48px 0', textAlign: 'center' }}>
         <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'var(--avq-muted, #f8f9fb)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
@@ -1728,9 +1731,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
 
   // Manage booking screen
-  const ownedManage = manageOwnerRef.current?.venue === props.venue
-    && manageOwnerRef.current.secret === manageSecret.value
-  if (step.value === MANAGE_STEP && ownedManage) {
+  if (enGestion) {
     return (
       <div>
         <ManageBooking

@@ -1780,6 +1780,48 @@ describe('D684b: el widget le dice a la página si hay citas', () => {
 // suelta el aviso de Stripe cuando vence la liga. Al volver por «atrás»: «No se completó el pago. Si no lo terminas, tu lugar se
 // libera solo cuando venza el enlace de pago». Sin volver por la liga de pago hecho, nunca «Estamos confirmando». Sin «Pagar ahora»:
 // quien quiera pagar vuelve a reservar o usa la liga de su correo.
+describe('hz:0e9fdf20:D1: el negocio no recibe reservas en línea', () => {
+  // La respuesta mínima del SERVIDOR, tal cual: sin logo, dirección, horario, `canCharge` ni nada más.
+  const minima = { name: 'Studio A', slug: 'studio-a', phone: null, timezone: 'America/Mexico_City', products: [], publicBooking: { enabled: false } }
+  const NO_DISPONIBLE = 'Reservaciones en línea no disponibles'
+  const porPagar = {
+    ...detail, depositAmount: '300', depositStatus: 'PENDING', depositRequestedByStaff: true, depositPayable: { ok: true, motivo: null },
+    reschedule: { allowed: true, kind: 'appointment', minHoursBeforeStart: 2, productId: 'service-a' },
+  }
+  async function abrir(url: string, flowType: WidgetProps['flowType'] = 'unified') {
+    window.history.replaceState({}, '', url)
+    vi.mocked(api.getVenueInfo).mockResolvedValue(minima as unknown as PublicVenueInfo)
+    vi.mocked(api.getReservation).mockResolvedValue(porPagar as unknown as PublicReservationDetail)
+    const p = { ...props(), flowType }
+    render(<BookingFlow props={p} />); await flush()
+    return p
+  }
+
+  it.each(['unified', 'appointments', 'classes'] as const)('la liga de su cita (%s) la abre con su botón de pagar; «Atrás» lleva a «no disponible»; sin errores en la consola', async flowType => {
+    const errores = vi.spyOn(console, 'error')
+    await abrir('/studio-a?manage=url-secret', flowType)
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pagar anticipo · $300' })).toBeTruthy()
+    expect(screen.queryByText(NO_DISPONIBLE)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Hacer una Nueva Reservación' })).toBeNull() // ahí no se puede
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar horario' })); await flush()
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Atrás' }).pop()!); await flush()
+    expect(screen.getByText(NO_DISPONIBLE)).toBeTruthy()
+    expect(screen.queryByText('OWN-A')).toBeNull()
+    expect(window.location.search).toBe('')
+    expect(errores).not.toHaveBeenCalled()
+  })
+
+  it('sin la liga de una cita: «no disponible», como hoy, también si pide «Mi cuenta»; y no ofrece paquetes', async () => {
+    const p = await abrir('/studio-a')
+    expect(screen.getByText(NO_DISPONIBLE)).toBeTruthy()
+    await act(async () => { p.hostElement.dispatchEvent(new CustomEvent('_avq_show_account')) }); await flush()
+    expect(screen.getByText(NO_DISPONIBLE)).toBeTruthy()
+    expect(api.getReservation).not.toHaveBeenCalled(); expect(api.getCreditPacks).not.toHaveBeenCalled()
+  })
+})
+
 describe('D683: volvió de Stripe sin pagar', () => {
   const permitido = { allowed: true, minHoursBeforeStart: 2, creditsUsed: 0, creditsRefundable: 0, refundPercent: 0, policyLabel: '' }
   const sinPagar = { ...detail, status: 'PENDING', depositStatus: 'PENDING', cancellation: permitido }

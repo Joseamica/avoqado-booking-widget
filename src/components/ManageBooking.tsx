@@ -705,7 +705,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           </Button>
         )}
         <Button variant="outline" fullWidth onClick={onBack}>
-          {t('manage.backToBooking')}
+          {t(venueInfo.publicBooking.enabled ? 'manage.backToBooking' : 'actions.goBack')}
         </Button>
       </div>
     </div>
