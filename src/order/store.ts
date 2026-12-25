@@ -206,9 +206,12 @@ export function createOrderStore(
   // ya no se puede, sí, aunque falte la ficha del negocio: la franja no lleva «Reintentar», y un lugar se puede liberar.
   // ponytail: una tienda abierta de verdad sin productos sondea /info + /menu cada 60 s mientras se vea la pestaña (la caché del servidor es de 60 s).
   const waiting = () => !disposed && !trackingToken.value
-    && (info.value ? info.value.status !== 'OPEN' || noProducts(menu.value) : salida?.oferta.value?.permitido === false)
+    && (info.value ? info.value.status !== 'OPEN' || noProducts(menu.value) : salida ? salida.oferta.value?.permitido === false : noCargo())
+  // hz:24d26862:D3: sin red o con el SERVIDOR caído al abrir, la carta regresa sola; un 4xx (no existe, sin el plan) no cambia por insistir.
+  const noCargo = () => !!infoError.value && (infoError.value.network || infoError.value.status >= 500)
+  const otraVez = () => (info.value || salida ? store.refreshInfo() : store.load())
   // Volver a la pestaña con la tienda no abierta (o sin carta) pregunta en el acto: el comensal no espera hasta un minuto más.
-  const onVisible = () => { if (document.visibilityState === 'visible' && waiting()) void store.refreshInfo() }
+  const onVisible = () => { if (document.visibilityState === 'visible' && waiting()) void otraVez() }
   document.addEventListener('visibilitychange', onVisible)
 
   // UN solo temporizador (el de /info también pide la carta cuando le toca): cada 60 s, pero sólo si la pestaña se ve (una oculta no gasta red).
@@ -219,7 +222,7 @@ export function createOrderStore(
     if (!waiting()) return
     timer = setTimeout(() => {
       timer = null
-      if (document.visibilityState === 'visible') void store.refreshInfo()
+      if (document.visibilityState === 'visible') void otraVez()
       else schedule()
     }, POLL_MS)
   }
