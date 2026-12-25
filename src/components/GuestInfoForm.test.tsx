@@ -43,3 +43,41 @@ describe('Teléfono: sólo números', () => {
     expect(screen.getByText('Escribe un teléfono de 10 dígitos')).toBeTruthy()
   })
 })
+
+// hz:a71fa74a:D9: en el celular el botón va abajo y los campos arriba, fuera de la vista: parecía que el botón no servía.
+describe('Falta un dato: la vista y el foco van al primer campo con error', () => {
+  it('teléfono, luego nombre; con todo completo no se mueve nada', () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    try {
+      const { telefono, onSubmit } = pintar()
+      const nombre = document.getElementById('avq-name') as HTMLInputElement
+      const form = telefono.closest('form')!
+      fireEvent.submit(form)
+      expect(document.activeElement).toBe(telefono)
+      expect(scroll.mock.contexts).toEqual([telefono])
+      expect(scroll).toHaveBeenLastCalledWith({ block: 'center', behavior: 'instant' })
+      fireEvent.input(telefono, { target: { value: '5512345678' } })
+      fireEvent.submit(form)
+      expect(document.activeElement).toBe(nombre)
+      expect(scroll.mock.contexts).toEqual([telefono, nombre])
+      expect(onSubmit).not.toHaveBeenCalled()
+      fireEvent.input(nombre, { target: { value: 'Ana' } })
+      fireEvent.submit(form)
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+      expect(scroll).toHaveBeenCalledTimes(2)
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it('personas en 0: no había ningún aviso; el foco va a ese campo', () => {
+    render(<GuestInfoForm venueInfo={negocio} onSubmit={vi.fn()} isSubmitting={false} t={createT('es')} />)
+    const campo = (id: string) => document.getElementById(id) as HTMLInputElement
+    fireEvent.input(campo('avq-phone'), { target: { value: '5512345678' } })
+    fireEvent.input(campo('avq-name'), { target: { value: 'Ana' } })
+    fireEvent.input(campo('avq-party'), { target: { value: '0' } })
+    fireEvent.submit(campo('avq-party').closest('form')!)
+    expect(document.activeElement).toBe(campo('avq-party'))
+  })
+})

@@ -327,12 +327,17 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
     }
   }, [holdId])
 
+  const cerrada = useRef(false)
+  useEffect(() => () => { cerrada.current = true }, [])
+
   async function pickTime(slot: PublicSlot) {
     setSelectedSlot(slot)
     setHolding(true)
     setError(null)
     try {
       const hold = await api.createRescheduleHold(venueSlug, cancelSecret, { startsAt: slot.startsAt, endsAt: slot.endsAt })
+      // hz:a71fa74a:D7: cerró la ventana mientras venía: nadie más lo soltaría.
+      if (cerrada.current) return void api.cancelHold(venueSlug, hold.holdId).catch(() => {})
       setHoldId(hold.holdId)
       setHoldExpiresAt(new Date(hold.expiresAt).getTime())
       setStep('confirm')
