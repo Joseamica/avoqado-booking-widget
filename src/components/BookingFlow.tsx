@@ -268,6 +268,22 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // estos productos, no entre los del otro estudio (con dos widgets, el primero la perdía al montarse el segundo).
   const venueDeEsteEstudio = useRef<PublicVenueInfo | null>(null)
 
+  // hz:be63b0ba:D2: con la reserva hecha (o «Gestionar» abierta), el catálogo que llega al volver a la pestaña espera aquí y se estrena al
+  // empezar otra: cambiarlo antes recorre los pasos y la regresaba al calendario, como si no hubiera reservado.
+  const catalogoEnEspera = useRef<PublicVenueInfo | null>(null)
+  function estrenarCatalogo(fresh: PublicVenueInfo) {
+    catalogoEnEspera.current = null
+    venueDeEsteEstudio.current = fresh
+    venueInfo.value = fresh
+    branding.value = fresh.branding ?? DEFAULT_BRANDING
+  }
+  /** Empieza otra reserva, con el catálogo que estaba en espera si lo hay. */
+  function empezarOtra(info: PublicVenueInfo, conservaCuenta = false) {
+    const nuevo = catalogoEnEspera.current
+    if (nuevo) estrenarCatalogo(nuevo)
+    resetBooking(nuevo ?? info, conservaCuenta)
+  }
+
   function openManage(secret: string) {
     manageOwnerRef.current = { venue: props.venue, secret }
     manageSecret.value = secret
@@ -295,7 +311,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     setClassDetailActive(false)
     setSeatPickerActive(false)
     setDetailViewProduct(null)
-    if (info) resetBooking(info)
+    if (info) empezarOtra(info)
     else if (step.value === MANAGE_STEP) step.value = 0
   }
 
@@ -559,7 +575,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     setDetailViewProduct(null)
     const info = venueInfo.value
     // Una liga de «Gestionar mi reserva» abierta no se pierde (igual que el salto a citas de siempre).
-    if (info && step.value !== MANAGE_STEP) resetBooking(info, conservaCuenta)
+    if (info && step.value !== MANAGE_STEP) empezarOtra(info, conservaCuenta)
   }
 
   /**
@@ -842,9 +858,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     apiError.value = null
     api.getVenueInfo(props.venue)
       .then(info => {
-        venueDeEsteEstudio.current = info
-        venueInfo.value = info
-        branding.value = info.branding ?? DEFAULT_BRANDING
+        estrenarCatalogo(info)
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
@@ -1321,15 +1335,25 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const staffCapabilityChanged =
           prev.appointmentWindowSemantics !== fresh.appointmentWindowSemantics ||
           JSON.stringify(prev.staffSelection) !== JSON.stringify(fresh.staffSelection)
-        if (!productsChanged && !hoursChanged && !staffCapabilityChanged) return
+        if (!productsChanged && !hoursChanged && !staffCapabilityChanged) {
+          catalogoEnEspera.current = null
+          return
+        }
+        // hz:be63b0ba:D2: ya reservó, se está mandando o revisando, o está en «Gestionar»: no se le mueve la pantalla.
+        const reservaHecha = () => !!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current
+        if (!reservaHecha() && slotHoldToken.value && !(await releaseHoldBefore(refreshStaleVenue))) return
+        if (reservaHecha()) {
+          catalogoEnEspera.current = fresh
+          return
+        }
 
-        if (slotHoldToken.value && !(await releaseHoldBefore(refreshStaleVenue))) return
-
-        venueDeEsteEstudio.current = fresh
-        venueInfo.value = fresh
-        branding.value = fresh.branding ?? DEFAULT_BRANDING
+        const antes = getStepConfig(hasServiceStep.value, hasStaffStep.value)
+        const yaEnElDia = step.value >= antes.dateStep
+        estrenarCatalogo(fresh)
 
         if (flowType.value !== 'appointments') {
+          // Con otro número de tipos de clase los pasos se recorren: se queda en el mismo.
+          if (yaEnElDia) step.value += getStepConfig(hasServiceStep.value, hasStaffStep.value).dateStep - antes.dateStep
           const freshById = new Map(fresh.products.map(product => [product.id, product]))
           const refreshedProducts = selectedProducts.value.flatMap(product => {
             const replacement = freshById.get(product.id)
@@ -1362,24 +1386,26 @@ export function BookingFlow({ props }: BookingFlowProps) {
           stillValid.map(product => product.id),
         )
         const refreshedHasService = pasaPorServicios(fresh.products.filter(product => product.type !== 'CLASS'))
+        const refreshedConfig = getStepConfig(refreshedHasService, fresh.staffSelection?.enabled === true)
         if (selectedStaffId.value && !refreshedEligibleStaff.some(staff => staff.id === selectedStaffId.value)) {
           selectedStaffId.value = null
           selectedDate.value = null
-          selectedSlot.value = null
-          const refreshedConfig = getStepConfig(refreshedHasService, fresh.staffSelection?.enabled === true)
-          step.value = refreshedConfig.staffStep || refreshedConfig.dateStep
+          // Sin servicio nadie es elegible: primero el servicio, nunca el calendario sin él.
+          step.value = (stillValid.length === 0 && refreshedConfig.serviceStep) || refreshedConfig.staffStep || refreshedConfig.dateStep
           showToast(t('staffSelection.changed'), 'error')
         } else {
-          const refreshedConfig = getStepConfig(refreshedHasService, fresh.staffSelection?.enabled === true)
           if (stillValid.length === 0) {
             selectedDate.value = null
             step.value = refreshedConfig.serviceStep || refreshedConfig.staffStep || refreshedConfig.dateStep
           } else if (fresh.staffSelection?.enabled === true && refreshedEligibleStaff.length === 0) {
             selectedDate.value = null
             step.value = refreshedConfig.staffStep
+          } else if (selectedDate.value) {
+            step.value = refreshedConfig.timeStep
+            await fetchSlots()
           } else {
-            step.value = selectedDate.value ? refreshedConfig.timeStep : refreshedConfig.dateStep
-            if (selectedDate.value) await fetchSlots()
+            // Al día sólo si ya pasó por «Elige a tu profesionista»; si no, se le pregunta como al entrar.
+            step.value = (yaEnElDia && antes.staffStep ? 0 : refreshedConfig.staffStep) || refreshedConfig.dateStep
           }
           showToast(t('staffSelection.catalogChanged'), reconciled.changed ? 'error' : 'success')
         }
@@ -1440,9 +1466,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           : (selectedProduct.value ? [selectedProduct.value] : [])
         const reconciled = reconcileAppointmentSelection(previousProducts, selectedModifiers.value, fresh)
 
-        venueDeEsteEstudio.current = fresh
-        venueInfo.value = fresh
-        branding.value = fresh.branding ?? DEFAULT_BRANDING
+        estrenarCatalogo(fresh)
         selectedProducts.value = reconciled.products
         selectedProduct.value = reconciled.products[0] ?? null
         selectedModifiers.value = reconciled.modifiers
@@ -3095,7 +3119,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       )}
 
       {/* Steps */}
-      <div class="avq-animate-in" key={`${step.value}-${showLanding}`}>
+      <div class="avq-animate-in" key={`${step.value - config.dateStep}-${showLanding}` /* desde el día: si los pasos se recorren, no borra lo escrito */}>
         {enLaEntrada && props.showIdentity && (
           <IdentidadDelNegocio info={info} puedeEscribir={puedeEscribir} t={t} />
         )}
@@ -3536,7 +3560,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   canje: r.pedido.balanceId ? canjeDelPedido(c) : null,
                   pago: !r.pedido.balanceId && c.pagaCon === 'estudio' ? { forma: 'estudio', monto: montoVisible(c.precio) } : null,
                   pagaCon: c.pagaCon, sesiones: c.sesiones,
-                  verGestion: () => openManage(reserva.cancelSecret), otraClase: () => resetBooking(info),
+                  verGestion: () => openManage(reserva.cancelSecret), otraClase: () => empezarOtra(info),
                 })
               }
               return (
@@ -4116,7 +4140,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
               : !canjeo && c.pagaCon === 'estudio' ? { forma: 'estudio', monto: montoVisible(c.precio) } : null,
             pagaCon: r.creditBalance?.unlimited ? 'ilimitado' : canjeo && c.pagaCon !== 'ilimitado' ? 'paquete' : c.pagaCon,
             sesiones: c.sesiones,
-            verGestion: () => openManage(r.cancelSecret), otraClase: () => resetBooking(info),
+            verGestion: () => openManage(r.cancelSecret), otraClase: () => empezarOtra(info),
             cambioDeCuenta,
           })
         })()}
@@ -4129,7 +4153,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             onManageBooking={() => {
               openManage(bookingResult.value!.cancelSecret)
             }}
-            onNewBooking={() => resetBooking(info)}
+            onNewBooking={() => empezarOtra(info)}
             t={t}
           />
         )}

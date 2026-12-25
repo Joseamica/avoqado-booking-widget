@@ -76,6 +76,15 @@ beforeEach(() => {
   })
 })
 
+/** La clienta se va a otra pestaña y vuelve a los 6 minutos: la página relee el catálogo. */
+async function dejarYVolver() {
+  const ver = vi.spyOn(document, 'visibilityState', 'get')
+  ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
+  vi.setSystemTime(Date.now() + 6 * 60_000)
+  ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
+  ver.mockRestore()
+}
+
 async function openAppointmentForm(widgetProps = props()) {
   render(<BookingFlow props={widgetProps} />); await flush()
   fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
@@ -5052,14 +5061,6 @@ describe('hz:dfe25992:D13 · un negocio con un solo servicio', () => {
     return vi.mocked(api.createReservation).mock.lastCall![1]
   }
 
-  async function dejarYVolver() {
-    const ver = vi.spyOn(document, 'visibilityState', 'get')
-    ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
-    vi.setSystemTime(Date.now() + 6 * 60_000)
-    ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
-    ver.mockRestore()
-  }
-
   it.each([['sin complementos', []], ['con un grupo vacío', [grupo({ modifiers: [] })]]])(
     '%s: entra directo al día y la hora, y sin lápiz (no hay nada que editar)', async (_caso, grupos) => {
       await abrir(con(...grupos))
@@ -5139,5 +5140,121 @@ describe('hz:dfe25992:D13 · un negocio con un solo servicio', () => {
     state.venueInfo.value = { ...con(grupo()), products: [{ ...venue.products[0], type: 'CLASS', modifierGroups: [grupo()] }] }
     state.flowType.value = 'classes'
     expect(state.hasServiceStep.value).toBe(false)
+  })
+})
+
+// hz:be63b0ba:D2: al volver a la pestaña tras 5 min con el catálogo cambiado, la reserva ya hecha regresaba al calendario con «Algunos
+// servicios o complementos cambiaron. Revisa tu cita.»: parecía que no había quedado.
+describe('hz:be63b0ba:D2 · la reserva ya hecha se queda a la vista', () => {
+  const A = venue.products[0], B = { ...A, id: 'service-b', name: 'Otro servicio' }
+  const cat = (products: unknown[], over: Record<string, unknown> = {}) => ({ ...venue, products, ...over }) as any
+  const STAFF = (ids: string[], enabled = true) => ({ staffSelection: { enabled, staffByProductId: Object.fromEntries(ids.map(id => [id, [{ id: 'st1', name: 'Lupita R.', photoUrl: null }]])) } })
+  const boton = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
+  const tocar = async (name: string | RegExp) => { fireEvent.click(boton(name)); await flush() }
+  const llega = (info: any) => vi.mocked(api.getVenueInfo).mockResolvedValue(info)
+  const LISTA = { confirmationCode: 'NEW-A', cancelSecret: 'new-a', startsAt: detail.startsAt, endsAt: detail.endsAt, status: 'CONFIRMED',
+    depositRequired: false, depositAmount: null, checkoutUrl: null } as any
+  async function datos() {
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } }); await flush()
+  }
+  async function citaHecha() {
+    vi.mocked(api.createReservation).mockResolvedValue(LISTA)
+    llega(cat([A])); await openAppointmentForm(); await datos(); await tocar('Reserva cita')
+    expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
+  }
+
+  it.each([
+    ['cambió un precio', cat([{ ...A, price: 999 }])],
+    ['agregó otro servicio (se recorren los pasos)', cat([A, B])],
+    ['prendió elegir profesionista', cat([A], STAFF(['service-a']))],
+    ['quitó el servicio reservado', cat([B])],
+  ])('cita: el negocio %s y la confirmación sigue; «Reservar de nuevo» ya usa el catálogo nuevo', async (_caso, nuevo) => {
+    await citaHecha(); llega(nuevo); await dejarYVolver()
+    expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
+    expect(document.body.textContent).toContain('Servicio propio')
+    expect(state.toastMessage.value).toBeNull()
+    await tocar('Reservar de nuevo')
+    expect(state.venueInfo.value).toEqual(nuevo)
+    expect(state.bookingResult.value).toBeNull()
+    expect(document.body.textContent).toContain(nuevo.staffSelection ? 'Elige a tu profesionista' : nuevo.products.at(-1).name)
+  })
+
+  it('en «Gestionar» tampoco se mueve, y al salir empieza con el catálogo nuevo', async () => {
+    await citaHecha(); await tocar('Reprogramar')
+    expect(screen.getByText('Tu Reservación')).toBeTruthy()
+    llega(cat([A, B])); await dejarYVolver()
+    expect(screen.getByText('Tu Reservación')).toBeTruthy()
+    expect(state.toastMessage.value).toBeNull()
+    await tocar('Hacer una Nueva Reservación')
+    expect(boton(/Otro servicio/)).toBeTruthy()
+  })
+
+  it('el catálogo nuevo llega mientras la reserva va en camino: termina en su confirmación, sin soltar su horario', async () => {
+    vi.mocked(api.createHold).mockResolvedValue({ holdId: 'h1', expiresAt: new Date(Date.now() + 20 * 60_000).toISOString(), ttlSeconds: 1200 } as any)
+    vi.mocked(api.cancelHold).mockResolvedValue(undefined)
+    llega(cat([A])); await openAppointmentForm(); await datos()
+    let contesta!: (r: any) => void, catalogo!: (i: any) => void
+    vi.mocked(api.createReservation).mockReturnValue(new Promise(r => { contesta = r }))
+    vi.mocked(api.getVenueInfo).mockReturnValue(new Promise(r => { catalogo = r }))
+    await dejarYVolver(); await tocar('Reserva cita')
+    await act(async () => catalogo(cat([A, B]))); await flush()
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    await act(async () => contesta(LISTA)); await flush()
+    expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
+  })
+
+  describe('clases', () => {
+    const C = { ...A, id: 'class-a', name: 'Clase propia', type: 'CLASS', upfrontPolicy: 'at_venue' }, C2 = { ...C, id: 'class-b', name: 'Otra clase' }
+    async function claseAConfirmar(antes: unknown[]) {
+      llega(cat(antes)); vi.mocked(api.createReservation).mockResolvedValue({ ...LISTA, startsAt: '2026-10-08T17:00:00Z', endsAt: '2026-10-08T18:00:00Z' })
+      vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [{
+        startsAt: '2026-10-08T17:00:00Z', endsAt: '2026-10-08T18:00:00Z', available: true,
+        classSessionId: 's1', productId: 'class-a', productName: 'Clase propia', remaining: 8, capacity: 10, enrolled: 2 }] } as any)
+      window.history.replaceState({}, '', '/studio-a/classes')
+      render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush()
+      await tocar(/Clase propia.*11:00/); await tocar('Reservar'); await datos()
+    }
+
+    it.each([['de dos tipos de clase a uno', [C, C2], [C]], ['de uno a dos', [C], [C, C2]]])(
+      '%s con «Confirma tu reserva» abierta: sigue ahí, con lo escrito, y se puede confirmar', async (_caso, antes, despues) => {
+        await claseAConfirmar(antes); llega(cat(despues)); await dejarYVolver()
+        expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('Ana Prueba')
+        await tocar('Confirmar reserva')
+        expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+      })
+
+    it.each([['de dos tipos de clase a uno', [C, C2], [C]], ['de uno a dos', [C], [C, C2]]])(
+      '%s con la reserva hecha: sigue «¡Tu lugar está apartado!»', async (_caso, antes, despues) => {
+        await claseAConfirmar(antes); await tocar('Confirmar reserva')
+        llega(cat(despues)); await dejarYVolver()
+        expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+      })
+  })
+
+  describe('a media cita, con profesionista', () => {
+    it('le quitan el servicio y apagan la elección de profesionista: vuelve a la lista, nunca al calendario sin servicio', async () => {
+      const D = { ...A, id: 'service-d', name: 'Tercer servicio' }
+      llega(cat([A, B, D], STAFF(['service-a', 'service-b', 'service-d']))); render(<BookingFlow props={props()} />); await flush()
+      await tocar(/Servicio propio/); await tocar('Añadir'); await tocar('Siguiente')
+      state.selectedStaffId.value = 'st1'
+      llega(cat([B, D], STAFF([], false))); await dejarYVolver()
+      expect(state.step.value).toBe(state.getStepConfig(true, false).serviceStep)
+      expect(boton(/Otro servicio/)).toBeTruthy()
+    })
+
+    it('desde la lista: pasa por «Elige a tu profesionista» antes del día', async () => {
+      llega(cat([A, B], STAFF(['service-a', 'service-b']))); render(<BookingFlow props={props()} />); await flush()
+      await tocar(/Servicio propio/); await tocar('Añadir')
+      llega(cat([{ ...A, price: 999 }, B], STAFF(['service-a', 'service-b']))); await dejarYVolver()
+      expect(state.step.value).toBe(state.getStepConfig(true, true).staffStep)
+    })
+
+    it('ya en el día (dijo «cualquiera»): no se le vuelve a preguntar', async () => {
+      llega(cat([A], STAFF(['service-a']))); render(<BookingFlow props={props()} />); await flush()
+      await act(async () => { state.step.value = state.getStepConfig(false, true).dateStep }); await flush()
+      llega(cat([{ ...A, price: 999 }], STAFF(['service-a']))); await dejarYVolver()
+      expect(state.step.value).toBe(state.getStepConfig(false, true).dateStep)
+    })
   })
 })
