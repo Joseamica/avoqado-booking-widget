@@ -291,6 +291,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         window.history.replaceState(window.history.state, '', url.toString())
       }
     } catch { /* sin historial: sólo se queda la liga en la barra */ }
+    // Otra reserva empieza limpia (como `empezarFlujo`): con el detalle de una clase abierto detrás, la página se quedaba vacía.
+    setClassDetailActive(false)
+    setSeatPickerActive(false)
     setDetailViewProduct(null)
     if (info) resetBooking(info)
     else if (step.value === MANAGE_STEP) step.value = 0

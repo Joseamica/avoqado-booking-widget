@@ -2694,6 +2694,24 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
       expect(api.createReservation).not.toHaveBeenCalled()
     })
 
+    // codex-r2 #1: el detalle quedaba abierto detrás, ya sin horario elegido, y la página se veía vacía, sin un botón para seguir.
+    it('con una clase abierta, «Mi cuenta» → «Gestionar» → «Hacer una Nueva Reservación» regresa al horario', async () => {
+      entrar('studio-a', SES_ANA)
+      vi.mocked(api.getCustomerPortal).mockResolvedValue({
+        customer: { id: ANA.id, firstName: 'Ana', lastName: null, email: null, phone: null, loyaltyPoints: 0, totalVisits: 0 },
+        reservations: { upcoming: [{ id: 'r1', confirmationCode: 'C-1', cancelSecret: 'sec-s-11', status: 'CONFIRMED', startsAt: '2026-10-08T17:00:00Z',
+          endsAt: '2026-10-08T17:50:00Z', partySize: 1, product: null }], past: [] },
+        credits: { purchases: [] }, invitadaRequiereEntrar: false, otraFicha: null, descuentos: { items: [], total: 0, nextCursor: null },
+        tarjetas: { items: [], total: 0, nextCursor: null }, pedidos: { items: [], total: 0, nextCursor: null },
+      } as any)
+      await horario()
+      fireEvent.click(fila(/Lagree.*15:00/)); await flush()
+      await act(async () => { state.showPortal.value = true }); await flush(); await flush()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Gestionar' })[0]); await flush(); await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Hacer una Nueva Reservación' })); await flush(); await flush()
+      expect(fila(/Lagree.*11:00/)).toBeTruthy()
+    })
+
     it('«Reservar otro lugar para alguien» sigue el flujo normal sin mandar nada al SERVIDOR y deja la marca para la confirmación', async () => {
       entrar('studio-a', SES_ANA)
       vi.mocked(api.getMisReservasDeClase).mockResolvedValue(pagina([mia('s-11', { spotIds: ['3'] })]))
