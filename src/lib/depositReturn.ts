@@ -5,7 +5,7 @@ const reservationKey = (venue: string) => `${legacyKey}:${venue}`
 /** hz:0f02ba7c:D1: la marca (`ref`, no es secreta) del último pago hecho. En localStorage: una página que el navegador revive con «atrás»
  *  trae su copia vieja de sessionStorage y no se entera de que ya se pagó (medido en Chromium). */
 const paidRefKey = (venue: string) => `avq:paidRef:${venue}`
-function pagoHecho(venue: string, ref?: string | null, anotar = false) {
+export function pagoHecho(venue: string, ref?: string | null, anotar = false) {
   if (!ref) return false
   try {
     if (anotar) localStorage.setItem(paidRefKey(venue), ref)

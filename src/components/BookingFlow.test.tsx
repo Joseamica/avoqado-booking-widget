@@ -2137,6 +2137,24 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
     expect(state.showPortal.value).toBe(true)
   })
 
+  it('pagó, y lo guardado ya es de otra reserva: la que recuerda la página tampoco dice que falta su pago', async () => {
+    await seFueAPagar()
+    pagoEnOtraCarga()
+    sessionStorage.setItem(GUARDADA, JSON.stringify({ ...saved, cancelSecret: 'otra-suya', ref: 'otra-marca' }))
+    await revive()
+    abrioSuReserva()
+    expect(screen.getByRole('status').textContent).toContain('Estamos confirmando el depósito')
+  })
+
+  it('volvió sin pagar, abrió «Mi cuenta» y con «adelante» sí pagó: al cerrar «Mi cuenta» ya no dice que falta su pago', async () => {
+    await seFueAPagar(); await revive(); abrioSuReserva()
+    await act(async () => { state.showPortal.value = true }); await flush()
+    pagoEnOtraCarga()
+    await revive()
+    await act(async () => { state.showPortal.value = false }); await flush()
+    expect(screen.getByRole('status').textContent).toContain('Estamos confirmando el depósito')
+  })
+
   it('el widget ya es de otro negocio: no le abre la del anterior', async () => {
     const vista = render(<BookingFlow props={props()} />); await flush()
     fireEvent.click(boton('8 de octubre de 2026')!); await flush()
@@ -4545,6 +4563,22 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
         expect(screen.getByText('Tu Reservación')).toBeTruthy()
         expect(screen.getByText('OTRA-1')).toBeTruthy()
         expect(texto()).not.toContain('apartado')
+      })
+
+      it('hz:0f02ba7c:D1: otra SIN anticipo abierta desde «Mi cuenta» ⇒ no le habla de un pago que no es de ésa', async () => {
+        entrar()
+        vi.mocked(api.getCustomerPortal).mockResolvedValue(portalCon([{
+          confirmationCode: 'OTRA-1', cancelSecret: 'sec-otra', status: 'CONFIRMED', startsAt: '2026-10-09T21:00:00Z',
+          endsAt: '2026-10-09T21:50:00Z', product: { id: 'class-a', name: 'Lagree' },
+        }]))
+        await volverDeStripe(pagada)
+        vi.mocked(api.getReservation).mockImplementation(async (_slug: string, secret: string) => (
+          secret === 'sec-otra' ? { ...pagada, confirmationCode: 'OTRA-1', depositStatus: null } : pagada
+        ) as PublicReservationDetail)
+        fireEvent.click(boton('Ver mis reservas')); await flush(); await flush()
+        fireEvent.click(boton('Gestionar')); await flush(); await flush()
+        expect(screen.getByText('OTRA-1')).toBeTruthy()
+        expect(texto()).not.toContain('Volviste del pago')
       })
 
       it('el depósito todavía pendiente: «Gestionar» como hoy, con «Estamos confirmando el depósito»', async () => {

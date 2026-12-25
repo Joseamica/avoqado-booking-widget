@@ -18,7 +18,7 @@ import {
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
-import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
+import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, pagoHecho } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora } from '../lib/fechas'
@@ -333,12 +333,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const alRevivir = (e: PageTransitionEvent) => {
       const suya = mandadaAPagar.current
       if (!e.persisted || suya?.venue !== props.venue) return
-      if (suya.abierta && (showPortal.value || manageSecret.value !== suya.cancelSecret)) return // ya la vio y pasó a otra pantalla
-      suya.abierta = true
-      // Lo guardado, si es la misma, dice si ya pagó (volvió hasta aquí desde su confirmación). Sin almacenamiento, la que recuerda la página.
+      // Lo guardado, si es la misma, dice si ya pagó (volvió hasta aquí desde su confirmación). Si no, la que recuerda la página.
       const guardada = resolveDepositReturn(props.venue).saved
+      if (pagoHecho(props.venue, suya.ref)) suya.outcome = 'success'
       const saved = guardada?.cancelSecret === suya.cancelSecret ? guardada : suya
       Object.assign(recoveryRef.current!, { saved, paymentUnfinished: saved.outcome !== 'success' })
+      if (suya.abierta && (showPortal.value || manageSecret.value !== suya.cancelSecret)) return // ya la vio y pasó a otra pantalla
+      suya.abierta = true
       showPortal.value = false
       setNotaDeClase('')
       openManage(saved.cancelSecret)
@@ -1880,7 +1881,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           venueInfo={info}
           t={t}
           onBack={() => closeManage(info)}
-          depositReturn={Boolean(recovery.saved)}
+          depositReturn={!!recovery.saved && recovery.saved.cancelSecret === manageSecret.value}
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
           paymentCancelled={recovery.saved?.outcome === 'cancelled' && recovery.saved?.cancelSecret === manageSecret.value}
           // Task 14: de vuelta de Stripe, la clase ya CONFIRMED y pagada enseña «¡Tu lugar está apartado!» con lo GUARDADO (clase,
@@ -2409,7 +2410,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         setHoldReleaseFailed(false)
         pendingHoldReleaseActionRef.current = null
         savePendingReservation(props.venue, { ...result, ref: returnRef })
-        mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode }
+        mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ref: returnRef }
         window.location.href = result.checkoutUrl
         return
       }
