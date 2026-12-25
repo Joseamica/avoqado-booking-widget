@@ -1542,6 +1542,23 @@ describe('hz:0f02ba7c:D3 · «atrás» desde la página de pago: «Comprar» vue
     expect(apagados()).toEqual([false, false])
   })
 
+  it('🔴 revivida por otra razón (no iba a pagar): si toca «Comprar» mientras se relee, la relectura no le devuelve el botón a media compra', async () => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL())
+    vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE, OTRO] as any)
+    vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+    renderPortal()
+    await waitFor(() => expect(botones()).toHaveLength(2))
+    let responder: (d: any) => void = () => {}
+    vi.mocked(api.getCustomerPortal).mockImplementationOnce(() => new Promise(ok => { responder = ok }))
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await flushAll() })
+    await revive(true)
+    fireEvent.click(botones()[0])
+    await waitFor(() => expect(window.location.hash).toBe('#pago')) // la página de pago está abriendo
+    await act(async () => { responder(PORTAL()); await flushAll() })
+    expect(apagados()).toEqual([true, true])
+  })
+
   it('`pageshow` sin `persisted` no cambia nada; al desmontar, el aviso se quita', async () => {
     const vista = await seFueAPagar()
     await revive(false)
