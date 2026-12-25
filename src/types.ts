@@ -287,6 +287,8 @@ export interface PublicCreateReservationRequest {
   /** Slot-hold token from POST /reservations/hold. When present, the server
    *  validates the hold + deletes it transactionally on success. */
   holdId?: string
+  /** hz:a71fa74a:D7: el apartado que pidió sin saber si quedó (se perdió la respuesta). Si existe, el SERVIDOR lo usa; si no, sigue sin él. */
+  holdIdSinConfirmar?: string
   /** Where Stripe should send the customer back after a successful upfront payment. */
   successUrl?: string
   /** Where Stripe should send the customer back if they cancel/expire the checkout. */
