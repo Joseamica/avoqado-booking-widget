@@ -123,14 +123,32 @@ describe('createOrderStore', () => {
     await vi.advanceTimersByTimeAsync(180_000)
     expect(getInfo).toHaveBeenCalledTimes(1)
   })
-  it('sin token con /info rechazado (red): infoError y sigue en la carta, sin reintento automático', async () => {
-    vi.mocked(getInfo).mockRejectedValue(new ApiError('Sin conexión', 0, undefined, undefined, true))
-    vi.mocked(getMenu).mockRejectedValue(new ApiError('Sin conexión', 0, undefined, undefined, true))
+  // hz:24d26862:D3: la carta que no cargó regresa sola, con el mismo minuto (o al volver a la pestaña) de una tienda cerrada.
+  it.each([['red', 0, true], ['5xx', 503, false]] as const)('sin token con /info rechazado (%s): infoError, sigue en la carta y al minuto lo pide todo otra vez', async (_, status, red) => {
+    const falla = new ApiError('Sin conexión', status, undefined, undefined, red)
+    vi.mocked(getInfo).mockRejectedValueOnce(falla).mockRejectedValueOnce(falla).mockResolvedValue(info('CLOSED'))
+    vi.mocked(getMenu).mockRejectedValueOnce(falla).mockRejectedValueOnce(falla).mockResolvedValue(fullMenu)
     const s = createOrderStore('a', { locale: 'es' })
     await s.load()
-    expect(s.infoError.value?.network).toBe(true)
+    expect(s.infoError.value?.status).toBe(status)
     expect(s.screen.value).toBe('menu')
     expect(s.info.value).toBeNull()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getInfo).toHaveBeenCalledTimes(2)
+    expect(s.infoError.value?.status).toBe(status) // sigue sin volver: el error no parpadea
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.info.value?.status).toBe('CLOSED')
+    expect(s.menu.value).toEqual(fullMenu) // aunque esté cerrada, la carta también
+    expect(s.infoError.value).toBeNull()
+    s.dispose() // si no, contesta en las pruebas que vuelven a la pestaña
+  })
+  it('una tienda que no existe o sin el plan no se vuelve a pedir sola', async () => {
+    const falla = new ApiError('No existe', 404)
+    vi.mocked(getInfo).mockRejectedValue(falla)
+    vi.mocked(getMenu).mockRejectedValue(falla)
+    const s = createOrderStore('a', { locale: 'es' })
+    await s.load()
     await vi.advanceTimersByTimeAsync(180_000)
     expect(getInfo).toHaveBeenCalledTimes(1)
   })

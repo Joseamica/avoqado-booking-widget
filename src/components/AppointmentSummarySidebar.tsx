@@ -1,7 +1,7 @@
 import { h } from 'preact'
 import { useState } from 'preact/hooks'
 import type { Product, PublicSlot } from '../types'
-import type { TFunction } from '../i18n'
+import { idiomaDeFechas, type TFunction } from '../i18n'
 import { selectedModifiers } from '../state/booking'
 import { precio } from '../lib/precio'
 
@@ -125,10 +125,10 @@ export function AppointmentSummarySidebar({
         // first letter so it reads "Martes, 19 de mayo" — using
         // textTransform: capitalize on the render side would also uppercase
         // "De Mayo", which Spanish convention rejects.
-        const datePart = new Intl.DateTimeFormat('es-MX', {
+        const datePart = new Intl.DateTimeFormat(idiomaDeFechas(), {
           weekday: 'long', day: 'numeric', month: 'long',
         }).format(d).replace(/^\w/, c => c.toUpperCase())
-        const timePart = new Intl.DateTimeFormat('es-MX', {
+        const timePart = new Intl.DateTimeFormat(idiomaDeFechas(), {
           hour: '2-digit', minute: '2-digit', hour12: false,
         }).format(d)
         scheduleLabel = `${datePart} · ${timePart}`
@@ -140,7 +140,7 @@ export function AppointmentSummarySidebar({
     const d = new Date(`${selectedDate}T00:00:00`)
     if (!Number.isNaN(d.getTime())) {
       try {
-        scheduleLabel = new Intl.DateTimeFormat('es-MX', {
+        scheduleLabel = new Intl.DateTimeFormat(idiomaDeFechas(), {
           weekday: 'long', day: 'numeric', month: 'long',
         }).format(d).replace(/^\w/, c => c.toUpperCase())
       } catch {

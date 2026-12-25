@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { cleanup, render, screen } from '@testing-library/preact'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppointmentSummarySidebar, duracionDeSesion } from './AppointmentSummarySidebar'
-import { createT } from '../i18n'
+import { createT, fijarIdioma } from '../i18n'
 import type { Product } from '../types'
 
 afterEach(cleanup)
@@ -53,5 +53,14 @@ describe('Task 16: duración real de la sesión de una clase', () => {
     expect(duracionDeSesion(null, 60)).toBe(60)
     expect(duracionDeSesion({ startsAt: 'x', endsAt: slot.endsAt }, 60)).toBe(60)
     expect(duracionDeSesion({ startsAt: slot.endsAt, endsAt: slot.startsAt }, 60)).toBe(60)
+  })
+})
+
+describe('hz:24d26862:D3: la fecha del resumen sale en el idioma de la página', () => {
+  afterEach(() => fijarIdioma('es'))
+  it.each([['es', 'Martes, 1 de diciembre'], ['en', 'Tuesday, December 1']] as const)('%s', (idioma, fecha) => {
+    fijarIdioma(idioma)
+    const { container } = render(<AppointmentSummarySidebar products={products} totalPrice={500} totalDuration={60} selectedDate="2026-12-01" t={createT(idioma)} />)
+    expect(container.textContent).toContain(fecha)
   })
 })
