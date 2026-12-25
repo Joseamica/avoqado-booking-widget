@@ -4770,8 +4770,8 @@ describe('hz:dfe25992:D12 · lo palomeado en un servicio sólo cuenta si se conf
     vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({ ...venue, slug, name: 'Studio A', products }) as any)
     render(<BookingFlow props={props()} />); await flush()
   }
-  async function reservar() {
-    await tocar('Siguiente'); await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+  async function reservar(alElegirDia = async () => {}) {
+    await tocar('Siguiente'); await alElegirDia(); await tocar('8 de octubre de 2026'); await tocar(/10:00/)
     fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
     fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
     await tocar('Reserva cita')
@@ -4828,6 +4828,22 @@ describe('hz:dfe25992:D12 · lo palomeado en un servicio sólo cuenta si se conf
     await irA('/studio-a/appointments/services/service-b')
     await palomear('Aceite b'); await tocar('Añadir')
     expect((await reservar()).modifierSelections).toEqual([ACEITE_B])
+  })
+
+  // codex-r1 #2: con el «atrás» del teléfono a media cita no se ve nada, pero la ficha queda abierta detrás. Al empezar otra cita salía
+  // con «Actualizar» sin nada agregado, y su complemento se sumaba al siguiente servicio.
+  it.each([
+    ['«Reservar de nuevo»', () => tocar('Reservar de nuevo')],
+    ['«Reprogramar» y «Hacer una Nueva Reservación»', async () => { await tocar('Reprogramar'); await tocar('Hacer una Nueva Reservación') }],
+  ])('otra cita con %s empieza en la lista de servicios, aunque la ficha se haya quedado abierta', async (_caso, otraCita) => {
+    await abrir()
+    vi.mocked(api.createReservation).mockResolvedValue({ confirmationCode: 'NEW-A', cancelSecret: 'new-a', startsAt: detail.startsAt,
+      endsAt: detail.endsAt, status: 'CONFIRMED', depositRequired: false, depositAmount: null, checkoutUrl: null } as any)
+    await tocar(/Servicio propio/); await tocar('Añadir')
+    await reservar(() => irA('/studio-a/appointments/services/service-a'))
+    await otraCita()
+    expect(screen.queryByRole('button', { name: 'Actualizar' })).toBeNull()
+    expect(boton(/Otro servicio/)).toBeTruthy()
   })
 
   it('«Actualizar» sin cambiar nada conserva el día ya elegido', async () => {
@@ -4907,6 +4923,15 @@ describe('hz:dfe25992:D11 · siempre la hora del negocio, sin preguntar', () => 
     await openAppointmentForm()
     expect(costado()).toContain('Jueves, 8 de octubre · 10:00')
     expect(document.body.textContent).not.toContain('tu dispositivo')
+  })
+
+  // codex-r1 #1: hoy es 6 de octubre. Denver marca hoy la misma hora que México y desde noviembre una menos; Chicago, al revés.
+  it.each([['America/Denver', true], ['America/Chicago', false]])('%s: el aviso es el del día elegido, no el de hoy', async (zona, seDice) => {
+    negocioEn(zona)
+    render(<BookingFlow props={props()} />); await flush()
+    expect(!!screen.queryByText(AVISO)).toBe(!seDice)
+    await tocar('Next month'); await tocar('5 de noviembre de 2026')
+    expect(!!screen.queryByText(AVISO)).toBe(seDice)
   })
 
   it('clases: quien antes eligió «Usar mi zona horaria» también ve la hora del estudio, en el horario y al confirmar', async () => {

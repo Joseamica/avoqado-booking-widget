@@ -291,6 +291,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         window.history.replaceState(window.history.state, '', url.toString())
       }
     } catch { /* sin historial: sólo se queda la liga en la barra */ }
+    setDetailViewProduct(null)
     if (info) resetBooking(info)
     else if (step.value === MANAGE_STEP) step.value = 0
   }
@@ -3001,7 +3002,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
       {/* hz:dfe25992:D11: la cita y la clase son en persona, así que siempre se enseña la hora del negocio, sin preguntar (como
           recomienda Calendly; con «mi zona horaria», en Square llegaban una hora antes). Se dice sólo si su reloj marca otra. */}
-      {!showLanding && (flowType.value === 'classes' || step.value >= config.dateStep) && marcaOtraHora(info.timezone, selectedSlot.value?.startsAt) && (
+      {!showLanding && (flowType.value === 'classes' || step.value >= config.dateStep)
+        // Sin hora elegida, la del día que mira: cerca del cambio de horario de Estados Unidos no es la diferencia de hoy.
+        && marcaOtraHora(info.timezone, selectedSlot.value?.startsAt ?? (selectedDate.value ? `${selectedDate.value}T18:00:00Z` : undefined)) && (
         <p style={{
           display: 'flex', alignItems: 'center', gap: '10px', margin: '0 0 16px', padding: '12px 14px', borderRadius: '12px',
           background: 'var(--avq-muted, #f3f4f6)', color: 'var(--avq-fg, #111827)', fontSize: '13px', lineHeight: 1.45,
@@ -4062,7 +4065,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             onCancel={() => {
               openManage(bookingResult.value!.cancelSecret)
             }}
-            onBookAgain={() => resetBooking(info)}
+            onBookAgain={() => empezarFlujo()}
             locale={props.locale}
             t={t}
           />
