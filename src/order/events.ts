@@ -5,7 +5,7 @@ export const ORDER_CREATED = 'avoqado:pedido-creado'
 export interface OrderCreatedDetail { orderNumber: string; trackingToken: string; trackingUrl: string }
 
 /** Espejo de `ORDERING_STOREFRONT_BASE_URL` del servidor: en un host `pedidos.*` (staging incluido) se usa el propio origen. */
-const storefront = () => (location.hostname.startsWith('pedidos.') ? location.origin : 'https://pedidos.avoqado.io')
+export const storefront = () => (location.hostname.startsWith('pedidos.') ? location.origin : 'https://pedidos.avoqado.io')
 
 /** La página de seguimiento de un pedido (la misma liga del correo y del evento de creado). */
 export const trackingUrl = (slug: string, trackingToken: string): string =>
@@ -35,9 +35,13 @@ export function emitStoreLoaded(target: EventTarget, detail: StoreLoadedDetail):
 export const FOLIO_CAMBIO = 'avoqado:folio-cambio'
 export interface FolioCambioDetail { slug: string; trackingToken: string; status: OnlineOrderStatus; paid: boolean }
 
-/** Avisa sólo si `antes` existe y cambió su estado o su «pagado» (la primera lectura no es un cambio). */
+/**
+ * Avisa sólo si `antes` existe y cambió su estado, su «pagado», su espera (hz:be9ff982:D1: venció, o ya llegó) o su devolución; la primera lectura
+ * no es un cambio.
+ */
 export function avisarSiCambio(target: EventTarget | null, slug: string, trackingToken: string, antes: Tracking | null, ahora: Tracking): void {
-  if (!antes || (antes.status === ahora.status && !!antes.paid === !!ahora.paid)) return
+  const dice = (r: Tracking) => [r.status, !!r.paid, r.alLlegar?.vencido, r.refund?.status, !!r.refundedAt].join()
+  if (!antes || dice(antes) === dice(ahora)) return
   const detail: FolioCambioDetail = { slug, trackingToken, status: ahora.status, paid: !!ahora.paid }
   ;(target ?? document).dispatchEvent(new CustomEvent(FOLIO_CAMBIO, { detail, bubbles: true, composed: true }))
 }

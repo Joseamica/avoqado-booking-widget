@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useLayoutEffect, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { slotHoldExpiresAt } from '../state/booking'
 
 interface PaymentStepHeaderProps {
@@ -10,10 +10,17 @@ interface PaymentStepHeaderProps {
   /** Subject of the hold — "cita" by default. Task 13: a class ('class') has no countdown at all — the SERVIDOR holds nothing
    *  for a class, so "Clase reservada durante 9:56" promised a hold that did not exist (only the title is shown). */
   kind?: 'appointment' | 'class'
+  /** hz:dfe25992:D3: el «A pagar hoy» del resumen; sin él, todavía no se sabe. */
+  aPagarHoy?: number
+  /** La cotización sigue en camino. */
+  cotizando?: boolean
 }
 
 /**
- * Square-style "Proceso de pago / Cita reservada durante 9:56" header.
+ * Header of the last step: «Confirma tu cita» when nothing is charged online, «Proceso de pago» when something is (hz:dfe25992:D3).
+ *
+ * The clock says «Tienes 9:56 min para confirmar», not that the slot is held: at zero the customer always goes back to pick a time, but
+ * the server-side hold is optional (it can fail and the clock still runs).
  *
  * The countdown reads `slotHoldExpiresAt` from state. If the backend hold
  * endpoint hasn't been deployed yet, the form-step entry effect in BookingFlow
@@ -23,7 +30,7 @@ interface PaymentStepHeaderProps {
  * TODO(jose): when POST /reservations/hold ships, hydrate slotHoldExpiresAt
  * from the server response and remove the visual-only fallback below.
  */
-export function PaymentStepHeader({ locale, onExpired, kind = 'appointment' }: PaymentStepHeaderProps) {
+export function PaymentStepHeader({ locale, onExpired, kind = 'appointment', aPagarHoy, cotizando = false }: PaymentStepHeaderProps) {
   const [secondsLeft, setSecondsLeft] = useState<number>(0)
 
   const conReloj = kind !== 'class'
@@ -56,8 +63,15 @@ export function PaymentStepHeader({ locale, onExpired, kind = 'appointment' }: P
   const mm = String(Math.floor(secondsLeft / 60)).padStart(1, '0')
   const ss = String(secondsLeft % 60).padStart(2, '0')
 
-  const titleText = locale === 'en' ? 'Checkout' : 'Proceso de pago'
-  const holdText = locale === 'en' ? `Appointment held for ${mm}:${ss}` : `Cita reservada durante ${mm}:${ss}`
+  // Mientras se cotiza conserva el último título; la primera vez espera en blanco (con su alto) en vez de decir uno y luego otro.
+  const ultimo = useRef<number | undefined>(undefined)
+  if (aPagarHoy != null) ultimo.current = aPagarHoy
+  const titleText = ultimo.current == null && cotizando
+    ? '\u00a0'
+    : (ultimo.current ?? 0) > 0
+      ? (locale === 'en' ? 'Checkout' : 'Proceso de pago')
+      : (locale === 'en' ? 'Confirm your appointment' : 'Confirma tu cita')
+  const holdText = locale === 'en' ? `You have ${mm}:${ss} min to confirm` : `Tienes ${mm}:${ss} min para confirmar`
 
   return (
     <div style={{ textAlign: 'center', marginBottom: '24px' }}>

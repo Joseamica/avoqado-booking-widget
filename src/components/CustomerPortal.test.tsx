@@ -386,6 +386,25 @@ describe('W4: secciones sólo con lo prendido', () => {
     vi.useRealTimers()
   })
 
+  it('hz:a5bfc2b4:D1: uno en $0 que «Mi equipo» no ha aceptado no está «por pagar»: también el que recuerda este aparato', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-11T17:00:00.000Z'))
+    anaAdentro()
+    const enCero = PEDIDO(7, { folio: 'W7K3P', estado: 'PENDING_ACCEPTANCE', pagado: false, total: 0, creadoEl: '2026-11-11T16:50:00.000Z' })
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ pedidos: { items: [enCero], total: 1, nextCursor: null } }))
+    for (const [pedidoDeHoy, linea] of [
+      [undefined, 'No tienes que pagar nada'],
+      [{ folio: 'W7K3P', estado: 'PENDING_ACCEPTANCE', pagado: false, linea: 'Tienes un pedido en curso', trackingToken: 'tt-7' }, 'Tienes un pedido en curso'],
+    ] as const) {
+      renderPortal('es', { onVerPedido: vi.fn(), pedidoDeHoy })
+      expect(await screen.findByText('W7K3P · en curso')).toBeTruthy()
+      expect(screen.getByText(linea)).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/por pagar|Paga en caja/i)
+      cleanup()
+    }
+    vi.useRealTimers()
+  })
+
   it('una tarjeta sin código (sesión sin contacto probado) o bloqueada no se ofrece para usar: dice por qué', async () => {
     anaAdentro()
     vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({
@@ -690,7 +709,7 @@ describe('W4 codex-w4-r1: nada de una clienta queda a la mano de la siguiente; �
     expect(screen.queryByRole('button', { name: /W0041/ })).toBeNull() // no se pegan 41–60 sobre 1–20
     fireEvent.click(screen.getByRole('button', { name: 'Ver más pedidos' }))
     await waitFor(() => expect(vi.mocked(api.listarMisPedidos).mock.lastCall?.[2]).toBe('cur-1'))
-  })
+  }, 20_000) // 60 pedidos buscados por su nombre: ~1 s sola, pero más de 5 s con la máquina muy cargada
 
   it('un doble toque en «Ver más» pide una sola página', async () => {
     anaAdentro()
@@ -1933,5 +1952,341 @@ describe('las fechas de tus reservas salen en el idioma de la página, no en el 
     await waitFor(() => expect(screen.getByText('R-1')).toBeTruthy())
     expect(document.body.textContent).toMatch(proxima)
     expect(screen.getByText(anterior)).toBeTruthy()
+  })
+})
+
+describe('hz:be9ff982:D1: «Mi cuenta» con lo que pagó con tarjeta y se prepara cuando llegue', () => {
+  const SLUG = 'estudio-norte'
+  const HOY = '2026-11-11T16:50:00.000Z'
+  const VALE = '2026-11-12T04:00:00.000Z' // hoy a las 22:00 en CDMX
+  const VENCIDO = 'Tu pedido venció sin que lo recogieras. Pide tu devolución a Estudio Norte al 55 1234 5678 con tu folio.'
+  const conTarjeta = (over: Record<string, unknown> = {}, al: Record<string, unknown> | null = {}) => PEDIDO(1, {
+    folio: 'W7K3P', estado: 'ACCEPTED', pagado: true, pagoEnLinea: true, tarjeta: 'COBRADA', creadoEl: HOY,
+    ...(al ? { alLlegar: { pagado: true, valeHasta: VALE, vencido: false, ...al } } : {}), ...over,
+  })
+  const REVISA = 'Pagado · revisa con el negocio'
+  const CONFIRMANDO = [{ pagado: false, tarjeta: 'APARTADA' }, { pagado: false }] as const
+  /** Lo que se lee en «Tu pedido de hoy» y en su renglón de «Mis pedidos». */
+  async function ve(pedido: any, extra: Record<string, unknown> = {}, locale: 'es' | 'en' = 'es') {
+    cleanup()
+    cuentasNuevasParaPruebas()
+    state.bindCustomerSessionToVenue(SLUG)
+    guardarSesion(SLUG, { token: 'tok-A', customer: CLIENTE, contactos: [TEL], guardadaEn: Date.now() })
+    state.entroAqui(SLUG, leerSesion(SLUG)!)
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ pedidos: { items: [pedido], total: 1, nextCursor: null } }))
+    renderPortal(locale, { venueSlug: SLUG, negocio: 'Estudio Norte', venuePhone: '55 1234 5678', ...extra })
+    await screen.findByText(/^W7K3P · \$/)
+    return loQueDice(locale)
+  }
+  function loQueDice(locale: 'es' | 'en' = 'es') {
+    const renglon = screen.getByText(/^W7K3P · \$/).closest('button')!
+    const deHoy = screen.queryByText(locale === 'es' ? 'Tu pedido de hoy' : "Today's order")?.parentElement
+    return {
+      deHoy: deHoy ? [...deHoy.children].slice(1).map(n => n.textContent) : null,
+      renglon: [...renglon.querySelectorAll('small, span span')].slice(1).map(n => n.textContent),
+    }
+  }
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-11T17:00:00.000Z'))
+  })
+  afterEach(() => { vi.useRealTimers(); state.venueInfo.value = null })
+
+  it('«Mi cuenta» enseña «Pagado · se prepara al llegar» con su folio', async () => {
+    const onVerPedido = vi.fn()
+    expect(await ve(conTarjeta(), { onVerPedido })).toEqual({
+      deHoy: ['W7K3P · pagado', 'Pagado · se prepara al llegar'], renglon: ['Pagado · se prepara al llegar', 'Pagado con tarjeta'],
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Ver' }))
+    expect(onVerPedido).toHaveBeenCalledWith('tt-1')
+    expect((await ve(conTarjeta({ enEspera: true }))).renglon[0]).toBe('Pagado · se prepara al llegar') // con las dos, gana `alLlegar`
+    expect((await ve(conTarjeta(), {}, 'en')).deHoy).toEqual(['W7K3P · paid', 'Paid · prepared when you arrive'])
+  })
+
+  it('lo pagó anoche y vale hasta hoy: también es «Tu pedido de hoy»', async () => {
+    expect((await ve(conTarjeta({ creadoEl: '2026-11-11T04:00:00.000Z' }))).deHoy).toEqual(['W7K3P · pagado', 'Pagado · se prepara al llegar'])
+  })
+
+  it('confirmando (también si ya pasó su hora): ni pagado, ni apartada, ni por pagar, ni preparando', async () => {
+    for (const vencido of [false, true]) {
+      expect(await ve(conTarjeta(CONFIRMANDO[0], { ...CONFIRMANDO[1], vencido }))).toEqual({
+        deHoy: ['W7K3P · en curso', 'Confirmando tu pago…'], renglon: ['Confirmando tu pago…'],
+      })
+    }
+  })
+
+  it('vencido: a quién pedirle la devolución, con su folio', async () => {
+    expect(await ve(conTarjeta({}, { vencido: true }))).toEqual({
+      deHoy: ['W7K3P · pagado', VENCIDO], renglon: [VENCIDO, 'Pagado con tarjeta'],
+    })
+    // En la página de reservas nadie le pasa el nombre ni el teléfono: salen de la ficha de ESE negocio, nunca de la de otro.
+    const ficha = { slug: SLUG, name: 'Estudio Norte', phone: '55 1234 5678', timezone: 'America/Mexico_City' } as any
+    state.venueInfo.value = ficha
+    expect((await ve(conTarjeta({}, { vencido: true }), { negocio: undefined, venuePhone: undefined })).renglon[0]).toBe(VENCIDO)
+    state.venueInfo.value = { ...ficha, slug: 'otro' }
+    expect((await ve(conTarjeta({}, { vencido: true }), { negocio: undefined, venuePhone: undefined })).renglon[0]).not.toMatch(/Estudio Norte|1234/)
+  })
+
+  it('abierta, cambia sola al pasar su hora, sin volver a leer; y sin conexión, también al reabrirla', async () => {
+    const extra = { timezone: 'America/Tijuana' } // las 20:00 del 11 en el negocio; en el teléfono (CDMX), las 22:00
+    vi.setSystemTime(new Date(Date.parse(VALE) - 30))
+    expect(await ve(conTarjeta(), extra)).toEqual({
+      deHoy: ['W7K3P · pagado', 'Pagado · se prepara al llegar'], renglon: ['Pagado · se prepara al llegar', 'Pagado con tarjeta'],
+    })
+    // Todo lo que se pide al abrir ya terminó (nada más la repinta) y el reloj ya despertó antes de tiempo una vez.
+    await act(async () => { await new Promise(ok => setTimeout(ok, 60)) })
+    expect(loQueDice().renglon[0]).toBe('Pagado · se prepara al llegar')
+    const lecturas = vi.mocked(api.getCustomerPortal).mock.calls.length
+    vi.setSystemTime(new Date(VALE))
+    await waitFor(() => expect(loQueDice()).toEqual({ deHoy: ['W7K3P · pagado', REVISA], renglon: [REVISA, 'Pagado con tarjeta'] }))
+    expect(api.getCustomerPortal).toHaveBeenCalledTimes(lecturas)
+    // Ya pasada la medianoche del negocio, sin conexión: la relectura falla y se queda lo cierto; también al cerrarla y volverla a abrir.
+    vi.setSystemTime(new Date('2026-11-12T08:30:00.000Z'))
+    vi.mocked(api.getCustomerPortal).mockRejectedValue(new TypeError('Failed to fetch'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(api.getCustomerPortal).toHaveBeenCalledTimes(lecturas + 1))
+    await flushAll()
+    expect(loQueDice().renglon[0]).toBe(REVISA)
+    cleanup()
+    renderPortal('es', { venueSlug: SLUG, negocio: 'Estudio Norte', ...extra })
+    expect(loQueDice().renglon[0]).toBe(REVISA)
+    await flushAll()
+    expect(loQueDice().renglon[0]).toBe(REVISA)
+  })
+
+  describe('abierta, se entera sola de lo que pasa con cualquiera de ellos', () => {
+    let visible = true
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-11-11T17:00:00.000Z'))
+      visible = true
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (visible ? 'visible' : 'hidden') })
+    })
+    afterEach(() => { delete (document as any).visibilityState })
+    const ultimo = conTarjeta({ folio: 'W0002', trackingToken: 'tt-2' })
+    const DEVUELTO = { estado: 'CANCELLED_BY_STAFF', refundedAt: HOY, refund: { status: 'DONE', medio: 'TARJETA' } }
+    const contesta = (...items: any[]) => vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({ pedidos: { items, total: items.length, nextCursor: null } }))
+    const lecturas = () => vi.mocked(api.getCustomerPortal).mock.calls.length
+    const renglon = (folio: string) => screen.getByText(new RegExp(`^${folio} · \\$`)).closest('button')!.textContent
+    const pasan = async (seg: number) => {
+      await act(async () => { vi.advanceTimersByTime(seg * 1000) })
+      await flushAll()
+    }
+    async function abrir(...items: any[]) {
+      state.bindCustomerSessionToVenue(SLUG)
+      guardarSesion(SLUG, { token: 'tok-A', customer: CLIENTE, contactos: [TEL], guardadaEn: Date.now() })
+      state.entroAqui(SLUG, leerSesion(SLUG)!)
+      contesta(...items)
+      renderPortal('es', { venueSlug: SLUG, negocio: 'Estudio Norte', venuePhone: '55 1234 5678' })
+      await flushAll()
+    }
+
+    it('devuelven el que no es el último: se ve al minuto, con UNA relectura para todos', async () => {
+      await abrir(ultimo, conTarjeta())
+      const al = lecturas()
+      contesta(ultimo, conTarjeta(DEVUELTO, null))
+      await pasan(59)
+      expect(lecturas()).toBe(al)
+      expect(renglon('W7K3P')).toContain('Pagado · se prepara al llegar')
+      await pasan(1)
+      expect(lecturas()).toBe(al + 1)
+      expect(renglon('W7K3P')).toContain('Devuelto')
+      expect(renglon('W7K3P')).not.toContain('Pagado con tarjeta')
+      await pasan(60)
+      expect(lecturas()).toBe(al + 2) // queda otro en espera
+      // El último llega: ya sólo hay una devolución, y ésa sigue cada 10 min.
+      contesta({ ...ultimo, alLlegar: undefined }, conTarjeta(DEVUELTO, null))
+      await pasan(60)
+      expect(renglon('W0002')).toContain('Preparando')
+      await pasan(9 * 60)
+      expect(lecturas()).toBe(al + 3)
+      await pasan(60)
+      expect(lecturas()).toBe(al + 4)
+    })
+
+    it('la relectura sola va callada: ni «Actualizando…» ni quitar el aviso de la falla antes de tiempo; la que ella pide, como siempre', async () => {
+      await abrir(conTarjeta())
+      const AVISO = 'Sin conexión. Te enseñamos lo último que supimos.'
+      const dice = () => [screen.queryByText('Actualizando…') && 'Actualizando…', screen.queryByText(AVISO) && 'aviso'].filter(Boolean)
+      const espera = () => {
+        let ok!: (v: unknown) => void, no!: (e: unknown) => void
+        vi.mocked(api.getCustomerPortal).mockImplementationOnce(() => new Promise((a, b) => { ok = a; no = b }) as any)
+        const luego = (f: () => void) => act(async () => { f() }).then(flushAll)
+        return { llega: (v: unknown) => luego(() => ok(v)), falla: () => luego(() => no(new TypeError('Failed to fetch'))) }
+      }
+      let lectura = espera()
+      const al = lecturas()
+      await pasan(60)
+      expect(lecturas()).toBe(al + 1)
+      expect(dice()).toEqual([])
+      await lectura.falla()
+      expect(dice()).toEqual(['aviso']) // si falla, se dice como hoy
+      lectura = espera()
+      await pasan(60)
+      expect(lecturas()).toBe(al + 2)
+      expect(dice()).toEqual(['aviso']) // mientras vuelve a intentar, sigue
+      await lectura.falla()
+      lectura = espera()
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+      await flushAll()
+      expect(dice()).toEqual(['Actualizando…'])
+      await pasan(60) // la suya sigue en camino: la sola no se le encima
+      expect(lecturas()).toBe(al + 3)
+      await lectura.falla()
+      expect(dice()).toEqual(['aviso'])
+      contesta(conTarjeta(DEVUELTO, null))
+      await pasan(60)
+      expect(dice()).toEqual([])
+      expect(renglon('W7K3P')).toContain('Devuelto')
+    })
+
+    describe('con «Ver más», la página que ella pidió no se va', () => {
+      const PRIMERA = PORTAL({ pedidos: { items: [ultimo], total: 3, nextCursor: 'c1' } })
+      const PAGINAS: Record<string, any> = {
+        c1: { items: [conTarjeta()], total: 3, nextCursor: 'c2' },
+        c2: { items: [conTarjeta({ folio: 'W0003', trackingToken: 'tt-3' })], total: 3, nextCursor: null },
+      }
+      const folios = () => screen.getAllByRole('button', { name: /^W\w{4} · \$/ }).map(b => b.textContent!.slice(0, 5))
+      const verMas = async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Ver más pedidos' }))
+        await flushAll()
+      }
+      /** La siguiente llamada se queda en camino hasta que se suelta con lo que devuelve esto. */
+      const detener = (f: any) => {
+        let llega!: (v: unknown) => void
+        vi.mocked(f).mockImplementationOnce(() => new Promise(r => { llega = r }))
+        return async (v: unknown) => { await act(async () => { llega(v) }); await flushAll() }
+      }
+      beforeEach(async () => {
+        await abrir(ultimo)
+        cleanup()
+        cuentasNuevasParaPruebas()
+        vi.mocked(api.getCustomerPortal).mockReset().mockResolvedValue(PRIMERA)
+        vi.mocked(api.listarMisPedidos).mockReset().mockImplementation((async (_s: string, _t: string, cursor: string) => PAGINAS[cursor]) as any)
+        renderPortal('es', { venueSlug: SLUG, negocio: 'Estudio Norte' })
+        await flushAll()
+        await verMas()
+        expect(folios()).toEqual(['W0002', 'W7K3P'])
+      })
+
+      it('la pide con la relectura sola en camino: ésa se descarta, y la siguiente las trae todas', async () => {
+        const suelta = detener(api.getCustomerPortal)
+        await pasan(60)
+        expect(lecturas()).toBe(2)
+        await verMas()
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+        await suelta(PRIMERA)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+        await pasan(60)
+        expect(lecturas()).toBe(3)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+      })
+
+      it('la pide mientras la relectura sola vuelve a traer las páginas: su toque sí cuenta', async () => {
+        const suelta = detener(api.listarMisPedidos)
+        await pasan(60)
+        await verMas()
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+        await suelta(PAGINAS.c1)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+      })
+
+      it('el teléfono despierta: la lectura de volver y el reloj vencido salen pegados; «Actualizando…» no se queda fijo y sigue releyendo', async () => {
+        const lenta = () => new Promise(r => setTimeout(() => r(PRIMERA), 5_000)) as any
+        vi.mocked(api.getCustomerPortal).mockImplementationOnce(lenta).mockImplementationOnce(lenta)
+        await act(async () => {
+          document.dispatchEvent(new Event('visibilitychange'))
+          vi.advanceTimersByTime(60_000) // antes de que la pantalla se repinte
+        })
+        await verMas()
+        await pasan(5)
+        expect(screen.queryByText('Actualizando…')).toBeNull()
+        const al = lecturas()
+        await pasan(60)
+        expect(lecturas()).toBe(al + 1)
+      })
+
+      it('mientras su página viene en camino, la relectura sola no arranca; después, al minuto', async () => {
+        const suelta = detener(api.listarMisPedidos)
+        await verMas()
+        await pasan(60)
+        expect(lecturas()).toBe(1)
+        await suelta(PAGINAS.c2)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+        await pasan(60)
+        expect(lecturas()).toBe(2)
+        expect(folios()).toEqual(['W0002', 'W7K3P', 'W0003'])
+      })
+    })
+
+    it('también el que se está confirmando; escondida no lee, y a las 24 h de verlo deja de leer sola', async () => {
+      await abrir(conTarjeta(...CONFIRMANDO))
+      let al = lecturas()
+      contesta(conTarjeta())
+      await pasan(60)
+      expect(renglon('W7K3P')).toContain('Pagado · se prepara al llegar')
+      expect(lecturas()).toBe(++al)
+      visible = false
+      await pasan(10 * 60)
+      expect(lecturas()).toBe(al)
+      visible = true
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      await flushAll()
+      expect(lecturas()).toBe(++al)
+      // La devolución cuenta sus propias 24 h, desde que se ve: no hereda las que ya llevaba esperando.
+      vi.setSystemTime(new Date('2026-11-12T16:30:00.000Z'))
+      contesta(conTarjeta(DEVUELTO, null))
+      await pasan(60)
+      expect(lecturas()).toBe(++al)
+      vi.setSystemTime(new Date('2026-11-12T18:00:00.000Z'))
+      await pasan(10 * 60)
+      expect(lecturas()).toBe(++al)
+      await pasan(10 * 60)
+      expect(lecturas()).toBe(++al)
+      cleanup()
+      cuentasNuevasParaPruebas()
+      await abrir(conTarjeta())
+      al = lecturas()
+      vi.setSystemTime(Date.now() + 24 * 60 * 60_000)
+      await pasan(60) // la que ya estaba agendada
+      expect(lecturas()).toBe(++al)
+      await pasan(30 * 60)
+      expect(lecturas()).toBe(al)
+    })
+  })
+
+  it('pasada su hora, «venció» sólo lo dice el SERVIDOR, y sin confirmar sigue «Confirmando tu pago…»', async () => {
+    vi.setSystemTime(new Date('2026-11-12T05:00:00.000Z'))
+    expect((await ve(conTarjeta())).renglon[0]).toBe(REVISA)
+    expect((await ve(conTarjeta({}, { vencido: true }))).renglon[0]).toBe(VENCIDO)
+    expect((await ve(conTarjeta(...CONFIRMANDO))).renglon).toEqual(['Confirmando tu pago…'])
+    expect((await ve(conTarjeta({ refundRequestedAt: HOY }))).renglon).toEqual(['Devolviendo…'])
+    expect((await ve(conTarjeta(), {}, 'en')).renglon[0]).toBe('Paid · check with the business')
+  })
+
+  it('la devolución gana siempre, y su titular no dice «preparando» ni «pagado»', async () => {
+    for (const [over, linea] of [
+      [{ refundRequestedAt: HOY }, 'Devolviendo…'],
+      [{ refund: { status: 'PENDING', medio: 'TARJETA' } }, 'Devolviendo…'],
+      [{ refundedAt: HOY, refund: { status: 'DONE', medio: 'TARJETA' } }, 'Devuelto'],
+    ] as const) {
+      expect(await ve(conTarjeta(over)), JSON.stringify(over)).toEqual({ deHoy: ['W7K3P · en curso', linea], renglon: [linea] })
+    }
+  })
+
+  it('con `enEspera` y sin `alLlegar`: «Todavía no se prepara»', async () => {
+    expect(await ve(conTarjeta({ enEspera: true }, null))).toEqual({
+      deHoy: ['W7K3P · pagado', 'Todavía no se prepara'], renglon: ['Todavía no se prepara', 'Pagado con tarjeta'],
+    })
+  })
+
+  it('el de este aparato dice lo mismo que su renglón, no «preparando» con la línea de su seguimiento', async () => {
+    const pedidoDeHoy = { folio: 'W7K3P', estado: 'ACCEPTED', pagado: true, linea: 'Tu pedido W7K3P está pagado', trackingToken: 'tt-1' }
+    expect((await ve(conTarjeta(), { pedidoDeHoy })).deHoy).toEqual(['W7K3P · pagado', 'Pagado · se prepara al llegar'])
+    expect((await ve(conTarjeta(...CONFIRMANDO), { pedidoDeHoy: { ...pedidoDeHoy, pagado: false } })).deHoy).toEqual(['W7K3P · en curso', 'Confirmando tu pago…'])
+    // Ya llegó (o un SERVIDOR viejo, sin los campos): como hoy.
+    expect(await ve(conTarjeta({}, null), { pedidoDeHoy })).toEqual({
+      deHoy: ['W7K3P · preparando', 'Tu pedido W7K3P está pagado'], renglon: ['Preparando', 'Pagado con tarjeta'],
+    })
   })
 })

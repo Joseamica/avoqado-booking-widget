@@ -797,8 +797,15 @@
         // Sólo este carril: la página propia de la tienda (de orilla a orilla en el celular, columna de 600 px en computadora).
         document.body.classList.add('flow-order')
         var orderName = slugLegible.charAt(0).toUpperCase() + slugLegible.slice(1).replace(/[-_]/g, ' ')
+        // hz:24d26862:D3: la dirección con que Stripe regresa no trae el idioma: el seguimiento usa el que se abrió en esta pestaña.
+        var orderLocale = orderParams.get('locale')
+        try {
+          if (orderLocale) sessionStorage.setItem('avq_order_locale', orderLocale)
+          else if (flowType === 'pedido') orderLocale = sessionStorage.getItem('avq_order_locale')
+          else sessionStorage.removeItem('avq_order_locale')
+        } catch (e) { /* sin almacenamiento: el de la liga */ }
         // Mismo idioma que la tienda (sólo `en` cambia; lo demás es español).
-        var orderTitle = orderParams.get('locale') === 'en' ? 'Online ordering · ' : 'Pedidos en línea · '
+        var orderTitle = orderLocale === 'en' ? 'Online ordering · ' : 'Pedidos en línea · '
         document.title = orderTitle + orderName
         // La barra de arriba, el chat y el pie son de reservas: la tienda no los lleva (la tienda pinta su propia
         // cabecera con el nombre y el logo). `display` y no `hidden`: `.topnav { display: flex }` le gana a `hidden`.
@@ -825,7 +832,7 @@
         }
         // El QR del panel trae `?canal=qr`; la liga copiada no. La barra conserva el `?` al crear el pedido, así recargar no lo pierde.
         if (orderParams.get('canal') === 'qr') orderEl.setAttribute('channel', 'qr')
-        if (orderParams.get('locale')) orderEl.setAttribute('locale', orderParams.get('locale'))
+        if (orderLocale) orderEl.setAttribute('locale', orderLocale)
         // Cuando llega `/info`, el título lleva el nombre real del restaurante (el del slug es sólo un adelanto).
         orderEl.addEventListener('avoqado:tienda-cargada', function (e) {
           var realName = e && e.detail && e.detail.name
@@ -837,11 +844,14 @@
           // `canal` sólo sirve para crear el pedido: la liga de seguimiento que se comparte no lo lleva (como `pago`, se quita con URLSearchParams).
           var track = new URLSearchParams(window.location.search)
           track.delete('canal')
+          track.delete('salida') // hz:a5bfc2b4:D1: tampoco su reserva
           var trackQs = track.toString()
           try {
             history.replaceState(null, '', '/' + slug + '/pedido/' + encodeURIComponent(token) + (trackQs ? '?' + trackQs : ''))
           } catch (err) { /* sin historial: la liga sigue en el aviso */ }
         })
+        // Mientras baja widget.js: en cuanto la tienda se pinta, esto deja de verse (vive fuera de su shadow root).
+        orderEl.innerHTML = '<div class="loading">' + (orderLocale === 'en' ? 'Loading…' : 'Cargando…') + '</div>'
         var orderMount = document.getElementById('mount')
         orderMount.innerHTML = ''
         orderMount.appendChild(orderEl)

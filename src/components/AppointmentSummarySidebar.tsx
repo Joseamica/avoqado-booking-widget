@@ -27,6 +27,8 @@ interface AppointmentSummarySidebarProps {
   /** When provided, an extra "fecha + hora" row renders above the services list. */
   selectedDate?: string | null
   selectedSlot?: PublicSlot | null
+  /** La zona del negocio: el horario es el de allá, no el del teléfono (hz:dfe25992:D11). */
+  timezone: string
   /** Customer-facing staff choice (specific name or localized "anyone"). */
   staffLabel?: string
   /** Override the card title ("Resumen de la cita" by default). Used by
@@ -56,6 +58,8 @@ interface AppointmentSummarySidebarProps {
    *  precio variable. El precio se determinará en la cita y no se incluye en el
    *  total."). Optional — omit when no variable-priced product is selected. */
   totalsNote?: string
+  /** Se paga con un crédito: aunque el precio sea variable no queda nada por sumar, así que los totales van sin «+» (hz:dfe25992:D9). */
+  pagaConCredito?: boolean
   /**
    * Task 13 (fix r1): una clase con `showPrices` apagado (o sin precio): ni el precio del renglón, ni «Variable», ni los totales.
    * Nunca un «$0» que no es real. Citas no lo usa.
@@ -79,6 +83,7 @@ export function AppointmentSummarySidebar({
   totalDuration,
   selectedDate,
   selectedSlot,
+  timezone,
   staffLabel,
   title,
   countLabel: countLabelOverride,
@@ -93,6 +98,7 @@ export function AppointmentSummarySidebar({
   dueToday,
   dueAtVenue,
   totalsNote,
+  pagaConCredito = false,
   sinPrecios = false,
   leyendaSinPrecio,
   t,
@@ -101,6 +107,7 @@ export function AppointmentSummarySidebar({
   const isEmpty = products.length === 0
 
   const hasVariable = products.some(p => p.price == null)
+  const mas = hasVariable && !pagaConCredito ? '+' : ''
   const priceLabel = isEmpty
     ? null
     : sinPrecios
@@ -125,11 +132,13 @@ export function AppointmentSummarySidebar({
         // first letter so it reads "Martes, 19 de mayo" — using
         // textTransform: capitalize on the render side would also uppercase
         // "De Mayo", which Spanish convention rejects.
-        const datePart = new Intl.DateTimeFormat('es-MX', {
-          weekday: 'long', day: 'numeric', month: 'long',
+        const datePart = new Intl.DateTimeFormat(t('cuenta.intl'), {
+          weekday: 'long', day: 'numeric', month: 'long', timeZone: timezone,
         }).format(d).replace(/^\w/, c => c.toUpperCase())
-        const timePart = new Intl.DateTimeFormat('es-MX', {
-          hour: '2-digit', minute: '2-digit', hour12: false,
+        // El horario de clases en inglés va en 12 h; el de las citas, siempre en 24.
+        const hour12 = products[0]?.type === 'CLASS' && t('cuenta.intl') === 'en-US'
+        const timePart = new Intl.DateTimeFormat(t('cuenta.intl'), {
+          hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hour12, timeZone: timezone,
         }).format(d)
         scheduleLabel = `${datePart} · ${timePart}`
       } catch {
@@ -140,7 +149,7 @@ export function AppointmentSummarySidebar({
     const d = new Date(`${selectedDate}T00:00:00`)
     if (!Number.isNaN(d.getTime())) {
       try {
-        scheduleLabel = new Intl.DateTimeFormat('es-MX', {
+        scheduleLabel = new Intl.DateTimeFormat(t('cuenta.intl'), {
           weekday: 'long', day: 'numeric', month: 'long',
         }).format(d).replace(/^\w/, c => c.toUpperCase())
       } catch {
@@ -266,7 +275,7 @@ export function AppointmentSummarySidebar({
           {!!taxes && <TotalRow label={t('summary.taxes')} value={formatPriceMXN(taxes)} />}
           <TotalRow
             label={t('summary.total')}
-            value={subtotal != null ? `${hasVariable ? '+' : ''}${formatPriceMXN(subtotal + (taxes ?? 0))}` : '—'}
+            value={subtotal != null ? `${mas}${formatPriceMXN(subtotal + (taxes ?? 0))}` : '—'}
             bold
           />
           <div style={{ height: '1px', background: 'var(--avq-border, #e8eaed)', margin: '4px 0' }} />
@@ -277,7 +286,7 @@ export function AppointmentSummarySidebar({
           />
           <TotalRow
             label={dueAtVenueLabel ?? t('summary.dueAtVenue')}
-            value={dueAtVenue != null ? `${hasVariable ? '+' : ''}${formatPriceMXN(dueAtVenue)}` : '—'}
+            value={dueAtVenue != null ? `${mas}${formatPriceMXN(dueAtVenue)}` : '—'}
             muted
           />
           {totalsNote && (

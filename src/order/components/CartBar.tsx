@@ -38,7 +38,8 @@ export function CartBar() {
   const total = formatMXN(estimateCents(cart) / 100, store.locale)
   const info = store.info.value
   const open = puedePedir(info)
-  const reason = info && !open ? reasonOf(info, store.locale, t) : null
+  // Para una salida, la franja de arriba ya dice por qué (no es que la tienda esté cerrada).
+  const reason = info && !open && !store.salida ? reasonOf(info, store.locale, t) : null
   return (
     <button type="button" class={open ? 'avq-o-bar' : 'avq-o-bar avq-o-bar--neutral'}
       aria-label={n === 1 ? t('menu.viewOrderAriaOne', { total }) : t('menu.viewOrderAria', { n, total })}

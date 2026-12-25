@@ -1,12 +1,14 @@
 import { h } from 'preact'
 import { useContext, useEffect, useId, useRef, useState } from 'preact/hooks'
+import { textoDeEspera } from '../alLlegar'
 import { ApiError, abandonPayment, cancelOrder, getTracking } from '../api'
-import { errorText } from '../checkout'
+import { errorText, nav } from '../checkout'
 import { avisarSiCambio } from '../events'
 import { formatTime } from '../hours'
 import { createOrderT } from '../i18n'
 import { formatMXN } from '../money'
-import { abandonPending, clearAbandon, clearLastOrder, loadLastOrder, markAbandon } from '../session'
+import { aQueHora, lineaDeEspera, urlDeSalida } from '../salida'
+import { abandonPending, clearAbandon, clearLastOrder, loadLastOrder, markAbandon, salidaDelPedido } from '../session'
 import { soltarCompraConTarjeta } from '../attempt'
 import { OrderStoreContext } from '../store'
 import { Icono } from '../../components/ui/Icono'
@@ -20,6 +22,8 @@ import { optionsText } from './lineOptions'
 const POLL_MS = 10_000
 /** Un pedido guardado (pagar al llegar) cambia poco: se relee cada minuto (y al volver a la pestaña). */
 const GUARDADO_POLL_MS = 60_000
+/** «En vivo» sólo con una lectura así de reciente: caben una perdida y una respuesta lenta. */
+const EN_VIVO_MS = 3 * POLL_MS
 /** Los 4 pasos del avance, en orden. Rechazado, vencido y cancelado no tienen paso: ahí no se pinta el avance. */
 const STEPS = ['received', 'preparing', 'ready', 'completed'] as const
 const STEP_OF: Partial<Record<OnlineOrderStatus, number>> = { PENDING_ACCEPTANCE: 0, ACCEPTED: 1, READY: 2, COMPLETED: 3 }
@@ -68,10 +72,15 @@ const FOLIO_VOID: ReadonlySet<OnlineOrderStatus> = new Set(['CANCELLED_BY_CUSTOM
 export const partialOf = (r: Tracking) => isFolioOf(r) && r.status === 'PENDING_ACCEPTANCE' && !r.paid && (r.amountPaid ?? 0) > 0 && r.remaining != null
 export const partialLine = (r: Tracking, t: ReturnType<typeof createOrderT>, locale: 'es' | 'en') =>
   t('tracking.folio.partial', { paid: formatMXN(r.amountPaid ?? 0, locale), left: formatMXN(r.remaining ?? 0, locale) })
-/** D661: un «Nadie» con tarjeta ya cobrado (y todavía para recoger) se ve como el folio pagado: «¡Pagado!», PAGADO y «En vivo». */
+/**
+ * D661: un «Nadie» con tarjeta ya cobrado (y todavía para recoger) se ve como el folio pagado: «¡Pagado!», PAGADO y «En vivo».
+ * hz:a5bfc2b4:D1: un folio con `refundedAt` no: es el de una salida que la barra devolvió antes de prepararlo (cierra `COMPLETED`).
+ * hz:be9ff982:D1: pagado «al llegar», sólo cuando el banco ya confirmó y mientras no venza.
+ */
 const folioPaidOf = (r: Tracking) =>
-  (isFolioOf(r) && !FOLIO_VOID.has(r.status) && (r.paid || FOLIO_PAID.has(r.status)))
-  || (isNadieCard(r) && FOLIO_PAID.has(r.status) && (r.paid || r.cardStatus === 'CAPTURED') && !nadieCardClosedOut(r))
+  (isFolioOf(r) && !r.refundedAt && !FOLIO_VOID.has(r.status) && (r.paid || FOLIO_PAID.has(r.status)))
+  || (isNadieCard(r) && FOLIO_PAID.has(r.status) && (r.paid || r.cardStatus === 'CAPTURED') && !nadieCardClosedOut(r)
+    && (!r.alLlegar || (r.alLlegar.pagado && !r.alLlegar.vencido)))
 
 // Íconos de «Cómo llegar» y «Llamar» (de la maqueta; sólo se usan aquí).
 const Pin = () => (
@@ -94,7 +103,7 @@ const Phone = () => (
  * D661 (tarjeta en «Nadie»): apartado, «Avisando a…»; cobrado, como el folio pagado; luego «no pudo atender», «No lo recogiste»,
  * «Devolviendo…» o «Devuelto», con el estado y el medio de la devolución (regresada por el banco, en el titular). Con la devolución en
  * camino sigue consultando hasta 2 h, y al volver a la vista relee aunque el pedido ya sea final. «Mi equipo» y el folio pagado en caja
- * no cambian.
+ * no cambian. hz:be9ff982:D1: el que se prepara cuando ella llegue dice lo de `textoDeEspera`, igual que «Mi cuenta».
  */
 export function TrackingScreen() {
   const store = useContext(OrderStoreContext)!
@@ -105,8 +114,11 @@ export function TrackingScreen() {
   const [resp, setResp] = useState<TrackingResponse | null>(null)
   const tracking: Tracking | null = resp && !('guardado' in resp) ? resp : null
   const guardado: GuardadoVista | null = resp && 'guardado' in resp ? resp.guardado : null
-  /** Cancelar un guardado respondió sólo `{status}` (la cuenta ya había nacido y se canceló): «Cancelaste tu pedido.» hasta una relectura buena. */
-  const [cuentaCancelada, setCuentaCancelada] = useState(false)
+  /**
+   * Lo que dejó «Sí, cancelar», hasta la siguiente lectura buena. `CANCELADA`: respondió sólo `{status}` (la cuenta ya había nacido y se canceló):
+   * «Cancelaste tu pedido.». `EN_DUDA`: falló, por lo que sea: puede que sí se haya cancelado (hz:a5bfc2b4:D1).
+   */
+  const [trasCancelar, setTrasCancelar] = useState<'CANCELADA' | 'EN_DUDA' | null>(null)
   /** Ronda 2 #3: la hora de la última lectura buena («Actualizado a las HH:MM» bajo el dinero de un pedido con tarjeta ya final). */
   const [readAt, setReadAt] = useState<number | null>(null)
   /** Llave del aviso de la última consulta fallida: sin red, o el servidor falló (no es lo mismo). */
@@ -116,6 +128,8 @@ export function TrackingScreen() {
   const [busy, setBusy] = useState(false)
   const [cancelMsg, setCancelMsg] = useState<{ text: string; tone: 'neutral' | 'warn' | 'error'; icon?: NoticeIcon } | null>(null)
   const refresh = useRef<(relee?: boolean) => Promise<void>>(async () => {})
+  /** Mientras se cancela un guardado no se lee, como en el abandono del pago: una lectura de media cancelación ya no diría cómo quedó. */
+  const pausar = useRef<(si: boolean) => void>(() => {})
   /** Lo que el sondeo hace al terminar un intento de cancelar (con su respuesta, o `null` si falló): ver el efecto. */
   const afterCancel = useRef<(r: { guardado: GuardadoVista } | { status: string } | null) => void>(() => {})
   const cancelling = useRef(false)
@@ -166,7 +180,7 @@ export function TrackingScreen() {
       else if (vigilaDevuelto()) timer = setTimeout(() => void run(true), REFUNDED_POLL_MS)
     }
     const apply = (r: TrackingResponse) => {
-      setCuentaCancelada(false)
+      setTrasCancelar(null)
       setResp(r)
       setProblem(null)
       if ('guardado' in r) {
@@ -181,8 +195,9 @@ export function TrackingScreen() {
       avisarSiCambio(store.host, store.slug, token, lastValid, r) // W4: «Mi cuenta» se vuelve a leer
       lastValid = r
       setReadAt(Date.now())
-      // Ronda 2 #1: su pago ya se resolvió (pagado o no completado): la misma compra en otra pestaña ya es una nueva.
-      if (r.status !== 'AWAITING_PAYMENT') soltarCompraConTarjeta(store.slug, token)
+      // Ronda 2 #1: su pago ya se resolvió (pagado o no completado): la misma compra en otra pestaña ya es una nueva. Mientras el banco confirma
+      // el que se prepara al llegar (hz:be9ff982:D1), todavía no.
+      if (r.status !== 'AWAITING_PAYMENT' && r.alLlegar?.pagado !== false) soltarCompraConTarjeta(store.slug, token)
       refundSince = refundOpen(r) ? refundSince ?? Date.now() : null
       refundedSince = r.paymentMode === 'CARD_ONLINE' && r.refundedAt ? refundedSince ?? Date.now() : null
       // D661: una relectura al volver a la vista puede traer una devolución en camino: entonces el sondeo se reanuda (si no lleva 2 h).
@@ -191,7 +206,7 @@ export function TrackingScreen() {
     const vanish = () => {
       finished = true
       setGone(true)
-      clearLastOrder(store.slug)
+      clearLastOrder(store.ambito)
     }
     /** `relee` (D661): al volver a la vista, un «Nadie» con tarjeta se lee aunque ya sea final (el negocio pudo devolverlo después). */
     const run = async (relee = false) => {
@@ -218,8 +233,8 @@ export function TrackingScreen() {
           /* respuesta vieja: se descarta */
         } else if (e instanceof ApiError && e.status === 404) vanish()
         // Un vale ya final (vencido o cancelado; `lastValid` sólo guarda el seguimiento de hoy) es la verdad: una relectura que falla no
-        // deja «reintentando…» pegado (ya no se reintenta).
-        else if (finished && !lastValid) { /* nada que avisar */ }
+        // deja «reintentando…» pegado (ya no se reintenta). La cuenta ya final de una salida (hz:a5bfc2b4:D1), igual.
+        else if (finished && (!lastValid || lastValid.salida)) { /* nada que avisar */ }
         else setProblem(e instanceof ApiError && e.network ? 'store.reconnecting' : 'tracking.updateFailed')
       } finally {
         inflight = false
@@ -269,9 +284,18 @@ export function TrackingScreen() {
     // el POST ya es la verdad; `{status}` dice que la cuenta ya nacida se canceló.
     afterCancel.current = r => {
       epoch++
-      if (stopped || !r) return
-      if ('guardado' in r) apply(r)
-      else setCuentaCancelada(true)
+      if (stopped) return
+      if (r && 'guardado' in r) apply(r)
+      // hz:a5bfc2b4:D1: la cuenta de una salida, con el estado que contestó: ya no le pide pagar, aunque falle la lectura siguiente.
+      else if (r && lastValid?.salida) apply({ ...lastValid, status: r.status as OnlineOrderStatus, canCancel: false })
+      else {
+        setTrasCancelar(r ? 'CANCELADA' : 'EN_DUDA')
+        every = POLL_MS // mientras no se sabe cómo quedó no espera el minuto de un guardado (`apply` lo regresa)
+      }
+    }
+    pausar.current = si => {
+      epoch++
+      cancelling = si
     }
     retryAbandon.current = () => void abandon()
     startAbandon.current = () => {
@@ -322,7 +346,7 @@ export function TrackingScreen() {
   }, [folioMode])
   // El seguimiento no trae el nombre: es el que se guardó al pedir (sin almacenamiento, no se muestra).
   const [who] = useState(() => {
-    const last = loadLastOrder(store.slug)
+    const last = loadLastOrder(store.ambito)
     return last && last.trackingToken === token ? last.name ?? null : null
   })
   // Con «¡Listo!» la pestaña lo dice, para verlo aunque esté en otra app; al salir vuelve su título.
@@ -335,9 +359,29 @@ export function TrackingScreen() {
   }, [readyTab])
 
   // De vuelta a la carta (el aviso «Tienes un pedido en curso · Ver» de OrderApp regresa aquí). Si el pago no se completó, «Volver al menú».
+  // hz:a5bfc2b4:D1: uno por salida, así que a dónde va lo decide ESTE pedido. De una salida y vivo (lo dice su última lectura, y llegó): lo demás es de la
+  // tienda normal; vencido también, a propósito: vence cuando su clase ya pasó. De una salida y ya no, o no se sabe: a pedir otra vez para SU clase; sin
+  // el atajo que recuerda cuál es, «Mi cuenta» las tiene todas. Si no es de una salida (lo abrió desde «Mi cuenta»), sigue en la carta donde estaba; con
+  // una salida abierta y sin ninguna lectura buena, no se sabe si es de ella o de otra: cuenta como de otra.
+  const codigo = token ? salidaDelPedido(store.slug, token) : null
+  const deSalida = !!codigo || !!(resp ? (guardado ?? tracking)?.salida : store.salida)
+  const pedirMas = () => {
+    const sigue = !!resp && !problem && !gone && !trasCancelar && guardado?.status !== 'CANCELADO' && !tracking?.status.startsWith('CANCELLED_')
+    if (deSalida && sigue && store.salida) return store.salida.verTienda()
+    const otraVez = deSalida && !sigue
+    if (otraVez && codigo && codigo !== store.salida?.codigo) return nav.assign(String(urlDeSalida(codigo)))
+    store.trackingToken.value = null
+    store.salida?.verSalida()
+    store.salida?.releer()
+    if (otraVez && !codigo) {
+      store.notice.value = t('salida.otraVez')
+      return store.go('cuenta')
+    }
+    store.go('menu')
+  }
   const orderMore = (
     <div class="avq-o-track__more">
-      <button type="button" class="avq-o-btn avq-o-btn--neutral" onClick={() => { store.trackingToken.value = null; store.go('menu') }}>
+      <button type="button" class="avq-o-btn avq-o-btn--neutral" disabled={busy && deSalida} onClick={pedirMas}>
         {t(tracking?.status === 'PAYMENT_NOT_COMPLETED' || (tracking?.status === 'CANCELLED_BY_STAFF' && tracking.requiresAcceptance === false) ? 'tracking.backToMenu' : 'tracking.orderMore')}
       </button>
     </div>
@@ -358,28 +402,39 @@ export function TrackingScreen() {
       </div>
     )
   if (guardado) {
-    // Las horas del vale sólo con la zona del negocio de `/info` (sin ella, sin horas; nunca la del aparato ni una por respaldo).
-    const info = store.info.value
-    const tzG = info?.venue.timezone ?? null
+    // Las horas del vale sólo con la zona del negocio: la que trae o la de `/info` (sin ellas, sin horas; nunca la del aparato ni una por respaldo).
+    const tzG = guardado.venueTimezone ?? store.info.value?.venue.timezone ?? null
     return (
       <div class="avq-o-track">
         {problemNotice}
-        {cuentaCancelada ? (
+        {trasCancelar === 'CANCELADA' ? (
           <div class="avq-o-track__intro" role="status">
             <h2 ref={titleRef} class="avq-o-title" tabIndex={-1}>{t('tracking.cancelledByCustomer')}</h2>
           </div>
         ) : (
-          <GuardadoCard guardado={guardado} tz={tzG} locale={store.locale} onCancel={() => void doCancel()} cancelando={busy} titleRef={titleRef} />
+          <GuardadoCard guardado={guardado} tz={tzG} locale={store.locale} onCancel={() => void doCancel()} cancelando={busy}
+            enDuda={trasCancelar === 'EN_DUDA'} titleRef={titleRef} />
         )}
         {cancelMsg && <Notice tone={cancelMsg.tone} icon={cancelMsg.icon} text={cancelMsg.text} />}
         {orderMore}
       </div>
     )
   }
+  // hz:be9ff982:D1 (N6): el servidor no contesta y nunca se ha leído el pedido. No se sabe si pagó (al recargar, la dirección ya no trae `?pago=1`):
+  // ni se afirma, ni se le ofrece pedir (y pagar) otra vez.
+  if (!tracking && problemNotice)
+    return (
+      <div class="avq-o-track">
+        <div class="avq-o-track__intro" role="status">
+          {entry.ret === 'returned' && <h2 ref={titleRef} class="avq-o-title" tabIndex={-1}>{t('tracking.head.AWAITING_PAYMENT')}</h2>}
+          <p>{t('tracking.noPaguesOtraVez')}</p>
+        </div>
+        {problemNotice}
+      </div>
+    )
   if (!tracking)
-    return problemNotice ? <div class="avq-o-track">{problemNotice}{orderMore}</div>
-      // `?pago=1`: de regreso de Stripe, lo primero que se ve es que el pago se está confirmando.
-      : <p role="status" class="avq-o-empty">{t(entry.ret === 'returned' ? 'tracking.head.AWAITING_PAYMENT' : 'tracking.loading')}</p>
+    // `?pago=1`: de regreso de Stripe, lo primero que se ve es que el pago se está confirmando.
+    return <p role="status" class="avq-o-empty">{t(entry.ret === 'returned' ? 'tracking.head.AWAITING_PAYMENT' : 'tracking.loading')}</p>
 
   const tz = tracking.venueTimezone ?? store.info.value?.venue.timezone ?? 'America/Mexico_City'
   const time = (iso: string) => formatTime(iso, tz, store.locale)
@@ -387,9 +442,16 @@ export function TrackingScreen() {
   const nadieCard = isNadieCard(tracking)
   // Folio de «Nadie»: pagado en caja (o dinero que llegó tarde a uno vencido) pasa a «PAGADO»; cancelado por alguien, no.
   const folioPaid = folioPaidOf(tracking)
-  // D661: el de tarjeta de «Nadie» avanza por los pasos del folio (Pedido, Pagado, Listo, Entregado); devuelto o no recogido, sin pasos.
+  // Pagado, y todavía nadie lo prepara: espera a que ella llegue (hz:be9ff982:D1). La devolución gana siempre, y el de la salida de una clase
+  // con su hora la dice (`folioHead`).
+  const espera = tracking.salida?.sale || tracking.status === 'READY' || isFinalStatus(tracking.status) || nadieCardClosedOut(tracking) ? null
+    : textoDeEspera(t, tracking, {
+      negocio: tracking.venueName, telefono: tracking.venueContact?.phone ?? store.info.value?.contact?.phone, tz, locale: store.locale, ahora: new Date(),
+    })
+  // D661: el de tarjeta de «Nadie» avanza por los pasos del folio (Pedido, Pagado, Listo, Entregado); devuelto, no recogido o vencido, sin pasos.
   const step = isFolio || nadieCard
-    ? folioPaid ? (tracking.status === 'COMPLETED' ? 3 : tracking.status === 'READY' ? 2 : 1) : tracking.status === 'PENDING_ACCEPTANCE' ? 0 : undefined
+    ? folioPaid ? (tracking.status === 'COMPLETED' ? 3 : tracking.status === 'READY' ? 2 : 1)
+      : tracking.status === 'PENDING_ACCEPTANCE' || espera?.estado === 'CONFIRMANDO' ? 0 : undefined
     : STEP_OF[tracking.status]
   const offline = problem === 'store.reconnecting'
   // Sin hora del servidor en la respuesta: reloj del aparato, y pasada la hora límite no hay cuenta (nunca «Faltan 1 min»).
@@ -397,6 +459,8 @@ export function TrackingScreen() {
   const left = Math.ceil(msLeft / 60_000)
   const shownName = tracking.customerName || who
   const clock = new Intl.DateTimeFormat(store.locale === 'en' ? 'en-US' : 'es-MX', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now)
+  // hz:be9ff982:D1 (H5): es lo que la cajera mira para creerle a la pantalla. Si la última lectura falló, o no hay una reciente, no lo dice.
+  const enVivo = !problem && readAt != null && now - readAt < EN_VIVO_MS
   // Algo que recoger: esperando, en preparación o listo. Un estado que la tienda no conoce no se da por confirmado.
   const toPickUp = step !== undefined && tracking.status !== 'COMPLETED'
   const card = tracking.paymentMode === 'CARD_ONLINE'
@@ -419,8 +483,14 @@ export function TrackingScreen() {
             : t('tracking.nadie.sub.paid'),
         ]
       if (tracking.status === 'READY') return [f('head.ready'), f('sub.ready')]
+      // hz:a5bfc2b4:D1: espera la hora de su salida: todavía nadie lo prepara.
+      const { salida } = tracking
+      if (salida?.sale)
+        return salida.motivo ? [t('tracking.paid'), lineaDeEspera(t, salida, tz, store.locale, new Date(now))]
+          : [f('head.espera', { cuando: aQueHora(salida.hora, tz, store.locale, new Date(now)) }), f('sub.paid')]
       return [f('head.paid'), tracking.estimatedReadyAt ? f('sub.paidEta', { time: time(tracking.estimatedReadyAt) }) : f('sub.paid')]
     }
+    if (tracking.refundedAt) return [t('tracking.nadie.head.refunded'), null]
     if (tracking.status === 'PENDING_ACCEPTANCE') return [f('head.pay'), partialOf(tracking) ? partialLine(tracking, t, store.locale) : f('sub.pay', { time: time(tracking.acceptDeadlineAt) })]
     if (tracking.status === 'EXPIRED') return [f('head.expired'), f('sub.expired')]
     if (tracking.status === 'CANCELLED_BY_STAFF') return [f('head.staff'), f('sub.staff')]
@@ -442,7 +512,7 @@ export function TrackingScreen() {
       return [t(released ? 'tracking.nadie.head.goneFree' : 'tracking.nadie.head.gone', negocio), null]
     return null
   }
-  const [head, sub] = folioHead() ?? nadieHead() ?? ((): [string, string | null] => {
+  const [head, sub] = (espera ? [espera.titulo, espera.detalle] as const : null) ?? folioHead() ?? nadieHead() ?? ((): [string, string | null] => {
     switch (tracking.status) {
       case 'PENDING_ACCEPTANCE': return [t('tracking.head.PENDING_ACCEPTANCE'), t('tracking.sub.waiting', { time: time(tracking.acceptDeadlineAt) })]
       case 'ACCEPTED':
@@ -451,7 +521,13 @@ export function TrackingScreen() {
       case 'COMPLETED': return [t('tracking.head.COMPLETED'), t('tracking.sub.completed')]
       case 'AWAITING_PAYMENT': return [t('tracking.head.AWAITING_PAYMENT'), t('tracking.sub.paidWait')]
       // Sin liberar todavía (o cobrada afuera): el titular no promete «No se te cobró nada»; la línea del dinero dice qué pasa.
-      case 'PAYMENT_NOT_COMPLETED': return [t(released ? 'tracking.notCompleted' : 'tracking.card.notCompleted'), null]
+      case 'PAYMENT_NOT_COMPLETED': {
+        const nuevo = tracking.precioNuevo
+        return [
+          t(released ? 'tracking.notCompleted' : 'tracking.card.notCompleted'),
+          !nuevo ? null : nuevo.total == null ? t('tracking.totalChangedUnknown') : t('tracking.totalChanged', { total: formatMXN(nuevo.total, store.locale) }),
+        ]
+      }
       // Con tarjeta, el titular no habla del dinero (puede haberse cobrado): lo dice la línea del dinero.
       case 'REJECTED':
         if (tracking.rejectReason === 'PAYMENT_FAILED') return [t('tracking.paymentFailed'), null]
@@ -494,7 +570,7 @@ export function TrackingScreen() {
   // D661: el cobrado en línea de «Nadie» dice «Pagado», como el folio pagado en caja.
   const pay = folioPaid ? t('tracking.paid')
     : isFolio ? (tracking.status === 'PENDING_ACCEPTANCE' ? t('tracking.folio.tax') : null)
-    : card ? cardPay() : tracking.paid ? t('tracking.paid') : step !== undefined ? t('cart.taxPickup') : null
+    : card ? cardPay() : tracking.paid ? t('tracking.paid') : step !== undefined ? t(tracking.total === 0 ? 'details.nothingToPay' : 'cart.taxPickup') : null
 
   // «Hoy» es el día del NEGOCIO: pasada su medianoche el pago lleva su fecha.
   const dayOf = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(ms)
@@ -502,7 +578,9 @@ export function TrackingScreen() {
   const paidDate = tracking.paidAt
     ? new Intl.DateTimeFormat(store.locale === 'en' ? 'en-US' : 'es-MX', { timeZone: tz, day: 'numeric', month: 'short' }).format(Date.parse(tracking.paidAt)).replace('.', '')
     : ''
-  const paidWho = tracking.paidAt
+  // Lo que se paga en línea y espera a que llegue no trae su hora, y pudo ser de la víspera: sólo su nombre.
+  const paidWho = nadieCard && espera && !tracking.paidAt ? shownName
+    : tracking.paidAt
     ? paidOnOtherDay
       ? shownName ? t('tracking.folio.paidByOn', { name: shownName, date: paidDate, time: time(tracking.paidAt) }) : t('tracking.folio.paidTodayOn', { date: paidDate, time: time(tracking.paidAt) })
       : shownName ? t('tracking.folio.paidByAt', { name: shownName, time: time(tracking.paidAt) }) : t('tracking.folio.paidTodayAt', { time: time(tracking.paidAt) })
@@ -534,6 +612,7 @@ export function TrackingScreen() {
     cancelling.current = true
     setBusy(true)
     setCancelMsg(null)
+    if (guardado) pausar.current(true)
     try {
       afterCancel.current(await cancelOrder(store.slug, token))
     } catch (e) {
@@ -542,12 +621,19 @@ export function TrackingScreen() {
       if (code === 'ORDER_STATE_CHANGED') setCancelMsg({ text: t('tracking.stateChanged'), tone: 'neutral' })
       else if (code === 'ORDER_HAS_PAYMENTS') setCancelMsg({ text: t('tracking.hasPayments'), tone: 'neutral' })
       else if (code === 'ORDER_NOT_FOUND') setCancelMsg({ text: t('tracking.notFound'), tone: 'neutral' })
+      // De un guardado sólo se dice lo que contestó el SERVIDOR: la duda la dice su tarjeta, y cómo quedó, la siguiente lectura.
+      else if (guardado) { /* sin aviso */ }
       else if (e instanceof ApiError && e.network) setCancelMsg({ text: t('common.offline'), tone: 'warn', icon: 'cloudOff' })
       else setCancelMsg({ text: t('checkout.failed'), tone: 'error', icon: 'alert' })
     } finally {
       cancelling.current = false
       setBusy(false)
       setAsking(false)
+    }
+    // Un guardado se queda sin su botón, o vuelve otro: el foco pasa a su titular ya, sin esperar una relectura lenta.
+    if (guardado) {
+      pausar.current(false)
+      setSettled(n => n + 1)
     }
     // Se relee aunque lo pintado ya sea final (un vale cancelado): una relectura que falla no regresa el botón.
     await refresh.current(true)
@@ -604,7 +690,12 @@ export function TrackingScreen() {
               <span class="avq-o-paid__items">{tracking.items.map(it => (it.quantity > 1 ? `${it.quantity} × ${it.name}` : it.name)).join(' · ')}</span>
               <span class="avq-o-paid__who">{paidWho}</span>
             </div>
-            {tracking.status !== 'COMPLETED' && <p class="avq-o-live"><span class="avq-o-live__dot" aria-hidden="true" /><span>{t('tracking.folio.live', { time: clock })}</span></p>}
+            {tracking.status !== 'COMPLETED' && (
+              <p class="avq-o-live">
+                {enVivo && <span class="avq-o-live__dot" aria-hidden="true" />}
+                <span>{enVivo ? t('tracking.folio.live', { time: clock }) : t('tracking.folio.leido', { time: time(new Date(readAt ?? now).toISOString()) })}</span>
+              </p>
+            )}
           </>
         )}
         {tracking.orderNumber && !folioPaid && (

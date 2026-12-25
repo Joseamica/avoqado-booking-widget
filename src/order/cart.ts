@@ -15,6 +15,8 @@ export interface ProductLine {
   /** `quantity` de cada opción es por unidad del platillo, como en `/quote`. */
   modifiers: CartModifier[]
   note: string | null
+  /** hz:a5bfc2b4:D1: «Pagarlo aparte» aunque su paquete lo cubra. No separa renglones: agregar otro igual lo suma a éste. */
+  aparte?: true
 }
 /** Un paquete de clases: un solo renglón por paquete, sin cantidad que cambiar; sólo se agrega o se quita. */
 export interface PackLine { kind: 'pack'; lineId: string; creditPackId: string; name: string; unitPrice: number; quantity: 1 }
@@ -66,6 +68,14 @@ export function setQuantity(cart: Cart, lineId: string, quantity: number): Cart 
   return cart.map(l => (l.lineId === lineId && !esPack(l) ? { ...l, quantity: q } : l))
 }
 
+/** hz:a5bfc2b4:D1: «Pagarlo aparte» (`si`) o «Usar mi paquete». */
+export const setAparte = (cart: Cart, lineId: string, si: boolean): Cart =>
+  cart.map(l => {
+    if (l.lineId !== lineId || esPack(l)) return l
+    const { aparte: _, ...resto } = l
+    return si ? { ...resto, aparte: true } : resto
+  })
+
 export const removeLine = (cart: Cart, lineId: string): Cart => cart.filter(l => l.lineId !== lineId)
 
 export const estimateCents = (cart: Cart): number =>
@@ -84,6 +94,7 @@ export const toQuoteItems = (cart: Cart): QuoteItem[] =>
           quantity: l.quantity,
           modifiers: l.modifiers.map(m => ({ modifierId: m.modifierId, quantity: m.quantity })),
           ...(l.note ? { note: l.note } : {}),
+          ...(l.aparte ? { aparte: true as const } : {}),
         },
   )
 
@@ -108,8 +119,13 @@ const isValidProductLine = (l: any): boolean =>
   Array.isArray(l.modifiers) &&
   l.modifiers.every((m: any) => !!m && typeof m.modifierId === 'string' && isInt(m.quantity, 1) && Number.isFinite(m.price))
 
-/** Un paquete guardado con el precio en TEXTO (como lo manda el SERVIDOR; ver `leerMenu`) se repara: no se tira. */
-const reparar = (l: any) => (l?.kind === 'pack' && typeof l.unitPrice === 'string' ? { ...l, unitPrice: Number(l.unitPrice) } : l)
+/** Un paquete guardado con el precio en TEXTO (como lo manda el SERVIDOR; ver `leerMenu`) se repara: no se tira. Un `aparte` que no es `true` se ignora. */
+const reparar = (l: any) => {
+  if (l?.kind === 'pack' && typeof l.unitPrice === 'string') return { ...l, unitPrice: Number(l.unitPrice) }
+  if (l?.aparte === undefined || l.aparte === true) return l
+  const { aparte: _, ...resto } = l
+  return resto
+}
 
 export function loadCart(slug: string): Cart {
   const inMemory = memory.get(slug)
