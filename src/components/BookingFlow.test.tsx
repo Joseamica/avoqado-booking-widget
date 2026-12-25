@@ -2181,6 +2181,93 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
     expect(api.getReservation).not.toHaveBeenCalled()
     expect(screen.queryByText('Tu Reservación')).toBeNull()
   })
+
+  // hz:0f02ba7c:D2: con mala señal la página de pago tarda en abrir y ésta sigue a la vista: otro toque guardaba OTRA reserva.
+  describe('hz:0f02ba7c:D2 · la página de pago tarda en abrir', () => {
+    const MANDA = /^(Reserva cita|Reservando|Pagar |Confirmando)/
+    const activo = () => { const b = boton(MANDA) as HTMLButtonElement; return !b.disabled }
+    // jsdom avisa `popstate` al cambiar el «#» que aquí hace de página de pago; irse a otra página no lo hace.
+    const callar = (e: Event) => { if (e.isTrusted) e.stopImmediatePropagation() }
+    beforeEach(() => window.addEventListener('popstate', callar))
+    afterEach(() => window.removeEventListener('popstate', callar))
+    async function toca() { fireEvent.click(boton(MANDA)!); await flush() }
+    /** Lo que hace el navegador con «atrás» cuando la entrada anterior es de esta misma página. */
+    async function atras() { await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')) }); await flush() }
+    /** El viaje no terminó: la dirección sigue siendo la de la página. */
+    const noSalio = () => window.history.replaceState({}, '', window.location.pathname)
+
+    it.each(['cita', 'clase'])('🔴 %s: el botón sigue ocupado; a los 10 s se suelta y otro toque abre la MISMA liga, nunca otra reserva', async flujo => {
+      await seFueAPagar(flujo)
+      expect(activo()).toBe(false)
+      expect(state.isLoading.value).toBe(false) // es de toda la página: otro widget no se queda «Cargando…»
+      await toca(); await advance(9_900); await toca()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      expect(activo()).toBe(false)
+      noSalio(); await advance(100)
+      expect(activo()).toBe(true)
+      fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5587654321' } }); await flush() // corregirlo no la hace otra
+      await toca()
+      expect(window.location.hash).toBe('#provider')
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      expect(activo()).toBe(false)
+    })
+
+    it.each<[string, string, () => void]>([
+      ['otras personas', 'cita', () => fireEvent.input(screen.getByLabelText(/personas/), { target: { value: '2' } })],
+      ['otra hora', 'cita', () => { state.selectedSlot.value = { ...state.selectedSlot.value!, startsAt: '2026-10-08T18:00:00Z', endsAt: '2026-10-08T19:00:00Z' } }],
+      ['otra clase a la misma hora', 'clase', () => { state.selectedSlot.value = { ...state.selectedSlot.value!, classSessionId: 's2' } }],
+      ['otros lugares', 'clase', () => { state.selectedSpotIds.value = ['t2'] }],
+    ])('si a los 10 s cambió a %s, es otra reserva', async (_que, flujo, cambia) => {
+      await seFueAPagar(flujo); noSalio(); await advance(10_000)
+      await act(async () => cambia()); await flush(); await toca()
+      expect(api.createReservation).toHaveBeenCalledTimes(2)
+    })
+
+    it.each<[string, string, number]>([
+      ['cita', 'antes de que abra', 2_000], ['clase', 'antes de que abra', 2_000], ['cita', 'ya suelto el botón', 12_000],
+    ])('🔴 %s, «atrás» dentro de la página %s: abre «Tu Reservación», y «Hacer una Nueva Reservación» sí manda otra', async (flujo, _cuando, ms) => {
+      await seFueAPagar(flujo); noSalio(); await advance(ms); await atras()
+      abrioSuReserva()
+      fireEvent.click(boton('Hacer una Nueva Reservación')!); await flush()
+      if (flujo === 'clase') { fireEvent.click(boton(/Clase propia.*11:00/)!); await flush(); fireEvent.click(boton('Reservar')!); await flush() }
+      else { fireEvent.click(boton('8 de octubre de 2026')!); await flush(); fireEvent.click(boton(/10:00/)!); await flush() }
+      await datos()
+      expect(activo()).toBe(true)
+      await toca()
+      expect(api.createReservation).toHaveBeenCalledTimes(2)
+    })
+
+    it('volvió de la página de pago antes de los 10 s: nada queda trabado para la siguiente', async () => {
+      await seFueAPagar(); await revive(); abrioSuReserva()
+      fireEvent.click(boton('Hacer una Nueva Reservación')!); await flush()
+      fireEvent.click(boton('8 de octubre de 2026')!); await flush(); fireEvent.click(boton(/10:00/)!); await flush(); await datos()
+      expect(activo()).toBe(true)
+      await toca()
+      expect(api.createReservation).toHaveBeenCalledTimes(2)
+      await advance(9_900) // el reloj de la primera ya no suelta la segunda
+      expect(activo()).toBe(false)
+    })
+
+    it('volvió a escoger la misma hora y se le apartó otra vez: abre la misma liga, suelta ese apartado y su vencimiento no la mueve', async () => {
+      vi.mocked(api.cancelHold).mockResolvedValue(undefined)
+      await seFueAPagar(); noSalio(); await advance(10_000)
+      vi.mocked(api.createHold).mockResolvedValue({ holdId: 'h2', expiresAt: new Date(Date.now() + 60_000).toISOString(), ttlSeconds: 60 })
+      fireEvent.click(boton('Atrás')!); await flush(); fireEvent.click(boton(/10:00/)!); await flush()
+      expect(state.slotHoldToken.value).toBe('h2')
+      await toca()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      expect(window.location.hash).toBe('#provider')
+      expect(state.slotHoldToken.value).toBeNull()
+      await revive(); await advance(61_000)
+      abrioSuReserva()
+    })
+
+    it('«atrás» dentro de la página sin haber reservado: el formulario se queda como estaba', async () => {
+      await openAppointmentForm(); await datos(); await atras()
+      expect(nombre()!.value).toBe('Ana Prueba')
+      expect(activo()).toBe(true)
+    })
+  })
 })
 
 function anaConCreditos(purchases: unknown[]) {
