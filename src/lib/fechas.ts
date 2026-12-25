@@ -9,6 +9,25 @@ export const ymdEn = (ms: number, timeZone: string): string =>
     day: "2-digit",
   }).format(new Date(ms));
 
+/** ¿El reloj del aparato marca otra hora que el del negocio en ese momento? Compara la hora, no el nombre (Monterrey y México dan la misma). */
+export function marcaOtraHora(timeZone: string, cuando: string | number = Date.now()): boolean {
+  const d = new Date(cuando);
+  return d.toLocaleString("en-US", { timeZone }) !== d.toLocaleString("en-US");
+}
+
+/** «hora de Cancún» («EST»), en el idioma de la página. */
+export function nombreDeLaHora(timeZone: string, intl: string): string {
+  const nombre = (timeZoneName: "shortGeneric" | "short") =>
+    new Intl.DateTimeFormat(intl, { timeZone, timeZoneName })
+      .formatToParts(new Date())
+      .find((p) => p.type === "timeZoneName")!.value;
+  try {
+    return nombre("shortGeneric");
+  } catch {
+    return nombre("short"); // navegadores de antes de 2022: «GMT-5»
+  }
+}
+
 const mayuscula = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
 /** «Hoy», «Mañana» o «Sábado, 28 de noviembre» (sólo la primera letra en mayúscula; año sólo si no es el actual). */

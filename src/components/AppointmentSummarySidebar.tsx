@@ -27,6 +27,8 @@ interface AppointmentSummarySidebarProps {
   /** When provided, an extra "fecha + hora" row renders above the services list. */
   selectedDate?: string | null
   selectedSlot?: PublicSlot | null
+  /** La zona del negocio: el horario es el de allá, no el del teléfono (hz:dfe25992:D11). */
+  timezone: string
   /** Customer-facing staff choice (specific name or localized "anyone"). */
   staffLabel?: string
   /** Override the card title ("Resumen de la cita" by default). Used by
@@ -81,6 +83,7 @@ export function AppointmentSummarySidebar({
   totalDuration,
   selectedDate,
   selectedSlot,
+  timezone,
   staffLabel,
   title,
   countLabel: countLabelOverride,
@@ -129,11 +132,11 @@ export function AppointmentSummarySidebar({
         // first letter so it reads "Martes, 19 de mayo" — using
         // textTransform: capitalize on the render side would also uppercase
         // "De Mayo", which Spanish convention rejects.
-        const datePart = new Intl.DateTimeFormat('es-MX', {
-          weekday: 'long', day: 'numeric', month: 'long',
+        const datePart = new Intl.DateTimeFormat(t('cuenta.intl'), {
+          weekday: 'long', day: 'numeric', month: 'long', timeZone: timezone,
         }).format(d).replace(/^\w/, c => c.toUpperCase())
-        const timePart = new Intl.DateTimeFormat('es-MX', {
-          hour: '2-digit', minute: '2-digit', hour12: false,
+        const timePart = new Intl.DateTimeFormat(t('cuenta.intl'), {
+          hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone,
         }).format(d)
         scheduleLabel = `${datePart} · ${timePart}`
       } catch {
@@ -144,7 +147,7 @@ export function AppointmentSummarySidebar({
     const d = new Date(`${selectedDate}T00:00:00`)
     if (!Number.isNaN(d.getTime())) {
       try {
-        scheduleLabel = new Intl.DateTimeFormat('es-MX', {
+        scheduleLabel = new Intl.DateTimeFormat(t('cuenta.intl'), {
           weekday: 'long', day: 'numeric', month: 'long',
         }).format(d).replace(/^\w/, c => c.toUpperCase())
       } catch {

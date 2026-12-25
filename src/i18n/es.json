@@ -164,10 +164,7 @@
     "signInButton": "Iniciar sesión / crear cuenta"
   },
   "timezone": {
-    "title": "¿En qué zona horaria mostrar los horarios?",
-    "description": "Tu dispositivo está en {{browserTz}} y {{venue}} opera en {{venueTz}}. Elige cómo quieres ver los horarios.",
-    "useBrowser": "Usar mi zona horaria",
-    "useVenue": "Usar zona del establecimiento"
+    "notice": "Los horarios están en {{hora}}, la de {{venue}}. Tu dispositivo marca otra hora."
   },
   "deposit": {
     "title": "Se Requiere Depósito",

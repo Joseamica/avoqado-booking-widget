@@ -4862,6 +4862,71 @@ describe('hz:dfe25992:D12 · lo palomeado en un servicio sólo cuenta si se conf
   })
 })
 
+// hz:dfe25992:D11: la cita y la clase son en persona. Se preguntaba «¿En qué zona horaria mostrar los horarios?», en citas no se
+// obedecía y el resumen decía la hora del teléfono. Ahora nada se pregunta: siempre la hora del negocio, y se dice si su reloj marca otra.
+describe('hz:dfe25992:D11 · siempre la hora del negocio, sin preguntar', () => {
+  const AVISO = 'Los horarios están en hora de Cancún, la de Studio A. Tu dispositivo marca otra hora.'
+  const negocioEn = (timezone: string, extra: Record<string, unknown> = {}) =>
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({ ...venue, slug, name: 'Studio A', timezone, ...extra }) as any)
+  const costado = () => document.querySelector('aside')!.textContent!
+  const tocar = async (name: string | RegExp) => { fireEvent.click(screen.getByRole('button', { name })); await flush() }
+
+  it('cita: la hora que toca es la del resumen, la que se manda y la de la confirmación', async () => {
+    negocioEn('America/Cancun')
+    vi.mocked(api.createReservation).mockResolvedValue({ confirmationCode: 'NEW-A', cancelSecret: 'new-a', startsAt: detail.startsAt,
+      endsAt: detail.endsAt, status: 'CONFIRMED', depositRequired: false, depositAmount: null, checkoutUrl: null } as any)
+    render(<BookingFlow props={props()} />); await flush()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await tocar('8 de octubre de 2026'); await tocar(/11:00/) // 16:00 UTC: 11:00 en Cancún, 10:00 en su teléfono
+    expect(costado()).toContain('Jueves, 8 de octubre · 11:00')
+    expect(screen.getByText(AVISO)).toBeTruthy()
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+    await tocar('Reserva cita')
+    expect(vi.mocked(api.createReservation).mock.calls[0][1].startsAt).toBe(detail.startsAt)
+    expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
+    expect(document.body.textContent).toContain('11:00')
+    expect(document.body.textContent).not.toContain('10:00')
+  })
+
+  it('en el catálogo de servicios, sin horas a la vista, todavía no se dice', async () => {
+    negocioEn('America/Cancun', { products: [venue.products[0], { ...venue.products[0], id: 'service-b', name: 'Otro servicio' }] })
+    render(<BookingFlow props={props()} />); await flush()
+    expect(screen.queryByText(AVISO)).toBeNull()
+  })
+
+  it('otra zona con la misma hora (Monterrey y México): no se dice nada', async () => {
+    negocioEn('America/Monterrey')
+    await openAppointmentForm()
+    expect(costado()).toContain('Jueves, 8 de octubre · 10:00')
+    expect(document.body.textContent).not.toContain('marca otra hora')
+  })
+
+  it('clases: quien antes eligió «Usar mi zona horaria» también ve la hora del estudio, en el horario y al confirmar', async () => {
+    localStorage.setItem('avq_tz_preference', 'browser')
+    const clase = { ...venue.products[0], id: 'class-a', name: 'Lagree', price: 325, duration: 50, type: 'CLASS' as const, upfrontPolicy: 'at_venue' as const }
+    negocioEn('America/Cancun', { products: [clase] })
+    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [{
+      startsAt: '2026-10-08T21:00:00Z', endsAt: '2026-10-08T21:50:00Z', available: true, classSessionId: 's-16',
+      productId: 'class-a', productName: 'Lagree', remaining: 8, capacity: 10, enrolled: 2, takenSpotIds: [],
+    }] } as any)
+    window.history.replaceState({}, '', '/studio-a/classes')
+    render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush(); await flush()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText(AVISO)).toBeTruthy()
+    await tocar(/Lagree.*16:00/); await tocar('Reservar')
+    expect(costado()).toContain('16:00')
+    expect(document.body.textContent).not.toContain('15:00')
+  })
+
+  it('«hoy» en el calendario es el del negocio', async () => {
+    vi.setSystemTime(new Date('2026-10-07T05:30:00Z')) // 00:30 del 7 en Cancún; en su teléfono todavía es el 6
+    negocioEn('America/Cancun')
+    render(<BookingFlow props={props()} />); await flush()
+    expect(screen.getByRole('button', { name: '7 de octubre de 2026' }).style.border).toContain('1.5px')
+  })
+})
+
 describe('hz:a71fa74a:D9 · cada paso abre con su inicio a la vista', () => {
   const scroll = vi.fn()
   beforeEach(() => { Element.prototype.scrollIntoView = scroll })

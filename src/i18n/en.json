@@ -164,10 +164,7 @@
     "signInButton": "Sign in / create account"
   },
   "timezone": {
-    "title": "Which timezone should we show?",
-    "description": "Your device is in {{browserTz}} and {{venue}} operates in {{venueTz}}. Pick how you'd like to see times.",
-    "useBrowser": "Use my timezone",
-    "useVenue": "Use venue timezone"
+    "notice": "Times are in {{hora}}, {{venue}}'s local time. Your device shows a different time."
   },
   "deposit": {
     "title": "Deposit Required",

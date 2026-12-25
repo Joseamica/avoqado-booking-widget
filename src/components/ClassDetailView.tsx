@@ -97,7 +97,7 @@ interface ClassDetailViewProps {
    * lugar para alguien».
    */
   miLugar?: MiLugarEnLaClase | null
-  /** Zona en que se enseñan las horas (la del negocio, o la de la clienta si la eligió). */
+  /** La zona del negocio: en ella se enseñan las horas. */
   timezone: string
   /** La regla de cancelación en una línea (`lineaDePolitica`); `null` sin política del SERVIDOR: no hay línea. */
   politica: string | null

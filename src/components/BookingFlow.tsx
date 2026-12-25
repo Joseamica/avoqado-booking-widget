@@ -21,6 +21,7 @@ import {
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
+import { marcaOtraHora, nombreDeLaHora } from '../lib/fechas'
 import { lineaDePolitica } from '../lib/politica'
 import { queVioAlPagar } from '../lib/paquetes'
 import { pagoDeLaClase, saldosDeLaCita, type OpcionDePaquete } from '../lib/eleccionDePaquete'
@@ -58,7 +59,6 @@ import { UnifiedLanding } from './UnifiedLanding'
 import { IdentidadDelNegocio } from './IdentidadDelNegocio'
 import { ClasesOCitas } from './ClasesOCitas'
 import { PaymentSelector } from './PaymentSelector'
-import { TimezoneModal, getStoredTzPreference } from './TimezoneModal'
 import { VenueSidebarCard } from './VenueSidebarCard'
 import { AppointmentSummarySidebar, duracionDeSesion } from './AppointmentSummarySidebar'
 import { ServiceDetailView } from './ServiceDetailView'
@@ -771,17 +771,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // run once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  // Customer-facing TZ — initialized from the stored preference. The TimezoneModal
-  // (rendered below) updates this signal when the customer picks one. Used by
-  // ClassSessionList and the date pickers to compute today/tomorrow/HH:MM in the
-  // expected zone. Defaults to 'venue' when the customer hasn't picked yet.
-  const [tzPreference, setTzPreference] = useState<'browser' | 'venue'>(getStoredTzPreference)
-
-  function resolveDisplayTz(venueTz: string): string {
-    if (tzPreference !== 'browser' || typeof window === 'undefined') return venueTz
-    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || venueTz } catch { return venueTz }
-  }
 
   // Sync flowType signal with prop. Must run BEFORE the venue load effect so
   // resetBooking() picks up the right product filter.
@@ -1672,7 +1661,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     otraClase: () => void
     cambioDeCuenta?: boolean
   }) => {
-    const tz = resolveDisplayTz(info.timezone)
+    const tz = info.timezone
     let politica: string | null = null
     try {
       politica = lineaDePolitica(t, info.cancellationPolicy, {
@@ -2148,7 +2137,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   async function resolverConflictoDeClase(err: any, slot: PublicClassSessionSlot, elegidos: string[]) {
     const vuelta = cambiosDeNegocio.current
     const info = venueInfo.value
-    const ventana = ventanaParaReleer.current ?? ventanaDesdeHoy(resolveDisplayTz(info?.timezone ?? 'America/Mexico_City'))
+    const ventana = ventanaParaReleer.current ?? ventanaDesdeHoy(info?.timezone ?? 'America/Mexico_City')
     let fresca: PublicClassSessionSlot | null | undefined
     try {
       const res = await api.getClassSessionsRange(props.venue, { dateFrom: ventana.dateFrom, dateTo: ventana.dateTo })
@@ -2735,7 +2724,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         : product ? pagoDeLaClase(product, info.canCharge) : 'estudio'
     try {
       return lineaDePolitica(t, info.cancellationPolicy, {
-        startsAt: slot.startsAt, timeZone: resolveDisplayTz(info.timezone), pagaCon, sesiones: 1, locale: props.locale,
+        startsAt: slot.startsAt, timeZone: info.timezone, pagaCon, sesiones: 1, locale: props.locale,
         ahora: Date.now(),
       })
     } catch {
@@ -2796,7 +2785,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const hayDeEseServicio = (productId: string, seats: number, lista = creditPacks.value) =>
     lista.some(p => paqueteSirveParaLaReserva(p, { productId, seats, startsAt: null }))
   const planDeLaClase = (slot: PublicClassSessionSlot, producto: Product): PlanDeLaConfirmacion => {
-    const tz = resolveDisplayTz(info.timezone)
+    const tz = info.timezone
     const n = Math.max(selectedSpotIds.value.length, 1)
     const cuenta = misClases.cuenta
     // Controlador (Task 11): «Otro lugar en esta clase» sólo si la cuenta de AHORA tiene reserva en ESA clase (la marca no sabe de
@@ -2930,7 +2919,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const slot = selectedSlot.value as PublicClassSessionSlot | null
     if (!slot) return ''
     const nombre = slot.productName || selectedProduct.value?.name || ''
-    return contextoDeLaClase(nombre, slot.startsAt, resolveDisplayTz(info.timezone), idiomaDe(t))
+    return contextoDeLaClase(nombre, slot.startsAt, info.timezone, idiomaDe(t))
   }
   const tipos = contarTipos(info)
   // El interruptor sólo existe si hay las dos cosas (y clases agendadas, diseño 18-nov). Quien pega el widget con un
@@ -3006,17 +2995,20 @@ export function BookingFlow({ props }: BookingFlowProps) {
       </div>
       )}
 
-      {/* Timezone modal — shown only when browser TZ differs from venue TZ and
-          the customer hasn't picked a preference yet. Persists choice in localStorage. */}
-      <TimezoneModal
-        venueTz={info.timezone}
-        venueName={info.name}
-        onChoose={setTzPreference}
-        t={t}
-      />
-
       {/* Antes de los avisos, para que se vean con el paso. 80 px por el encabezado fijo de la página (64). */}
       <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px' }} />
+
+      {/* hz:dfe25992:D11: la cita y la clase son en persona, así que siempre se enseña la hora del negocio, sin preguntar (como
+          recomienda Calendly; con «mi zona horaria», en Square llegaban una hora antes). Se dice sólo si su reloj marca otra. */}
+      {!showLanding && (flowType.value === 'classes' || step.value >= config.dateStep) && marcaOtraHora(info.timezone, selectedSlot.value?.startsAt) && (
+        <p style={{
+          display: 'flex', alignItems: 'center', gap: '10px', margin: '0 0 16px', padding: '12px 14px', borderRadius: '12px',
+          background: 'var(--avq-muted, #f3f4f6)', color: 'var(--avq-fg, #111827)', fontSize: '13px', lineHeight: 1.45,
+        }}>
+          <Icono nombre="reloj" />
+          <span>{t('timezone.notice', { hora: nombreDeLaHora(info.timezone, t('cuenta.intl')), venue: info.name })}</span>
+        </p>
+      )}
 
       {/* Fase 0.B — bookingAccess: the server told us at sign-in whether this
           customer can book here (plan → public booking → approval). Say it up
@@ -3141,7 +3133,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             slot={selectedSlot.value as PublicClassSessionSlot}
             product={selectedProduct.value}
             miLugar={misClases.reservaDe(selectedSlot.value as PublicClassSessionSlot)}
-            timezone={resolveDisplayTz(info.timezone)}
+            timezone={info.timezone}
             politica={politicaDelDetalle}
             cubre={cubreDe(opcionesDelDetalle, (selectedSlot.value as PublicClassSessionSlot).productName)}
             puedeEscribir={puedeEscribir}
@@ -3174,7 +3166,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             <div class="avq-classes-main">
               <ClassSessionList
                 venueSlug={props.venue}
-                timezone={resolveDisplayTz(info.timezone)}
+                timezone={info.timezone}
                 venuePhone={info.phone ?? null}
                 products={info.products}
                 // No classes scheduled, but customer can pre-buy a pack so they're ready when sessions appear. Con la
@@ -3300,6 +3292,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             </div>
             <aside class="avq-appts-sidebar">
               <AppointmentSummarySidebar
+                timezone={info.timezone}
                 products={selectedProducts.value}
                 totalPrice={totalPrice.value}
                 totalDuration={totalDuration.value}
@@ -3408,6 +3401,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             </div>
             <aside class="avq-appts-sidebar">
               <AppointmentSummarySidebar
+                timezone={info.timezone}
                 products={selectedProducts.value}
                 totalPrice={totalPrice.value}
                 totalDuration={totalDuration.value}
@@ -3923,6 +3917,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 {!revisionVisible && (
                   <aside class="avq-appts-sidebar avq-confirmacion-lateral">
                     <AppointmentSummarySidebar
+                      timezone={info.timezone}
                       products={claseLateral}
                       totalPrice={plan?.precio ?? null}
                       totalDuration={duracionDeSesion(selectedSlot.value, totalDuration.value)}
@@ -4001,6 +3996,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
               </div>
               <aside class="avq-appts-sidebar">
                 <AppointmentSummarySidebar
+                  timezone={info.timezone}
                   products={sidebarProducts}
                   totalPrice={totalPrice.value}
                   totalDuration={totalDuration.value}
@@ -4082,7 +4078,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // la revisión de Task 13 de una reserva por aprobar. (Una `PENDING` que se paga en línea se fue a Stripe y no llega aquí.)
           if (r.status === 'PENDING') {
             const idioma = idiomaDe(t)
-            const tz = resolveDisplayTz(info.timezone)
+            const tz = info.timezone
             const nada = () => {}
             return (
               <RevisionDeLaReserva
