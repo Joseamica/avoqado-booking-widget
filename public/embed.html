@@ -170,12 +170,11 @@
       if (!el.getAttribute('mode')) el.setAttribute('mode', 'inline')
 
       var mount = document.getElementById('mount')
-      // Replace loading state when widget loads
-      el.addEventListener('avoqado:ready', function () { mount.innerHTML = ''; mount.appendChild(el) }, { once: true })
-      // Append immediately too — widget may not dispatch ready event in older builds
-      mount.appendChild(el)
+      // «Cargando» va dentro del widget: se ve mientras baja widget.js y, al pintarse, su shadow root lo tapa solo.
       var loading = mount.querySelector('.loading')
-      if (loading) setTimeout(function () { if (loading.parentNode === mount) loading.remove() }, 600)
+      if (params.get('locale') === 'en') loading.textContent = 'Loading…'
+      el.appendChild(loading)
+      mount.appendChild(el)
 
       // Auto-resize for parent iframe
       function postHeight() {
