@@ -283,6 +283,7 @@
     "aboutInstructor": "Your instructor"
   },
   "classList": {
+    "location": "Location",
     "title": "Upcoming classes",
     "today": "Today",
     "loading": "Loading classes…",
