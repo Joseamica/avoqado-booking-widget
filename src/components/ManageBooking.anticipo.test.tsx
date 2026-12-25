@@ -59,7 +59,7 @@ describe('pagar el anticipo', () => {
     expect([ida.get('manage'), atras.get('manage')]).toEqual(['local-a', 'local-a'])
     const ref = ida.get('avq_ref')
     expect(ref).toMatch(/^[a-z0-9]{4,}$/); expect(atras.get('avq_ref')).toBe(ref)
-    expect(JSON.parse(sessionStorage.getItem(GUARDADA)!)).toEqual({ venue: 'studio-a', cancelSecret: 'local-a', confirmationCode: 'OWN-A', ref })
+    expect(JSON.parse(sessionStorage.getItem(GUARDADA)!)).toEqual({ venue: 'studio-a', cancelSecret: 'local-a', confirmationCode: 'OWN-A', ref, anticipo: true })
     expect(window.location.hash).toBe('#pago')
   })
 
@@ -265,13 +265,26 @@ describe('el aviso del anticipo dice la verdad', () => {
   })
 
   it.each([
-    ['DEPOSIT_PENDING', false], ['DEPOSIT_REFUNDED', true], ['OTRO_MOTIVO', true], [undefined, true],
-  ])('clase que no se puede cambiar por %s → ¿sale «Cambiar horario» (apagado, como hoy)? %s', async (reason, sale) => {
-    const { container } = await abrir(cita({ ...PAGADO, reschedule: { allowed: false, minHoursBeforeStart: 2, productId: 'p', reason } }))
-    const boton = screen.queryByRole('button', { name: 'Cambiar horario' }) as HTMLButtonElement | null
-    expect(Boolean(boton)).toBe(sale)
-    if (boton) { expect(boton.disabled).toBe(true); expect(boton.title).toBe('Solo puedes cambiar el horario hasta 2h antes del inicio.') }
-    expect(container.textContent).not.toMatch(/DEPOSIT_|OTRO_MOTIVO|Falta tu anticipo/)
+    ['DEPOSIT_PENDING', null], ['DEPOSIT_REFUNDED', 'renglon'], ['OTRO_MOTIVO', 'renglon'], [undefined, 'boton'], [null, 'boton'],
+  ])('clase que no se puede cambiar por %s → sale: %s', async (reason, sale) => {
+    for (const [locale, texto] of [['es', 'Para cambiarla, llama al negocio'], ['en', 'To change it, call the business']] as const) {
+      const t = createT(locale)
+      const { container } = await abrir(cita({ ...PAGADO, reschedule: { allowed: false, minHoursBeforeStart: 2, productId: 'p', reason } }), { locale, t })
+      expect(Boolean(screen.queryByText(texto))).toBe(sale === 'renglon')
+      const boton = screen.queryByRole('button', { name: t('manage.rescheduleButton') }) as HTMLButtonElement | null
+      expect(Boolean(boton)).toBe(sale === 'boton')
+      if (boton) { expect(boton.disabled).toBe(true); expect(boton.title).toBe(t('manage.rescheduleDisabledTooltip', { hours: 2 })) }
+      expect(container.textContent).not.toMatch(/DEPOSIT_|OTRO_MOTIVO|Falta tu anticipo/)
+      cleanup()
+    }
+  })
+
+  it.each([
+    ['por pagar', {}, false], ['volvió de pagar y falta el aviso', {}, false], ['pagado', PAGADO, true],
+    ['depósito en línea pendiente, como hoy', { depositRequestedByStaff: false }, true],
+  ])('¿sale lo que se paga en la cita? · %s', async (caso, cambios, sale) => {
+    await abrir(cita({ aPagarEnLaCita: 500, ...cambios }), { depositReturn: caso.startsWith('volvió') })
+    expect(Boolean(screen.queryByText('Pagas $500 en la cita'))).toBe(sale)
   })
 
   // Un SERVIDOR anterior no manda los campos; el de ahora manda `false` si no lo pidió el personal.

@@ -210,7 +210,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       }, tope.signal)
       if (source !== sourceRef.current) return
       if (pago.checkoutUrl) {
-        savePendingReservation(source.venueSlug, { cancelSecret: source.cancelSecret, confirmationCode, ref })
+        savePendingReservation(source.venueSlug, { cancelSecret: source.cancelSecret, confirmationCode, ref, anticipo: true })
         window.location.href = pago.checkoutUrl
         return // sigue apagado hasta que el navegador salga
       }
@@ -350,7 +350,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     : depositNotice(reservation?.depositStatus ?? null, querying && returnedPaid, depositReturn, reservation?.refundStatus, reservation?.status)
   const textoDelAviso = noticeKey && t(noticeKey, { monto: precio(reservation?.depositAmount ?? 0, 'MXN', locale) })
   // hz:cf6cbc51:D1 + D3: sin depósito no hay aviso de su estado, pero «Pagas $X en la cita» se sigue enseñando.
-  const aPagarEnLaCitaDeLaFicha = reservation?.aPagarEnLaCita ?? 0
+  // hz:0e9fdf20:D1: con su anticipo por pagar es el total completo, y junto a «Falta tu anticipo» se leería como dinero de más.
+  const aPagarEnLaCitaDeLaFicha = delPersonal && reservation?.depositStatus === 'PENDING' ? 0 : reservation?.aPagarEnLaCita ?? 0
   const financialNotice = (noticeKey || aPagarEnLaCitaDeLaFicha > 0) && (
     <div role="status" aria-live="polite" style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '12px', background: 'var(--avq-muted, #f8f9fb)', fontSize: '13px' }}>
       {textoDelAviso}
@@ -408,6 +409,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const revisando = cancelling || reintentando || sinConfirmar
   const puedePagar = delPersonal && !!reservation.depositPayable?.ok && noticeKey !== 'deposit.confirming'
     && !isCancelled && !revisando && !showCancel && !showReschedule
+  // hz:0e9fdf20:D1: por qué el anticipo no la deja cambiar (null: como siempre, con el botón).
+  const sinCambioPor = delPersonal && !reservation.reschedule?.allowed ? reservation.reschedule?.reason : null
   const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
 
   return (
@@ -661,7 +664,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         {!revisando && !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !showCancel && !showReschedule && (
           <>
             {/* Reschedule — primary outline. Disabled when out of window. */}
-            {reservation.reschedule && (reservation.reschedule.allowed || !delPersonal || reservation.reschedule.reason !== 'DEPOSIT_PENDING') && (
+            {sinCambioPor && sinCambioPor !== 'DEPOSIT_PENDING' && (
+              <p style={{ margin: 0, textAlign: 'center', fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>{t('manage.rescheduleCallVenue')}</p>
+            )}
+            {reservation.reschedule && !sinCambioPor && (
               <Button
                 variant="outline"
                 fullWidth

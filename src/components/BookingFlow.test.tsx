@@ -921,6 +921,37 @@ describe('BookingFlow deposit return through mounted components', () => {
     expect(screen.queryByText(/No pudimos recuperar esta reserva/)).toBeNull()
     expect(window.location.search).toBe('?manage=url-secret') // recargar abre la cita sin repetir la vuelta
   })
+  describe('hz:0e9fdf20:D1: dos ligas en la misma pestaña', () => {
+    const porPagar = (secreto: string) => ({
+      ...detail, confirmationCode: secreto, depositStatus: 'PENDING', depositRequestedByStaff: true, depositPayable: { ok: true, motivo: null },
+    }) as PublicReservationDetail
+    async function abrir(url: string) {
+      cleanup(); resetSignals(); vi.mocked(api.getReservation).mockClear()
+      vi.mocked(api.getReservation).mockImplementation(async (_slug, secreto) => porPagar(secreto))
+      window.history.replaceState({}, '', url)
+      render(<BookingFlow props={props()} />); await flush()
+    }
+    it('paga el anticipo de A y abre la liga de B: abre B, sin el aviso de A; recargar la vuelta de A sigue abriendo A', async () => {
+      savePendingReservation('studio-a', { cancelSecret: 'cita-a', confirmationCode: 'cita-a', ref: 'r-a', anticipo: true })
+      await abrir('/studio-a?manage=cita-a&avq_payment=success&avq_ref=r-a')
+      expect(screen.getByText('cita-a')).toBeTruthy()
+      await abrir('/studio-a?manage=cita-a')
+      expect(screen.getByText('cita-a')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando el depósito')
+      await abrir('/studio-a?manage=cita-b')
+      expect(screen.getByText('cita-b')).toBeTruthy()
+      expect(vi.mocked(api.getReservation).mock.calls.map(c => c[1])).toEqual(['cita-b'])
+      expect(screen.getByRole('status').textContent).toContain('Falta tu anticipo')
+    })
+    it.each([
+      ['el anticipo guardado y sin `manage` en la dirección', true, '/studio-a'],
+      ['una reserva en línea guardada, aunque la dirección traiga otra', undefined, '/studio-a?manage=cita-b'],
+    ])('como hoy, manda la guardada: %s', async (_caso, anticipo, url) => {
+      savePendingReservation('studio-a', { cancelSecret: 'cita-a', confirmationCode: 'cita-a', ref: 'r-a', anticipo })
+      await abrir(url)
+      expect(screen.getByText('cita-a')).toBeTruthy()
+    })
+  })
   it('a return whose first read fails shows neutral financial notice and retries with a real click', async () => {
     sessionStorage.setItem('avq:pendingReservation:studio-a', JSON.stringify(saved)); window.history.replaceState({}, '', '?avq_payment=cancelled')
     vi.mocked(api.getReservation).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(detail)

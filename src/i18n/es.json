@@ -129,6 +129,7 @@
     "refundedSuccess": "Te devolvimos {{count}} crédito(s) a tu cuenta.",
     "rescheduleButton": "Cambiar horario",
     "rescheduleDisabledTooltip": "Solo puedes cambiar el horario hasta {{hours}}h antes del inicio.",
+    "rescheduleCallVenue": "Para cambiarla, llama al negocio",
     "checkAgain": "Consultar de nuevo",
     "unlimitedCancelFree": "Cancelar no te cuesta nada: tu Ilimitado queda igual.",
     "unlimitedKept": "Tu Ilimitado queda igual.",

@@ -5,7 +5,11 @@ const reservationKey = (venue: string) => `${legacyKey}:${venue}`
 /** Cómo regresó de Stripe: por la liga de pago hecho (`success`) o por la de «atrás» (`cancelled`). */
 type PaymentOutcome = 'success' | 'cancelled'
 /** `ref`: la marca que viaja en las ligas de regreso de ESA reserva (D681). Si regresa con otra, la vuelta es de otra reserva. */
-type SavedReservation = { venue: string; cancelSecret: string; confirmationCode: string; outcome?: PaymentOutcome; ref?: string }
+type SavedReservation = {
+  venue: string; cancelSecret: string; confirmationCode: string; outcome?: PaymentOutcome; ref?: string
+  /** hz:0e9fdf20:D1: fue a pagar el anticipo que pidió el personal (no una reserva en línea). */
+  anticipo?: boolean
+}
 
 function readSaved(key: string, venue: string): SavedReservation | null {
   try {
@@ -17,12 +21,12 @@ function readSaved(key: string, venue: string): SavedReservation | null {
 
 export function savePendingReservation(
   venue: string,
-  result: Pick<PublicBookingResult, 'cancelSecret' | 'confirmationCode'> & { outcome?: PaymentOutcome; ref?: string },
+  result: Pick<PublicBookingResult, 'cancelSecret' | 'confirmationCode'> & Pick<SavedReservation, 'outcome' | 'ref' | 'anticipo'>,
 ) {
   try {
     const outcome = result.outcome === 'success' || result.outcome === 'cancelled' ? { outcome: result.outcome } : {}
     const ref = typeof result.ref === 'string' && result.ref.length > 0 ? { ref: result.ref } : {}
-    sessionStorage.setItem(reservationKey(venue), JSON.stringify({ venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ...outcome, ...ref }))
+    sessionStorage.setItem(reservationKey(venue), JSON.stringify({ venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ...outcome, ...ref, ...(result.anticipo ? { anticipo: true } : {}) }))
     if (readSaved(legacyKey, venue)) sessionStorage.removeItem(legacyKey)
   } catch { /* blocked storage: the return screen explains it */ }
 }
@@ -46,7 +50,9 @@ export function resolveDepositReturn(venue: string) {
   if (returned && saved?.ref && ref !== saved.ref) saved = null
   // hz:0e9fdf20:D1: sólo la vuelta del anticipo del personal trae las dos marcas: la dirección dice qué cita es aunque aquí no se guarde nada.
   const manage = url.searchParams.get('manage')
-  if (returned && !saved && ref && manage) saved = { venue, cancelSecret: manage, confirmationCode: '', ref }
+  if (returned && !saved && ref && manage) saved = { venue, cancelSecret: manage, confirmationCode: '', ref, anticipo: true }
+  // Pagó el anticipo de una cita y en la misma pestaña abrió la liga de otra: manda la de la dirección.
+  if (!returned && saved?.anticipo && manage && manage !== saved.cancelSecret) saved = null
   if (saved) {
     // D683: se recuerda cómo regresó, para que recargar no cambie lo que se le dice.
     if (flag === 'success' || flag === 'cancelled') saved.outcome = flag

@@ -129,6 +129,7 @@
     "refundedSuccess": "We refunded {{count}} credit(s) to your account.",
     "rescheduleButton": "Change time",
     "rescheduleDisabledTooltip": "You can only change time up to {{hours}}h before the start.",
+    "rescheduleCallVenue": "To change it, call the business",
     "checkAgain": "Check again",
     "unlimitedCancelFree": "Cancelling costs you nothing: your unlimited pass stays the same.",
     "unlimitedKept": "Your unlimited pass stays the same.",
