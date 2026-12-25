@@ -2339,6 +2339,16 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
       abrioSuReserva()
     })
 
+    it('🔴 hz:0f02ba7c:D6 · cita que no se paga en línea: el segundo toque de un doble toque no la saca de su confirmación; a los 401 ms sí', async () => {
+      vi.mocked(api.createReservation).mockResolvedValue({ ...porPagar, confirmationCode: 'OK-1', cancelSecret: 'sec-ok', status: 'CONFIRMED', depositRequired: false, depositAmount: null } as any)
+      await openAppointmentForm(); await datos(); await toca()
+      const otra = () => boton('Reservar de nuevo')!
+      fireEvent.click(otra()); await flush(); await advance(399); fireEvent.click(otra()); await flush()
+      expect(boton('Reservar de nuevo')).toBeTruthy()
+      await advance(2); fireEvent.click(otra()); await flush()
+      expect(boton('Reservar de nuevo')).toBeNull()
+    })
+
     it('«atrás» dentro de la página sin haber reservado: el formulario se queda como estaba', async () => {
       await openAppointmentForm(); await datos(); await atras()
       expect(nombre()!.value).toBe('Ana Prueba')
@@ -4490,6 +4500,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(screen.getByText('Fer Ruiz')).toBeTruthy()
       expect(screen.getByText('Usaste 1 sesión · te quedan 3 de 5 (vencen el 11 dic)')).toBeTruthy()
       expect(texto()).not.toMatch(/Reservación Confirmada|Gestionar Reservación| De /)
+      await advance(500) // el guardia de doble toque
       fireEvent.click(boton('Ver mis reservas')); await flush()
       expect(state.showPortal.value).toBe(true)
     })
@@ -4511,6 +4522,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       await aConfirmar(enEstudio)
       fireEvent.click(boton('Confirmar reserva')); await flush()
       expect(screen.getByText('Usaste tu última sesión de este paquete')).toBeTruthy()
+      await advance(500) // el guardia de doble toque
       fireEvent.click(boton('Ver paquetes')); await flush()
       expect(screen.getByRole('dialog')).toBeTruthy()
     })
@@ -4537,8 +4549,28 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(screen.getByText('Pagas $325 en el estudio')).toBeTruthy()
       expect(screen.queryByText(/Usaste/)).toBeNull()
       expect(screen.queryByRole('button', { name: 'Ver mis reservas' })).toBeNull()
+      await advance(500) // el guardia de doble toque
       fireEvent.click(boton('Ver mi reserva')); await flush()
       expect(state.manageSecret.value).toBe('sec-ok')
+    })
+
+    // hz:0f02ba7c:D6: con respuesta rápida, el segundo toque de un doble toque caía en un botón de esta pantalla y la perdía de vista.
+    it.each([
+      ['con sesión', 'Ver mis reservas', () => state.showPortal.value],
+      ['invitada', 'Ver mi reserva', () => state.manageSecret.value === 'sec-ok'],
+      ['invitada', 'Reservar otra clase', () => boton(/^Lagree/) !== null],
+    ])('🔴 doble toque en «Confirmar reserva», %s: el segundo, que cae en «%s», no la saca de su confirmación; a los 401 ms sí', async (quien, donde, salio) => {
+      if (quien === 'con sesión') entrar()
+      await aConfirmar(enEstudio)
+      if (quien === 'invitada') datosDeInvitada()
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      const sigue = () => expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+      fireEvent.click(boton(donde)); await flush(); sigue()
+      await advance(399); fireEvent.click(boton(donde)); await flush(); sigue()
+      await advance(2); fireEvent.click(boton(donde)); await flush()
+      expect(salio()).toBe(true)
+      expect(screen.queryByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeNull()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
     })
 
     it('con la reserva a la vista entra otra cuenta del estudio ⇒ «No pudimos confirmar tu reserva», sin un dato de la de Ana', async () => {
@@ -4563,6 +4595,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       fireEvent.click(boton('Confirmar reserva')); await flush()
       expect(screen.getByRole('heading', { name: 'Tu reserva quedó y espera la aprobación del estudio' })).toBeTruthy()
       expect(texto()).not.toMatch(/apartado|Te esperamos/)
+      await advance(500) // el guardia de doble toque
       fireEvent.click(boton('Ver mi reserva')); await flush()
       expect(state.manageSecret.value).toBe('sec-ok')
     })
@@ -5275,6 +5308,7 @@ describe('hz:dfe25992:D12 · lo palomeado en un servicio sólo cuenta si se conf
       endsAt: detail.endsAt, status: 'CONFIRMED', depositRequired: false, depositAmount: null, checkoutUrl: null } as any)
     await tocar(/Servicio propio/); await tocar('Añadir')
     await reservar(() => irA('/studio-a/appointments/services/service-a'))
+    await advance(500) // el guardia de doble toque
     await otraCita()
     expect(screen.queryByRole('button', { name: 'Actualizar' })).toBeNull()
     expect(boton(/Otro servicio/)).toBeTruthy()
@@ -5569,6 +5603,7 @@ describe('hz:be63b0ba:D2 · la reserva ya hecha se queda a la vista', () => {
     vi.mocked(api.createReservation).mockResolvedValue(LISTA)
     llega(cat([A])); await openAppointmentForm(); await datos(); await tocar('Reserva cita')
     expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
+    await advance(500) // el guardia de doble toque
   }
 
   it.each([

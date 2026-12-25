@@ -18,3 +18,12 @@ export const focusLost = (el: Element) => {
  * Falta confirmarlo en un iPhone real.
  */
 export const tapTime = (e: Event) => (e.timeStamp > 0 && e.timeStamp <= performance.now() ? e.timeStamp : performance.now())
+
+/** Durante cuánto, tras cambiar la vista (`changedAt`), se ignoran los toques: el segundo de un doble toque. */
+const TAP_GUARD_MS = 400
+/** Para `onClickCapture` de la raíz: ese segundo toque no llega a nada de lo que apareció debajo del dedo. */
+export const dropEarly = (e: Event, changedAt: number) => {
+  if (tapTime(e) - changedAt >= TAP_GUARD_MS) return
+  e.preventDefault()
+  e.stopPropagation()
+}
