@@ -210,9 +210,7 @@
     "advanceRefunding": "Deposit refund in progress",
     "advanceRefundFailed": "We could not refund your deposit; please contact the business",
     "advanceRefunded": "Deposit refunded",
-    "advanceRefundedNoAmount": "Deposit refunded",
     "advanceForfeited": "Deposit retained",
-    "advanceForfeitedNoAmount": "Deposit retained",
     "advanceDisputed": "Deposit disputed",
     "advanceUnknown": "We could not confirm the deposit status yet"
   },

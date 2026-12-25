@@ -124,19 +124,18 @@ export function depositNotice(
  * enseña nada.
  */
 export function avisoDelAnticipo(
-  r: Pick<PublicReservationDetail, 'status' | 'depositStatus' | 'depositAmount' | 'refundStatus' | 'depositPayable'>,
+  r: Pick<PublicReservationDetail, 'status' | 'depositStatus' | 'refundStatus' | 'depositPayable'>,
   confirmando: boolean,
 ): string | null {
   if (r.depositStatus !== 'PENDING') {
     const aviso = depositNotice(r.depositStatus, false, false, r.refundStatus, r.status)
-    const conImporte = r.depositAmount != null
     switch (aviso) {
       // «Menciónalo al pagar el resto» sólo mientras quede algo por pagar en la cita.
       case 'deposit.paid': return ['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(r.status) ? 'deposit.advancePaid' : aviso
       case 'deposit.refunding': return 'deposit.advanceRefunding'
       case 'deposit.refundFailed': return 'deposit.advanceRefundFailed'
-      case 'deposit.refunded': return conImporte ? 'deposit.advanceRefunded' : 'deposit.advanceRefundedNoAmount'
-      case 'deposit.forfeited': return conImporte ? 'deposit.advanceForfeited' : 'deposit.advanceForfeitedNoAmount'
+      case 'deposit.refunded': return 'deposit.advanceRefunded'
+      case 'deposit.forfeited': return 'deposit.advanceForfeited'
       case 'deposit.expired': return null // sólo queda así con la cita cancelada: nunca se le pasó un plazo
       case 'deposit.disputed': return 'deposit.advanceDisputed'
       case 'deposit.unknown': return 'deposit.advanceUnknown'
