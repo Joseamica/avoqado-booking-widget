@@ -2362,7 +2362,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         creditItemBalanceIds: creditBalanceIds,
         modifierSelections: selectedModifiers.value.length > 0 ? selectedModifiers.value : undefined,
         // hz:cf6cbc51:D1: el «A pagar hoy» que vio; si el SERVIDOR ya calcula otro, no guarda y contesta 409.
-        ...(!clase && cobroCita && !creditBalanceId && !creditBalanceIds?.length
+        // Una mesa no espera la cotización (hz:0e9fdf20:D4): sin ella manda 0, el «—» que vio; si sí había depósito, el 409 se lo enseña
+        // antes de pagar. No manda lo de la cita: su resumen no lo enseña.
+        ...(esMesa ? { aPagarHoyEsperado: cobroCita?.aPagarHoy ?? 0 }
+          : !clase && cobroCita && !creditBalanceId && !creditBalanceIds?.length
           ? { aPagarHoyEsperado: cobroCita.aPagarHoy, aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita }
           : {}),
         // Compatibilidad r1 #1: esta página cobra por servicio aunque no haya podido cotizar; sin la marca, el SERVIDOR la tomaría
@@ -4071,8 +4074,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
                 <PaymentStepHeader
                   locale={props.locale}
                   kind="appointment"
-                  aPagarHoy={aPagarHoy}
-                  cotizando={cargandoCobro}
+                  aPagarHoy={pagaConCredito ? 0 : cobroCita?.aPagarHoy}
+                  cotizando={cargandoCobro && !esMesa}
                   onExpired={() => { void expireSelectedSlot() }}
                 />
                 {formStepBody}
@@ -4103,7 +4106,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
                    * must commit a choice before the button enables. */
                   onNext={formSubmitFn ?? undefined}
                   nextLabel={t(reservationSubmittingRef.current ? 'form.submitting' : 'summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)}
+                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro && (!esMesa || cobroPorVer))}
                   t={t}
                 />
               </aside>

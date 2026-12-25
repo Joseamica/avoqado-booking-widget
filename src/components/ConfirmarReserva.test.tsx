@@ -67,11 +67,12 @@ describe('ConfirmarReserva', () => {
       expect(texto()).not.toContain('puede quedarse')
     })
 
-    it('en el celular la barra fija crece con la frase: la página deja abajo ese alto (320 px, 3 renglones)', () => {
+    it('en el celular la barra fija crece con la frase: la página deja abajo ese alto (320 px, 3 renglones) y el área segura del iPhone', () => {
       pinta(conTarjeta)
       const css = document.querySelector('.avq-confirmar style')!.textContent!
-      const regla = /\.avq-confirmar:has\(\.avq-cf-deposito\)\s*\{[^}]*padding-bottom:\s*(\d+)px/.exec(css)
-      expect(Number(regla?.[1])).toBe(168)
+      const alto = (regla: string) => css.split(`${regla} { padding-bottom: `)[1]?.split(';')[0]
+      expect(alto('.avq-confirmar:has(.avq-cf-deposito)')).toBe('calc(168px + env(safe-area-inset-bottom, 0px))')
+      expect(alto('.avq-confirmar')).toBe('calc(96px + env(safe-area-inset-bottom, 0px))')
     })
   })
 

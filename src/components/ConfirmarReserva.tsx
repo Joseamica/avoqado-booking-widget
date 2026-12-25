@@ -504,9 +504,9 @@ const ESTILOS = `
      botón va fijo abajo, alineado con el contenido (28 px), encima de la barra de la página (\`--avq-toast-offset\`; el área segura
      sólo cuando no hay barra), como el detalle y el mapa. */
   @media (max-width: 640px) {
-    .avq-confirmar { padding-bottom: 96px; }
+    .avq-confirmar { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
     /* Con la frase del depósito la barra crece hasta 3 renglones (320 px de ancho). */
-    .avq-confirmar:has(.avq-cf-deposito) { padding-bottom: 168px; }
+    .avq-confirmar:has(.avq-cf-deposito) { padding-bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
     .avq-revisar { padding-bottom: 180px; }
     .avq-cf-titulo { font-size: 28px; }
     .avq-rv-titulo { font-size: 26px; }

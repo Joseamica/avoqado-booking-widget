@@ -5207,8 +5207,61 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
         expect(fila('A pagar hoy')).toContain('$800')
         expect(costado()).toContain(pierde('$800'))
         await llenar(); await reservar()
-        expect(enviado(0)).toMatchObject({ partySize: 4, aPagarHoyEsperado: 800, aPagarEnLaCitaEsperado: 0 })
+        expect(enviado(0)).toMatchObject({ partySize: 4, aPagarHoyEsperado: 800 })
+        expect(enviado(0)).not.toHaveProperty('aPagarEnLaCitaEsperado')
         expect(enviado(0)).not.toHaveProperty('productId')
+      })
+
+      it('respuestas en desorden (4 personas y luego 6; contesta primero la de 6): se queda lo de 6', async () => {
+        const llega: Record<number, (c: any) => void> = {}
+        mesa(); vi.mocked(api.cotizarCita).mockImplementation((_slug, d) => new Promise(r => { llega[d.partySize!] = r }))
+        await openAppointmentForm()
+        await personas('4'); await personas('6')
+        llega[6](deposito(1200)); await flush()
+        llega[4](deposito(800)); await flush()
+        expect(fila('A pagar hoy')).toContain('$1,200')
+        await llenar(); await reservar()
+        expect(enviado(0)).toMatchObject({ partySize: 6, aPagarHoyEsperado: 1200 })
+      })
+
+      it('sólo pide depósito desde 8 personas: al bajar a 2 vuelve la pantalla de siempre, con su título', async () => {
+        mesa(); vi.mocked(api.cotizarCita).mockImplementation(async (_slug, d) => deposito((d.partySize ?? 1) >= 8 ? 200 : 0))
+        await openAppointmentForm()
+        await personas('8')
+        expect(titulo()).toBe('Proceso de pago')
+        await personas('2')
+        expect(titulo()).toBe('Confirma tu cita')
+        expect(fila('A pagar hoy')).toBe('A pagar hoy—')
+      })
+
+      // Casi ninguna mesa pide depósito: esperar la cotización frenaba a todas (hasta 10 s con el SERVIDOR colgado).
+      it('con la cotización pendiente no espera ni parpadea, tampoco al cambiar las personas', async () => {
+        mesa(); vi.mocked(api.cotizarCita).mockReturnValue(new Promise(() => {}))
+        const boton = () => screen.getByRole('button', { name: 'Reserva cita' }) as HTMLButtonElement
+        await openAppointmentForm()
+        expect([titulo(), boton().disabled]).toEqual(['Confirma tu cita', false])
+        await personas('4')
+        expect([titulo(), boton().disabled]).toEqual(['Confirma tu cita', false])
+        await llenar(); await reservar()
+        expect(enviado(0)).toMatchObject({ partySize: 4, aPagarHoyEsperado: 0 }) // lo que vio: «—»
+      })
+
+      it('toca antes de que llegue la cotización y sí había depósito: 409, ve el importe y el segundo toque reserva', async () => {
+        let llega!: (c: any) => void
+        mesa(); vi.mocked(api.cotizarCita).mockReturnValueOnce(new Promise(() => {})).mockReturnValue(new Promise(r => { llega = r }))
+        vi.mocked(api.createReservation).mockRejectedValueOnce({ status: 409, data: { code: 'APPOINTMENT_AMOUNT_CHANGED', message: 'x' } })
+        await openAppointmentForm()
+        await llenar(); await reservar()
+        expect(enviado(0).aPagarHoyEsperado).toBe(0)
+        expect(screen.getByRole('alert').textContent).toContain('Revisa el resumen y vuelve a tocar «Reserva cita».')
+        // Aquí sí espera: tiene un importe que ver, y cada toque impaciente volvería a pedir la cotización desde cero.
+        expect((screen.getByRole('button', { name: 'Reserva cita' }) as HTMLButtonElement).disabled).toBe(true)
+        llega(deposito(200)); await flush()
+        expect(fila('A pagar hoy')).toContain('$200')
+        expect(costado()).toContain(pierde('$200'))
+        await reservar()
+        expect(enviado(1).aPagarHoyEsperado).toBe(200)
+        expect(api.cotizarCita).toHaveBeenCalledTimes(2)
       })
 
       it('409 «lo que pagas hoy cambió»: como en una cita, conserva la mesa, vuelve a cotizar y manda el nuevo', async () => {
@@ -5218,7 +5271,7 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
         })
         await openAppointmentForm()
         await llenar(); await reservar()
-        expect(enviado(0)).toMatchObject({ aPagarHoyEsperado: 200, aPagarEnLaCitaEsperado: 0 })
+        expect(enviado(0).aPagarHoyEsperado).toBe(200)
         expect(screen.getByRole('alert').textContent).toContain('Revisa el resumen y vuelve a tocar «Reserva cita».')
         expect(state.selectedSlot.value).not.toBeNull()
         expect(api.cancelHold).not.toHaveBeenCalled()
@@ -5229,17 +5282,18 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
       })
 
       it.each([
-        ['un SERVIDOR sin D4 (400)', () => Promise.reject({ status: 400, data: { message: 'Elige al menos un servicio' } }), {}],
-        ['sin depósito', async () => ({ ...deposito(0), forma: 'SIN_COBRO' as const }), { aPagarHoyEsperado: 0, aPagarEnLaCitaEsperado: 0 }],
-        ['el negocio no cobra en línea', async () => deposito(0, 200), { aPagarHoyEsperado: 0, aPagarEnLaCitaEsperado: 200 }],
-      ])('%s: la pantalla de siempre, y reserva', async (_caso, cotiza, vio) => {
+        ['un SERVIDOR sin D4 (400)', () => Promise.reject({ status: 400, data: { message: 'Elige al menos un servicio' } })],
+        ['sin depósito', async () => ({ ...deposito(0), forma: 'SIN_COBRO' as const })],
+        ['el negocio no cobra en línea', async () => deposito(0, 200)],
+      ])('%s: la pantalla de siempre, y reserva diciendo que vio «—»', async (_caso, cotiza) => {
         mesa(); vi.mocked(api.cotizarCita).mockImplementation(cotiza)
         await openAppointmentForm()
         expect(titulo()).toBe('Confirma tu cita')
         expect(costado()).toMatch(/Subtotal\$0Total\$0A pagar hoy—A pagar en la cita—Reserva cita$/)
         await llenar(); await reservar()
-        const { aPagarHoyEsperado, aPagarEnLaCitaEsperado } = enviado(0)
-        expect(JSON.parse(JSON.stringify({ aPagarHoyEsperado, aPagarEnLaCitaEsperado }))).toEqual(vio)
+        // Sin «en la cita»: si cambia lo que se paga en el local, el aviso mandaría a revisar un resumen que no lo enseña.
+        expect(enviado(0).aPagarHoyEsperado).toBe(0)
+        expect(enviado(0)).not.toHaveProperty('aPagarEnLaCitaEsperado')
       })
 
       it('con servicios que elegir no es una mesa: no se cotiza hasta que elige uno', async () => {
