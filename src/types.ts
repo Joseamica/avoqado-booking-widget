@@ -447,7 +447,12 @@ export interface PublicReservationDetail {
   depositStatus: string | null
   /** hz:ea4f509b:D2: la devolución del depósito al cancelar (`PENDING` = en proceso). Opcional: un SERVIDOR previo no la manda. */
   refundStatus?: string | null
-  /** hz:cf6cbc51:D1 r3 #6: con anticipo en línea, lo que queda para pagar en la cita (servicios + extras − anticipo). */
+  /** Pagó, ya no va a ir y el negocio todavía no dice qué hace con su dinero (hz:0e9fdf20:D4). Opcional: un SERVIDOR sin D4 no lo manda. */
+  depositPendingDecision?: boolean
+  /**
+   * hz:cf6cbc51:D1 r3 #6: con anticipo en línea, lo que queda para pagar en la cita (servicios + extras − anticipo). En una clase
+   * (hz:0e9fdf20:D4) sólo si ya no está lo que pagó.
+   */
   aPagarEnLaCita?: number | null
   /** hz:0e9fdf20:D1: el anticipo lo pidió el personal (no nació al reservar en línea). Opcionales: un SERVIDOR previo no los manda. */
   depositRequestedByStaff?: boolean

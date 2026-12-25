@@ -356,7 +356,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const awaitingPayment = reservation?.status === 'PENDING' && reservation.depositStatus === 'PENDING' && !returnedPaid
 
   const anticipo = delPersonal ? avisoDelAnticipo(reservation!, returnedPaid) : null
-  const noticeKey = delPersonal
+  // hz:0e9fdf20:D4: sin decidir qué pasa con su dinero, «Pago recibido» no le contesta nada: gana a cualquier otro aviso del pago.
+  const noticeKey = reservation?.depositPendingDecision
+    ? 'deposit.undecided'
+    : delPersonal
     ? (anticipo === 'deposit.advancePending' && paymentUnfinished ? 'deposit.advanceNotCompleted' : anticipo)
     : awaitingPayment
     ? (paymentCancelled ? 'deposit.notCompleted' : 'deposit.waiting')
@@ -370,7 +373,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       {noticeKey && t(noticeKey, { monto: precio(reservation?.depositAmount ?? 0, 'MXN', locale) })}
       {/* hz:cf6cbc51:D1 r3 #6: lo que falta pagar en la cita (antes sólo se veía el estado del anticipo). */}
       {aPagarEnLaCitaDeLaFicha > 0 && (
-        <div style={{ marginTop: noticeKey ? '4px' : 0 }}>{t('deposit.owedAtAppointment', { monto: precio(aPagarEnLaCitaDeLaFicha, 'MXN', locale) })}</div>
+        <div style={{ marginTop: noticeKey ? '4px' : 0 }}>{t(reservation?.className ? 'deposit.owedAtClass' : 'deposit.owedAtAppointment', { monto: precio(aPagarEnLaCitaDeLaFicha, 'MXN', locale) })}</div>
       )}
     </div>
   )
