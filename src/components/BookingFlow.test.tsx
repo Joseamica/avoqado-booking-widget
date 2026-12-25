@@ -4682,12 +4682,14 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
           expect(screen.getByText('Pagarás $150 en la cita.')).toBeTruthy()
         })
 
-        it('los créditos pagan sólo uno: dice que falta pagar, sin inventar cuánto', async () => {
-          conServicios({ ...conComplemento }, {}); entrarConPaquete(['service-a'])
+        // Auditoría r3: de esos dos sólo uno cuesta, y ya lo pagó. Si no cuadra un crédito por servicio, la página no puede saber si se debe algo.
+        it('uno pagado con crédito y otro gratis: no dice que falta pagar', async () => {
+          conServicios({}, { price: 0 }); entrarConPaquete(['service-a'])
           reservada({ creditRedeemed: true, creditsUsed: 1 })
           await reservarDos(); await reservar()
           fireEvent.click(screen.getByText(/^Usar 1 crédito/).closest('button')!); await flush()
-          expect(screen.getByText('Pagarás en la cita.')).toBeTruthy()
+          expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
+          expect(document.body.textContent).not.toMatch(/agarás/)
         })
       })
 

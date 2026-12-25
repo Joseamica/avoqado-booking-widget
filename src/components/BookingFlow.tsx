@@ -4044,7 +4044,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
             booking={bookingResult.value}
             venueInfo={info}
             selectedProducts={selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : [])}
-            // El SERVIDOR descuenta un crédito por servicio y persona. Si pagaron todos, quedan los complementos; si no, falta pagar y no se sabe cuánto.
+            // El SERVIDOR descuenta un crédito por servicio y persona. Si pagaron todos, quedan los complementos. Si no cuadra (pagaron sólo uno, o el otro
+            // es gratis) aquí no se sabe y no se dice nada, como antes: lo tiene que mandar el SERVIDOR (hz:58b8415a:D1).
             aPagarEnLaCita={!bookingResult.value.creditRedeemed ? totalPrice.value
               : bookingResult.value.creditsUsed === Math.max(selectedProducts.value.length, 1) * creditSeats ? modifiersTotal.value * creditSeats
               : null}
