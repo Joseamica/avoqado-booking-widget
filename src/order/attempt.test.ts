@@ -427,3 +427,40 @@ describe('Plan 2 r1 #2: el intento «al llegar» se comparte entre pestañas com
     expect(beginAttempt('tienda', alLlegar(), 'tok-A', 'id-A')!.key).not.toBe(a.key)
   })
 })
+
+describe('hz:a5bfc2b4:D1: un pedido con algo cubierto por su paquete se comparte entre pestañas', () => {
+  const cubierto = (over: Partial<CreateOrderBody> = {}): CreateOrderBody =>
+    ({ ...body('20.00'), items: [{ productId: 'p-taco', quantity: 1 }, { productId: 'p-shake', quantity: 1, conPaquete: 1 }], ...over })
+  const otraPestana = () => sessionStorage.clear()
+  beforeEach(() => localStorage.clear())
+
+  it('dos pestañas con el mismo carrito cubierto mandan la misma llave: no gastan dos', () => {
+    const a = beginAttempt('tienda', cubierto(), 'tok-A', 'id-A')!
+    otraPestana()
+    expect(beginAttempt('tienda', cubierto(), 'tok-A2', 'id-A')).toEqual(a)
+  })
+
+  it('otra clienta, u otro reparto de lo cubierto, es otro pedido; resuelto, el siguiente también', () => {
+    const a = beginAttempt('tienda', cubierto(), 'tok-A', 'id-A')!
+    otraPestana()
+    expect(beginAttempt('tienda', cubierto(), 'tok-B', 'id-B')!.key).not.toBe(a.key)
+    otraPestana()
+    expect(beginAttempt('tienda', cubierto({ items: [{ productId: 'p-shake', quantity: 2, conPaquete: 1 }] }), 'tok-A', 'id-A')!.key).not.toBe(a.key)
+    otraPestana()
+    expect(beginAttempt('tienda', cubierto(), 'tok-A', 'id-A')!.key).toBe(a.key)
+    settleAttempt('tienda')
+    otraPestana()
+    expect(beginAttempt('tienda', cubierto(), 'tok-A', 'id-A')!.key).not.toBe(a.key)
+  })
+
+  it('el de la salida de una clase no (uno por reserva, lo cuida el SERVIDOR), ni el que ella paga aparte', () => {
+    const salida = cubierto({ modalidad: 'AL_LLEGAR', salidaCodigo: 'RES-1', salidaVista: '2026-12-05T02:00:00.000Z' })
+    const aparte = cubierto({ items: [{ productId: 'p-shake', quantity: 1, aparte: true }] })
+    for (const b of [salida, aparte]) {
+      const a = beginAttempt('tienda', b, 'tok-A', 'id-A')!
+      otraPestana()
+      expect(beginAttempt('tienda', b, 'tok-A', 'id-A')!.key).not.toBe(a.key)
+      otraPestana()
+    }
+  })
+})

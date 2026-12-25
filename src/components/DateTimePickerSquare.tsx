@@ -3,7 +3,7 @@ import { useMemo, useState } from 'preact/hooks'
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval, format, isSameMonth, isSameDay,
-  isToday, addMonths, subMonths, isBefore, isAfter, getDay, addDays,
+  addMonths, subMonths, isBefore, isAfter, getDay, addDays,
 } from 'date-fns'
 import { es as esLocale } from 'date-fns/locale'
 import type { OperatingHours, PublicSlot } from '../types'
@@ -218,7 +218,7 @@ export function DateTimePickerSquare({
             const notThisMonth = !isSameMonth(day, viewMonth)
             const unavailable = isUnavailable(day)
             const isSelected = selectedDateObj ? isSameDay(day, selectedDateObj) : false
-            const isTodayDate = isToday(day)
+            const isTodayDate = isSameDay(day, today)
             const isHov = hoveredKey === key && !unavailable && !notThisMonth
 
             if (notThisMonth) return <div key={key} style={{ height: '40px' }} />

@@ -7,6 +7,7 @@ import type { WidgetProps } from './types'
 import { createShadowContainer, readCommonAttrs } from './shared-styles'
 import { OrderApp } from './order/components/OrderApp'
 import { OrderStoreContext, createOrderStore, type OrderStore } from './order/store'
+import { modoDeSalida, urlDeSalida } from './order/salida'
 import { leerSesion } from './lib/sesionDeCliente'
 import { createT, fijarIdioma } from './i18n'
 
@@ -164,7 +165,7 @@ class AvoqadoPortalWidget extends HTMLElement {
   private _render() {
     if (!this._container) return
     const common = readCommonAttrs(this)
-    render(h(PortalApp, common), this._container)
+    render(h(PortalApp, { ...common, hostElement: this }), this._container)
   }
 }
 
@@ -212,6 +213,8 @@ class AvoqadoOrderWidget extends HTMLElement {
   private _container: HTMLDivElement | null = null
   private store: OrderStore | null = null
   private storeKey = ''
+  /** hz:a5bfc2b4:D1: `?salida=` de la página de la tienda. Se lee al entrar: crear el pedido cambia la barra y la tienda sigue siendo ésta. */
+  private salida: string | null = null
 
   static get observedAttributes() {
     return ['venue', 'locale', 'theme', 'accent-color', 'tracking', 'channel']
@@ -220,8 +223,21 @@ class AvoqadoOrderWidget extends HTMLElement {
   connectedCallback() {
     // Moverlo de lugar lo desconecta y lo vuelve a conectar: la sombra ya existe.
     if (!this._container) this._container = createShadowContainer(this).container
+    this.salida = modoDeSalida(new URL(window.location.href))
     this._render()
   }
+
+  /** La tienda normal, sin `?salida=` en la barra (recargar ya no regresa a la salida). */
+  private _verTienda = () => {
+    this.salida = null
+    const url = new URL(window.location.href)
+    url.searchParams.delete('salida')
+    window.history.replaceState(window.history.state, '', url)
+    this._render()
+  }
+
+  /** De regreso en la carta de su salida: la barra deja el seguimiento del pedido que canceló (recargar regresa aquí, no a ése). */
+  private _verSalida = () => window.history.replaceState(window.history.state, '', urlDeSalida(this.salida!))
 
   disconnectedCallback() {
     if (this._container) render(null, this._container)
@@ -243,14 +259,16 @@ class AvoqadoOrderWidget extends HTMLElement {
     const channel = this.getAttribute('channel') === 'qr' ? 'QR' : 'LINK'
     // Fase 2: de regreso de Stripe (lo pone la página hospedada desde `?pago`). Sólo cuenta al crear la tienda de ese pedido.
     const pago = this.getAttribute('pago')
+    const salida = tracking ? null : this.salida
     // Otro negocio, idioma o pedido = otra tienda (el carrito sigue guardado por negocio).
-    const key = `${venue}|${locale}|${tracking ?? ''}|${channel}`
+    const key = `${venue}|${locale}|${tracking ?? ''}|${channel}|${salida ?? ''}`
     if (!this.store || key !== this.storeKey) {
       this.store?.dispose()
       this.store = venue
         ? createOrderStore(venue, {
             locale, trackingToken: tracking, host: this, channel,
             paymentReturn: !tracking || !pago ? null : pago === 'cancelado' ? 'cancelled' : 'returned',
+            salida: salida ? { codigo: salida, verTienda: this._verTienda, verSalida: this._verSalida } : null,
           })
         : null
       this.storeKey = key

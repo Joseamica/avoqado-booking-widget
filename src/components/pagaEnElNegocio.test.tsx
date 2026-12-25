@@ -80,7 +80,7 @@ describe('el mismo número en el resumen y en «Gracias por tu reserva»', () =>
 
   it('dice $500 a pagar en la cita, como el resumen, y nunca $200', () => {
     const resumen = render(
-      <AppointmentSummarySidebar products={[consulta]} totalPrice={500} totalDuration={60} showTotals subtotal={500} taxes={0}
+      <AppointmentSummarySidebar timezone="America/Mexico_City" products={[consulta]} totalPrice={500} totalDuration={60} showTotals subtotal={500} taxes={0}
         dueToday={0} dueAtVenue={500} t={t} />,
     )
     expect(resumen.container.textContent).toContain('A pagar en la cita')
@@ -109,7 +109,7 @@ describe('el mismo número en el resumen y en «Gracias por tu reserva»', () =>
 
   it('hz:99e19f75:D2 — una cita gratis dice $0, no «Variable», y no le dice a la clienta que va a pagar', () => {
     const valoracion = { ...consulta, name: 'Valoración', price: 0 } as Product
-    const resumen = render(<AppointmentSummarySidebar products={[valoracion]} totalPrice={0} totalDuration={60} t={t} />)
+    const resumen = render(<AppointmentSummarySidebar timezone="America/Mexico_City" products={[valoracion]} totalPrice={0} totalDuration={60} t={t} />)
     expect(resumen.container.textContent).toContain('$0 ·')
     expect(resumen.container.textContent).not.toContain('Variable')
     cleanup()

@@ -16,17 +16,20 @@ import {
 import { cuentaDe, leerCuenta } from '../state/miCuenta'
 import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
 import { FOLIO_CAMBIO, trackingUrl, type FolioCambioDetail } from '../order/events'
+import { textoDeEspera } from '../order/alLlegar'
 import { formatTime } from '../order/hours'
+import { lineaDeEspera } from '../order/salida'
 import { precio } from '../lib/precio'
 import { ordenarPaquetes, queVioAlPagar, renglonEnVenta } from '../lib/paquetes'
 import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
+import { PedirParaLaSalida } from './PedirParaLaSalida'
 
 interface CustomerPortalProps {
   venueSlug: string
   timezone: string
-  /** Venue phone — used in the empty state of "Buy credits" so customers can reach out. */
+  /** Venue phone — used in the empty state of "Buy credits" so customers can reach out, and to ask for a refund (hz:be9ff982:D1). */
   venuePhone?: string | null
   t: TFunction
   onBack: () => void
@@ -83,6 +86,10 @@ const botonQuieto = {
   display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: '44px', marginTop: '8px', padding: '0 8px',
   border: 'none', background: 'transparent', color: 'var(--avq-fg, #000)', fontSize: '15px', fontWeight: '600', cursor: 'pointer',
 }
+const filaDePedido = {
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%', minHeight: '44px', padding: '6px 0',
+  border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: 'var(--avq-fg, #000)',
+}
 const aviso = (tono: 'ambar' | 'neutro') => ({
   display: 'flex', flexDirection: 'column', gap: '2px', margin: '0 0 12px', padding: '14px 16px', borderRadius: '16px', lineHeight: '1.4',
   fontSize: '14px', background: tono === 'ambar' ? '#FFF4DE' : 'var(--avq-muted, #F3F3F3)', color: tono === 'ambar' ? '#6B4300' : 'var(--avq-fg, #000)',
@@ -97,10 +104,15 @@ effect(() => {
 const FINALES = new Set(['COMPLETED', 'REJECTED', 'EXPIRED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF', 'PAYMENT_NOT_COMPLETED'])
 /** Ruling 85: una devolución a la vista se relee cada 10 min, hasta 24 h (los del seguimiento, Ruling 56). */
 const DEVOLUCION_RELEE_MS = 10 * 60_000
-const DEVOLUCION_VIGILA_MS = 24 * 60 * 60_000
+/** hz:be9ff982:D1 (Ruling 50): el que se paga con tarjeta y espera a que ella llegue, cada minuto. */
+const AL_LLEGAR_RELEE_MS = 60_000
+/** Lo que se vigila, cada uno desde que esta vista lo vio. */
+const VIGILA_MS = 24 * 60 * 60_000
 // ponytail: la relectura sola vuelve a traer a lo más 10 páginas de «Ver más» por lista (200 filas); más allá, esa lista regresa a lo que
 // alcance a cubrir. Subirlo si alguien de verdad abre más.
 const RELEER_MAS_PAGINAS = 10
+/** hz:a5bfc2b4:D1: para la salida de una clase se pide a lo más con 48 h; de las demás ni se pregunta (una llamada por reserva). */
+const SALIDA_MAX_MS = 48 * 60 * 60_000
 type Lista = 'pedidos' | 'tarjetas' | 'descuentos'
 /** «$1,234.50»: siempre con centavos, como la caja y los mockups (es y en escriben igual el dinero de México). */
 const dinero = (n: number) => '$' + new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
@@ -155,6 +167,8 @@ export function CustomerPortal({
   const [numeroNuevo, setNumeroNuevo] = useState<{ epoca: number; numero: string } | null>(null)
   const idCodigo = useId()
   const enVuelo = useRef({ mas: false, guardar: false })
+  /** hz:be9ff982:D1: cuántas veces pidió «Ver más». La relectura sola que salió antes de un toque ya no pinta: se llevaría su página. */
+  const toquesVerMas = useRef(0)
 
   // Profile edit state
   const [editingProfile, setEditingProfile] = useState(false)
@@ -228,18 +242,36 @@ export function CustomerPortal({
   // con la pestaña a la vista, hasta 24 h desde que esta vista vio cada una, como el seguimiento (Ruling 56): el banco puede regresarla.
   // Oculta, espera a que vuelva (la relectura de siempre al volver retoma la cuenta). Limpieza final (2): las 24 h son de cada pedido
   // (su `trackingToken`), así un pintado de paso sin la fila (la relectura sola, mientras trae otra vez «Ver más») no las reinicia.
-  const devoluciones = [...(data?.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
+  // hz:be9ff982:D1 (Ruling 50): igual con los que esperan a que ella llegue (pagados o confirmando), cada minuto mientras haya alguno: los
+  // reembolsan, vencen o los recoge en cualquier aparato. Una sola relectura para todos, al ritmo del más corto. No arranca con otra lectura
+  // o un «Ver más» en camino: el minuto empieza cuando terminan.
+  const pedidos = [...(data?.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
+  const devoluciones = pedidos
     .filter(p => p.pagoEnLinea === true && !!(p.refundedAt || p.refund || p.refundRequestedAt))
     .map(p => p.trackingToken)
   const conDevolucion = devoluciones.length > 0
+  // Con su propia llave: la devolución de uno que ya esperaba cuenta sus 24 h desde que se ve.
+  const alLlegar = pedidos.filter(p => p.alLlegar).map(p => `${p.trackingToken}|alLlegar`)
   const vistasDesde = useRef(new Map<string, number>())
   useEffect(() => {
     const ahora = Date.now()
-    for (const tt of devoluciones) if (!vistasDesde.current.has(tt)) vistasDesde.current.set(tt, ahora)
-    if (!devoluciones.some(tt => ahora < vistasDesde.current.get(tt)! + DEVOLUCION_VIGILA_MS)) return
-    const id = setTimeout(() => { if (document.visibilityState === 'visible') void releerSola.current() }, DEVOLUCION_RELEE_MS)
+    for (const k of [...devoluciones, ...alLlegar]) if (!vistasDesde.current.has(k)) vistasDesde.current.set(k, ahora)
+    const vigila = (k: string) => ahora < vistasDesde.current.get(k)! + VIGILA_MS
+    const cada = alLlegar.some(vigila) ? AL_LLEGAR_RELEE_MS : devoluciones.some(vigila) ? DEVOLUCION_RELEE_MS : null
+    if (!cada || cuenta.leyendo || trayendo) return
+    const id = setTimeout(() => { if (document.visibilityState === 'visible') void releerSola.current() }, cada)
     return () => clearTimeout(id)
-  }, [cuenta, devoluciones.join()])
+  }, [cuenta, devoluciones.join(), alLlegar.join(), trayendo])
+
+  // hz:be9ff982:D1: a la hora en que deja de valer lo que ya pagó, se repinta con lo mismo que ya se leyó (`esperaDe`), sin otra lectura. `tic`: si
+  // el reloj despertó antes de tiempo, vuelve a esperar.
+  const [tic, setTic] = useState(0)
+  const vence = Math.min(...pedidos.flatMap(p => (p.alLlegar ? Date.parse(p.alLlegar.valeHasta) : [])).filter(ms => ms > Date.now()))
+  useEffect(() => {
+    if (vence === Infinity) return
+    const id = setTimeout(() => setTic(n => n + 1), Math.min(vence - Date.now(), 2 ** 31 - 1)) // el tope de `setTimeout`: 24 días
+    return () => clearTimeout(id)
+  }, [vence, tic])
 
   // D657: sin cobro en línea no se ofrecen paquetes (como BookingFlow y PaymentSelector: sólo `false` apaga; sin el dato, servidor
   // viejo, como antes). Sólo el de ESTE negocio (`cobroPorNegocio`, arriba). Se lee al pintar: si la página relee ESTE negocio,
@@ -284,6 +316,7 @@ export function CustomerPortal({
    * Limpieza final (2): la relectura sola (Ruling 85) no encoge «Ver más». Trae la primera página y, si ya había páginas siguientes, las vuelve
    * a traer desde el cursor nuevo hasta cubrir las filas que había (más las que la primera empujó; a lo más 10 páginas por lista), así nada
    * se queda viejo bajo «Actualizado a las…». Mientras llegan se ven las de antes; si una lista falla, regresa a su primera página.
+   * hz:be9ff982:D1: si mientras tanto ella pide «Ver más», lo que falte de esta relectura se descarta; la siguiente las trae todas.
    */
   async function releerConMas() {
     const tkn = tokenActual()
@@ -291,38 +324,34 @@ export function CustomerPortal({
     const paginas = mas.base === antes ? mas.listas : {}
     const deCuando = mas.leidaEn ?? leidaAntes
     if (!tkn) return
-    const nueva = await leerCuenta(venueSlug, sup, tkn)
+    const toque = toquesVerMas.current
+    const nueva = await leerCuenta(venueSlug, sup, tkn, () => toquesVerMas.current === toque)
     const listas = (Object.keys(paginas) as Lista[]).filter(l => paginas[l]?.items.length)
     if (!nueva || !listas.length) return
     const epoca = epocaDe(venueSlug, sup)
-    const vigente = () => cuentaDe(venueSlug, sup).peek().data === nueva && epocaDe(venueSlug, sup) === epoca
+    const vigente = () => cuentaDe(venueSlug, sup).peek().data === nueva && epocaDe(venueSlug, sup) === epoca && toquesVerMas.current === toque
     setMas({ base: nueva, listas: paginas, leidaEn: deCuando })
-    enVuelo.current.mas = true
-    try {
-      const frescas: typeof paginas = {}
-      for (const lista of listas) {
-        const listar = lista === 'pedidos' ? api.listarMisPedidos : lista === 'tarjetas' ? api.listarMisTarjetas : api.listarMisDescuentos
-        const empujadas = lista === 'pedidos'
-          ? (nueva.pedidos?.items ?? []).filter(p => !antes?.pedidos?.items.some(v => v.trackingToken === p.trackingToken)).length : 0
-        const cubrir = paginas[lista]!.items.length + empujadas
-        let cursor = nueva[lista]?.nextCursor ?? null
-        const items: any[] = []
-        try {
-          for (let i = 0; cursor && items.length < cubrir && i < RELEER_MAS_PAGINAS; i++) {
-            const r = await listar(venueSlug, tkn, cursor, sup)
-            if (!vigente()) return
-            items.push(...r.items)
-            cursor = r.nextCursor
-          }
-          frescas[lista] = { items, nextCursor: cursor }
-        } catch {
-          /* esa lista regresa a su primera página (lo de antes ya no sería de esta lectura) */
+    const frescas: typeof paginas = {}
+    for (const lista of listas) {
+      const listar = lista === 'pedidos' ? api.listarMisPedidos : lista === 'tarjetas' ? api.listarMisTarjetas : api.listarMisDescuentos
+      const empujadas = lista === 'pedidos'
+        ? (nueva.pedidos?.items ?? []).filter(p => !antes?.pedidos?.items.some(v => v.trackingToken === p.trackingToken)).length : 0
+      const cubrir = paginas[lista]!.items.length + empujadas
+      let cursor = nueva[lista]?.nextCursor ?? null
+      const items: any[] = []
+      try {
+        for (let i = 0; cursor && items.length < cubrir && i < RELEER_MAS_PAGINAS; i++) {
+          const r = await listar(venueSlug, tkn, cursor, sup)
+          if (!vigente()) return
+          items.push(...r.items)
+          cursor = r.nextCursor
         }
+        frescas[lista] = { items, nextCursor: cursor }
+      } catch {
+        /* esa lista regresa a su primera página (lo de antes ya no sería de esta lectura) */
       }
-      if (vigente()) setMas({ base: nueva, listas: frescas })
-    } finally {
-      enVuelo.current.mas = false
     }
+    if (vigente()) setMas({ base: nueva, listas: frescas })
   }
   const releerSola = useRef(releerConMas)
   releerSola.current = releerConMas
@@ -335,6 +364,7 @@ export function CustomerPortal({
     const cursor = extra[lista] ? extra[lista]!.nextCursor : base?.[lista]?.nextCursor
     if (!tkn || !base || !cursor || enVuelo.current.mas) return
     enVuelo.current.mas = true
+    toquesVerMas.current++
     const epoca = epocaDe(venueSlug, sup)
     setTrayendo(lista)
     setFallaMas(null)
@@ -741,9 +771,9 @@ export function CustomerPortal({
   const dia = (ymd: string) => new Intl.DateTimeFormat(intl, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
   // D661 ronda 2 #2 (Ruling 55): un pedido pagado con tarjeta en línea (`pagoEnLinea`, sólo lo manda un servidor nuevo) nunca dice «por
   // pagar» ni «paga en caja», y su dinero sólo se dice cuando es cierto: sus marcas primero, luego la tarjeta cobrada o apartada; si no,
-  // su estado sin dinero (su seguimiento dice el resto).
-  const estadoDe = (estado: string, pagado: boolean, enLinea = false) =>
-    t(`cuenta.estados.${estado !== 'PENDING_ACCEPTANCE' ? estado : pagado ? 'ACCEPTED' : enLinea ? 'OTRO' : estado}`)
+  // su estado sin dinero (su seguimiento dice el resto). hz:a5bfc2b4:D1: uno en $0 tampoco tiene nada por pagar.
+  const estadoDe = (estado: string, pagado: boolean, sinCaja = false) =>
+    t(`cuenta.estados.${estado !== 'PENDING_ACCEPTANCE' ? estado : pagado ? 'ACCEPTED' : sinCaja ? 'OTRO' : estado}`)
       .replace(/^cuenta\.estados\..*$/, t('cuenta.estados.OTRO'))
   // Ronda 3: una devolución sin las marcas de «Nadie» (la de «Mi equipo») también manda sobre «Pagado con tarjeta» (su cobro sigue
   // CAPTURED): en camino, «Devolviendo…»; hecha o registrada, «Te hicieron una devolución» (ronda 4: puede ser parcial y la lista no trae el
@@ -755,7 +785,17 @@ export function CustomerPortal({
     : p.refund ? t('cuenta.teDevolvieron')
     : p.notPickedUpAt ? t('cuenta.noLoRecogiste')
     : null
-  const pedidos = [...(data.pedidos?.items ?? []), ...(extra.pedidos?.items ?? [])]
+  // hz:a5bfc2b4:D1: ya pagado, espera la hora de su salida: todavía nadie lo prepara. Lo dice la lista de su cuenta; el pedido que recuerda este
+  // aparato (`pedidoDeHoy`) nunca es de una salida (`checkout.ts`). hz:be9ff982:D1: o espera a que ella llegue, con el texto de su seguimiento;
+  // en la página de reservas, el nombre y el teléfono salen de la ficha de ESTE negocio (`venueInfo` la pisan los widgets de otros).
+  const esperaDe = (p: MiPedido) => {
+    const locale = intl === 'en-US' ? 'en' : 'es'
+    if (p.salida?.sale) return lineaDeEspera(t, p.salida, timezone, locale, new Date())
+    const ficha = venueInfo.value?.slug === venueSlug ? venueInfo.value : null
+    return textoDeEspera(t, p, {
+      negocio: negocio || ficha?.name || t('cuenta.elNegocio'), telefono: venuePhone ?? ficha?.phone, tz: timezone, locale, ahora: new Date(),
+    })?.linea ?? null
+  }
   const tarjetas: MiTarjeta[] = [...(data.tarjetas?.items ?? []), ...(extra.tarjetas?.items ?? [])]
   const descuentos = [...(data.descuentos?.items ?? []), ...(extra.descuentos?.items ?? [])]
   const sigue = (l: Lista) => (extra[l] ? extra[l]!.nextCursor : data[l]?.nextCursor ?? null)
@@ -765,31 +805,51 @@ export function CustomerPortal({
   const suyoDelAparato = pedidoDeHoy && pedidos.find(p => p.trackingToken === pedidoDeHoy.trackingToken)
   // Plan 2 r1 #3: un folio guardado (pagar al llegar) todavía no es cuenta y el SERVIDOR no lo lista: sale tal cual lo da este aparato,
   // r2 #2: SÓLO a la ficha que lo pidió (otra cuenta en el mismo navegador cae a la regla de siempre: que su cuenta lo liste).
+  // hz:a5bfc2b4:D1: el de su salida de clase sí lo lista el SERVIDOR (`apuntados`, también a otro celular) y ése manda: trae su hora y su
+  // total, y «se prepara al llegar» no es cierto para él. Así sale una sola vez.
+  const apuntados = data.apuntados ?? []
   const guardadoSuyo = pedidoDeHoy?.estado === 'GUARDADO' && guardadoVisible(pedidoDeHoy.cliente, true, data.customer?.id)
-  const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, enLinea: false }
-    : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado
-    ? { ...pedidoDeHoy!, enLinea: suyoDelAparato.pagoEnLinea === true }
+    && !apuntados.some(a => a.trackingToken === pedidoDeHoy.trackingToken)
+  const deHoy = guardadoSuyo ? { ...pedidoDeHoy!, sinCaja: false, espera: false }
+    : suyoDelAparato && suyoDelAparato.estado === pedidoDeHoy!.estado && suyoDelAparato.pagado === pedidoDeHoy!.pagado && !esperaDe(suyoDelAparato)
+    ? { ...pedidoDeHoy!, sinCaja: suyoDelAparato.pagoEnLinea === true || suyoDelAparato.total === 0, espera: false }
     : (() => {
+        // hz:a5bfc2b4:D1: el de una salida también es de hoy si su clase termina hoy (lo pudo pagar la víspera); el que se prepara al llegar, si vale
+        // hasta hoy (hz:be9ff982:D1).
         const p = suyoDelAparato && !FINALES.has(suyoDelAparato.estado) ? suyoDelAparato
-          : pedidos.find(x => !FINALES.has(x.estado) && new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(x.creadoEl)) === hoy)
+          : pedidos.find(x => !FINALES.has(x.estado) && [x.creadoEl, x.salida?.hora, x.alLlegar?.valeHasta].some(iso =>
+              iso && new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso)) === hoy))
         if (!p) return null
         const enLinea = p.pagoEnLinea === true
+        const espera = esperaDe(p)
+        const marca = enLinea ? marcaDe(p) : null
+        // Mientras espera nunca dice «preparando»: pagado, o «en curso» si el banco todavía confirma o ya hay una devolución.
+        const pagadoYEspera = !!espera && !marca && p.alLlegar?.pagado !== false
         const linea = enLinea
-          ? marcaDe(p) ?? (p.estado === 'READY' ? t('cuenta.lineaListo')
+          ? marca ?? espera ?? (p.estado === 'READY' ? t('cuenta.lineaListo')
             : p.tarjeta === 'COBRADA' ? t('cuenta.pagadoConTarjeta')
             : p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada')
             : null)
+          : espera ? espera
           : p.estado === 'READY' ? t('cuenta.lineaListo')
           : p.pagado ? t('cuenta.lineaPagado')
-          : p.estado === 'PENDING_ACCEPTANCE' ? t('cuenta.pagaEnCaja')
+          : p.estado === 'PENDING_ACCEPTANCE' ? t(p.total === 0 ? 'cuenta.nadaQuePagar' : 'cuenta.pagaEnCaja')
           : p.estado === 'AWAITING_PAYMENT' ? t('cuenta.estados.AWAITING_PAYMENT')
           : t('cuenta.lineaPreparando')
-        return { folio: p.folio, estado: p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken, enLinea }
+        return {
+          folio: p.folio, estado: espera && !pagadoYEspera ? 'OTRO' : p.estado, pagado: p.pagado, linea, trackingToken: p.trackingToken,
+          sinCaja: enLinea || p.total === 0, espera: pagadoYEspera,
+        }
       })()
+  const paraTuSalida = (iso: string) => {
+    const hora = formatTime(iso, timezone, intl === 'en-US' ? 'en' : 'es')
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso)) === hoy
+      ? t('cuenta.apuntado', { hora }) : t('cuenta.apuntadoOtroDia', { fecha: fecha(iso), hora })
+  }
   const verPedido = (tt: string) => (onVerPedido ? onVerPedido(tt) : window.location.assign(trackingUrl(venueSlug, tt)))
   const sellos = data.stampCard?.enabled && customer ? data.stampCard : null
   const hayAlgo = !!(sellos || data.puntos || data.premioDisponible || descuentos.length || tarjetas.length || data.saldoAFavor || pedidos.length
-    || hasUpcoming || hasPast || hasCredits || deHoy)
+    || apuntados.length || hasUpcoming || hasPast || hasCredits || deHoy)
   const verMasBoton = (l: Lista, etiqueta: string, mostrados: number, total: number | undefined) =>
     sigue(l) && (
       <div>
@@ -965,7 +1025,9 @@ export function CustomerPortal({
         <div style={{ ...bloque, display: 'flex', alignItems: 'center', gap: '12px', background: '#EAF6EE' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ ...tituloBloque, color: '#0B6B36' }}>{t('cuenta.pedidoDeHoy')}</p>
-            <b style={{ color: '#000', letterSpacing: '0.04em' }}>{`${deHoy.folio} · ${estadoDe(deHoy.estado, deHoy.pagado, deHoy.enLinea).toLocaleLowerCase(intl)}`}</b>
+            <b style={{ color: '#000', letterSpacing: '0.04em' }}>
+              {`${deHoy.folio} · ${(deHoy.espera ? t('cuenta.pagado') : estadoDe(deHoy.estado, deHoy.pagado, deHoy.sinCaja)).toLocaleLowerCase(intl)}`}
+            </b>
             {deHoy.linea && <small style={{ ...chico, color: '#3A4A3F' }}>{deHoy.linea}</small>}
           </div>
           <button type="button" style={{ ...botonBlanco, marginTop: 0, background: '#FFF', color: '#000' }} onClick={() => verPedido(deHoy.trackingToken)}>{t('cuenta.ver')}</button>
@@ -1089,22 +1151,33 @@ export function CustomerPortal({
         </form>
       )}
 
-      {pedidos.length > 0 && (
+      {(pedidos.length > 0 || apuntados.length > 0) && (
         <div style={bloque}>
           <p style={tituloBloque}>{t('cuenta.pedidos')}</p>
+          {apuntados.map(a => (
+            <button key={a.trackingToken} type="button" onClick={() => verPedido(a.trackingToken)} style={filaDePedido}>
+              <span style={{ minWidth: 0 }}>
+                <b style={{ fontSize: '14px', letterSpacing: '0.04em' }}>{`${a.folio} · ${dinero(a.total)}`}</b>
+                <small style={chico}>{paraTuSalida(a.salida.hora)}</small>
+                {a.total === 0 && <small style={chico}>{t('cuenta.dileTuFolio')}</small>}
+              </span>
+            </button>
+          ))}
           {pedidos.map(p => {
             // Con tarjeta en línea (Ruling 55): una marca se dice sola (su estado la contradiría: «Entregado» de uno que no recogió);
-            // si no, su estado, «Pagado con tarjeta» sólo si se cobró y la tarjeta apartada en su línea. Sin `pagoEnLinea`, como hoy.
+            // si no, su estado, «Pagado con tarjeta» sólo si se cobró y la tarjeta apartada en su línea. Sin `pagoEnLinea`, como hoy, salvo
+            // «Devuelto»: el de una salida que la barra devolvió antes de prepararlo (hz:a5bfc2b4:D1).
             const enLinea = p.pagoEnLinea === true
-            const marca = enLinea ? marcaDe(p) : null
-            const linea = marca ?? (enLinea && p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada') : null)
+            const marca = enLinea || p.refundedAt ? marcaDe(p) : null
+            const espera = esperaDe(p)
+            const linea = marca ?? espera ?? (enLinea && p.tarjeta === 'APARTADA' ? t('cuenta.tarjetaApartada') : null)
             const pagado = enLinea ? p.tarjeta === 'COBRADA' : p.pagado
             return (
               <button
                 key={p.trackingToken}
                 type="button"
                 onClick={() => verPedido(p.trackingToken)}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%', minHeight: '44px', padding: '6px 0', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: 'var(--avq-fg, #000)' }}
+                style={filaDePedido}
               >
                 <span style={{ minWidth: 0 }}>
                   <b style={{ fontSize: '14px', letterSpacing: '0.04em' }}>{`${p.folio} · ${dinero(p.total)}`}</b>
@@ -1113,7 +1186,7 @@ export function CustomerPortal({
                 </span>
                 {!marca && (
                   <span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '4px' }}>
-                    <span style={pildora(false)}>{estadoDe(p.estado, p.pagado, enLinea)}</span>
+                    {!espera && <span style={pildora(false)}>{estadoDe(p.estado, p.pagado, enLinea || p.total === 0)}</span>}
                     {pagado && <span style={pildora(true)}>{t(enLinea ? 'cuenta.pagadoConTarjeta' : 'cuenta.pagado')}</span>}
                   </span>
                 )}
@@ -1407,6 +1480,11 @@ export function CustomerPortal({
                   >
                     {t('portal.manage')}
                   </button>
+                  {end.getTime() - Date.now() <= SALIDA_MAX_MS && (
+                    <PedirParaLaSalida
+                      slug={venueSlug} codigo={res.confirmationCode} token={token} timeZone={timezone} superficie={sup} onVerPedido={onVerPedido} t={t}
+                    />
+                  )}
                 </div>
               )
             })}

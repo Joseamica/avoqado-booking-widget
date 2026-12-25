@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { esAlLlegar, puedePedir } from '../alLlegar'
+import { esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { addPack, esPack, MAX_LINES } from '../cart'
 import { checkoutOf } from '../checkout'
@@ -10,7 +10,7 @@ import { createOrderT } from '../i18n'
 import { formatMXN, toCents } from '../money'
 import { formatTime } from '../hours'
 import type { Menu, StoreInfo } from '../types'
-import { ClosingSoonNotice, Notice, StoreStatusBanner } from './StoreStatusBanner'
+import { ClosingSoonNotice, Notice, StoreStatusBanner, VerLaTienda } from './StoreStatusBanner'
 import { ProductSheet } from './ProductSheet'
 import { CartBar } from './CartBar'
 import { TABS_H } from './theme'
@@ -244,12 +244,30 @@ export function MenuScreen() {
   // Sin red es un estado normal («Sin conexión»), no una falla: tarjeta ámbar con la nube tachada; cualquier otro fallo, roja.
   const problem = (text: string) => <Notice tone={err?.network ? 'warn' : 'error'} icon={err?.network ? 'cloudOff' : 'alert'} text={text} />
 
-  if (err?.status === 403 && err.code === 'PLAN_REQUIRED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
-  if (err?.status === 404 && err.code === 'VENUE_NOT_FOUND') return <Notice tone="error" icon="alert" text={t('store.notFound')} />
+  // hz:a5bfc2b4:D1: si para su salida ya no se puede, la franja (y «Ver mi pedido») sale siempre: ningún error de la tienda la tapa.
+  const cerrada = store.salida?.oferta.value?.permitido === false
+  if (cerrada && !(info && menu)) return <StoreStatusBanner />
+  if (!cerrada && err?.status === 403 && err.code === 'PLAN_REQUIRED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
+  if (!cerrada && err?.status === 404 && err.code === 'VENUE_NOT_FOUND') return <Notice tone="error" icon="alert" text={t('store.notFound')} />
   // Con la carta ya cargada, un refresco fallido no la reemplaza: sólo un aviso chico.
-  if (err && (!menu || !info)) return <div>{problem(err.network ? t('common.offline') : err.message || t('store.loadFailed'))}{retry()}</div>
+  if (err && (!menu || !info))
+    return (
+      <div>
+        {problem(err.network ? t('common.offline') : err.message || t('store.loadFailed'))}
+        {retry()}
+        {/* hz:a5bfc2b4:D1: si preguntar por su salida no se compone, la tienda normal no depende de eso. */}
+        {store.salida && <VerLaTienda salida={store.salida} />}
+      </div>
+    )
   if (info?.status === 'DISABLED') return <Notice tone="neutral" icon="lock" text={t('store.disabled')} />
-  if (!info || !menu) return null
+  // Para una salida (hz:a5bfc2b4:D1) la franja sale en cuanto se sabe; la carta viene en camino.
+  if (!info || !menu)
+    return (
+      <div>
+        {store.salida && info && <StoreStatusBanner />}
+        <p role="status" class="avq-o-empty">{t('common.loading')}</p>
+      </div>
+    )
 
   const product = pid ? menu.categories.flatMap(c => c.products).find(p => p.id === pid) : undefined
 
@@ -263,7 +281,7 @@ export function MenuScreen() {
           (los 30 min son sólo de la caja). */}
       {info.status === 'OPEN' && info.requiresAcceptance === false && (
         <Notice tone="neutral" title={t(info.paymentModes?.cardOnline ? 'store.cardOrCounterNoticeTitle' : 'store.counterNoticeTitle')}
-          text={t(info.paymentModes?.cardOnline ? 'store.cardOrCounterNoticeText' : 'store.counterNoticeText')} />
+          text={t(info.paymentModes?.cardOnline ? 'store.cardOrCounterNoticeText' : tarjetaAlLlegar(info) ? 'store.counterNoticeTextConTarjeta' : 'store.counterNoticeText')} />
       )}
       <ClosingSoonNotice />
       {menu.truncated && <Notice tone="neutral" text={t('menu.truncated')} />}

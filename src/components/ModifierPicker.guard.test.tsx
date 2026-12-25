@@ -1,6 +1,6 @@
-// El selector sólo avisa (`onChange`) cuando la selección de verdad cambió. En reservas `onChange` es `setSelectedModifiers`
-// (src/state/booking.ts), que además pone en null el profesional, la fecha y el horario ya elegidos: avisar de un cambio que
-// no ocurrió (tocar otra opción con el grupo lleno) se los borraría al cliente. Este archivo es aparte para que
+// El selector sólo avisa (`onChange`) cuando la selección de verdad cambió. En reservas, «Actualizar» guarda lo que cambió con
+// `setModifiersForProduct` (src/state/booking.ts), que además pone en null el profesional, la fecha y el horario ya elegidos: avisar
+// de un cambio que no ocurrió (tocar otra opción con el grupo lleno) se los borraría al cliente. Este archivo es aparte para que
 // ModifierPicker.test.tsx, el de reservas, quede sin editar.
 import { h } from 'preact'
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact'

@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import App from '../App'
 import type { WidgetProps } from '../types'
 import { createT } from '../i18n'
+import { useTema } from '../lib/temaDelFondo'
 
 interface BookButtonAppProps {
   venue: string
@@ -20,13 +21,14 @@ interface BookButtonAppProps {
  */
 export function BookButtonApp(props: BookButtonAppProps) {
   const [open, setOpen] = useState(false)
+  const tema = useTema(props.theme, props.hostElement)
   const t = createT(props.locale)
   const text = props.buttonText || t('actions.open')
 
   const widgetProps: WidgetProps = {
     venue: props.venue,
     locale: props.locale,
-    theme: props.theme,
+    theme: tema,
     accentColor: props.accentColor,
     mode: 'inline',
     serviceId: props.serviceId,
@@ -34,7 +36,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
   }
 
   return (
-    <div data-avq-theme={props.theme} style={props.accentColor ? `--avq-accent:${props.accentColor}` : undefined} class="avq-root">
+    <div data-avq-theme={tema} style={props.accentColor ? `--avq-accent:${props.accentColor}` : undefined} class="avq-root">
       {/* Trigger button */}
       <button
         type="button"

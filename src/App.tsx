@@ -8,8 +8,10 @@ import { getVenueInfo } from './api/booking'
 import { branding, flowType } from './state/booking'
 import { loadBrandingFont } from './lib/brandingFont'
 import { acentoLegible } from './order/components/theme'
+import { useTema } from './lib/temaDelFondo'
 
 export default function App(props: WidgetProps) {
+  const tema = useTema(props.theme, props.hostElement)
   // The default container max-width keeps the booking flow narrow + focused.
   // /classes widens to 1100px (calendar grid + sidebar). /appointments widens
   // to 1180px so the wizard step content + venue sidebar both have room on
@@ -94,7 +96,7 @@ export default function App(props: WidgetProps) {
 
   return (
     <div
-      data-avq-theme={props.theme}
+      data-avq-theme={tema}
       style={rootStyle}
       class="avq-root"
     >
