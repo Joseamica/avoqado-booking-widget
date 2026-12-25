@@ -2146,6 +2146,22 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
     expect(screen.getByRole('status').textContent).toContain('Estamos confirmando el depósito')
   })
 
+  it('pagó, y la dirección trae todavía la vuelta de OTRO pago que este navegador no reconoció: no le dice que falta el suyo', async () => {
+    await seFueAPagar()
+    pagoEnOtraCarga()
+    window.history.replaceState({}, '', '/studio-a/appointments?avq_payment=success&avq_ref=otro-pago')
+    await revive()
+    abrioSuReserva()
+    expect(screen.getByRole('status').textContent).toContain('Estamos confirmando el depósito')
+  })
+
+  it('pegado en el sitio del negocio, regresa a la altura del botón: la vista se lleva al inicio de «Tu Reservación»', async () => {
+    await seFueAPagar()
+    const llevaLaVista = vi.fn(), antes = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = llevaLaVista
+    try { await revive(); abrioSuReserva(); expect(llevaLaVista).toHaveBeenCalled() } finally { Element.prototype.scrollIntoView = antes }
+  })
+
   it('volvió sin pagar, abrió «Mi cuenta» y con «adelante» sí pagó: al cerrar «Mi cuenta» ya no dice que falta su pago', async () => {
     await seFueAPagar(); await revive(); abrioSuReserva()
     await act(async () => { state.showPortal.value = true }); await flush()

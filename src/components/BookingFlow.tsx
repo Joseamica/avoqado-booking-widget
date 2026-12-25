@@ -334,8 +334,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
       const suya = mandadaAPagar.current
       if (!e.persisted || suya?.venue !== props.venue) return
       // Lo guardado, si es la misma, dice si ya pagó (volvió hasta aquí desde su confirmación). Si no, la que recuerda la página.
-      const guardada = resolveDepositReturn(props.venue).saved
+      // Su marca se pregunta antes: si la dirección trae la vuelta de otro pago, resolveDepositReturn anota esa encima.
       if (pagoHecho(props.venue, suya.ref)) suya.outcome = 'success'
+      const guardada = resolveDepositReturn(props.venue).saved
       const saved = guardada?.cancelSecret === suya.cancelSecret ? guardada : suya
       Object.assign(recoveryRef.current!, { saved, paymentUnfinished: saved.outcome !== 'success' })
       if (suya.abierta && (showPortal.value || manageSecret.value !== suya.cancelSecret)) return // ya la vio y pasó a otra pantalla
@@ -1872,6 +1873,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   if (step.value === MANAGE_STEP && ownedManage) {
     return (
       <div>
+        <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px' }} />
         <ManageBooking
           key={`${props.venue}:${manageSecret.value}:${revividas}`}
           venueSlug={props.venue}
