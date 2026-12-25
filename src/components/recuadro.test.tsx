@@ -137,6 +137,26 @@ describe('fuera de un recuadro nada cambia', () => {
   })
 })
 
+// Tocar el nombre del negocio dentro de la vista previa recarga la página ahí mismo: `referrer` ya es la suya, y la de arriba sigue siendo el panel.
+describe('después de tocar una liga adentro del recuadro', () => {
+  const arriba = (origen: string) => {
+    enUnIframe(); vi.spyOn(document, 'referrer', 'get').mockReturnValue('https://book.avoqado.io/studio-a')
+    Object.defineProperty(window.location, 'ancestorOrigins', { value: [origen], configurable: true })
+  }
+  afterEach(() => { delete (window.location as any).ancestorOrigins })
+
+  it.each(['https://dashboardv2.avoqado.io', 'https://dashboard.avoqado.io'])('la vista previa del panel (%s) sigue enseñando la página tal cual', async origen => {
+    arriba(origen); await montar(venue, { showIdentity: true }); await toca(/Corte/)
+    expect(abrir).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /Añadir/ })).toBeTruthy()
+  })
+
+  it.each(['https://sitio.example', 'https://dashboard.avoqado.io.otro.example'])('en el sitio de otro (%s) sigue abriendo la página del negocio', async origen => {
+    arriba(origen); await montar(venue, { showIdentity: true }); await toca(/Corte/)
+    expect(abrir).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('la liga de un servicio en la página del negocio', () => {
   it('si es el único, no hay ficha que abrir: su día, con la identidad del negocio arriba', async () => {
     window.history.replaceState({}, '', '/studio-a/appointments/services/service-a')
