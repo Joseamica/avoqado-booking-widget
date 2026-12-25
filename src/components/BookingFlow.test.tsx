@@ -1741,6 +1741,61 @@ describe('D656: el pago de un paquete se prepara una sola vez, y sólo para quie
     fireEvent.click(screen.getByRole('button', { name: 'Comprar' })); await flush()
     expect(api.createPackCheckout).toHaveBeenCalledTimes(1)
   })
+
+  // hz:0f02ba7c:D4: el pago ya se preparó y su página tarda en abrir: cada toque preparaba OTRA página de pago.
+  describe('hz:0f02ba7c:D4 · la página de pago del paquete tarda en abrir', () => {
+    const ocupado = () => state.comprandoPaquete.has('studio-a') // también lo lee «Mi cuenta», donde un toque así no avisa
+    const toca = async () => { fireEvent.click(screen.getByRole('button', { name: 'Comprar' })); await flush() }
+    beforeEach(async () => {
+      await entra('tok-A', ANA)
+      vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+    })
+
+    /** Los paquetes a la vista, con dos: el tocado se queda en «Procesando...» y el otro sigue con su «Comprar». */
+    async function conDos() {
+      vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true })
+      vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE, { ...PAQUETE, id: 'pk2', name: 'Otro Pack' }] as any)
+      window.history.replaceState({}, '', '/studio-a')
+      const vista = render(<BookingFlow props={{ ...props(), flowType: 'unified' }} />); await flush()
+      fireEvent.click(screen.getByRole('tab', { name: 'Comprar paquetes' })); await flush()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Comprar' })[0]); await flush()
+      return vista
+    }
+
+    it('🔴 con el pago ya preparado, otro «Comprar» avisa y no prepara otro; a los 10 s se suelta y sí', async () => {
+      await conDos(); expect(window.location.hash).toBe('#pago')
+      await advance(9_900); await toca()
+      expect(api.createPackCheckout).toHaveBeenCalledTimes(1)
+      expect(state.toastMessage.value?.text).toBe(OTRO_PAGO)
+      await advance(100)
+      expect(screen.getAllByRole('button', { name: 'Comprar' })).toHaveLength(2)
+      fireEvent.click(screen.getAllByRole('button', { name: 'Comprar' })[0]); await flush()
+      expect(api.createPackCheckout).toHaveBeenCalledTimes(2)
+    })
+
+    it('🔴 al volver de la página de pago con «atrás» se suelta en ese momento, y el reloj del primero no suelta al segundo', async () => {
+      await comprar(); expect(ocupado()).toBe(true)
+      await advance(5_000)
+      await act(async () => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })) }); await flush()
+      expect(ocupado()).toBe(false)
+      await toca(); await advance(5_100)
+      expect(api.createPackCheckout).toHaveBeenCalledTimes(2)
+      expect(ocupado()).toBe(true)
+    })
+
+    it('🔴 si el widget se quita de la página, «Mi cuenta» no se queda sin poder comprar', async () => {
+      await comprar(); expect(ocupado()).toBe(true)
+      cleanup(); await flush()
+      expect(ocupado()).toBe(false)
+    })
+
+    it('🔴 ni si pasa a otro negocio', async () => {
+      const vista = await conDos()
+      expect(ocupado()).toBe(true)
+      vista.rerender(<BookingFlow props={{ ...props('studio-b'), flowType: 'unified' }} />); await flush()
+      expect(ocupado()).toBe(false)
+    })
+  })
 })
 
 describe('founder 28-nov: desde «Mi cuenta» la barra de la página sí lleva a otra pantalla', () => {

@@ -2184,6 +2184,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
     }
     comprandoPaquete.add(venue)
     setBuyingPackId(packId)
+    const soltar = () => {
+      comprandoPaquete.delete(venue)
+      // Sólo quita SU indicador, no el de otro pago que ya empezó (r5 #4).
+      setBuyingPackId(actual => (actual === packId ? null : actual))
+    }
+    let seFueAPagar = false
     // Desde la cabecera la lista se cierra: que vea que su pago se está preparando, y de qué paquete (codex r4 #4).
     showToast(t('creditPacks.preparandoPago', { paquete: creditPacks.value.find(p => p.id === packId)?.name ?? '' }))
     // D656: si al responder ya es otra sesión (salió, entró otra), no se abre ese pago. La época no cambia al renovar ni al completar la ficha.
@@ -2213,7 +2219,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         if (cambiosDeNegocio.current === vuelta && epocaDe(venue) === epoca && tokenParaMandar(venue, token)) {
           // Quién compra, para que al volver de Stripe sólo se anuncie el saldo si sigue siendo ella (codex r5 #5).
           try { sessionStorage.setItem(COMPRA_DE, JSON.stringify({ venue, cliente: leerSesion(venue)?.customer?.id ?? null })) } catch { /* */ }
-          window.location.href = result.checkoutUrl
+          // hz:0f02ba7c:D4: el candado sigue puesto hasta que esa página abra (o 10 s): si tarda, otro toque preparaba OTRO pago.
+          irALaPaginaDePago(result.checkoutUrl, soltar)
+          seFueAPagar = true
         } else if (cambiosDeNegocio.current === vuelta) {
           // Ya no es el mismo pago: se dice, para que no se quede esperando una liga que no llegará (r3 #4). En otro negocio no se
           // dice nada: taparía el «Preparando…» de ESE negocio (r6 #2).
@@ -2242,9 +2250,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         }
       }
     } finally {
-      comprandoPaquete.delete(venue)
-      // Sólo quita SU indicador, no el de otro pago que ya empezó (r5 #4).
-      setBuyingPackId(actual => (actual === packId ? null : actual))
+      if (!seFueAPagar) soltar()
     }
   }
 
