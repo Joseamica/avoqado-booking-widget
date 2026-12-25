@@ -105,7 +105,7 @@ export function AppointmentSummarySidebar({
     ? null
     : sinPrecios
       ? (leyendaSinPrecio ?? null)
-      : totalPrice != null && totalPrice > 0
+      : totalPrice != null && (totalPrice > 0 || !hasVariable)
       ? `${hasVariable ? '+' : ''}${formatPriceMXN(totalPrice)}`
       : t('summary.variablePrice')
 

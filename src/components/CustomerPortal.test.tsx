@@ -1512,6 +1512,13 @@ describe('D657: sin cobro en línea, «Mi cuenta» no ofrece paquetes', () => {
     expect(screen.getByText('No hay paquetes a la venta por ahora. Contacta al negocio.')).toBeTruthy()
   })
 
+  it('hz:05efe1a4:D3: el WhatsApp que ofrece no dice «clases» si no sabe qué paquetes vende el negocio', async () => {
+    negocio({ canCharge: false })
+    renderPortal('es', { venuePhone: '+525512345678' })
+    const liga = await screen.findByRole('link', { name: /WhatsApp/i })
+    expect(decodeURIComponent(liga.getAttribute('href')!)).toContain('Hola, me gustaría comprar créditos para reservar.')
+  })
+
   it('canCharge true: «Comprar» como hoy', async () => {
     negocio({ canCharge: true })
     renderPortal()

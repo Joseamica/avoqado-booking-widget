@@ -20,7 +20,7 @@ import {
 } from '../state/booking'
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
-import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva } from '../lib/credits'
+import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { lineaDePolitica } from '../lib/politica'
 import { queVioAlPagar } from '../lib/paquetes'
 import { pagoDeLaClase, saldosDeLaCita, type OpcionDePaquete } from '../lib/eleccionDePaquete'
@@ -2521,7 +2521,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // spend them — the server answers 401 CUSTOMER_AUTH_REQUIRED otherwise, and
     // a guest booking with a balanceId is rejected BEFORE anything is created.
     const sessionToken = customerToken.value
-    if (productId && sessionToken) {
+    // hz:99e19f75:D2: si el servicio por el que se pregunta es gratis, no se le ofrece gastar una sesión en él (la clase gratis ya lo
+    // hacía). En una cita con otro servicio de paga se paga al llegar: el SERVIDOR aplicaría la sesión al primero, o sea al gratis.
+    const gratis = selectedProduct.value?.price != null && Number(selectedProduct.value.price) === 0
+    const algunoExigePaquete = requiresCredit || selectedProducts.value.some(p => p.requireCreditForBooking === true)
+    if (productId && sessionToken && (!gratis || algunoExigePaquete)) {
       try {
         const credits = await api.getCustomerCredits(
           props.venue,
@@ -3469,7 +3473,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 >
                   <Icono nombre="alerta" size={18} />
                   <span style={{ fontSize: '15px', fontWeight: '500', color: 'var(--avq-warning-fg)' }}>
-                    {plan.avisoIlimitado ?? (paquetesQueAlcanzan.length === 0 && claseAConfirmar && hayDeEseServicio(claseAConfirmar.slot.productId, lugaresClase) ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits'))}
+                    {plan.avisoIlimitado ?? (paquetesQueAlcanzan.length === 0 && claseAConfirmar && hayDeEseServicio(claseAConfirmar.slot.productId, lugaresClase) ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits', { reserva: reservaDe(t, ['CLASS']) }))}
                   </span>
                 </div>
                 {paquetesQueAlcanzan.length > 0 && (
@@ -3754,7 +3758,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                       <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
                     </svg>
                     <span style={{ fontSize: '14px', fontWeight: '500', color: 'var(--avq-warning-fg)' }}>
-                      {paquetesParaLaCita.length === 0 && (productoCita ? (paquetesDelServidor !== null && hayDeEseServicio(productoCita.id, lugaresCita, paquetesDelServidor)) : creditPacks.value.length > 0) ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits')}
+                      {paquetesParaLaCita.length === 0 && (productoCita ? (paquetesDelServidor !== null && hayDeEseServicio(productoCita.id, lugaresCita, paquetesDelServidor)) : creditPacks.value.length > 0) ? t('creditPacks.packsEndBefore') : t('creditPacks.requiredNoCredits', { reserva: reservaDe(t, [selectedProduct.value?.type]) })}
                     </span>
                   </div>
 
