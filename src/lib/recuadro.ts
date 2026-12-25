@@ -14,7 +14,7 @@ let abiertaEn = 0
 export function abrirSuPagina(slug: string, ruta: string, locale: string): boolean {
   if (!enRecuadro()) return false
   if (Math.abs(Date.now() - abiertaEn) < 1000) return true // doble toque: una sola pestaña
-  const url = new URL(`https://book.avoqado.io/${encodeURIComponent(slug)}${ruta}`)
+  const url = new URL(`https://book.avoqado.io/${slug}${ruta}`) // el slug tal cual: la página propia lo trae ya codificado («derm%C3%A9dica»)
   if (locale !== 'es') url.searchParams.set('locale', locale)
   try {
     if (!window.open(url.href, '_blank')) window.top!.location.href = url.href

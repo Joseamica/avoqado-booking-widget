@@ -103,6 +103,11 @@ describe('la reserva pegada en un recuadro', () => {
     expect(state.showPortal.value).toBe(false)
   })
 
+  it.each(['dermédica', 'derm%C3%A9dica'])('un negocio con acento en su liga (%s): la misma dirección, sin codificarla dos veces', async slug => {
+    enUnIframe(); await montar(venue, { venue: slug }); await toca(/Corte/)
+    expect(abrir).toHaveBeenCalledExactlyOnceWith('https://book.avoqado.io/derm%C3%A9dica/appointments/services/service-a', '_blank')
+  })
+
   it('doble toque: una sola pestaña', async () => {
     enUnIframe(); await montar(venue)
     await toca(/Corte/); await toca(/Corte/)
