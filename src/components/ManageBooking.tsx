@@ -8,7 +8,7 @@ import { Button } from './ui/Button'
 import { Textarea } from './ui/Input'
 import * as api from '../api/booking'
 import { RescheduleFlow } from './RescheduleFlow'
-import { depositNotice } from '../lib/depositReturn'
+import { depositCheckoutUrl, depositNotice, newReturnRef, savePendingReservation } from '../lib/depositReturn'
 import { precio } from '../lib/precio'
 import { peticionesDeLaClienta } from '../lib/peticionesDeLaClienta'
 
@@ -78,6 +78,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const [cancelling, setCancelling] = useState(false)
   // hz:ea4f509b:D2: aviso de que la reserva cambió mientras la clienta tenía esta página abierta (se relee la vigente).
   const [cambio, setCambio] = useState<string | null>(null)
+  // hz:0e9fdf20:D1: pidiendo la liga del anticipo. La petición en camino frena el segundo toque y se corta al salir de la cita.
+  const [abriendoPago, setAbriendoPago] = useState(false)
+  const pagoRef = useRef<AbortController | null>(null)
   // Codex r6 #1: el folio que la clienta veía AL ABRIR «Cancelar Reservación». Si la ficha se relee con el cuadro abierto y la liga ya
   // abre otra clase, se sigue mandando éste y el SERVIDOR contesta «Tu reserva cambió» en vez de cancelar la nueva.
   const folioAlAbrirRef = useRef<string | undefined>(undefined)
@@ -165,15 +168,67 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setReintentando(false)
     setSinConfirmar(false)
     startRound(true)
-    return () => { stopReads(); clearTimeout(relojDeCancelarRef.current); sourceRef.current = { ...sourceRef.current } }
+    return () => { stopReads(); clearTimeout(relojDeCancelarRef.current); soltarPago(); sourceRef.current = { ...sourceRef.current } }
   }, [venueSlug, cancelSecret])
+
+  // hz:0e9fdf20:D1: con «atrás» el navegador puede enseñar la página tal como se fue a pagar, con el botón apagado para siempre.
+  useEffect(() => {
+    const alVolver = (e: PageTransitionEvent) => {
+      if (!e.persisted || !pagoRef.current) return
+      soltarPago()
+      startRound()
+    }
+    window.addEventListener('pageshow', alVolver)
+    return () => window.removeEventListener('pageshow', alVolver)
+  }, [])
+
+  function soltarPago() {
+    pagoRef.current?.abort()
+    pagoRef.current = null
+    setAbriendoPago(false)
+  }
+
+  async function pagarAnticipo(confirmationCode: string) {
+    if (pagoRef.current) return
+    const source = sourceRef.current
+    const tope = new AbortController()
+    pagoRef.current = tope
+    stopReads()
+    setQuerying(false)
+    setError(null)
+    setCambio(null)
+    setAbriendoPago(true)
+    const ref = newReturnRef()
+    const reloj = setTimeout(() => tope.abort(), 20_000)
+    try {
+      const pago = await api.payRequestedDeposit(source.venueSlug, source.cancelSecret, {
+        successUrl: depositCheckoutUrl('success', ref, source.cancelSecret),
+        cancelUrl: depositCheckoutUrl('cancelled', ref, source.cancelSecret),
+      }, tope.signal)
+      if (source !== sourceRef.current) return
+      if (pago.checkoutUrl) {
+        savePendingReservation(source.venueSlug, { cancelSecret: source.cancelSecret, confirmationCode, ref })
+        window.location.href = pago.checkoutUrl
+        return // sigue apagado hasta que el navegador salga
+      }
+      soltarPago()
+      releerConAviso(null)
+    } catch (err) {
+      if (source !== sourceRef.current) return
+      soltarPago()
+      if ((err as { data?: { code?: string } })?.data?.code === 'DEPOSIT_NOT_PAYABLE') releerConAviso((err as Error).message)
+      else setError(t('deposit.openFailed'))
+    } finally {
+      clearTimeout(reloj)
+    }
+  }
 
   function avisarCambio(err: unknown) {
     releerConAviso(avisoDeReservaCambiada(err, t, locale, timezone))
   }
 
   /** Cierra lo abierto, olvida la reserva de antes y relee la vigente con el aviso arriba. */
-  function releerConAviso(aviso: string) {
+  function releerConAviso(aviso: string | null) {
     setShowCancel(false)
     setShowReschedule(false)
     setCambio(aviso)
@@ -343,6 +398,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   // Mientras no sabemos cómo quedó la cancelación no se enseñan el estado y el saldo de antes, que podrían ya no valer.
   // r17 #1: mientras se cancela (también el primer intento) no se sabe cómo quedó: ni estado ni saldo de antes.
   const revisando = cancelling || reintentando || sinConfirmar
+  const puedePagar = !!reservation.depositRequestedByStaff && !!reservation.depositPayable?.ok
+    && !isCancelled && !revisando && !showCancel && !showReschedule
   const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
 
   return (
@@ -352,6 +409,13 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       </h2>
 
       {!revisando && financialNotice}
+      {puedePagar && (
+        <div style={{ marginBottom: '16px' }}>
+          <Button fullWidth disabled={abriendoPago} onClick={() => pagarAnticipo(reservation.confirmationCode)}>
+            {abriendoPago ? t('deposit.opening') : t('deposit.payAdvance', { monto: precio(reservation.depositAmount ?? 0, 'MXN', locale) })}
+          </Button>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       {cambio && <p role="alert">{cambio}</p>}
       {reintentando ? <p role="status">{t('manage.cancelRetrying')}</p> : sinConfirmar && <p role="alert">{t('errors.cancelUnconfirmed')}</p>}
@@ -595,7 +659,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                 fullWidth
                 // r11 #1: la clienta eligió otra cosa: el aviso de la cancelación sin respuesta ya no aplica
                 onClick={() => { stopReads(); setQuerying(false); setCambio(null); setShowReschedule(true) }}
-                disabled={!reservation.reschedule.allowed}
+                disabled={!reservation.reschedule.allowed || abriendoPago}
                 title={!reservation.reschedule.allowed && reservation.reschedule.minHoursBeforeStart != null
                   ? t('manage.rescheduleDisabledTooltip', {
                       defaultValue: 'Solo puedes cambiar el horario hasta {{hours}}h antes del inicio.',
@@ -614,7 +678,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                   folioAlAbrirRef.current = reservation.confirmationCode
                   setShowCancel(true)
                 }}
-                disabled={!reservation.cancellation.allowed}
+                disabled={!reservation.cancellation.allowed || abriendoPago}
                 title={!reservation.cancellation.allowed && reservation.cancellation.minHoursBeforeStart != null
                   ? t('manage.cancelDisabledTooltip', {
                       defaultValue: 'Solo puedes cancelar hasta {{hours}}h antes del inicio.',
@@ -628,7 +692,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           </>
         )}
         {!revisando && (
-          <Button variant="outline" fullWidth disabled={querying || cancelling || showReschedule} onClick={() => startRound()}>
+          <Button variant="outline" fullWidth disabled={querying || cancelling || showReschedule || abriendoPago} onClick={() => startRound()}>
             {t('manage.checkAgain')}
           </Button>
         )}

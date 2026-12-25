@@ -190,7 +190,10 @@
     "missingReference": "No pudimos recuperar esta reserva en este navegador. Consulta tu confirmación o contacta al negocio",
     "close": "Cerrar aviso",
     "waiting": "Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago",
-    "notCompleted": "No se completó el pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago"
+    "notCompleted": "No se completó el pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago",
+    "payAdvance": "Pagar anticipo · {{monto}}",
+    "opening": "Abriendo el pago…",
+    "openFailed": "No pudimos abrir el pago. Intenta de nuevo en un momento"
   },
   "seats": {
     "title": "Elige tu lugar",

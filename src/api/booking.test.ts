@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   confirmarCambioDeNumero, createPackCheckout, getCreditPacks, getCustomerPortal, getMisReservasDeClase, guardarTarjeta, listarMisPedidos, listarMisTarjetas,
-  pedirCambioDeNumero,
+  payRequestedDeposit, pedirCambioDeNumero,
 } from './booking'
 import { bindCustomerSessionToVenue, customerToken, tokenParaMandar } from '../state/booking'
 import { abrirPagina, borrarSesion, documentoNuevoParaPruebas, guardarSesion, leerSesion, paginaDe } from '../lib/sesionDeCliente'
@@ -187,5 +187,20 @@ describe('hz:3a184f5b:D3: los precios de los paquetes llegan como número', () =
     expect(packs.map(p => p.price)).toEqual([1000, 200])
     expect(packs[0].items[0].product.price).toBe(150.5)
     expect(packs.reduce((min, p) => (p.price < min.price ? p : min), packs[0]).id).toBe('b')
+  })
+})
+
+describe('hz:0e9fdf20:D1: pagar el anticipo que pidió el negocio', () => {
+  it('va a la ruta de su cita con las dos direcciones de regreso; el 409 conserva su código', async () => {
+    const fetchMock = vi.fn(async (_u: string, _i: RequestInit) => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({ checkoutUrl: 'https://pago' }) }) as any)
+    vi.stubGlobal('fetch', fetchMock)
+    const regreso = { successUrl: 'https://x/si', cancelUrl: 'https://x/no' }
+    const { signal } = new AbortController()
+    expect(await payRequestedDeposit('m', 'secreto', regreso, signal)).toEqual({ checkoutUrl: 'https://pago' })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toMatch(/\/venues\/m\/reservations\/secreto\/deposit\/checkout$/)
+    expect(init.method).toBe('POST'); expect(JSON.parse(init.body as string)).toEqual(regreso); expect(init.signal).toBe(signal)
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 409, headers: new Headers(), json: async () => ({ message: 'No', code: 'DEPOSIT_NOT_PAYABLE' }) }) as any))
+    await expect(payRequestedDeposit('m', 'secreto', regreso)).rejects.toMatchObject({ message: 'No', status: 409, data: { code: 'DEPOSIT_NOT_PAYABLE' } })
   })
 })

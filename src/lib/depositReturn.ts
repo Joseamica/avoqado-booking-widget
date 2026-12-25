@@ -42,7 +42,11 @@ export function resolveDepositReturn(venue: string) {
   let saved = readSaved(reservationKey(venue), venue) ?? readSaved(legacyKey, venue)
   // D681: el navegador guarda UNA reserva por negocio. Si regresa de Stripe con la marca de otra (abrió un segundo pago en la misma
   // pestaña y volvió del primero), no se le habla de la guardada: es la vuelta de una reserva que este navegador ya no tiene.
-  if (returned && saved?.ref && url.searchParams.get('avq_ref') !== saved.ref) saved = null
+  const ref = url.searchParams.get('avq_ref')
+  if (returned && saved?.ref && ref !== saved.ref) saved = null
+  // hz:0e9fdf20:D1: sólo la vuelta del anticipo del personal trae las dos marcas: la dirección dice qué cita es aunque aquí no se guarde nada.
+  const manage = url.searchParams.get('manage')
+  if (returned && !saved && ref && manage) saved = { venue, cancelSecret: manage, confirmationCode: '', ref }
   if (saved) {
     // D683: se recuerda cómo regresó, para que recargar no cambie lo que se le dice.
     if (flag === 'success' || flag === 'cancelled') saved.outcome = flag
@@ -57,9 +61,11 @@ export function resolveDepositReturn(venue: string) {
   return { saved, returned, paymentUnfinished: Boolean(saved) && saved?.outcome !== 'success' }
 }
 
-export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string) {
+/** `manage` (hz:0e9fdf20:D1): la cita que se paga. Vuelve en la dirección sólo si ya venía en ella (abrió la liga del WhatsApp). */
+export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string, manage?: string) {
   const url = new URL(window.location.href)
-  url.searchParams.delete('manage')
+  if (manage && url.searchParams.has('manage')) url.searchParams.set('manage', manage)
+  else url.searchParams.delete('manage')
   // La lista o la cuenta abiertas (#packs / #cuenta) y el recordatorio de paquetes (?packs=1) no viajan a Stripe: al volver
   // reabrían la lista encima del resultado del depósito (codex r1 #4, r3 #4).
   if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
