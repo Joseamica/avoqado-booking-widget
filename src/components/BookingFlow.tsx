@@ -803,10 +803,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const [intento, setIntento] = useState(0)
   useEffect(() => {
     if (!props.venue) return
+    let vigente = true // al desmontar o repetir, lo que conteste la lectura de antes ya no cuenta
     isLoading.value = true
     apiError.value = null
     api.getVenueInfo(props.venue)
       .then(info => {
+        if (!vigente) return
         venueDeEsteEstudio.current = info
         venueInfo.value = info
         branding.value = info.branding ?? DEFAULT_BRANDING
@@ -895,6 +897,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         }
       })
       .catch((err) => {
+        if (!vigente) return
         // Apagado se VE y se EXPLICA: cuando el server dice POR QUÉ (reservas en línea
         // deshabilitadas, el plan del negocio no las incluye…), ese mensaje se muestra tal
         // cual; el genérico "Algo salió mal" dejaba al cliente sin saber qué pasó ni a quién
@@ -902,7 +905,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const serverMessage = typeof err?.data?.message === 'string' ? err.data.message : null
         apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage ?? t('errors.generic'))
       })
-      .finally(() => { isLoading.value = false })
+      .finally(() => { if (vigente) isLoading.value = false })
+    return () => { vigente = false; isLoading.value = false }
   }, [props.venue, intento])
 
   // Notify the hosted page (book.avoqado.io) whenever auth state changes so it

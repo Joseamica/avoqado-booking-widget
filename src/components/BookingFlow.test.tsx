@@ -1044,6 +1044,32 @@ describe('BookingFlow deposit return through mounted components', () => {
     expect(api.getReservation).toHaveBeenCalledTimes(1)
     expect(api.getReservation).toHaveBeenCalledWith('studio-a', 'cita-a', expect.any(AbortSignal))
   })
+  // hz:0e9fdf20:D1: el sitio abre el widget en una ventana; con la primera lectura del negocio colgada, el cliente la cierra y la vuelve a abrir.
+  it.each([
+    ['se corta', (fin: any) => fin.falla(new TypeError('offline'))],
+    ['por fin contesta', (fin: any) => fin.llega({ ...venue })],
+  ])('la lectura del negocio que quedó de la ventana cerrada %s: ni tapa la nueva ni le borra lo que ya eligió', async (_caso, termina) => {
+    let fin: any
+    vi.mocked(api.getVenueInfo).mockImplementationOnce(() => new Promise((llega, falla) => { fin = { llega, falla } }))
+    const cerrada = render(<BookingFlow props={props()} />); await flush(); cerrada.unmount()
+    await openAppointmentForm()
+    const nombre = screen.getByLabelText(/Nombre/)
+    await act(async () => termina(fin)); await flush()
+    expect(screen.queryByText('Algo salió mal. Por favor intenta de nuevo.')).toBeNull()
+    expect(screen.getByLabelText(/Nombre/)).toBe(nombre)
+  })
+  it('… y si la nueva sigue cargando cuando la de antes se corta: sigue «Cargando…», no una página en blanco', async () => {
+    const lecturas: any[] = []
+    vi.mocked(api.getVenueInfo).mockImplementation(() => new Promise((llega, falla) => { lecturas.push({ llega, falla }) }))
+    const cerrada = render(<BookingFlow props={props()} />); await flush(); cerrada.unmount()
+    expect(state.isLoading.value).toBe(false) // cerrada, no deja girando a otro widget de la página
+    render(<BookingFlow props={props()} />); await flush()
+    await act(async () => lecturas[0].falla(new TypeError('offline'))); await flush()
+    expect(screen.getByText('Cargando horarios disponibles...')).toBeTruthy()
+    await act(async () => lecturas[1].llega({ ...venue })); await flush()
+    expect(screen.queryByText('Cargando horarios disponibles...')).toBeNull()
+    expect(screen.getByRole('button', { name: '8 de octubre de 2026' })).toBeTruthy()
+  })
   it('a return whose first read fails shows neutral financial notice and retries with a real click', async () => {
     sessionStorage.setItem('avq:pendingReservation:studio-a', JSON.stringify(saved)); window.history.replaceState({}, '', '?avq_payment=cancelled')
     vi.mocked(api.getReservation).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(detail)
