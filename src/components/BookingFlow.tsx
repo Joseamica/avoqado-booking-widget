@@ -79,6 +79,7 @@ import {
 
 interface BookingFlowProps {
   props: WidgetProps
+  alLeerElNegocio?: (info: PublicVenueInfo) => void
 }
 
 const MANAGE_STEP = 99
@@ -246,7 +247,7 @@ function formatHoursLabel(
   return tx.closed
 }
 
-export function BookingFlow({ props }: BookingFlowProps) {
+export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const t = createT(props.locale)
   const recoveryRef = useRef<(ReturnType<typeof resolveDepositReturn> & { venue: string }) | null>(null)
   if (recoveryRef.current?.venue !== props.venue) {
@@ -812,6 +813,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         venueDeEsteEstudio.current = info
         venueInfo.value = info
         branding.value = info.branding ?? DEFAULT_BRANDING
+        alLeerElNegocio?.(info)
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
