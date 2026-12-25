@@ -1559,6 +1559,25 @@ describe('hz:0f02ba7c:D3 · «atrás» desde la página de pago: «Comprar» vue
     expect(apagados()).toEqual([true, true])
   })
 
+  it('🔴 revivida con la compra todavía sin contestar: el botón sigue apagado hasta que esa compra termina', async () => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL())
+    vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE, OTRO] as any)
+    let abrirPago: (r: { checkoutUrl: string }) => void = () => {}
+    vi.mocked(api.createPackCheckout).mockImplementationOnce(() => new Promise(ok => { abrirPago = ok }))
+    renderPortal()
+    await waitFor(() => expect(botones()).toHaveLength(2))
+    fireEvent.click(botones()[0])
+    await act(flushAll)
+    await revive(true)
+    expect(apagados()).toEqual([true, true])
+    await act(async () => { abrirPago({ checkoutUrl: '#pago' }); await flushAll() })
+    expect(window.location.hash).toBe('#pago')
+    expect(apagados()).toEqual([true, true]) // la página de pago está abriendo
+    await revive(true) // y el siguiente «atrás» sí lo devuelve
+    expect(apagados()).toEqual([false, false])
+  })
+
   it('`pageshow` sin `persisted` no cambia nada; al desmontar, el aviso se quita', async () => {
     const vista = await seFueAPagar()
     await revive(false)
