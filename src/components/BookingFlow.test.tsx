@@ -4657,6 +4657,40 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
         expect(document.body.textContent).not.toContain('pagar en la cita')
       })
 
+      // Auditoría r2 #1: de dos servicios, lo que queda por pagar depende de cuántos pagó el paquete (un crédito por servicio y persona).
+      describe('dos servicios', () => {
+        async function reservarDos() {
+          vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(0, 1150))
+          render(<BookingFlow props={props()} />); await flush()
+          for (const nombre of [/Servicio propio/, /Otro servicio/]) {
+            fireEvent.click(screen.getByRole('button', { name: nombre })); await flush()
+            fireEvent.click(screen.getByRole('button', { name: 'Añadir' })); await flush()
+          }
+          await elegirlo()
+          fireEvent.click(screen.getByRole('button', { name: 'Siguiente' })); await flush()
+          fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
+          fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+        }
+
+        it('los créditos pagan los dos: la confirmación dice los $150 del complemento', async () => {
+          conServicios({ ...conComplemento }, {}); entrarConPaquete(['service-a', 'service-b'])
+          reservada({ creditRedeemed: true, creditsUsed: 2 })
+          await reservarDos()
+          fireEvent.click(screen.getByText('Pagar con créditos').closest('button')!); await flush()
+          expect(fila('A pagar en la cita')).toBe('A pagar en la cita$150')
+          await reservar()
+          expect(screen.getByText('Pagarás $150 en la cita.')).toBeTruthy()
+        })
+
+        it('los créditos pagan sólo uno: dice que falta pagar, sin inventar cuánto', async () => {
+          conServicios({ ...conComplemento }, {}); entrarConPaquete(['service-a'])
+          reservada({ creditRedeemed: true, creditsUsed: 1 })
+          await reservarDos(); await reservar()
+          fireEvent.click(screen.getByText(/^Usar 1 crédito/).closest('button')!); await flush()
+          expect(screen.getByText('Pagarás en la cita.')).toBeTruthy()
+        })
+      })
+
       // Auditoría r1 #4 y #5: lo que eligió pagar con dinero en un servicio normal no sigue al que sólo se paga con paquete.
       it('eligió «Pagar al llegar» en uno normal y cambió al que exige paquete: le ofrece su crédito, no reserva sin él', async () => {
         vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(0, 500))

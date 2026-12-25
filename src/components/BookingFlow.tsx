@@ -4044,8 +4044,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
             booking={bookingResult.value}
             venueInfo={info}
             selectedProducts={selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : [])}
-            // Con créditos sólo quedan los complementos. De varios servicios no se sabe cuáles pagó el paquete (hz:58b8415a:D1): sin importe.
-            aPagarEnLaCita={!bookingResult.value.creditRedeemed ? totalPrice.value : selectedProducts.value.length > 1 ? null : modifiersTotal.value * creditSeats}
+            // El SERVIDOR descuenta un crédito por servicio y persona. Si pagaron todos, quedan los complementos; si no, falta pagar y no se sabe cuánto.
+            aPagarEnLaCita={!bookingResult.value.creditRedeemed ? totalPrice.value
+              : bookingResult.value.creditsUsed === Math.max(selectedProducts.value.length, 1) * creditSeats ? modifiersTotal.value * creditSeats
+              : null}
             onReschedule={() => {
               openManage(bookingResult.value!.cancelSecret)
             }}
