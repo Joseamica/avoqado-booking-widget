@@ -1,9 +1,13 @@
 // hz:a71fa74a:D12: dentro de un recuadro (iframe) en el sitio de otro no se puede pagar (Stripe no abre ahí) ni guardar quién es la
 // clienta. Por eso ahí sólo elige, y lo demás sigue en la página del negocio, en otra pestaña (como Square y OpenTable).
 
-/** La vista previa del panel también es un recuadro, pero enseña la página tal cual: no cuenta. */
+/**
+ * La vista previa del panel también es un recuadro, pero enseña la página tal cual: no cuenta. Se pregunta por la página de arriba:
+ * `referrer` deja de ser el panel en cuanto se toca una liga ahí dentro (sólo es el respaldo del navegador que no dice la de arriba).
+ */
 export const enRecuadro = () =>
-  window.self !== window.top && !/^https:\/\/([\w-]+\.)*dashboard(v2)?\.avoqado\.io\//.test(document.referrer)
+  window.self !== window.top
+  && !/^https:\/\/([\w-]+\.)*dashboard(v2)?\.avoqado\.io(\/|$)/.test(window.location.ancestorOrigins?.[0] ?? document.referrer)
 
 let abiertaEn = 0
 
