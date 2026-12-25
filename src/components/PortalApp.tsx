@@ -9,6 +9,7 @@ import { CustomerPortal } from './CustomerPortal'
 import { Spinner } from './ui/Spinner'
 import { Toast } from './ui/Toast'
 import { useTema } from '../lib/temaDelFondo'
+import { acentoLegible } from '../order/components/theme'
 
 interface PortalAppProps {
   venue: string
@@ -47,7 +48,7 @@ export function PortalApp({ venue, locale, theme: elegido, accentColor, hostElem
   // Resolve the effective accent: explicit prop wins, otherwise fall back to
   // the venue's brand color (Phase 7). Same pattern as BookingFlow. Result is
   // an inline style string the root element consumes via --avq-accent.
-  const effectiveAccent = accentColor ?? info?.primaryColor ?? null
+  const effectiveAccent = acentoLegible(accentColor ?? info?.primaryColor, theme === 'dark')
   const rootStyle = effectiveAccent ? `--avq-accent:${effectiveAccent}` : undefined
 
   if (falla && !isLoading.value && !info) {

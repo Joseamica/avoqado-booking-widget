@@ -87,7 +87,7 @@ export default function App(props: WidgetProps) {
   const rootStyle: Record<string, string> = { '--avq-btn-radius': shapeRadius }
   // El mismo tono, oscurecido si hace falta: los botones llevan texto blanco y un color de marca claro los dejaba ilegibles y con
   // cara de apagados (rosa de Mindform 2.3:1; diseño 18-nov).
-  if (accent) rootStyle['--avq-accent'] = acentoLegible(accent)
+  if (accent) rootStyle['--avq-accent'] = acentoLegible(accent, tema === 'dark')
   if (b.fontFamily) rootStyle['--avq-font'] = `"${b.fontFamily}", system-ui, sans-serif`
 
   useEffect(() => {

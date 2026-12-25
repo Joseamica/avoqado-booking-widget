@@ -10,6 +10,7 @@ const { pendingModule } = vi.hoisted(() => ({
 vi.mock('./api/booking', () => pendingModule(() => vi.importActual('./api/booking')))
 vi.mock('./api/venueChat', () => pendingModule(() => vi.importActual('./api/venueChat')))
 import './widget'
+import { acentoLegible } from './order/components/theme'
 
 async function pegar(etiqueta: string, theme: string | null, donde: Node = document.body) {
   const el = document.createElement(etiqueta)
@@ -48,6 +49,17 @@ describe('theme="auto" sigue al fondo real', () => {
     document.body.innerHTML = ''
     document.body.style.background = '#000'
     expect(temaDe(await pegar(etiqueta, 'auto'))).toBe('dark')
+  })
+
+  it.each(['avoqado-booking', 'avoqado-portal'])('%s con la marca negra: en un sitio negro sus letras y botones se aclaran; en uno blanco siguen negros', async etiqueta => {
+    const acento = async (fondo: string) => {
+      document.body.innerHTML = ''; document.body.style.background = fondo
+      const el = await pegar(etiqueta, 'auto')
+      await act(async () => { el.setAttribute('accent-color', '#000000') })
+      return (el.shadowRoot!.querySelector('.avq-root') as HTMLElement).style.getPropertyValue('--avq-accent')
+    }
+    expect(await acento('#000')).toBe(acentoLegible('#000000', true))
+    expect(await acento('#fff')).toBe('#000000')
   })
 
   it('manda la tarjeta donde está, no el fondo del sitio', async () => {

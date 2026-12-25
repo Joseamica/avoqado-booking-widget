@@ -370,4 +370,15 @@ describe('acentoLegible (reservas): el mismo tono, oscurecido hasta 4.5:1 con te
     expect(acentoLegible('rgb(1, 2, 3)')).toBe('rgb(1, 2, 3)')
     expect(acentoLegible(null)).toBeUndefined()
   })
+  // hz:dfe25992:D19: en oscuro el acento también es letra («Mi cuenta», «Reservar» de cada clase, «HOY»): con la marca negra no se veía.
+  it.each(['#000000', '#1e3a8a', '#5b21b6', '#7f1d1d', '#cda2a2'])('sobre fondo oscuro, %s se lee como letra y deja leer el texto blanco de los botones', marca => {
+    const c = acentoLegible(marca, true)
+    expect(contraste(c)).toBeGreaterThanOrEqual(4.5)
+    expect(contraste('#0f172a') / contraste(c)).toBeGreaterThanOrEqual(3.7)
+  })
+  it('sobre fondo oscuro conserva el tono, y sobre fondo claro la marca negra se queda negra', () => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(acentoLegible('#5b21b6', true).slice(i, i + 2), 16))
+    expect(b).toBeGreaterThan(r); expect(r).toBeGreaterThan(g) // sigue siendo morado
+    expect(acentoLegible('#000000')).toBe('#000000')
+  })
 })
