@@ -31,4 +31,5 @@ export function createT(locale: 'en' | 'es'): TFunction {
  */
 let idioma: 'en' | 'es' = 'es'
 export const fijarIdioma = (locale: 'en' | 'es') => { idioma = locale }
+export const idiomaDeFechas = () => (idioma === 'en' ? 'en-US' : 'es-MX')
 export const tDeLaPagina: TFunction = (key, vars) => createT(idioma)(key, vars)
