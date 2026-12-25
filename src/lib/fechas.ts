@@ -15,19 +15,6 @@ export function marcaOtraHora(timeZone: string, cuando: string | number = Date.n
   return d.toLocaleString("en-US", { timeZone }) !== d.toLocaleString("en-US");
 }
 
-/** «hora de Cancún» («EST»), en el idioma de la página. */
-export function nombreDeLaHora(timeZone: string, intl: string): string {
-  const nombre = (timeZoneName: "shortGeneric" | "short") =>
-    new Intl.DateTimeFormat(intl, { timeZone, timeZoneName })
-      .formatToParts(new Date())
-      .find((p) => p.type === "timeZoneName")!.value;
-  try {
-    return nombre("shortGeneric");
-  } catch {
-    return nombre("short"); // navegadores de antes de 2022: «GMT-5»
-  }
-}
-
 const mayuscula = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
 /** «Hoy», «Mañana» o «Sábado, 28 de noviembre» (sólo la primera letra en mayúscula; año sólo si no es el actual). */

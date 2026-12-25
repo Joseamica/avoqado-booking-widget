@@ -164,7 +164,7 @@
     "signInButton": "Iniciar sesión / crear cuenta"
   },
   "timezone": {
-    "notice": "Los horarios están en {{hora}}, la de {{venue}}. Tu dispositivo marca otra hora."
+    "notice": "Los horarios son en hora local de {{venue}}, distinta de la de tu dispositivo."
   },
   "deposit": {
     "title": "Se Requiere Depósito",

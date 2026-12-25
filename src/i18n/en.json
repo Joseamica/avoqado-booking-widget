@@ -164,7 +164,7 @@
     "signInButton": "Sign in / create account"
   },
   "timezone": {
-    "notice": "Times are in {{hora}}, {{venue}}'s local time. Your device shows a different time."
+    "notice": "Times are in {{venue}}'s local time, which is different from your device's."
   },
   "deposit": {
     "title": "Deposit Required",

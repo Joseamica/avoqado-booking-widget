@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createT } from "../i18n";
-import { encabezadoDeDia, marcaOtraHora, nombreDeLaHora } from "./fechas";
+import { encabezadoDeDia, marcaOtraHora } from "./fechas";
 
 const TZ = "America/Mexico_City";
 const AHORA = Date.UTC(2026, 10, 26, 18, 0, 0); // 26-nov-2026 12:00 CDMX
@@ -46,9 +46,5 @@ describe("hz:dfe25992:D11 · la hora del negocio contra la del aparato (aquí, C
   it("con horario de verano depende de la fecha de la cita", () => {
     expect(marcaOtraHora("America/Chicago", invierno)).toBe(false);
     expect(marcaOtraHora("America/Chicago", verano)).toBe(true);
-  });
-  it("su nombre, en llano y en el idioma de la página", () => {
-    expect(nombreDeLaHora("America/Cancun", "es-MX")).toBe("hora de Cancún");
-    expect(nombreDeLaHora("America/Hermosillo", "en-US")).toBe("Hermosillo Time");
   });
 });

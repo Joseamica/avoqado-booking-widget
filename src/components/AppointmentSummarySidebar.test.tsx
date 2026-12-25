@@ -72,6 +72,11 @@ describe('el horario es el del negocio, no el del teléfono', () => {
   it('en la página en inglés, en inglés', () => {
     expect(horario('2026-12-26T02:30:00.000Z', 'en')).toContain('Friday, December 25 · 21:30')
   })
+  it('en una clase en inglés, en 12 horas, como el horario donde la tocó', () => {
+    const { container } = render(<AppointmentSummarySidebar products={[{ ...products[0], type: 'CLASS' }]} totalPrice={500} totalDuration={60}
+      selectedSlot={{ startsAt: '2026-12-26T02:30:00.000Z', endsAt: '2026-12-26T03:30:00.000Z', available: true }} timezone="America/Cancun" t={createT('en')} />)
+    expect(container.textContent!.replace(/\u202f/g, ' ')).toContain('Friday, December 25 · 9:30 PM')
+  })
   it('con sólo el día elegido, ese día y en el idioma de la página', () => {
     const { container } = render(<AppointmentSummarySidebar products={products} totalPrice={500} totalDuration={60}
       selectedDate="2026-12-26" timezone="America/Cancun" t={createT('en')} />)

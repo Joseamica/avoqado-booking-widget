@@ -135,8 +135,10 @@ export function AppointmentSummarySidebar({
         const datePart = new Intl.DateTimeFormat(t('cuenta.intl'), {
           weekday: 'long', day: 'numeric', month: 'long', timeZone: timezone,
         }).format(d).replace(/^\w/, c => c.toUpperCase())
+        // El horario de clases en inglés va en 12 h; el de las citas, siempre en 24.
+        const hour12 = products[0]?.type === 'CLASS' && t('cuenta.intl') === 'en-US'
         const timePart = new Intl.DateTimeFormat(t('cuenta.intl'), {
-          hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone,
+          hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hour12, timeZone: timezone,
         }).format(d)
         scheduleLabel = `${datePart} · ${timePart}`
       } catch {

@@ -4865,7 +4865,7 @@ describe('hz:dfe25992:D12 · lo palomeado en un servicio sólo cuenta si se conf
 // hz:dfe25992:D11: la cita y la clase son en persona. Se preguntaba «¿En qué zona horaria mostrar los horarios?», en citas no se
 // obedecía y el resumen decía la hora del teléfono. Ahora nada se pregunta: siempre la hora del negocio, y se dice si su reloj marca otra.
 describe('hz:dfe25992:D11 · siempre la hora del negocio, sin preguntar', () => {
-  const AVISO = 'Los horarios están en hora de Cancún, la de Studio A. Tu dispositivo marca otra hora.'
+  const AVISO = 'Los horarios son en hora local de Studio A, distinta de la de tu dispositivo.'
   const negocioEn = (timezone: string, extra: Record<string, unknown> = {}) =>
     vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({ ...venue, slug, name: 'Studio A', timezone, ...extra }) as any)
   const costado = () => document.querySelector('aside')!.textContent!
@@ -4899,7 +4899,7 @@ describe('hz:dfe25992:D11 · siempre la hora del negocio, sin preguntar', () => 
     negocioEn('America/Monterrey')
     await openAppointmentForm()
     expect(costado()).toContain('Jueves, 8 de octubre · 10:00')
-    expect(document.body.textContent).not.toContain('marca otra hora')
+    expect(document.body.textContent).not.toContain('tu dispositivo')
   })
 
   it('clases: quien antes eligió «Usar mi zona horaria» también ve la hora del estudio, en el horario y al confirmar', async () => {

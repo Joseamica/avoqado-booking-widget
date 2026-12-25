@@ -21,7 +21,7 @@ import {
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
-import { marcaOtraHora, nombreDeLaHora } from '../lib/fechas'
+import { marcaOtraHora } from '../lib/fechas'
 import { lineaDePolitica } from '../lib/politica'
 import { queVioAlPagar } from '../lib/paquetes'
 import { pagoDeLaClase, saldosDeLaCita, type OpcionDePaquete } from '../lib/eleccionDePaquete'
@@ -3006,7 +3006,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           background: 'var(--avq-muted, #f3f4f6)', color: 'var(--avq-fg, #111827)', fontSize: '13px', lineHeight: 1.45,
         }}>
           <Icono nombre="reloj" />
-          <span>{t('timezone.notice', { hora: nombreDeLaHora(info.timezone, t('cuenta.intl')), venue: info.name })}</span>
+          <span>{t('timezone.notice', { venue: info.name })}</span>
         </p>
       )}
 
