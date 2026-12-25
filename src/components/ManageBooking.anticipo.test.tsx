@@ -314,6 +314,17 @@ describe('el aviso del anticipo dice la verdad', () => {
     expect(screen.getByRole('alert').textContent).toBe(mensaje); expect(aviso()).toBeNull()
   })
 
+  it('no se podía pagar, el negocio lo vuelve a pedir y toca «Consultar de nuevo»: sólo «Falta tu anticipo», sin el aviso viejo', async () => {
+    vi.mocked(api.payRequestedDeposit).mockRejectedValue(Object.assign(new Error('Esta cita no tiene un anticipo por pagar.'), { status: 409, data: { code: 'DEPOSIT_NOT_PAYABLE' } }))
+    await abrir()
+    vi.mocked(api.getReservation).mockResolvedValue(cita(SIN_ANTICIPO))
+    fireEvent.click(pagar()); await flush()
+    vi.mocked(api.getReservation).mockResolvedValue(cita())
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar de nuevo' })); await flush()
+    expect(aviso()).toBe('Falta tu anticipo de $300. Se descuenta de tu cuenta.')
+    expect(pagar().disabled).toBe(false); expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it.each([
     ['sin depósito', SIN_ANTICIPO, null],
     ['con su depósito en línea por pagar', { status: 'PENDING', depositRequestedByStaff: false }, 'Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],

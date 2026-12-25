@@ -723,7 +723,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           </>
         )}
         {!revisando && (
-          <Button variant="outline" fullWidth disabled={querying || cancelling || showReschedule || abriendoPago} onClick={() => startRound()}>
+          <Button variant="outline" fullWidth disabled={querying || cancelling || showReschedule || abriendoPago} onClick={() => { if (cambioDelPago) setCambio(null); startRound() }}>
             {t('manage.checkAgain')}
           </Button>
         )}
