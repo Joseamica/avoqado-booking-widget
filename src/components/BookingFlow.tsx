@@ -13,7 +13,7 @@ import {
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
   flowType, visibleProducts,
-  selectedProducts, selectedStaffId, totalDuration, totalPrice, selectedModifiers,
+  selectedProducts, selectedStaffId, totalDuration, totalPrice, modifiersTotal, selectedModifiers,
   addSelectedProduct, removeSelectedProduct,
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
@@ -2572,7 +2572,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // already chose how they want to pay on the form screen, skip the
     // credit-check round trip and submit directly. Cash for "Pagar al
     // llegar" → no balance ID; credits → pass the chosen balance through.
-    if (inlinePayment) {
+    // hz:dfe25992:D9: si después cambió a un servicio que sólo se paga con paquete, ese «con dinero» ya no vale: se le ofrece su crédito.
+    if (inlinePayment && !(inlinePayment.kind === 'cash' && servicioUnicoDeLaCita()?.requireCreditForBooking)) {
       if (inlinePayment.kind === 'credits') {
         // Multi-service: send all per-product balance IDs so the server can
         // redeem from each in one transaction. Single-service keeps the
@@ -3953,8 +3954,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
             : (selectedProduct.value ? [selectedProduct.value] : [])
           // hz:dfe25992:D9: un solo servicio que exige paquete se paga con crédito aunque todavía no lo elija: aquí no se debe dinero.
           // Con dos o más no: el SERVIDOR sí puede cobrar los otros (hz:58b8415a:D1).
-          const exigePaquete = sidebarProducts.length === 1 && sidebarProducts[0].requireCreditForBooking === true
+          const exigePaquete = servicioUnicoDeLaCita()?.requireCreditForBooking === true
           const pagaConCredito = exigePaquete || inlinePayment?.kind === 'credits'
+          // El paquete paga el servicio, no los complementos: la cuenta de la llegada los trae, por persona.
+          const complementos = modifiersTotal.value * creditSeats
+          const notaDelPaquete = [
+            exigePaquete && t('creditPacks.paidWithPack', { reserva: reservaDe(t, ['APPOINTMENTS_SERVICE']) }),
+            complementos > 0 && t('creditPacks.addOnsAtVenue'),
+          ].filter(Boolean).join(' ')
           const subtotal = totalPrice.value
           const hasVariable = sidebarProducts.some(p => p.price == null)
           const variableNote = hasVariable
@@ -3992,14 +3999,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   selectedSlot={selectedSlot.value}
                   staffLabel={staffSummaryLabel}
                   showTotals
-                  subtotal={inlinePayment?.kind !== 'credits' && cobroCita ? cobroCita.total : (subtotal ?? 0)}
+                  subtotal={cobroCita?.total ?? (subtotal ?? 0) * creditSeats}
                   taxes={0}
                   /* «A pagar hoy / en la cita» los calcula el SERVIDOR (hz:cf6cbc51:D1, dirección A) con lo mismo que cobra: servicios
-                   * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, las dos filas en cero.
-                   * Mientras llega, «—». */
+                   * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, hoy cero y en la
+                   * cita sólo los complementos. Mientras llega, «—». */
                   dueToday={aPagarHoy}
-                  dueAtVenue={pagaConCredito ? 0 : cobroCita?.aPagarEnLaCita}
-                  totalsNote={exigePaquete ? t('creditPacks.paidWithPack', { reserva: reservaDe(t, ['APPOINTMENTS_SERVICE']) }) : variableNote}
+                  dueAtVenue={pagaConCredito ? complementos : cobroCita?.aPagarEnLaCita}
+                  totalsNote={pagaConCredito ? notaDelPaquete || undefined : variableNote}
                   pagaConCredito={pagaConCredito}
                   /* "Reserva cita" lives in the sidebar — the form's inline
                    * submit is hidden via hideSubmitButton and exposes itself
@@ -4037,7 +4044,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
             booking={bookingResult.value}
             venueInfo={info}
             selectedProducts={selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : [])}
-            aPagarEnLaCita={totalPrice.value}
+            // Con créditos sólo quedan los complementos. De varios servicios no se sabe cuáles pagó el paquete (hz:58b8415a:D1): sin importe.
+            aPagarEnLaCita={!bookingResult.value.creditRedeemed ? totalPrice.value : selectedProducts.value.length > 1 ? null : modifiersTotal.value * creditSeats}
             onReschedule={() => {
               openManage(bookingResult.value!.cancelSecret)
             }}

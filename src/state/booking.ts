@@ -358,13 +358,10 @@ export const totalDuration = computed<number>(() => {
   return baseDuration + durationDelta
 })
 
-/** Combined price of all selected products PLUS picked modifier deltas. Returns
- *  null when ANY product has variable pricing (price === null), so the sidebar
- *  can render "+$X" with the variable note instead of a misleading total. */
-export const totalPrice = computed<number | null>(() => {
-  const products = selectedProducts.value
+/** Price of the picked modifiers, per person. A pack pays the service, never
+ *  these: they are charged at the appointment (hz:dfe25992:D9). */
+export const modifiersTotal = computed<number>(() => {
   const mods = selectedModifiers.value
-
   let modifierTotal = 0
   if (mods.length > 0) {
     // Look up modifier prices via the venue payload (each product carries its
@@ -382,6 +379,15 @@ export const totalPrice = computed<number | null>(() => {
       }
     }
   }
+  return modifierTotal
+})
+
+/** Combined price of all selected products PLUS picked modifier deltas. Returns
+ *  null when ANY product has variable pricing (price === null), so the sidebar
+ *  can render "+$X" with the variable note instead of a misleading total. */
+export const totalPrice = computed<number | null>(() => {
+  const products = selectedProducts.value
+  const modifierTotal = modifiersTotal.value
 
   if (products.length === 0) {
     const p = selectedProduct.value

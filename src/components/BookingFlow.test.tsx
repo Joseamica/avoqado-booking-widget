@@ -4581,6 +4581,100 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
       expect(document.body.textContent).not.toContain('+$')
     })
 
+    // Auditoría r1 #1 y #2: el paquete paga el servicio, no los complementos: al llegar, la cuenta los trae (× personas).
+    describe('con un complemento de $150', () => {
+      const EN_LA_CITA = 'Los complementos se pagan en la cita.'
+      const conComplemento = { modifierGroups: [{ id: 'g', name: 'Agrega', description: null, required: false, allowMultiple: true, minSelections: 0,
+        maxSelections: null, displayOrder: 0, modifiers: [{ id: 'masaje', name: 'Masaje', price: 150, active: true }] }] }
+      const elegirlo = () => act(async () => { state.selectedModifiers.value = [{ productId: 'service-a', modifierId: 'masaje', quantity: 1 }]; await Promise.resolve() })
+      function entrarConPaquete(paga = ['service-a']) {
+        guardarSesion('studio-a', {
+          token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
+          contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
+        } as any)
+        state.bindCustomerSessionToVenue('studio-a')
+        state.entroAqui('studio-a', leerSesion('studio-a')!)
+        vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
+        vi.mocked(api.getCustomerCredits).mockResolvedValue({ customer: { id: 'c1' }, purchases: [{
+          id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE',
+          itemBalances: paga.map(id => ({ id: `b-${id}`, productId: id, product: { id, name: 'Servicio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 4 })),
+        }] } as any)
+      }
+      const reservada = (extra: Record<string, unknown>) => vi.mocked(api.createReservation).mockResolvedValue({
+        confirmationCode: 'NEW-A', cancelSecret: 'new-a', startsAt: detail.startsAt, endsAt: detail.endsAt, status: 'CONFIRMED',
+        depositRequired: false, depositAmount: null, checkoutUrl: null, owesAtVenue: false, ...extra } as any)
+
+      it('exige paquete: hoy $0, en la cita los $150, y lo dice', async () => {
+        vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(650, 0))
+        conServicios({ requireCreditForBooking: true, ...conComplemento })
+        await openAppointmentForm(); await elegirlo(); await flush()
+        expect(fila('Total')).toMatch(/650/)
+        expect(fila('A pagar hoy')).toBe('A pagar hoy$0')
+        expect(fila('A pagar en la cita')).toBe('A pagar en la cita$150')
+        expect(screen.getByText(`${NOTA} ${EN_LA_CITA}`)).toBeTruthy()
+        expect(titulo()).toBe('Confirma tu cita')
+      })
+
+      it('con 2 personas son dos complementos', async () => {
+        vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(1300, 0))
+        conServicios({ requireCreditForBooking: true, ...conComplemento })
+        await openAppointmentForm(); await elegirlo()
+        fireEvent.input(screen.getByLabelText(/Número de personas/), { target: { value: '2' } }); await flush()
+        expect(fila('A pagar en la cita')).toBe('A pagar en la cita$300')
+      })
+
+      it('un servicio normal al elegir «Pagar con créditos»: igual, y el Total no cambia por elegirlos', async () => {
+        vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(0, 1300))
+        conServicios({ ...conComplemento }); entrarConPaquete()
+        await openAppointmentForm(); await elegirlo()
+        fireEvent.input(screen.getByLabelText(/Número de personas/), { target: { value: '2' } }); await flush()
+        expect(fila('Total')).toMatch(/1,300/)
+        fireEvent.click(screen.getByText('Pagar con créditos').closest('button')!); await flush()
+        expect(fila('Total')).toMatch(/1,300/)
+        expect(fila('A pagar hoy')).toBe('A pagar hoy$0')
+        expect(fila('A pagar en la cita')).toBe('A pagar en la cita$300')
+        expect(screen.getByText(EN_LA_CITA)).toBeTruthy()
+      })
+
+      it('la confirmación lo repite: «$150 a pagar en la cita»', async () => {
+        vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(650, 0))
+        conServicios({ requireCreditForBooking: true, ...conComplemento }); entrarConPaquete()
+        reservada({ creditRedeemed: true, creditsUsed: 1 })
+        await openAppointmentForm(); await elegirlo(); await reservar()
+        fireEvent.click(screen.getByText('Usar crédito').closest('button')!); await flush()
+        expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
+        expect(screen.getByText('$150 a pagar en la cita')).toBeTruthy()
+        expect(screen.getByText('Pagarás $150 en la cita.')).toBeTruthy()
+      })
+
+      it('sin complementos, la confirmación de una cita pagada con crédito no dice que deba nada', async () => {
+        vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(500, 0))
+        conServicios({ requireCreditForBooking: true }); entrarConPaquete()
+        reservada({ creditRedeemed: true, creditsUsed: 1 })
+        await openAppointmentForm(); await reservar()
+        fireEvent.click(screen.getByText('Usar crédito').closest('button')!); await flush()
+        expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
+        expect(document.body.textContent).not.toContain('pagar en la cita')
+      })
+
+      // Auditoría r1 #4 y #5: lo que eligió pagar con dinero en un servicio normal no sigue al que sólo se paga con paquete.
+      it('eligió «Pagar al llegar» en uno normal y cambió al que exige paquete: le ofrece su crédito, no reserva sin él', async () => {
+        vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(0, 500))
+        const [, exige] = conServicios({}, { requireCreditForBooking: true }); entrarConPaquete(['service-a', 'service-b'])
+        render(<BookingFlow props={props()} />); await flush()
+        fireEvent.click(screen.getByRole('button', { name: /Servicio propio/ })); await flush()
+        fireEvent.click(screen.getByRole('button', { name: 'Añadir' })); await flush()
+        fireEvent.click(screen.getByRole('button', { name: 'Siguiente' })); await flush()
+        fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
+        fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+        fireEvent.click(screen.getByText('Pagar al llegar').closest('button')!); await flush()
+        await act(async () => { state.selectedProducts.value = [exige as any]; state.selectedProduct.value = exige as any; await Promise.resolve() }); await flush()
+        await reservar()
+        expect(api.createReservation).not.toHaveBeenCalled()
+        expect(screen.getByText('Usar crédito')).toBeTruthy()
+      })
+    })
+
     // 🔴 De dos o más servicios es otra tarjeta (hz:58b8415a:D1): ahí el SERVIDOR sí puede cobrar dinero y el cero mentiría.
     it('dos servicios y uno exige paquete: se queda con lo que cotizó el SERVIDOR', async () => {
       vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(600, 400))

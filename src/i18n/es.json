@@ -335,6 +335,7 @@
     "skipCredit": "No usar crédito esta vez",
     "requiredNoCredits": "Esta {{reserva}} se paga con créditos. Compra un paquete para reservar.",
     "paidWithPack": "Esta {{reserva}} se paga con créditos de un paquete.",
+    "addOnsAtVenue": "Los complementos se pagan en la cita.",
     "packsEndBefore": "Los paquetes a la venta vencen antes de este horario. Elige uno más cercano.",
     "purchaseSuccess": "¡Listo! Tus créditos ya están en tu cuenta.",
     "checkoutCancelled": "Cancelaste la compra",
