@@ -4544,6 +4544,14 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
       expect(screen.getByText(NOTA)).toBeTruthy()
     })
 
+    it('el Total sigue siendo el que cotizó el SERVIDOR: trae las personas y los extras', async () => {
+      vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(1000, 0))
+      conServicios({ requireCreditForBooking: true })
+      await openAppointmentForm()
+      expect(fila('Total')).toMatch(/1,000/)
+      expect(fila('A pagar hoy')).toBe('A pagar hoy$0')
+    })
+
     it('en inglés', async () => {
       vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(500, 0))
       conServicios({ requireCreditForBooking: true })

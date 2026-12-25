@@ -3992,7 +3992,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   selectedSlot={selectedSlot.value}
                   staffLabel={staffSummaryLabel}
                   showTotals
-                  subtotal={!pagaConCredito && cobroCita ? cobroCita.total : (subtotal ?? 0)}
+                  subtotal={inlinePayment?.kind !== 'credits' && cobroCita ? cobroCita.total : (subtotal ?? 0)}
                   taxes={0}
                   /* «A pagar hoy / en la cita» los calcula el SERVIDOR (hz:cf6cbc51:D1, dirección A) con lo mismo que cobra: servicios
                    * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, las dos filas en cero.
