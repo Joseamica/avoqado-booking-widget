@@ -297,6 +297,30 @@ describe('el aviso del anticipo dice la verdad', () => {
     expect(pagar().disabled).toBe(false)
   })
 
+  // El negocio se lo quitó (o nunca lo tuvo): el SERVIDOR deja todo en null.
+  const SIN_ANTICIPO = { depositStatus: null, depositAmount: null, depositRequestedByStaff: false, ...NO_SE_PAGA('NOT_REQUESTED') }
+  it('volvió sin pagar y el negocio le quitó el anticipo: al recargar no se le habla de un pago', async () => {
+    await abrir(cita(SIN_ANTICIPO), { depositReturn: true, paymentUnfinished: true })
+    expect(screen.getByText('OWN-A')).toBeTruthy(); expect(aviso()).toBeNull()
+  })
+
+  it('volvió sin pagar, se lo quitaron y toca «Pagar»: lee por qué, y nada de un pago', async () => {
+    const mensaje = 'Esta cita no tiene un anticipo por pagar.'
+    vi.mocked(api.payRequestedDeposit).mockRejectedValue(Object.assign(new Error(mensaje), { status: 409, data: { code: 'DEPOSIT_NOT_PAYABLE' } }))
+    await abrir(cita(), { depositReturn: true, paymentUnfinished: true })
+    vi.mocked(api.getReservation).mockResolvedValue(cita(SIN_ANTICIPO))
+    fireEvent.click(pagar()); await flush()
+    expect(screen.getByRole('alert').textContent).toBe(mensaje); expect(aviso()).toBeNull()
+  })
+
+  it.each([
+    ['sin depósito', SIN_ANTICIPO, null],
+    ['con su depósito en línea por pagar', { status: 'PENDING', depositRequestedByStaff: false }, 'Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],
+  ])('volvió de pagar OTRA cita y abrió desde «Mi cuenta» una %s: no hereda el aviso de ese pago', async (_caso, cambios, texto) => {
+    await abrir(cita(cambios), { depositReturn: true, returnIsForAnother: true })
+    expect(aviso()).toBe(texto)
+  })
+
   it('clase recién pagada: «Tu reservación» con el aviso, no la pantalla de «tu lugar está apartado» (ya lo estaba)', async () => {
     await abrir(cita({ ...PAGADO, className: 'Lagree' }), { depositReturn: true, confirmacionDeClase: () => 'APARTADO' })
     expect(screen.queryByText('APARTADO')).toBeNull()

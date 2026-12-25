@@ -346,15 +346,16 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   )
   useEffect(() => { if (conConfirmacion) onConfirmacionVista?.() }, [conConfirmacion])
 
-  const returnedPaid = depositReturn && !paymentUnfinished
+  const returnedPaid = depositReturn && !paymentUnfinished && !returnIsForAnother
   const awaitingPayment = reservation?.status === 'PENDING' && reservation.depositStatus === 'PENDING' && !returnedPaid
 
-  const anticipo = delPersonal ? avisoDelAnticipo(reservation!, returnedPaid && !returnIsForAnother) : null
+  const anticipo = delPersonal ? avisoDelAnticipo(reservation!, returnedPaid) : null
   const noticeKey = delPersonal
     ? (anticipo === 'deposit.advancePending' && paymentUnfinished ? 'deposit.advanceNotCompleted' : anticipo)
     : awaitingPayment
     ? (paymentCancelled ? 'deposit.notCompleted' : 'deposit.waiting')
-    : depositNotice(reservation?.depositStatus ?? null, querying && returnedPaid, depositReturn, reservation?.refundStatus, reservation?.status)
+    // hz:0e9fdf20:D1: leída la cita, sin depósito y sin haber pagado no hay pago que consultar (el negocio pudo quitarle el anticipo).
+    : depositNotice(reservation?.depositStatus ?? null, querying && returnedPaid, reservation ? returnedPaid : depositReturn && !returnIsForAnother, reservation?.refundStatus, reservation?.status)
   // hz:cf6cbc51:D1 + D3: sin depósito no hay aviso de su estado, pero «Pagas $X en la cita» se sigue enseñando.
   // hz:0e9fdf20:D1: con su anticipo por pagar es el total completo, y junto a «Falta tu anticipo» se leería como dinero de más.
   const aPagarEnLaCitaDeLaFicha = delPersonal && reservation?.depositStatus === 'PENDING' ? 0 : reservation?.aPagarEnLaCita ?? 0
