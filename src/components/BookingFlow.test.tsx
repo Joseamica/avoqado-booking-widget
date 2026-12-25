@@ -4520,6 +4520,78 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     } finally { state.clearCustomerSession('studio-a') }
   })
 
+  // hz:dfe25992:D9: un servicio «Requiere crédito para reservar» nunca se cobra: el último paso no dice que se deba dinero.
+  describe('una cita que sólo se paga con paquete', () => {
+    const NOTA = 'Esta cita se paga con créditos de un paquete.'
+    const conServicios = (...extras: Record<string, unknown>[]) => {
+      const products = extras.map((extra, i) => ({ ...venue.products[0], ...(i ? { id: 'service-b', name: 'Otro servicio' } : {}), ...extra }))
+      vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({ ...venue, slug, name: 'Studio A', products }) as any)
+      return products
+    }
+    const botonReservar = (nombre = 'Reserva cita') => screen.getByRole('button', { name: nombre }) as HTMLButtonElement
+    afterEach(() => state.clearCustomerSession('studio-a'))
+
+    it.each([
+      ['pago obligatorio', cobro(500, 0)],
+      ['pago en la sucursal', cobro(0, 500)],
+    ])('%s: «Confirma tu cita», las dos filas en cero y por qué', async (_caso, cotizado) => {
+      vi.mocked((api as any).cotizarCita).mockResolvedValue(cotizado)
+      conServicios({ requireCreditForBooking: true })
+      await openAppointmentForm()
+      expect(titulo()).toBe('Confirma tu cita')
+      expect(fila('A pagar hoy')).toBe('A pagar hoy$0')
+      expect(fila('A pagar en la cita')).toBe('A pagar en la cita$0')
+      expect(screen.getByText(NOTA)).toBeTruthy()
+    })
+
+    it('en inglés', async () => {
+      vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(500, 0))
+      conServicios({ requireCreditForBooking: true })
+      render(<BookingFlow props={props('studio-a', 'en')} />); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /October 8.* 2026/ })); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+      expect(titulo()).toBe('Confirm your appointment')
+      expect(fila('Due today')).toBe('Due today$0')
+      expect(screen.getByText('This appointment is paid with credits from a pack.')).toBeTruthy()
+    })
+
+    it('mientras la cotización no llega: título e importes ya puestos y «Reserva cita» no la espera', async () => {
+      vi.mocked((api as any).cotizarCita).mockReturnValue(new Promise(() => {}))
+      conServicios({ requireCreditForBooking: true })
+      await openAppointmentForm()
+      expect(titulo()).toBe('Confirma tu cita')
+      expect(fila('A pagar hoy')).toBe('A pagar hoy$0')
+      expect(botonReservar().disabled).toBe(false)
+    })
+
+    it('con precio variable: ni «el precio se determinará en la cita» ni «+$0»', async () => {
+      vi.mocked((api as any).cotizarCita).mockResolvedValue({ ...cobro(0, 0), precioVariable: true })
+      conServicios({ requireCreditForBooking: true, price: null })
+      await openAppointmentForm()
+      expect(screen.getByText(NOTA)).toBeTruthy()
+      expect(document.body.textContent).not.toContain('se determinará')
+      expect(document.body.textContent).not.toContain('+$')
+    })
+
+    // 🔴 De dos o más servicios es otra tarjeta (hz:58b8415a:D1): ahí el SERVIDOR sí puede cobrar dinero y el cero mentiría.
+    it('dos servicios y uno exige paquete: se queda con lo que cotizó el SERVIDOR', async () => {
+      vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(600, 400))
+      conServicios({ requireCreditForBooking: true }, {})
+      render(<BookingFlow props={props()} />); await flush()
+      for (const nombre of [/Servicio propio/, /Otro servicio/]) {
+        fireEvent.click(screen.getByRole('button', { name: nombre })); await flush()
+        fireEvent.click(screen.getByRole('button', { name: 'Añadir' })); await flush()
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' })); await flush()
+      fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+      expect(titulo()).toBe('Proceso de pago')
+      expect(fila('A pagar hoy')).toMatch(/600/)
+      expect(fila('A pagar en la cita')).toMatch(/400/)
+      expect(screen.queryByText(NOTA)).toBeNull()
+    })
+  })
+
   it('un 409 sin código (horario ocupado de verdad) sigue como antes', async () => {
     vi.mocked(api.createReservation).mockRejectedValueOnce({ status: 409, data: { message: 'Este horario ya no está disponible.' } })
     await openAppointmentForm()

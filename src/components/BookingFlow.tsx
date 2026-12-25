@@ -3951,6 +3951,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
           const sidebarProducts = selectedProducts.value.length > 0
             ? selectedProducts.value
             : (selectedProduct.value ? [selectedProduct.value] : [])
+          // hz:dfe25992:D9: un solo servicio que exige paquete se paga con crédito aunque todavía no lo elija: aquí no se debe dinero.
+          // Con dos o más no: el SERVIDOR sí puede cobrar los otros (hz:58b8415a:D1).
+          const exigePaquete = sidebarProducts.length === 1 && sidebarProducts[0].requireCreditForBooking === true
+          const pagaConCredito = exigePaquete || inlinePayment?.kind === 'credits'
           const subtotal = totalPrice.value
           const hasVariable = sidebarProducts.some(p => p.price == null)
           const variableNote = hasVariable
@@ -3965,7 +3969,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // cita until the customer commits a choice.
           const paymentPickerVisible = sidebarProducts.every(p => (p.price ?? 0) > 0 && p.requireCreditForBooking !== true)
             && saldosDeLaCita(sidebarProducts, customerCredits.value, creditSeats, slotStartsAt) !== null
-          const aPagarHoy = inlinePayment?.kind === 'credits' ? 0 : cobroCita?.aPagarHoy
+          const aPagarHoy = pagaConCredito ? 0 : cobroCita?.aPagarHoy
 
           return (
             <div class="avq-appts-layout">
@@ -3988,14 +3992,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   selectedSlot={selectedSlot.value}
                   staffLabel={staffSummaryLabel}
                   showTotals
-                  subtotal={inlinePayment?.kind !== 'credits' && cobroCita ? cobroCita.total : (subtotal ?? 0)}
+                  subtotal={!pagaConCredito && cobroCita ? cobroCita.total : (subtotal ?? 0)}
                   taxes={0}
                   /* «A pagar hoy / en la cita» los calcula el SERVIDOR (hz:cf6cbc51:D1, dirección A) con lo mismo que cobra: servicios
                    * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, las dos filas en cero.
                    * Mientras llega, «—». */
                   dueToday={aPagarHoy}
-                  dueAtVenue={inlinePayment?.kind === 'credits' ? 0 : cobroCita?.aPagarEnLaCita}
-                  totalsNote={variableNote}
+                  dueAtVenue={pagaConCredito ? 0 : cobroCita?.aPagarEnLaCita}
+                  totalsNote={exigePaquete ? t('creditPacks.paidWithPack', { reserva: reservaDe(t, ['APPOINTMENTS_SERVICE']) }) : variableNote}
+                  pagaConCredito={pagaConCredito}
                   /* "Reserva cita" lives in the sidebar — the form's inline
                    * submit is hidden via hideSubmitButton and exposes itself
                    * via registerSubmit so the sidebar can drive submission.
@@ -4003,7 +4008,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * must commit a choice before the button enables. */
                   onNext={formSubmitFn ?? undefined}
                   nextLabel={t(reservationSubmittingRef.current ? 'form.submitting' : 'summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (inlinePayment?.kind !== 'credits' && cargandoCobro)}
+                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)}
                   t={t}
                 />
               </aside>

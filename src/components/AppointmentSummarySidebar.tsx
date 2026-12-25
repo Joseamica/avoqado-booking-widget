@@ -56,6 +56,8 @@ interface AppointmentSummarySidebarProps {
    *  precio variable. El precio se determinará en la cita y no se incluye en el
    *  total."). Optional — omit when no variable-priced product is selected. */
   totalsNote?: string
+  /** Se paga con un crédito: aunque el precio sea variable no queda nada por sumar, así que los totales van sin «+» (hz:dfe25992:D9). */
+  pagaConCredito?: boolean
   /**
    * Task 13 (fix r1): una clase con `showPrices` apagado (o sin precio): ni el precio del renglón, ni «Variable», ni los totales.
    * Nunca un «$0» que no es real. Citas no lo usa.
@@ -93,6 +95,7 @@ export function AppointmentSummarySidebar({
   dueToday,
   dueAtVenue,
   totalsNote,
+  pagaConCredito = false,
   sinPrecios = false,
   leyendaSinPrecio,
   t,
@@ -101,6 +104,7 @@ export function AppointmentSummarySidebar({
   const isEmpty = products.length === 0
 
   const hasVariable = products.some(p => p.price == null)
+  const mas = hasVariable && !pagaConCredito ? '+' : ''
   const priceLabel = isEmpty
     ? null
     : sinPrecios
@@ -266,7 +270,7 @@ export function AppointmentSummarySidebar({
           {!!taxes && <TotalRow label={t('summary.taxes')} value={formatPriceMXN(taxes)} />}
           <TotalRow
             label={t('summary.total')}
-            value={subtotal != null ? `${hasVariable ? '+' : ''}${formatPriceMXN(subtotal + (taxes ?? 0))}` : '—'}
+            value={subtotal != null ? `${mas}${formatPriceMXN(subtotal + (taxes ?? 0))}` : '—'}
             bold
           />
           <div style={{ height: '1px', background: 'var(--avq-border, #e8eaed)', margin: '4px 0' }} />
@@ -277,7 +281,7 @@ export function AppointmentSummarySidebar({
           />
           <TotalRow
             label={dueAtVenueLabel ?? t('summary.dueAtVenue')}
-            value={dueAtVenue != null ? `${hasVariable ? '+' : ''}${formatPriceMXN(dueAtVenue)}` : '—'}
+            value={dueAtVenue != null ? `${mas}${formatPriceMXN(dueAtVenue)}` : '—'}
             muted
           />
           {totalsNote && (

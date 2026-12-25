@@ -334,6 +334,7 @@
     "noCreditNeeded": "No extra deposit",
     "skipCredit": "Don't use credit this time",
     "requiredNoCredits": "This {{reserva}} is credit-only. Buy a pack to book.",
+    "paidWithPack": "This {{reserva}} is paid with credits from a pack.",
     "packsEndBefore": "The packs on sale expire before this time slot. Pick an earlier one.",
     "purchaseSuccess": "Done! Your credits are in your account.",
     "checkoutCancelled": "Purchase cancelled",
