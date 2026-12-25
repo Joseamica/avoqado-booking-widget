@@ -1316,6 +1316,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // and warn the customer if anything material changed. Threshold = 5 min,
   // same as Square's stale-tab heuristic.
   const lastHiddenAtRef = useRef<number | null>(null)
+  const releerNegocio = useRef<() => unknown>(() => {})
   useEffect(() => {
     if (typeof document === 'undefined') return
 
@@ -1359,8 +1360,24 @@ export function BookingFlow({ props }: BookingFlowProps) {
             const replacement = freshById.get(product.id)
             return replacement ? [replacement] : []
           })
+          const suClaseYaNoEsta = !!selectedProduct.value && !freshById.has(selectedProduct.value.id)
           selectedProducts.value = refreshedProducts
           selectedProduct.value = selectedProduct.value ? (freshById.get(selectedProduct.value.id) ?? null) : null
+          if (suClaseYaNoEsta) {
+            // El estudio quitó justo la suya: al horario y se le dice, no un mapa o un formulario sin clase.
+            selectedSlot.value = null
+            selectedSpotIds.value = []
+            otroLugarEnLaClase.value = null
+            setClassDetailActive(false)
+            setSeatPickerActive(false)
+            setShowCreditSelector(false)
+            setShowPaymentSelector(false)
+            setShowNoCreditsBuyPrompt(false)
+            setPendingFormData(null)
+            step.value = getStepConfig(hasServiceStep.value, hasStaffStep.value).dateStep
+            showToast(t('reservaClases.conflicto.noDisponible'), 'error')
+            return
+          }
           showToast(
             props.locale === 'en' ? 'The catalog was updated.' : 'El catálogo se actualizó.',
             'success',
@@ -1428,6 +1445,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       }
     }
 
+    releerNegocio.current = refreshStaleVenue
     function onVisibilityChange() {
       if (document.visibilityState === 'hidden') {
         lastHiddenAtRef.current = Date.now()
@@ -1447,6 +1465,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
     return () => document.removeEventListener('visibilitychange', onVisibilityChange)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.venue, props.locale])
+
+  // hz:be63b0ba:D2: la reserva no quedó y ella ya salió del formulario: se estrena el catálogo que esperaba. En el formulario no: si la
+  // respuesta se perdió, soltar su horario haría que el reintento fuera otra cita y no la misma.
+  useEffect(() => {
+    if (catalogoEnEspera.current && !isLoading.value && step.value < config.formStep) void releerNegocio.current()
+  }, [isLoading.value, step.value])
 
   async function recoverAppointmentWindow(draft?: GuestFormData, expectedBaseDurationMin?: number): Promise<void> {
     if (draft) setGuestDraft(draft)
@@ -2769,11 +2793,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const seguirDesdeElDetalle = (otroLugar: string | null) => {
     otroLugarEnLaClase.value = otroLugar
     setClassDetailActive(false)
+    const ahora = getStepConfig(hasServiceStep.value, hasStaffStep.value) // si entró a su cuenta, los pasos pudieron recorrerse mientras
     if (selectedProduct.value?.layoutConfig) {
       setSeatPickerActive(true)
-      step.value = config.timeStep
+      step.value = ahora.timeStep
     } else {
-      step.value = config.formStep
+      step.value = ahora.formStep
     }
   }
   /** «Reservar» del detalle. Sin sesión, una clase que sólo se paga con paquete pide entrar primero: en la ventanita, no en «Mi cuenta». */

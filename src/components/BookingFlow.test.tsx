@@ -2891,6 +2891,17 @@ describe('Task 12: entrar en una ventanita sin salir de la clase, y aviso cuando
       expect(api.createReservation).not.toHaveBeenCalled()
     })
 
+    it.each([['de un tipo a dos', 1, 2], ['de dos a uno', 2, 1]])('hz:be63b0ba:D2: sale por su código y mientras el estudio pasa %s: al entrar sigue al mapa', async (_caso, antes, despues) => {
+      ;(globalThis as any).__entradaDePrueba = SES_ANA
+      const suya = { ...conMapa, requireCreditForBooking: true } as any
+      const con = (n: number) => ({ ...venue, canCharge: true, products: [suya, { ...suya, id: 'otra', name: 'Barre' }].slice(0, n) })
+      await abrirClase(suya, con(antes))
+      fireEvent.click(boton('Reservar')); await flush()
+      vi.mocked(api.getVenueInfo).mockResolvedValue(con(despues)); await dejarYVolver()
+      fireEvent.click(within(dialogo()!).getByRole('button', { name: 'Simular entrar' })); await flush()
+      expect(screen.getByRole('heading', { name: 'Elige tu lugar' })).toBeTruthy()
+    })
+
     it('cerrar la ventanita deja el detalle; una entrada que termina tarde no adopta la cuenta ni sigue sola', async () => {
       await abrirClase({ ...conMapa, requireCreditForBooking: true })
       fireEvent.click(boton('Reservar')); await flush()
@@ -5204,6 +5215,28 @@ describe('hz:be63b0ba:D2 · la reserva ya hecha se queda a la vista', () => {
     expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
   })
 
+  it('la reserva se rechaza (409) con el catálogo nuevo en espera: lo estrena al regresar al horario', async () => {
+    llega(cat([A])); await openAppointmentForm(); await datos()
+    let rechaza!: (e: any) => void
+    vi.mocked(api.createReservation).mockReturnValue(new Promise((_, no) => { rechaza = no }))
+    await tocar('Reserva cita'); llega(cat([{ ...A, price: 999 }])); await dejarYVolver()
+    expect(state.venueInfo.value!.products[0].price).toBe(A.price)
+    await act(async () => rechaza(Object.assign(new Error('x'), { status: 409, data: {} }))); await flush()
+    expect(state.venueInfo.value!.products[0].price).toBe(999)
+    expect(state.step.value).toBe(state.getStepConfig(false, false).timeStep)
+  })
+
+  it('la respuesta se pierde con el catálogo nuevo en espera: sigue en su formulario y no suelta su horario (el reintento es la misma cita)', async () => {
+    vi.mocked(api.createHold).mockResolvedValue({ holdId: 'h1', expiresAt: new Date(Date.now() + 20 * 60_000).toISOString(), ttlSeconds: 1200 } as any)
+    llega(cat([A])); await openAppointmentForm(); await datos()
+    let pierde!: (e: any) => void
+    vi.mocked(api.createReservation).mockReturnValue(new Promise((_, no) => { pierde = no }))
+    await tocar('Reserva cita'); llega(cat([{ ...A, price: 999 }])); await dejarYVolver()
+    await act(async () => pierde(new TypeError('Failed to fetch'))); await flush()
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('Ana Prueba')
+  })
+
   describe('clases', () => {
     const C = { ...A, id: 'class-a', name: 'Clase propia', type: 'CLASS', upfrontPolicy: 'at_venue' }, C2 = { ...C, id: 'class-b', name: 'Otra clase' }
     async function claseAConfirmar(antes: unknown[]) {
@@ -5230,6 +5263,24 @@ describe('hz:be63b0ba:D2 · la reserva ya hecha se queda a la vista', () => {
         llega(cat(despues)); await dejarYVolver()
         expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
       })
+  })
+
+  it.each([['quedan otros dos tipos', 3], ['queda uno solo', 2]])('clase: el estudio quita justo la que está confirmando (%s): vuelve al horario y se lo dice', async (_caso, n) => {
+    const K = (id: string, name: string, over = {}) => ({ ...A, id, name, type: 'CLASS', upfrontPolicy: 'at_venue', ...over })
+    const todas = [K('class-a', 'Clase propia', { layoutConfig: { iconType: 'mat', rows: 1, cols: 1, spots: [{ id: 't1', row: 0, col: 0, label: '1', enabled: true }] } }), K('class-b', 'Otra clase'), K('class-c', 'Tercera')].slice(0, n)
+    llega(cat(todas))
+    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [{
+      startsAt: '2026-10-08T17:00:00Z', endsAt: '2026-10-08T18:00:00Z', available: true,
+      classSessionId: 's1', productId: 'class-a', productName: 'Clase propia', remaining: 8, capacity: 10, enrolled: 2 }] } as any)
+    window.history.replaceState({}, '', '/studio-a/classes')
+    render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush()
+    await tocar(/Clase propia.*11:00/); await tocar('Reservar')
+    expect(screen.getByRole('heading', { name: 'Elige tu lugar' })).toBeTruthy()
+    llega(cat(todas.slice(1))); await dejarYVolver()
+    expect(state.toastMessage.value?.text).toBe('Esa clase ya no está disponible')
+    expect(state.selectedSlot.value).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Elige tu lugar' })).toBeNull()
+    expect(boton(/Clase propia.*11:00/)).toBeTruthy() // el horario, a la vista (aquí el SERVIDOR de prueba sigue mandando la misma)
   })
 
   describe('a media cita, con profesionista', () => {
