@@ -109,3 +109,15 @@ export function cuandoAbrimos(iso: string, timeZone: string, locale: 'es' | 'en'
   const dia = new Intl.DateTimeFormat(es ? 'es-MX' : 'en-US', { weekday: 'long', timeZone }).format(new Date(iso))
   return es ? `el ${dia} a las ${hora}` : `${dia} at ${hora}`
 }
+
+/**
+ * hz:be9ff982:D1: hasta cuándo vale lo que se paga al pedir. Como `cuandoAbrimos`, y si esa hora ya pasó, su fecha completa («el jueves 4 de
+ * diciembre a las 22:00»; en: «Thursday, December 4 at 10:00 PM»): nunca «hoy».
+ */
+export function hastaCuando(iso: string, timeZone: string, locale: 'es' | 'en', now: Date): string {
+  if (now.getTime() < Date.parse(iso)) return cuandoAbrimos(iso, timeZone, locale, now)
+  const es = locale === 'es'
+  const parte = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(es ? 'es-MX' : 'en-US', { ...o, timeZone }).format(new Date(iso))
+  const dia = parte({ weekday: 'long' }), fecha = parte({ day: 'numeric', month: 'long' }), hora = formatTime(iso, timeZone, locale)
+  return es ? `el ${dia} ${fecha} a las ${hora}` : `${dia}, ${fecha} at ${hora}`
+}

@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { cleanup, render, screen } from '@testing-library/preact'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppointmentSummarySidebar, duracionDeSesion } from './AppointmentSummarySidebar'
-import { createT } from '../i18n'
+import { createT, fijarIdioma } from '../i18n'
 import type { Product } from '../types'
 
 afterEach(cleanup)
@@ -81,5 +81,14 @@ describe('el horario es el del negocio, no el del teléfono', () => {
     const { container } = render(<AppointmentSummarySidebar products={products} totalPrice={500} totalDuration={60}
       selectedDate="2026-12-26" timezone="America/Cancun" t={createT('en')} />)
     expect(container.textContent).toContain('Saturday, December 26')
+  })
+})
+
+describe('hz:24d26862:D3: la fecha del resumen sale en el idioma de la página', () => {
+  afterEach(() => fijarIdioma('es'))
+  it.each([['es', 'Martes, 1 de diciembre'], ['en', 'Tuesday, December 1']] as const)('%s', (idioma, fecha) => {
+    fijarIdioma(idioma)
+    const { container } = render(<AppointmentSummarySidebar products={products} totalPrice={500} totalDuration={60} selectedDate="2026-12-01" timezone="America/Mexico_City" t={createT(idioma)} />)
+    expect(container.textContent).toContain(fecha)
   })
 })

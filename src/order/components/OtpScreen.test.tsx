@@ -4,15 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
-  return { ...actual, createOrder: vi.fn(), requestOrderingOtp: vi.fn(), verifyOrderingOtp: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn() }
+  return { ...actual, createOrder: vi.fn(), requestOrderingOtp: vi.fn(), verifyOrderingOtp: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn(), quote: vi.fn() }
 })
-import { ApiError, createOrder, requestOrderingOtp, verifyOrderingOtp } from '../api'
+import { ApiError, createOrder, quote, requestOrderingOtp, verifyOrderingOtp } from '../api'
+import { autorizarIntento, beginAttempt, pendingAttempt } from '../attempt'
+import { setAparte } from '../cart'
 import { checkoutOf } from '../checkout'
 import { loadSession } from '../session'
 import { fijarPagina, guardarSesion, leerSesion, paginaDe, registrarSalida, soltarLaPagina } from '../../lib/sesionDeCliente'
 import { OtpScreen } from './OtpScreen'
 import { infoOf, makeStore, menuOf, withStore } from './testKit'
-import type { CreateOrderBody } from '../types'
+import type { CreateOrderBody, Quote } from '../types'
 
 beforeEach(() => {
   sessionStorage.clear()
@@ -21,6 +23,9 @@ beforeEach(() => {
   // Un «una vez» que sobre de una prueba (p. ej. si falla antes de usarlo) no pasa a la siguiente: `clearMocks` no vacía esa cola.
   vi.mocked(requestOrderingOtp).mockReset()
   vi.mocked(requestOrderingOtp).mockResolvedValue(undefined)
+  // hz:a5bfc2b4:D1: con el código verificado se vuelve a cotizar. Aquí, sin nada que cubrir.
+  vi.mocked(quote).mockReset()
+  vi.mocked(quote).mockResolvedValue({ ok: true, lines: [], subtotal: 170, total: 170, minOrderAmount: 0, issues: [] })
 })
 afterEach(() => {
   cleanup()
@@ -534,5 +539,105 @@ describe('D17: el SERVIDOR dice que el código NO salió (503 OTP_SEND_FAILED)',
     render(withStore(s, <OtpScreen />))
     await flush()
     expect(screen.getByText("We couldn't send the code on WhatsApp. Try again in a moment.")).toBeTruthy()
+  })
+})
+
+describe('hz:a5bfc2b4:D1: al verificar el código, lo que su paquete cubre no se le cobra', () => {
+  const cotizada = (total: number, unidades: number): Quote => ({
+    ok: true, subtotal: total, total, minOrderAmount: 0, issues: [],
+    lines: [{ productId: 'p1', name: 'Flautas', quantity: 2, unitPrice: 85, modifiers: [], note: null, lineTotal: total, lineIndex: 0,
+      ...(unidades ? { conPaquete: { unidades, quedan: 3 } } : {}) }],
+  })
+  /** «Mi equipo»: eligió, tocó «Pedir» sin sesión y está en el código. */
+  function enElCodigo(enviado: CreateOrderBody = body) {
+    vi.mocked(createOrder).mockReset()
+    vi.mocked(createOrder).mockReturnValue(new Promise(() => {}))
+    vi.mocked(verifyOrderingOtp).mockResolvedValue(sesion as any)
+    const s = makeStore(infoOf(), menuOf())
+    s.cart.value = [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 2, note: null, modifiers: [] }]
+    const c = checkoutOf(s)
+    s.quote.value = cotizada(170, 0)
+    c.lastBody.value = enviado
+    s.go('otp')
+    render(withStore(s, <OtpScreen />))
+    return { s, c }
+  }
+  const escribir = async () => {
+    await flush()
+    fireEvent.input(screen.getAllByRole('textbox')[0], { target: { value: '123456' } })
+    await flush()
+  }
+
+  it('cubre algo: «Verificando…» hasta tener el precio, y de regreso a «Tus datos» con el nuevo; el pedido no sale solo', async () => {
+    const { s, c } = enElCodigo()
+    let llega!: (q: Quote) => void
+    vi.mocked(quote).mockReturnValueOnce(new Promise(ok => { llega = ok }))
+    await escribir()
+    expect(vi.mocked(quote).mock.calls[0][2]).toMatchObject({ token: 'tok-otp' })
+    expect(screen.getByText('Verificando…')).toBeTruthy()
+    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).disabled).toBe(true)
+    await act(async () => { llega(cotizada(85, 1)) })
+    await flush()
+    expect(createOrder).not.toHaveBeenCalled()
+    expect(s.screen.value).toBe('details')
+    expect(s.quote.value?.total).toBe(85)
+    expect(c.feedback.value).toMatchObject({ kind: 'paqueteCubre', total: 85 })
+  })
+
+  it('no cubre nada: el pedido sale solo, con el mismo cuerpo', async () => {
+    enElCodigo()
+    await escribir()
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(createOrder).mock.calls[0][1]).toEqual(body)
+  })
+
+  it('no se pudo cotizar: al carrito; nunca sale con el precio completo', async () => {
+    const { s } = enElCodigo()
+    vi.mocked(quote).mockRejectedValue(new ApiError('Sin conexión', 0, undefined, undefined, true))
+    await escribir()
+    expect(s.screen.value).toBe('cart')
+    expect(createOrder).not.toHaveBeenCalled()
+  })
+
+  it('con un pedido sin respuesta no se cotiza: sale ése, con su misma llave', async () => {
+    const { s } = enElCodigo()
+    const intento = beginAttempt(s.ambito, body, null)!
+    autorizarIntento(s.ambito, { requiereEntrar: true })
+    await escribir()
+    expect(quote).not.toHaveBeenCalled()
+    expect(vi.mocked(createOrder).mock.calls[0]).toMatchObject([s.slug, body, { idempotencyKey: intento.key }])
+    expect(pendingAttempt(s.ambito)?.key).toBe(intento.key)
+  })
+
+  it('tocó «Cambiar número» mientras cotizaba: no sale solo, y «Tus datos» ya trae el precio con su paquete', async () => {
+    for (const unidades of [1, 0]) {
+      const { s } = enElCodigo()
+      let llega!: (q: Quote) => void
+      vi.mocked(quote).mockReturnValueOnce(new Promise(ok => { llega = ok }))
+      await escribir()
+      fireEvent.click(screen.getByRole('button', { name: 'Cambiar número' }))
+      expect(s.quote.value).toBeNull() // ni un momento con el precio de antes
+      await act(async () => { llega(cotizada(unidades ? 85 : 170, unidades)) })
+      await flush()
+      expect([s.screen.value, s.quote.value?.total]).toEqual(['details', unidades ? 85 : 170])
+      expect(createOrder).not.toHaveBeenCalled()
+      cleanup()
+    }
+  })
+
+  it('verifica OTRA clienta (la sesión de la anterior, con algo «aparte», se cerró) y se crea: el carrito se vacía, no se pide dos veces', async () => {
+    const aparte = { ...body, items: [{ ...body.items[0], aparte: true as const }] }
+    const { s, c } = enElCodigo(aparte)
+    s.cart.value = setAparte(s.cart.value, 'a', true)
+    c.clienta = 'c1'
+    vi.mocked(verifyOrderingOtp).mockResolvedValue({ ...sesion, token: `h.${btoa(JSON.stringify({ sub: 'c2' }))}.s` } as any)
+    vi.mocked(createOrder).mockResolvedValue({
+      orderId: 'o1', onlineOrderId: 'oo1', trackingToken: 'T'.repeat(32), status: 'PENDING_ACCEPTANCE', orderNumber: '7',
+      total: '170.00', acceptDeadlineAt: '', replay: false,
+    })
+    await escribir()
+    expect(vi.mocked(createOrder).mock.calls[0][1]).toEqual(aparte)
+    expect(s.screen.value).toBe('tracking')
+    expect(s.cart.value).toEqual([])
   })
 })

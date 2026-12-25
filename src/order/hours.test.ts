@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closesAt, cuandoAbrimos, formatClock, formatTime, opensAt, todayRanges, weekdayKey } from './hours'
+import { closesAt, cuandoAbrimos, formatClock, formatTime, hastaCuando, opensAt, todayRanges, weekdayKey } from './hours'
 import type { WeeklyHours } from './types'
 
 const TZ = 'America/Mexico_City'
@@ -191,5 +191,18 @@ describe('cuandoAbrimos', () => {
     expect(cuandoAbrimos('2026-12-05T17:00:00.000Z', TZ, 'en', new Date('2026-12-05T13:00:00Z'))).toBe('today at 11:00 AM')
     expect(cuandoAbrimos('2026-12-05T17:00:00.000Z', TZ, 'en', new Date('2026-12-05T04:30:00Z'))).toBe('tomorrow at 11:00 AM')
     expect(cuandoAbrimos('2026-12-07T19:00:00.000Z', 'America/Tijuana', 'en', new Date('2026-12-05T13:00:00Z'))).toBe('Monday at 11:00 AM')
+  })
+})
+
+describe('hastaCuando', () => {
+  const VALE = '2026-12-05T06:30:00.000Z' // 22:30 del viernes 4 en Tijuana; en CDMX ya es el 5
+  const dice = (now: string, locale: 'es' | 'en' = 'es') => hastaCuando(VALE, 'America/Tijuana', locale, new Date(now))
+  it('mientras no llega, lo mismo que `cuandoAbrimos`', () => {
+    expect(dice('2026-12-05T06:29:59.999Z')).toBe('hoy a las 22:30')
+    expect(dice('2026-12-04T06:00:00.000Z', 'en')).toBe('tomorrow at 10:30 PM')
+  })
+  it('ya pasó: la fecha completa del negocio, nunca «hoy»', () => {
+    for (const now of [VALE, '2026-12-05T08:00:00.000Z', '2026-12-20T18:00:00.000Z']) expect(dice(now)).toBe('el viernes 4 de diciembre a las 22:30')
+    expect(dice(VALE, 'en')).toBe('Friday, December 4 at 10:30 PM')
   })
 })

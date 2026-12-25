@@ -24,6 +24,7 @@ import { DetailsScreen } from './DetailsScreen'
 import { OrderApp } from './OrderApp'
 import { infoOf, makeStore, menuOf, withStore } from './testKit'
 import type { CartLine, ProductLine } from '../cart'
+import type { Quote } from '../types'
 import type { ContactoProbado } from '../../lib/sesionDeCliente'
 
 beforeEach(() => {
@@ -825,6 +826,7 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
   })
 
   it('«Pagar ahora» sin sesión manda a entrar y regresa a Detalles', async () => {
+    vi.mocked(quote).mockResolvedValue({ ok: true, lines: [], subtotal: 170, total: 170, minOrderAmount: 0, issues: [] })
     const s = await enLaTienda({ storeCredit: true })
     fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
     fireEvent.click(screen.getByRole('radio', { name: 'Pagar ahora con tarjeta' })) // sin sesión la caja sale elegida (Ruling 46)
@@ -850,6 +852,29 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     expect(body.paymentMode).toBe('CARD_ONLINE')
     expect(body.customer).toEqual({ name: 'Ana López' })
     expect(opts.token).toBe('tok-nueva')
+  })
+
+  it('hz:a5bfc2b4:D1: si al entrar resulta que su paquete cubre todo, lo ve en «Tus datos» y sale para recoger, sin tarjeta', async () => {
+    const s = await enLaTienda()
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Pagar ahora con tarjeta' }))
+    await tocar(pedir())
+    let llega!: (q: Quote) => void
+    vi.mocked(quote).mockReset()
+    vi.mocked(quote).mockReturnValue(new Promise(ok => { llega = ok }))
+    await entrarConWhatsApp('tok-nueva')
+    expect(s.screen.value).toBe('details')
+    expect((screen.getByRole('button', { name: 'Enviando…' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('radio', { name: 'Pagar ahora con tarjeta' }) as HTMLInputElement).checked).toBe(true) // no brinca
+    await act(async () => { llega({ ok: true, subtotal: 0, total: 0, minOrderAmount: 0, issues: [], lines: [{
+      productId: 'p1', name: 'Flautas', quantity: 2, unitPrice: 85, modifiers: [], note: null, lineTotal: 0, lineIndex: 0, conPaquete: { unidades: 2, quedan: 1 } }] }) })
+    await flush()
+    expect(screen.getByText('Tu paquete cubre tu pedido. No tienes que pagar nada.')).toBeTruthy()
+    expect(createOrder).not.toHaveBeenCalled()
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    await tocar(screen.getByRole('button', { name: 'Pedir $0' }))
+    expect(vi.mocked(createOrder).mock.calls[0][1]).toMatchObject({
+      items: [{ conPaquete: 2 }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00', customer: { name: 'Ana López' } })
   })
 
   it('D661: sólo «Pagar ahora» regresa a «Tus datos»; entrar por «¿Tienes premios?» sigue regresando al carrito', async () => {
@@ -1266,8 +1291,11 @@ describe('pedir y pagar al llegar', () => {
       expect(screen.getByText('Escribe un teléfono válido.')).toBeTruthy()
       expect(boton().disabled).toBe(true)
       expect(screen.getByText('Total estimado $170 · pagas al llegar a caja')).toBeTruthy()
-      await act(() => { checkoutOf(s).eleccion.value = { cupon: 'ANA10' } })
+      const conCupon = { ...s.quote.value!, oferta: { premio: null, puntos: null, cupon: true } }
+      await act(() => { s.quote.value = conCupon; checkoutOf(s).eleccion.value = { cupon: 'ANA10' } })
       expect(screen.getByText('Total estimado $170 · tu cupón y tus puntos se aplican al pagar en caja')).toBeTruthy()
+      await act(() => { s.quote.value = { ...conCupon, descartados: ['CUPON'] } }) // el SERVIDOR no lo aceptó: no se promete en caja
+      expect(screen.getByText('Total estimado $170 · pagas al llegar a caja')).toBeTruthy()
       cleanup()
     }
   })
@@ -1600,5 +1628,429 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
     expect(screen.queryByText(/trae un paquete/)).toBeNull()
     expect(screen.queryByText(/con paquete/)).toBeNull()
     expect(screen.getByText('Pagar ahora con tarjeta')).toBeTruthy()
+  })
+})
+
+describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () => {
+  // 00:30 del día 5 en CDMX (la zona de estas pruebas, la del «teléfono»); en Tijuana, la del negocio, todavía es el 4 a las 22:30.
+  const VALE = '2026-12-05T06:30:00.000Z'
+  const TARJETA = { valeHasta: VALE, abrimos: '2026-12-04T23:00:00.000Z' }
+  const TIJUANA = { slug: 'a', name: 'Flautas', timezone: 'America/Tijuana', currency: 'MXN' }
+  const CERRADA = {
+    venue: TIJUANA, status: 'CLOSED' as const, reason: 'OUTSIDE_HOURS' as const, requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: false },
+    alLlegar: { permitido: true as const, abrimos: TARJETA.abrimos, valeHasta: VALE }, tarjetaAlLlegar: TARJETA,
+  }
+  const DORMIDA = { ...CERRADA, status: 'OPEN' as const, reason: null, alLlegar: { permitido: false as const, abrimos: null, valeHasta: null } }
+  const ANTES_DE_PAGAR = 'Se te cobra ahora y tu pedido se prepara cuando llegues a caja. Vale hasta hoy a las 22:30. Si no puedes ir, pide tu devolución a Flautas al 55 1234 5678.'
+  const CON_TARJETA = 'Pagar con tarjeta ahora · se prepara cuando llegues'
+  const conSesion = (slug: string) => {
+    saveSession(slug, { token: 'tok', phone: '+525544422262', name: null, savedAt: Date.now() })
+    fijarPagina(slug, 'pedidos', loadSession(slug))
+  }
+  const opciones = () => screen.queryAllByRole('radio').map(r => [r.closest('label')!.textContent, (r as HTMLInputElement).checked])
+  const pie = () => [...document.querySelectorAll('.avq-o-confirm__pay')].map(p => p.textContent)
+  const boton = () => screen.getByRole('button', { name: /^Pedir|Actualizando…|Enviando…/ }) as HTMLButtonElement
+  const enviado = () => vi.mocked(createOrder).mock.lastCall![1]
+  async function tocarPedir() {
+    await pastGuard()
+    fireEvent.click(boton())
+    await flush()
+  }
+  beforeEach(() => { vi.setSystemTime(new Date('2026-12-04T20:00:00.000Z')) })
+
+  it('con tarjetaAlLlegar y sin tarjeta de ahora se ofrecen las dos', () => {
+    show(CERRADA)
+    // Sin sesión sale elegida la caja (la regla de «Nadie» de hoy): el formulario de «al llegar», con su teléfono.
+    expect(opciones()).toEqual([[CON_TARJETA, false], ['Pagar en caja al llegar', true]])
+    expect(screen.getByLabelText('WhatsApp')).toBeTruthy()
+    expect(boton().textContent).toBe('Pedir y pagar al llegar')
+    cleanup()
+    show(CERRADA, conSesion)
+    expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
+    cleanup()
+    show(DORMIDA)
+    expect(opciones()).toEqual([[CON_TARJETA, false], ['Pagar en caja', true]])
+    expect(screen.queryByLabelText('WhatsApp')).toBeNull()
+    expect(pie()).toEqual(['Pagas en caja: tarjeta o efectivo.'])
+  })
+
+  it('el texto antes de pagar trae día y hora en la zona del negocio y el teléfono', () => {
+    // Abierta y por cerrar: «Si no pasas a pagar antes, tu pedido se cancela» es de la caja, no de quien ya pagó.
+    for (const tienda of [CERRADA, { ...DORMIDA, closesAt: '2026-12-04T20:20:00.000Z' }]) {
+      show(tienda)
+      expect(document.body.textContent).not.toContain('Se te cobra ahora')
+      fireEvent.click(screen.getByLabelText(CON_TARJETA))
+      expect(pie()).toEqual([ANTES_DE_PAGAR])
+      expect(screen.getByText('Para pagar en línea, entra a tu cuenta.')).toBeTruthy()
+      expect(screen.queryByLabelText('WhatsApp')).toBeNull() // la tarjeta va con su cuenta: ni teléfono ni código
+      expect(boton().textContent).toBe('Pedir $170')
+      // Nada de lo que dicen la tarjeta de ahora ni la caja.
+      expect(document.body.textContent).not.toMatch(/cuando Flautas abra|no se te cobra|pagas al llegar a caja|tu pedido se cancela/)
+      cleanup()
+    }
+  })
+
+  it('en inglés', () => {
+    const s = makeStore(infoOf({ ...CERRADA, contact: { address: null, phone: '55 1234 5678' } }), menuOf(), 'en')
+    s.quote.value = { ok: true, lines: [], subtotal: 170, total: 170, minOrderAmount: 0, issues: [] }
+    s.go('details')
+    render(withStore(s, <DetailsScreen />))
+    expect(opciones().map(o => o[0])).toEqual(['Pay now by card · prepared when you arrive', 'Pay at the counter when you arrive'])
+    fireEvent.click(screen.getByLabelText('Pay now by card · prepared when you arrive'))
+    expect(pie()).toEqual(["Your card is charged now and your order is prepared when you get to the counter. Valid until today at 10:30 PM. If you can't make it, ask Flautas at 55 1234 5678 for your refund."])
+  })
+
+  it('lo que se dice antes de pagar va ligado a su opción, para quien la escucha', async () => {
+    show(CERRADA)
+    const radio = (n: string) => screen.getByLabelText(n) as HTMLInputElement
+    expect(radio(CON_TARJETA).getAttribute('aria-describedby')).toBeNull() // en caja, ese texto no está
+    fireEvent.click(radio(CON_TARJETA))
+    expect(document.getElementById(radio(CON_TARJETA).getAttribute('aria-describedby')!)!.textContent).toBe(ANTES_DE_PAGAR)
+    expect(radio('Pagar en caja al llegar').getAttribute('aria-describedby')).toBeNull()
+  })
+
+  it('la página se quedó abierta y esa hora ya pasó: la fecha completa, nunca «hoy»', () => {
+    vi.setSystemTime(new Date('2026-12-05T17:00:00.000Z')) // el día siguiente en el negocio
+    show(DORMIDA, conSesion)
+    expect(pie()).toEqual([ANTES_DE_PAGAR.replace('hoy a las 22:30', 'el viernes 4 de diciembre a las 22:30')])
+  })
+
+  it('OPEN con la caja dormida: en caja va sin modalidad, tarjeta va AL_LLEGAR con lo que vio', async () => {
+    vi.mocked(createOrder).mockReturnValue(new Promise(() => {}))
+    show(DORMIDA, conSesion)
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await tocarPedir()
+    expect(enviado()).toMatchObject({ paymentMode: 'CARD_ONLINE', modalidad: 'AL_LLEGAR', abrimosVisto: TARJETA.abrimos, valeHastaVisto: VALE, customer: { name: 'Ana López' } })
+    cleanup()
+    show(DORMIDA, conSesion)
+    fireEvent.click(screen.getByLabelText('Pagar en caja'))
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    await tocarPedir()
+    expect(enviado().paymentMode).toBe('PAY_AT_PICKUP')
+    expect(enviado()).not.toHaveProperty('modalidad')
+    expect(enviado()).not.toHaveProperty('valeHastaVisto')
+  })
+
+  it('cerrada con sesión: al pasar a «Pagar en caja al llegar» el teléfono ya viene puesto, y manda el pedido de siempre', async () => {
+    vi.mocked(createOrder).mockReturnValue(new Promise(() => {}))
+    show(CERRADA, conSesion)
+    await flush()
+    fireEvent.click(screen.getByLabelText('Pagar en caja al llegar'))
+    expect((screen.getByPlaceholderText('10 dígitos') as HTMLInputElement).value.replace(/\D/g, '')).toBe('5544422262')
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    accept()
+    await tocarPedir()
+    expect(enviado()).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', modalidad: 'AL_LLEGAR', valeHastaVisto: VALE, customer: { name: 'Ana López', phone: '+525544422262' } })
+  })
+
+  it('«El precio cambió»: mientras lo confirma, el texto dice la ventana del pedido que se va a mandar, no la de un /info más nuevo', async () => {
+    const s = show(CERRADA, conSesion)
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PRICE_CHANGED', { quote: { ok: true, lines: [], subtotal: 180, total: 180, minOrderAmount: 0, issues: [] } }, false, true))
+    await tocarPedir()
+    await act(async () => { s.info.value = { ...s.info.value!, tarjetaAlLlegar: { valeHasta: '2026-12-06T06:30:00.000Z', abrimos: null } } })
+    expect(pie()).toEqual([ANTES_DE_PAGAR])
+    // Y si la de ese pedido ya pasó, con su fecha completa.
+    vi.setSystemTime(new Date('2026-12-05T08:30:00.000Z'))
+    await act(async () => { s.info.value = { ...s.info.value! } })
+    expect(pie()).toEqual([ANTES_DE_PAGAR.replace('hoy a las 22:30', 'el viernes 4 de diciembre a las 22:30')])
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
+    await flush()
+    expect(enviado()).toMatchObject({ expectedTotal: '180.00', paymentMode: 'CARD_ONLINE', valeHastaVisto: VALE })
+  })
+
+  it('con el pedido pendiente no se empieza de nuevo: sólo «Reintentar» (la regla de la tarjeta de hoy)', async () => {
+    const s = show(CERRADA, conSesion)
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('Sin conexión', 0, undefined, undefined, true))
+    await tocarPedir()
+    expect(screen.getByText('Tu pedido sigue en camino: reintenta para saber si llegó.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull()
+    expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
+    expect(screen.getByLabelText(CON_TARJETA).getAttribute('aria-describedby')).toBeNull() // esa nota no está mientras espera
+    expect(screen.getAllByRole('radio').every(r => (r as HTMLInputElement).disabled)).toBe(true)
+    // Abrió la caja mientras tanto: lo que se reintenta sigue siendo lo que eligió, y así se llama.
+    await act(async () => { s.info.value = { ...s.info.value!, status: 'OPEN', reason: null, alLlegar: null, tarjetaAlLlegar: null, paymentModes: { payAtPickup: true, cardOnline: true } } })
+    expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja', false]])
+  })
+
+  it('ya tiene varios en espera: se dice en ámbar y su tarjeta sigue elegida (en caja tampoco pasaría)', async () => {
+    show(CERRADA, conSesion)
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('Ya tienes pedidos guardados en este negocio.', 409, 'TOO_MANY_PENDING_ORDERS'))
+    await tocarPedir()
+    const aviso = screen.getByText('Ya tienes varios pedidos en espera o sin terminar de pagar en este negocio. Recógelos o termínalos antes de pedir otro, o pide directo en caja.').closest('.avq-o-notice')!
+    expect(aviso.classList.contains('avq-o-notice--warn')).toBe(true)
+    expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
+    expect(document.body.textContent).not.toMatch(/pagos con tarjeta sin terminar|esperando respuesta/)
+    fireEvent.click(screen.getByLabelText('Pagar en caja al llegar')) // al cambiar de medio, el aviso del envío anterior se va
+    expect(screen.queryByText(/^Ya tienes varios pedidos/)).toBeNull()
+  })
+
+  it('un carrito con paquete nunca ofrece tarjeta', async () => {
+    for (const tienda of [CERRADA, DORMIDA]) {
+      const s = show(tienda, conSesion)
+      await act(async () => { s.cart.value = [{ kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }] })
+      expect(opciones()).toEqual([])
+      expect(document.body.textContent).not.toContain('Se te cobra ahora')
+      cleanup()
+    }
+  })
+
+  it('sin tarjetaAlLlegar (apagada, o un SERVIDOR viejo), todo igual que hoy', async () => {
+    for (const tienda of [CERRADA, DORMIDA]) {
+      const { tarjetaAlLlegar: _, ...vieja } = tienda
+      show(vieja, conSesion)
+      await flush()
+      const deAntes = document.body.innerHTML.replace(/:r?\w+:|id="[^"]*"|for="[^"]*"/g, '')
+      expect(opciones()).toEqual([])
+      expect(document.body.textContent).not.toMatch(/tarjeta ahora|Se te cobra|devolución/)
+      cleanup()
+      show({ ...tienda, tarjetaAlLlegar: null }, conSesion)
+      await flush()
+      expect(document.body.innerHTML.replace(/:r?\w+:|id="[^"]*"|for="[^"]*"/g, '')).toBe(deAntes)
+      cleanup()
+    }
+  })
+})
+
+describe('hz:a5bfc2b4:D1: todo cubierto ($0), no hay nada que pagar', () => {
+  const NADA = 'No tienes que pagar nada'
+  const VALE = '2026-12-05T02:00:00.000Z'
+  const AL = { status: 'OFFLINE' as const, reason: 'NO_DEVICE' as const, alLlegar: { permitido: true as const, abrimos: null, valeHasta: VALE } }
+  const conTarjeta = { paymentModes: { payAtPickup: true, cardOnline: true } }
+  const conSesion = (slug: string) => {
+    saveSession(slug, { token: 'tok', phone: '+525544422262', name: null, savedAt: Date.now() })
+    fijarPagina(slug, 'pedidos', loadSession(slug))
+  }
+  /** «Tus datos» con esta cotización. */
+  const con = (total: number, over: Parameters<typeof show>[0] = {}, antes?: (slug: string) => void) => {
+    const s = show(over, antes)
+    act(() => { s.quote.value = { ...s.quote.value!, total } })
+    return s
+  }
+  const pantalla = () => document.body.textContent!
+  const DE_PAGO = /Pagas|pagar al|pagas al|¿Cómo quieres pagar\?|con tarjeta|Total estimado|no pasas a pagar/
+
+  it.each([
+    ['«Nadie»', { requiresAcceptance: false }],
+    ['«Nadie» con tarjeta en línea', { requiresAcceptance: false, ...conTarjeta }],
+    ['«Mi equipo»', {}],
+    ['«Mi equipo» con tarjeta en línea', conTarjeta],
+    ['«Mi equipo» sólo con tarjeta', { paymentModes: { payAtPickup: false, cardOnline: true } }],
+  ])('%s: lo dice una vez, sin elegir forma de pago; con algo por pagar, como siempre', (_caso, over) => {
+    con(0, over, conSesion)
+    expect(screen.getAllByText(NADA).map(p => !!p.closest('.avq-o-confirm'))).toEqual([true]) // junto al botón, siempre a la vista
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(pantalla()).not.toMatch(DE_PAGO)
+    cleanup()
+    con(20, over, conSesion)
+    expect(screen.queryByText(NADA)).toBeNull()
+    expect(pantalla()).toMatch(DE_PAGO)
+  })
+
+  it('aunque antes haya elegido tarjeta, se pide para recoger; si vuelve a haber algo que pagar, regresa lo que eligió', async () => {
+    const s = con(20, { requiresAcceptance: false, ...conTarjeta }, conSesion)
+    fireEvent.click(screen.getByLabelText('Pagar ahora con tarjeta'))
+    act(() => { s.quote.value = { ...s.quote.value!, total: 0 } })
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
+    act(() => { s.quote.value = { ...s.quote.value!, total: 20 } })
+    expect((screen.getByLabelText('Pagar ahora con tarjeta') as HTMLInputElement).checked).toBe(true)
+    act(() => { s.quote.value = { ...s.quote.value!, total: 0 } })
+    await pastGuard()
+    fireEvent.click(screen.getByRole('button', { name: /^Pedir \$0$/ }))
+    await flush()
+    expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00' })
+  })
+
+  it('«al llegar»: ni «Pedir y pagar al llegar» ni total estimado; se guarda igual, para cuando llegue', async () => {
+    con(0, { ...AL, ...conTarjeta }, conSesion)
+    expect(screen.getByText(NADA)).toBeTruthy()
+    expect(screen.getByText(/^Puedes pedir ahora\. Tu pedido se prepara cuando llegues a caja\. Vale hasta /)).toBeTruthy()
+    expect(pantalla()).not.toMatch(DE_PAGO)
+    expect(screen.queryByRole('button', { name: 'Pedir y pagar al llegar' })).toBeNull()
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
+    accept()
+    await pastGuard()
+    fireEvent.click(confirmBtn())
+    await flush()
+    expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ modalidad: 'AL_LLEGAR', valeHastaVisto: VALE, paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00' })
+  })
+
+  it('por cerrar: no amenaza con cancelarlo si no pasa a pagar', () => {
+    const over = { requiresAcceptance: false, closesAt: new Date(Date.now() + 20 * 60_000).toISOString() }
+    con(0, over)
+    expect(screen.queryByText('Si no pasas a pagar antes, tu pedido se cancela.')).toBeNull()
+    cleanup()
+    con(20, over)
+    expect(screen.getByText('Si no pasas a pagar antes, tu pedido se cancela.')).toBeTruthy()
+  })
+
+  it('en inglés', () => {
+    const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(), 'en')
+    s.quote.value = { ok: true, lines: [], subtotal: 0, total: 0, minOrderAmount: 0, issues: [] }
+    render(withStore(s, <DetailsScreen />))
+    expect(screen.getByText("You don't have to pay anything")).toBeTruthy()
+  })
+})
+
+describe('revisión de hz:a5bfc2b4:D1: «Tus datos» con su paquete', () => {
+  const NADA = /No tienes que pagar nada/
+  const cubierta = (total: number): Quote => ({
+    ok: true, subtotal: total, total, minOrderAmount: 0, issues: [],
+    lines: [{ productId: 'p1', name: 'Flautas', quantity: 2, unitPrice: 85, modifiers: [], note: null, lineTotal: total, lineIndex: 0, conPaquete: { unidades: 1, quedan: 3 } }],
+  })
+  const conSesion = (slug: string) => {
+    saveSession(slug, { token: 'tok', phone: '+525544422262', name: null, savedAt: Date.now() })
+    fijarPagina(slug, 'pedidos', loadSession(slug))
+  }
+  const avisar = (total: number, locale: 'es' | 'en' = 'es') => {
+    const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(), locale)
+    conSesion(s.slug)
+    s.cart.value = [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 2, note: null, modifiers: [] }]
+    s.quote.value = cubierta(total)
+    checkoutOf(s).feedback.value = { kind: 'paqueteCubre', total }
+    s.go('details')
+    render(withStore(s, <DetailsScreen />))
+    return s
+  }
+  const estado = () => screen.getByRole('status').textContent
+
+  it('el aviso al entrar: lo que cubre y cuánto es ahora; «Pedir» lleva ese total', () => {
+    avisar(20)
+    expect(estado()).toBe('Tu paquete cubre parte de tu pedido. Ahora son $20.')
+    expect(screen.getByRole('button', { name: 'Pedir $20' })).toBeTruthy()
+    cleanup()
+    avisar(20, 'en')
+    expect(estado()).toBe("Your pack covers part of your order. It's now $20.")
+  })
+
+  it('todo cubierto: lo dice una sola vez; al irse el aviso, queda la línea de siempre', () => {
+    const s = avisar(0)
+    expect(estado()).toBe('Tu paquete cubre tu pedido. No tienes que pagar nada.')
+    expect(screen.getAllByText(NADA)).toHaveLength(1)
+    act(() => { checkoutOf(s).feedback.value = null })
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getAllByText(NADA)).toHaveLength(1)
+    cleanup()
+    avisar(0, 'en')
+    expect(estado()).toBe("Your pack covers your order. You don't have to pay anything.")
+  })
+
+  it('de $0 a algo que pagar donde sólo se paga con tarjeta: sin «Confirmar»; el total nuevo, cómo se paga y «Confirmar pedido», que ya sale con tarjeta', async () => {
+    const s = show({ paymentModes: { payAtPickup: false, cardOnline: true } }, conSesion)
+    act(() => { s.quote.value = cubierta(0) })
+    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } }) // su WhatsApp es el de su cuenta: no se escribe
+    accept()
+    await pastGuard()
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PRICE_CHANGED', { quote: { ...cubierta(95), lines: [] } }, false, true))
+    fireEvent.click(confirmBtn())
+    await flush()
+    expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00' })
+    expect(screen.getByRole('alert').textContent).toBe('Tu paquete ya no alcanza para este pedidoEl nuevo total es $95. ¿Confirmas?')
+    expect(screen.queryByRole('button', { name: /^Confirmar \$95$/ })).toBeNull()
+    expect(screen.getByText('Pagas ahora con tarjeta.')).toBeTruthy()
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar pedido $95' }))
+    await flush()
+    expect(vi.mocked(createOrder).mock.lastCall![1]).toMatchObject({ paymentMode: 'CARD_ONLINE', expectedTotal: '95.00' })
+  })
+
+  /** Pide con `antes` unidades cubiertas y el SERVIDOR contesta que ahora son `ahora` (otro teléfono gastó su paquete). */
+  async function gastaronSuPaquete(antes: number, ahora: number, details: object = {}, locale: 'es' | 'en' = 'es', code = 'PRICE_CHANGED') {
+    const con = (total: number, unidades: number): Quote => ({
+      ...cubierta(total), lines: [{ ...cubierta(total).lines[0], conPaquete: unidades ? { unidades, quedan: 0 } : undefined }],
+      oferta: { premio: { id: 'pr1', etiqueta: 'Café gratis' }, puntos: null, cupon: false },
+    })
+    const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(), locale)
+    conSesion(s.slug)
+    s.cart.value = [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 3, note: null, modifiers: [] }]
+    s.quote.value = con(0, antes)
+    const c = checkoutOf(s)
+    c.eleccion.value = { premioId: 'pr1' }
+    c.draft.value = { ...c.draft.value, name: 'Ana López' }
+    s.go('details')
+    render(withStore(s, <DetailsScreen />))
+    await pastGuard()
+    vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, code, { quote: con(100, ahora), ...details }, false, true))
+    fireEvent.click(screen.getByRole('button', { name: /^(Pedir|Order) \$0$/ }))
+    await flush()
+    return s
+  }
+  const botonesDe100 = () => screen.getAllByRole('button').map(b => b.textContent).filter(x => x!.includes('$100'))
+
+  it.each([
+    ['todo', 1, 0, {}, 'Tu paquete ya no alcanza para este pedido'],
+    ['una parte (3 → 1)', 3, 1, {}, 'Tu paquete ya no alcanza para este pedido'],
+    ['y además su premio', 1, 0, { descartados: ['PREMIO'] }, 'Tu paquete ya no alcanza para este pedido. Tu café gratis ya se usó en otro pedido'],
+  ])('su paquete se gastó en otro teléfono (%s): el aviso dice la causa, con un solo «Confirmar»', async (_, antes, ahora, details, causa) => {
+    const s = await gastaronSuPaquete(antes, ahora, details)
+    expect(screen.getByRole('alert').textContent).toBe(`${causa}El nuevo total es $100. ¿Confirmas?`)
+    expect(botonesDe100()).toEqual(['Confirmar $100'])
+    expect(checkoutOf(s).eleccion.value).toEqual('descartados' in details ? {} : { premioId: 'pr1' })
+    await pastGuard()
+    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar $100' }))
+    await flush()
+    const { items, expectedTotal } = vi.mocked(createOrder).mock.lastCall![1]
+    expect([items[0].conPaquete, expectedTotal]).toEqual([ahora || undefined, '100.00'])
+  })
+
+  it('…y en inglés', async () => {
+    await gastaronSuPaquete(1, 0, {}, 'en')
+    expect(screen.getByRole('alert').textContent).toBe('Your pack no longer covers this orderThe new total is $100. Confirm?')
+  })
+
+  it.each([['más', 1, 2], ['lo mismo', 1, 1], ['nada, ni antes', 0, 0]])('si la cotización nueva cubre %s, el aviso es el de siempre', async (_, antes, ahora) => {
+    await gastaronSuPaquete(antes, ahora)
+    expect(screen.getByRole('alert').textContent).toContain('El precio cambió: el nuevo total es $100. ¿Confirmas?')
+    expect(screen.queryByText(/ya no alcanza/)).toBeNull()
+  })
+
+  it('si cambió un paquete que compra, manda «El paquete de tu pedido cambió», y su causa va en el texto, como la de un beneficio', async () => {
+    await gastaronSuPaquete(1, 0, {}, 'es', 'PACK_CHANGED')
+    expect(screen.getByRole('alert').textContent).toBe('El paquete de tu pedido cambióTu paquete ya no alcanza para este pedido. El total es $100. ¿Confirmas?Confirmar')
+    expect(botonesDe100()).toEqual([])
+  })
+
+  it('si se cerró su sesión, manda eso aunque su paquete ya no cubra', async () => {
+    await gastaronSuPaquete(1, 0, { motivo: 'SIN_SESION' })
+    expect(screen.getByText('Tu sesión se cerró')).toBeTruthy()
+    expect(screen.queryByText(/ya no alcanza/)).toBeNull()
+    expect(botonesDe100()).toEqual(['Pedir sin beneficios · $100'])
+  })
+
+  it.each([
+    ['se cerró su sesión', { motivo: 'SIN_SESION' as const }, 'Entrar otra vez', /Pedir sin beneficios/],
+    ['su premio ya se usó', { motivo: 'PREMIO' as const }, 'Volver a mi pedido', /^Confirmar \$95$/],
+  ])('sin cuerpo que confirmar, si %s se dice igual, y el botón es el del pie', (_, motivo, queda, seVa) => {
+    const s = show({ paymentModes: { payAtPickup: false, cardOnline: true } }, conSesion)
+    act(() => {
+      s.quote.value = { ...cubierta(95), lines: [] }
+      checkoutOf(s).feedback.value = { kind: 'priceChanged', total: 95, body: null, ...motivo }
+    })
+    expect(screen.getByRole('button', { name: queda })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: seVa })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Confirmar pedido $95' })).toBeTruthy()
+  })
+
+  it('«Empezar de nuevo» no avisa que puede repetirlo si la compra se comparte (algo cubierto): el mismo carrito recupera su llave', () => {
+    const REPITE = 'Si tu pedido ya llegó, empezar de nuevo puede repetirlo.'
+    const cuerpo = (conPaquete?: number) => ({
+      items: [{ productId: 'p1', quantity: 2, modifiers: [], ...(conPaquete ? { conPaquete } : {}) }],
+      paymentMode: 'PAY_AT_PICKUP' as const, expectedTotal: '85.00', customer: { name: 'Ana' },
+    })
+    for (const [cubre, sesion, avisa] of [[1, true, false], [0, true, true], [1, false, true]] as const) {
+      show({ requiresAcceptance: false }, slug => {
+        beginAttempt(slug, cuerpo(cubre), 'tok')
+        if (sesion) conSesion(slug)
+      })
+      expect(screen.getByRole('button', { name: 'Empezar de nuevo' })).toBeTruthy()
+      expect(!!screen.queryByText(REPITE), `cubre ${cubre}, sesión ${sesion}`).toBe(avisa)
+      cleanup()
+    }
   })
 })

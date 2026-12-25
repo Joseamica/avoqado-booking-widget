@@ -6,7 +6,9 @@ import { precio as formatoDePrecio } from '../lib/precio'
 import { fechaDeLaClase, horaDeLaClase } from './ClassDetailView'
 import { idiomaDe } from './ListaDelHorario'
 import { fechaCorta } from './TuPaqueteFranja'
+import { PedirParaLaSalida } from './PedirParaLaSalida'
 import { Icono } from './ui/Icono'
+import { BOTON_DE_LISTO, BOTON_DE_LISTO_CELULAR } from './ui/botonDeListo'
 
 const mayuscula = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1)
 
@@ -296,6 +298,8 @@ interface ConfirmacionDeClaseProps {
   puedeEscribir: boolean
   /** Con cuenta, «Ver mis reservas» (su «Mi cuenta»); sin cuenta, «Ver mi reserva» (esta, en «Gestionar»). */
   conCuenta: boolean
+  /** Su cuenta de ESTE estudio, para ofrecerle pedir para su salida (hz:a5bfc2b4:D1); sin ella no se pregunta. */
+  cuenta?: { slug: string; token: string } | null
   onVerMisReservas: () => void
   /** Con cuenta, «Ver o cambiar esta reserva»: «Gestionar» de ESTA reserva (sin cuenta ya lo hace «Ver mi reserva»). */
   onVerEstaReserva?: () => void
@@ -322,7 +326,7 @@ const ics = (s: string) => s.replace(/\\/g, '\\\\').replace(/[,;]/g, m => `\\${m
  */
 export function ConfirmacionDeClase({
   clase, startsAt, endsAt, timeZone, coach, lugares, confirmationCode, nombre, canje, pago, politica, negocio, direccion,
-  puedeEscribir, conCuenta, onVerMisReservas, onVerEstaReserva, onVerPaquetes, onOtraClase, cambioDeCuenta = false, onVerMiCuenta, t,
+  puedeEscribir, conCuenta, cuenta, onVerMisReservas, onVerEstaReserva, onVerPaquetes, onOtraClase, cambioDeCuenta = false, onVerMiCuenta, t,
 }: ConfirmacionDeClaseProps) {
   const [conCalendario, setConCalendario] = useState(false)
   const idCalendario = useId()
@@ -460,6 +464,8 @@ export function ConfirmacionDeClase({
         <p class="avq-ls-codigo">{t(`${L}.codigo`)} <span>{confirmationCode}</span></p>
       </div>
 
+      {cuenta && <PedirParaLaSalida slug={cuenta.slug} codigo={confirmationCode} token={cuenta.token} timeZone={timeZone} t={t} />}
+
       <div class="avq-ls-acciones">
         <button
           type="button"
@@ -540,14 +546,7 @@ const ESTILOS_LISTO = `
   .avq-ls-codigo { margin: 0; padding: 12px 20px 16px; font-size: 13px; color: var(--avq-muted-fg, #6b7280); }
   .avq-ls-codigo span { font-weight: 600; letter-spacing: .04em; color: var(--avq-fg, #111827); }
   .avq-ls-acciones { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; }
-  .avq-ls-btn {
-    display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 16px;
-    box-sizing: border-box; border: 0; border-radius: var(--avq-btn-radius, 14px); background: var(--avq-accent, #2563eb);
-    color: #ffffff; font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; cursor: pointer;
-    transition: filter 0.15s ease;
-  }
-  .avq-ls-btn:hover { filter: brightness(0.94); }
-  .avq-ls-btn--sec { background: var(--avq-bg, #ffffff); color: var(--avq-fg, #111827); border: 1px solid var(--avq-border, #dcd8d4); }
+  ${BOTON_DE_LISTO}
   .avq-ls-cal { display: flex; flex-direction: column; gap: 8px; }
   .avq-ls-link {
     display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 8px; background: none;
@@ -559,7 +558,7 @@ const ESTILOS_LISTO = `
     min-height: 44px; background: none; border: 0; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 500;
     color: var(--avq-muted-fg, #6b7280); cursor: pointer;
   }
-  .avq-ls-btn:focus-visible, .avq-ls-link:focus-visible, .avq-ls-otra:focus-visible {
+  .avq-ls-link:focus-visible, .avq-ls-otra:focus-visible {
     outline: 2px solid var(--avq-accent, #2563eb); outline-offset: 2px;
   }
   /* Celular (≤ 640 px): el margen lo ponen la página (12 px) y el widget (16 px), 28 px por lado; «Listo» ya no suma 12 px más (W2). */
@@ -567,8 +566,7 @@ const ESTILOS_LISTO = `
     .avq-ls-titulo { font-size: 28px; }
     .avq-ls-sub, .avq-ls-cuando, .avq-ls-uso, .avq-ls-coach strong { font-size: 17px; }
     .avq-ls-paga, .avq-ls-pol { font-size: 16px; }
-    .avq-ls-btn { min-height: 56px; font-size: 17px; }
-    .avq-ls-btn--sec { min-height: 54px; font-size: 16px; }
+    ${BOTON_DE_LISTO_CELULAR}
     .avq-ls-link { min-height: 52px; font-size: 17px; }
   }
 `
