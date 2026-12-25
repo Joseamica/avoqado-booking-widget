@@ -5029,6 +5029,13 @@ describe('hz:dfe25992:D13 · un negocio con un solo servicio', () => {
     expect((await reservar()).modifierSelections).toEqual([MASAJE])
   })
 
+  it('con la página en inglés, el servicio ya elegido dice «Added» y no «Añadido» (hz:be63b0ba:D1)', async () => {
+    vi.mocked(api.getVenueInfo).mockResolvedValue(con(grupo())); render(<BookingFlow props={props('studio-a', 'en')} />); await flush()
+    await tocar(/Servicio propio/); await tocar('Add')
+    expect(screen.getByText('Added')).toBeTruthy()
+    expect(screen.queryByText('Añadido')).toBeNull()
+  })
+
   it('con uno obligatorio: no se añade sin elegirlo, y así el SERVIDOR ya no rechaza la reserva', async () => {
     await abrir(con(grupo({ required: true, minSelections: 1 })))
     await tocar(/Servicio propio/)

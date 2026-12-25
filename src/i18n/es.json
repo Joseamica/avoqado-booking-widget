@@ -34,6 +34,7 @@
   "summary": {
     "title": "Resumen de la cita",
     "empty": "Todavía no se han añadido servicios",
+    "added": "Añadido",
     "servicesCount": "{{count}} servicios",
     "servicesCount_one": "{{count}} servicio",
     "variablePrice": "Variable",

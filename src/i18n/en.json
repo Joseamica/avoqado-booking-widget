@@ -34,6 +34,7 @@
   "summary": {
     "title": "Appointment summary",
     "empty": "No services added yet",
+    "added": "Added",
     "servicesCount": "{{count}} services",
     "servicesCount_one": "{{count}} service",
     "variablePrice": "Variable",
