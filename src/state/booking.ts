@@ -67,7 +67,7 @@ export function esOtroLugarEnLaClase(): boolean {
 export const selectedModifiers = signal<ModifierSelection[]>([])
 export const bookingResult = signal<PublicBookingResult | null>(null)
 
-/** Hold token + expiry for the Square-style "Cita reservada durante 9:56" timer.
+/** Hold token + expiry for the Square-style "Tienes 9:56 min para confirmar" timer.
  *  Set when the customer enters the payment step and the backend hold endpoint
  *  succeeds. slotHoldExpiresAt is epoch milliseconds. */
 export const slotHoldToken = signal<string | null>(null)
