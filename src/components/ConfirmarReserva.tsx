@@ -69,6 +69,8 @@ interface ConfirmarReservaProps {
   precio: number | null
   /** La regla de cancelación (`lineaDePolitica`); `null` sin política del SERVIDOR: no hay línea. */
   politica: string | null
+  /** hz:0e9fdf20:D4: qué puede perder de lo que paga con tarjeta (`lineaDelDeposito`); sólo sale junto a «Pagar $325». */
+  deposito?: string | null
   nota: string
   onNota: (nota: string) => void
   enviando: boolean
@@ -104,7 +106,7 @@ interface ConfirmarReservaProps {
  * clase se paga en línea sin paquete.
  */
 export function ConfirmarReserva({
-  clase, cuando, coach, lugares, opciones, elegida, onElegir, pago, precio, politica, nota, onNota, enviando, onConfirmar, t,
+  clase, cuando, coach, lugares, opciones, elegida, onElegir, pago, precio, politica, deposito, nota, onNota, enviando, onConfirmar, t,
   timeZone = 'America/Mexico_City', startsAt = null, aceptaTarjeta = false, aceptaEstudio = false, otroLugar = false, avisoIlimitado = null, cargando = false,
   sinSaldo = false, onReintentarSaldo, children,
 }: ConfirmarReservaProps) {
@@ -287,6 +289,7 @@ export function ConfirmarReserva({
       {!espera && opcion && lineaVence && <p class="avq-cf-vence">{lineaVence}</p>}
 
       <div class="avq-cf-accion">
+        {!espera && pago === 'tarjeta' && deposito && <p class="avq-cf-deposito">{deposito}</p>}
         <button
           type="button"
           class="avq-cf-btn"
@@ -475,6 +478,7 @@ const ESTILOS = `
   .avq-cf-nota textarea:focus { outline: none; border-color: var(--avq-accent, #2563eb); }
   .avq-cf-vence { margin: 16px 0 0; font-size: 15px; line-height: 1.5; font-weight: 500; color: var(--avq-fg, #111827); }
   .avq-cf-accion { margin-top: 24px; }
+  .avq-cf-deposito { margin: 0 0 8px; font-size: 14px; line-height: 1.4; color: var(--avq-muted-fg, #6b7280); }
   .avq-cf-btn {
     display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 16px;
     background: var(--avq-accent, #2563eb); color: #ffffff; border: 0; border-radius: var(--avq-btn-radius, 12px);
@@ -501,6 +505,8 @@ const ESTILOS = `
      sólo cuando no hay barra), como el detalle y el mapa. */
   @media (max-width: 640px) {
     .avq-confirmar { padding-bottom: 96px; }
+    /* Con la frase del depósito la barra crece hasta 3 renglones (320 px de ancho). */
+    .avq-confirmar:has(.avq-cf-deposito) { padding-bottom: 168px; }
     .avq-revisar { padding-bottom: 180px; }
     .avq-cf-titulo { font-size: 28px; }
     .avq-rv-titulo { font-size: 26px; }

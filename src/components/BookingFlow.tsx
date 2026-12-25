@@ -22,7 +22,8 @@ import { resolveDepositReturn, savePendingReservation, clearPendingReservation, 
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora } from '../lib/fechas'
-import { lineaDePolitica } from '../lib/politica'
+import { horasDelDeposito, lineaDelDeposito, lineaDePolitica } from '../lib/politica'
+import { precio } from '../lib/precio'
 import { queVioAlPagar } from '../lib/paquetes'
 import { pagoDeLaClase, saldosDeLaCita, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { decidirConflicto } from '../lib/conflictoDeClase'
@@ -503,10 +504,12 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     : (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : [])
       .filter(p => p.type !== 'CLASS')
       .map(p => p.id)
-  const llaveDelCobro = JSON.stringify([props.venue, idsDeLaCita, selectedModifiers.value, creditSeats, recotizar])
+  // hz:0e9fdf20:D4: sin servicios que elegir, lo que se reserva es una mesa: se cotiza su depósito. Un SERVIDOR sin D4 contesta 400.
+  const esMesa = flowType.value === 'appointments' && !!venueInfo.value && visibleProducts.value.length === 0
+  const llaveDelCobro = JSON.stringify([props.venue, idsDeLaCita, esMesa, selectedModifiers.value, creditSeats, recotizar])
   useEffect(() => {
     setCobroCita(null)
-    if (idsDeLaCita.length === 0) { setCargandoCobro(false); return }
+    if (idsDeLaCita.length === 0 && !esMesa) { setCargandoCobro(false); return }
     let vigente = true
     setCargandoCobro(true)
     api.cotizarCita(props.venue, {
@@ -2918,6 +2921,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     }
   }
   const plan = claseAConfirmar ? planDeLaClase(claseAConfirmar.slot, claseAConfirmar.producto) : null
+  // hz:0e9fdf20:D4: junto a los dos botones que cobran en línea; `null` = precios escondidos.
+  const loQuePuedePerder = (monto: number | null) =>
+    lineaDelDeposito(t, horasDelDeposito(info.cancellationPolicy), monto === null ? null : precio(monto, 'MXN', props.locale))
   planDeConfirmacion.current = plan
   // Task 14: la reserva de clase que respondió es la que se enseña (de este negocio y con el mismo código); si no, la de siempre.
   const claseListaVisible = claseLista && claseLista.slug === props.venue
@@ -3653,6 +3659,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
                 pago={plan.pago}
                 precio={plan.precio}
                 politica={plan.politica}
+                deposito={loQuePuedePerder(plan.precio)}
                 nota={notaDeClase}
                 onNota={setNotaDeClase}
                 enviando={isLoading.value}
@@ -4051,7 +4058,12 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           // cita until the customer commits a choice.
           const paymentPickerVisible = sidebarProducts.every(p => (p.price ?? 0) > 0 && p.requireCreditForBooking !== true)
             && saldosDeLaCita(sidebarProducts, customerCredits.value, creditSeats, slotStartsAt) !== null
-          const aPagarHoy = pagaConCredito ? 0 : cobroCita?.aPagarHoy
+          // De una mesa sólo se sabe su depósito (lo que consuma no): si hoy no se cobra, el resumen de siempre, nunca «$0» ni «gratis».
+          const cobro = esMesa && !cobroCita?.aPagarHoy ? null : cobroCita
+          const aPagarHoy = pagaConCredito ? 0 : cobro?.aPagarHoy
+          const nota = pagaConCredito
+            ? notaDelPaquete
+            : [variableNote, aPagarHoy && loQuePuedePerder(aPagarHoy)].filter(Boolean).join(' ')
 
           return (
             <div class="avq-appts-layout">
@@ -4075,14 +4087,14 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
                   selectedSlot={selectedSlot.value}
                   staffLabel={staffSummaryLabel}
                   showTotals
-                  subtotal={cobroCita?.total ?? (subtotal ?? 0) * creditSeats}
+                  subtotal={cobro?.total ?? (subtotal ?? 0) * creditSeats}
                   taxes={0}
                   /* «A pagar hoy / en la cita» los calcula el SERVIDOR (hz:cf6cbc51:D1, dirección A) con lo mismo que cobra: servicios
                    * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, hoy cero y en la
                    * cita sólo los complementos. Mientras llega, «—». */
                   dueToday={aPagarHoy}
-                  dueAtVenue={pagaConCredito ? complementos : cobroCita?.aPagarEnLaCita}
-                  totalsNote={pagaConCredito ? notaDelPaquete || undefined : variableNote}
+                  dueAtVenue={pagaConCredito ? complementos : esMesa ? undefined : cobro?.aPagarEnLaCita}
+                  totalsNote={nota || undefined}
                   pagaConCredito={pagaConCredito}
                   /* "Reserva cita" lives in the sidebar — the form's inline
                    * submit is hidden via hideSubmitButton and exposes itself
