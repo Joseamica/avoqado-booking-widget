@@ -23,6 +23,10 @@ const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.
 const show = (store: ReturnType<typeof makeStore>) => render(withStore(store, <MenuScreen />))
 
 describe('estado de la tienda', () => {
+  it('hz:24d26862:D3: mientras llega la carta dice «Cargando…», no una página en blanco', () => {
+    show(makeStore(null, null))
+    expect(screen.getByRole('status').textContent).toBe('Cargando…')
+  })
   it('DISABLED: sin carta', () => {
     show(makeStore(infoOf({ status: 'DISABLED' }), menuOf(product())))
     expect(screen.getByText('Este negocio no recibe pedidos en línea por el momento.')).toBeTruthy()
