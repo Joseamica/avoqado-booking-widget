@@ -236,6 +236,11 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     releerConAviso(avisoDeReservaCambiada(err, t, locale, timezone))
   }
 
+  function consultarDeNuevo() {
+    if (cambioDelPago) setCambio(null)
+    startRound()
+  }
+
   /** Cierra lo abierto, olvida la reserva de antes y relee la vigente con el aviso arriba. */
   function releerConAviso(aviso: string | null, delPago = false) {
     setShowCancel(false)
@@ -388,7 +393,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         <p style={{ fontWeight: cambio ? '400' : '600', color: 'var(--avq-fg, #111827)', marginBottom: '4px' }}>{error ?? t('errors.reservationQueryFailed')}</p>
         {notFound && <p style={{ fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)', marginBottom: '20px' }}>{t('errors.reservationNotFoundDescription')}</p>}
         {depositReturn && financialNotice}
-        {!notFound && <Button variant="outline" disabled={querying} onClick={() => startRound()}>{t('manage.checkAgain')}</Button>}
+        {!notFound && <Button variant="outline" disabled={querying} onClick={consultarDeNuevo}>{t('manage.checkAgain')}</Button>}
         <Button variant="outline" onClick={onBack}>{t('actions.goBack')}</Button>
       </div>
     )
@@ -723,7 +728,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           </>
         )}
         {!revisando && (
-          <Button variant="outline" fullWidth disabled={querying || cancelling || showReschedule || abriendoPago} onClick={() => { if (cambioDelPago) setCambio(null); startRound() }}>
+          <Button variant="outline" fullWidth disabled={querying || cancelling || showReschedule || abriendoPago} onClick={consultarDeNuevo}>
             {t('manage.checkAgain')}
           </Button>
         )}
