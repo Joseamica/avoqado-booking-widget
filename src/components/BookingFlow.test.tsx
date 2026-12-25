@@ -5224,6 +5224,13 @@ describe('hz:be63b0ba:D2 · la reserva ya hecha se queda a la vista', () => {
     await act(async () => rechaza(Object.assign(new Error('x'), { status: 409, data: {} }))); await flush()
     expect(state.venueInfo.value!.products[0].price).toBe(999)
     expect(state.step.value).toBe(state.getStepConfig(false, false).timeStep)
+    expect(state.toastMessage.value?.text).toMatch(/^Este horario ya no está disponible/) // el porqué del rechazo no se tapa
+  })
+
+  it('portada sin clases: si el negocio cambia su único servicio, no le habla de una clase', async () => {
+    llega(cat([A])); render(<BookingFlow props={{ ...props(), flowType: undefined } as any} />); await flush()
+    await act(async () => { state.flowType.value = 'unified'; state.selectedProduct.value = A as any }); await flush(); llega(cat([B])); await dejarYVolver()
+    expect(state.toastMessage.value?.text).not.toMatch(/clase/)
   })
 
   it('la respuesta se pierde con el catálogo nuevo en espera: sigue en su formulario y no suelta su horario (el reintento es la misma cita)', async () => {
@@ -5265,9 +5272,9 @@ describe('hz:be63b0ba:D2 · la reserva ya hecha se queda a la vista', () => {
       })
   })
 
-  it.each([['quedan otros dos tipos', 3], ['queda uno solo', 2]])('clase: el estudio quita justo la que está confirmando (%s): vuelve al horario y se lo dice', async (_caso, n) => {
+  it.each([['quedan otros dos tipos', 3], ['queda uno solo', 2], ['sigue, pero sin mapa', 0]])('clase: el estudio quita justo la que está eligiendo (%s): vuelve al horario y se lo dice', async (_caso, n) => {
     const K = (id: string, name: string, over = {}) => ({ ...A, id, name, type: 'CLASS', upfrontPolicy: 'at_venue', ...over })
-    const todas = [K('class-a', 'Clase propia', { layoutConfig: { iconType: 'mat', rows: 1, cols: 1, spots: [{ id: 't1', row: 0, col: 0, label: '1', enabled: true }] } }), K('class-b', 'Otra clase'), K('class-c', 'Tercera')].slice(0, n)
+    const todas = [K('class-a', 'Clase propia', { layoutConfig: { iconType: 'mat', rows: 1, cols: 1, spots: [{ id: 't1', row: 0, col: 0, label: '1', enabled: true }] } }), K('class-b', 'Otra clase'), K('class-c', 'Tercera')].slice(0, n || 1)
     llega(cat(todas))
     vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [{
       startsAt: '2026-10-08T17:00:00Z', endsAt: '2026-10-08T18:00:00Z', available: true,
@@ -5276,8 +5283,8 @@ describe('hz:be63b0ba:D2 · la reserva ya hecha se queda a la vista', () => {
     render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush()
     await tocar(/Clase propia.*11:00/); await tocar('Reservar')
     expect(screen.getByRole('heading', { name: 'Elige tu lugar' })).toBeTruthy()
-    llega(cat(todas.slice(1))); await dejarYVolver()
-    expect(state.toastMessage.value?.text).toBe('Esa clase ya no está disponible')
+    llega(cat(n ? todas.slice(1) : [{ ...todas[0], price: 999, layoutConfig: null }])); await dejarYVolver()
+    expect(state.toastMessage.value?.text).toBe(n ? 'Esa clase ya no está disponible' : 'El catálogo se actualizó.')
     expect(state.selectedSlot.value).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Elige tu lugar' })).toBeNull()
     expect(boton(/Clase propia.*11:00/)).toBeTruthy() // el horario, a la vista (aquí el SERVIDOR de prueba sigue mandando la misma)

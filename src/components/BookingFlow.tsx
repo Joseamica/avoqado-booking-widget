@@ -8,7 +8,7 @@ import * as api from '../api/booking'
 import {
   step, venueInfo, selectedProduct, selectedDate, selectedSlot,
   selectedSpotIds, bookingResult, isLoading, apiError, manageSecret,
-  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast,
+  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast, toastMessage,
   creditPacks, customerCredits, selectedCreditBalance, creditPacksLoading, creditPacksLoaded,
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
@@ -1320,6 +1320,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
   useEffect(() => {
     if (typeof document === 'undefined') return
 
+    // Un aviso rojo a la vista (por qué no quedó su reserva) no se tapa con «el catálogo se actualizó».
+    const avisa: typeof showToast = (text, type) => { if (toastMessage.value?.type !== 'error') showToast(text, type) }
     async function refreshStaleVenue() {
       try {
         const fresh = await api.getVenueInfo(props.venue)
@@ -1360,11 +1362,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
             const replacement = freshById.get(product.id)
             return replacement ? [replacement] : []
           })
-          const suClaseYaNoEsta = !!selectedProduct.value && !freshById.has(selectedProduct.value.id)
+          const elegida = flowType.value === 'classes' ? selectedProduct.value : null, nueva = elegida && freshById.get(elegida.id)
           selectedProducts.value = refreshedProducts
           selectedProduct.value = selectedProduct.value ? (freshById.get(selectedProduct.value.id) ?? null) : null
-          if (suClaseYaNoEsta) {
-            // El estudio quitó justo la suya: al horario y se le dice, no un mapa o un formulario sin clase.
+          if (elegida && (!nueva || (elegida.layoutConfig && !nueva.layoutConfig))) {
+            // El estudio quitó justo la suya, o su mapa: al horario, no a un mapa o un formulario vacíos.
             selectedSlot.value = null
             selectedSpotIds.value = []
             otroLugarEnLaClase.value = null
@@ -1375,10 +1377,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
             setShowNoCreditsBuyPrompt(false)
             setPendingFormData(null)
             step.value = getStepConfig(hasServiceStep.value, hasStaffStep.value).dateStep
-            showToast(t('reservaClases.conflicto.noDisponible'), 'error')
-            return
+            if (!nueva) {
+              avisa(t('reservaClases.conflicto.noDisponible'), 'error')
+              return
+            }
           }
-          showToast(
+          avisa(
             props.locale === 'en' ? 'The catalog was updated.' : 'El catálogo se actualizó.',
             'success',
           )
@@ -1409,7 +1413,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           selectedDate.value = null
           // Sin servicio nadie es elegible: primero el servicio, nunca el calendario sin él.
           step.value = (stillValid.length === 0 && refreshedConfig.serviceStep) || refreshedConfig.staffStep || refreshedConfig.dateStep
-          showToast(t('staffSelection.changed'), 'error')
+          avisa(t('staffSelection.changed'), 'error')
         } else {
           if (stillValid.length === 0) {
             selectedDate.value = null
@@ -1424,7 +1428,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             // Al día sólo si ya pasó por «Elige a tu profesionista»; si no, se le pregunta como al entrar.
             step.value = (yaEnElDia && antes.staffStep ? 0 : refreshedConfig.staffStep) || refreshedConfig.dateStep
           }
-          showToast(t('staffSelection.catalogChanged'), reconciled.changed ? 'error' : 'success')
+          avisa(t('staffSelection.catalogChanged'), reconciled.changed ? 'error' : 'success')
         }
 
         // Refresh the customer's credit balance too — they may have redeemed
