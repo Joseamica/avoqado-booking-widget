@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  confirmarCambioDeNumero, createPackCheckout, getCreditPacks, getCustomerPortal, getMisReservasDeClase, guardarTarjeta, listarMisPedidos, listarMisTarjetas,
+  confirmarCambioDeNumero, createPackCheckout, getCreditPacks, getCustomerPortal, getMisReservasDeClase, getVenueInfo, guardarTarjeta, listarMisPedidos, listarMisTarjetas,
   payRequestedDeposit, pedirCambioDeNumero,
 } from './booking'
 import { bindCustomerSessionToVenue, customerToken, tokenParaMandar } from '../state/booking'
@@ -191,6 +191,14 @@ describe('hz:3a184f5b:D3: los precios de los paquetes llegan como número', () =
 })
 
 describe('hz:0e9fdf20:D1: pagar el anticipo que pidió el negocio', () => {
+  it('la lectura del negocio no espera más de 20 s: sin ella no se abre la cita', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn((_u: string, init: RequestInit) => new Promise((_, rej) => { init.signal?.addEventListener('abort', () => rej(new Error('aborted'))) })))
+    const fin = vi.fn()
+    getVenueInfo('m').then(fin, fin)
+    await vi.advanceTimersByTimeAsync(19_000); expect(fin).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_500); expect(fin).toHaveBeenCalled()
+  })
   it('va a la ruta de su cita con las dos direcciones de regreso; el 409 conserva su código', async () => {
     const fetchMock = vi.fn(async (_u: string, _i: RequestInit) => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({ checkoutUrl: 'https://pago' }) }) as any)
     vi.stubGlobal('fetch', fetchMock)

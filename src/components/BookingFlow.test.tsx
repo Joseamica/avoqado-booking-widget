@@ -1028,6 +1028,22 @@ describe('BookingFlow deposit return through mounted components', () => {
       expect(screen.getByText('cita-a')).toBeTruthy()
     })
   })
+  it.each([
+    ['abre la liga de su cita', '/studio-a?manage=cita-a'],
+    ['vuelve de pagar su anticipo', '/studio-a?manage=cita-a&avq_payment=success&avq_ref=cita-a'],
+  ])('hz:0e9fdf20:D1: %s con mala señal y falla la lectura del negocio: «Intentar de Nuevo» la repite las veces que haga falta y llega a SU cita', async (_caso, url) => {
+    vi.mocked(api.getVenueInfo).mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce(new TypeError('offline'))
+    window.history.replaceState({}, '', url)
+    render(<BookingFlow props={props()} />); await flush()
+    for (const lecturas of [2, 3]) {
+      expect(screen.getByText('Algo salió mal. Por favor intenta de nuevo.')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Intentar de Nuevo' })); await flush()
+      expect(api.getVenueInfo).toHaveBeenCalledTimes(lecturas)
+    }
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+    expect(api.getReservation).toHaveBeenCalledTimes(1)
+    expect(api.getReservation).toHaveBeenCalledWith('studio-a', 'cita-a', expect.any(AbortSignal))
+  })
   it('a return whose first read fails shows neutral financial notice and retries with a real click', async () => {
     sessionStorage.setItem('avq:pendingReservation:studio-a', JSON.stringify(saved)); window.history.replaceState({}, '', '?avq_payment=cancelled')
     vi.mocked(api.getReservation).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(detail)
