@@ -325,7 +325,15 @@ export const visibleProducts = computed<Product[]>(() => {
   return all.filter(p => p.type !== 'CLASS')
 })
 
-export const hasServiceStep = computed(() => visibleProducts.value.length > 1)
+/** ¿Se pasa por la lista de servicios? Con uno solo se salta, salvo que tenga complementos: se eligen en su ficha, que se abre desde ahí
+ *  (como Square, que con un solo servicio también enseña la lista; hz:dfe25992:D13). */
+export function pasaPorServicios(visibles: Product[]): boolean {
+  const [unico] = visibles
+  return visibles.length > 1
+    || (unico?.type !== 'CLASS' && !!unico?.modifierGroups?.some(group => group.modifiers.length > 0))
+}
+
+export const hasServiceStep = computed(() => pasaPorServicios(visibleProducts.value))
 export const hasStaffStep = computed(
   () => flowType.value === 'appointments' && venueInfo.value?.staffSelection?.enabled === true,
 )
@@ -513,7 +521,7 @@ export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false)
       ? all.filter(p => p.type === 'CLASS')
       : all.filter(p => p.type !== 'CLASS')
   const staffSelectionEnabled = flowType.value === 'appointments' && venueData.staffSelection?.enabled === true
-  const config = getStepConfig(visible.length > 1, staffSelectionEnabled)
+  const config = getStepConfig(pasaPorServicios(visible), staffSelectionEnabled)
   selectedSlot.value = null
   selectedSpotIds.value = []
   otroLugarEnLaClase.value = null
@@ -537,7 +545,7 @@ export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false)
     selectedProduct.value = null
     selectedProducts.value = []
     step.value = config.dateStep
-  } else if (visible.length <= 1) {
+  } else if (!pasaPorServicios(visible)) {
     selectedProduct.value = visible[0] ?? null
     // Mirror to selectedProducts so the Square sidebar Resumen renders the
     // single product without forcing the user through the (skipped) service step.

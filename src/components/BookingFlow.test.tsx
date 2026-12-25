@@ -4587,6 +4587,13 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
       const conComplemento = { modifierGroups: [{ id: 'g', name: 'Agrega', description: null, required: false, allowMultiple: true, minSelections: 0,
         maxSelections: null, displayOrder: 0, modifiers: [{ id: 'masaje', name: 'Masaje', price: 150, active: true }] }] }
       const elegirlo = () => act(async () => { state.selectedModifiers.value = [{ productId: 'service-a', modifierId: 'masaje', quantity: 1 }]; await Promise.resolve() })
+      // Con un solo servicio, sus complementos se eligen en su ficha, antes del día (hz:dfe25992:D13).
+      async function abrirConMasaje() {
+        render(<BookingFlow props={props()} />); await flush()
+        fireEvent.click(screen.getByRole('button', { name: /Servicio propio/ })); await flush()
+        fireEvent.click(screen.getByLabelText(/Masaje/)); await flush()
+        for (const name of ['Añadir', 'Siguiente', '8 de octubre de 2026', /10:00/]) { fireEvent.click(screen.getByRole('button', { name })); await flush() }
+      }
       function entrarConPaquete(paga = ['service-a']) {
         guardarSesion('studio-a', {
           token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
@@ -4607,7 +4614,7 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
       it('exige paquete: hoy $0, en la cita los $150, y lo dice', async () => {
         vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(650, 0))
         conServicios({ requireCreditForBooking: true, ...conComplemento })
-        await openAppointmentForm(); await elegirlo(); await flush()
+        await abrirConMasaje(); await flush()
         expect(fila('Total')).toMatch(/650/)
         expect(fila('A pagar hoy')).toBe('A pagar hoy$0')
         expect(fila('A pagar en la cita')).toBe('A pagar en la cita$150')
@@ -4618,7 +4625,7 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
       it('con 2 personas son dos complementos', async () => {
         vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(1300, 0))
         conServicios({ requireCreditForBooking: true, ...conComplemento })
-        await openAppointmentForm(); await elegirlo()
+        await abrirConMasaje()
         fireEvent.input(screen.getByLabelText(/Número de personas/), { target: { value: '2' } }); await flush()
         expect(fila('A pagar en la cita')).toBe('A pagar en la cita$300')
       })
@@ -4626,7 +4633,7 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
       it('un servicio normal al elegir «Pagar con créditos»: igual, y el Total no cambia por elegirlos', async () => {
         vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(0, 1300))
         conServicios({ ...conComplemento }); entrarConPaquete()
-        await openAppointmentForm(); await elegirlo()
+        await abrirConMasaje()
         fireEvent.input(screen.getByLabelText(/Número de personas/), { target: { value: '2' } }); await flush()
         expect(fila('Total')).toMatch(/1,300/)
         fireEvent.click(screen.getByText('Pagar con créditos').closest('button')!); await flush()
@@ -4640,7 +4647,7 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
         vi.mocked((api as any).cotizarCita).mockResolvedValue(cobro(650, 0))
         conServicios({ requireCreditForBooking: true, ...conComplemento }); entrarConPaquete()
         reservada({ creditRedeemed: true, creditsUsed: 1 })
-        await openAppointmentForm(); await elegirlo(); await reservar()
+        await abrirConMasaje(); await reservar()
         fireEvent.click(screen.getByText('Usar crédito').closest('button')!); await flush()
         expect(screen.getByText('Gracias por tu reserva')).toBeTruthy()
         expect(screen.getByText('$150 a pagar en la cita')).toBeTruthy()
@@ -4978,5 +4985,89 @@ describe('hz:a71fa74a:D9 · cada paso abre con su inicio a la vista', () => {
     expect(document.activeElement).toBe(telefono)
     expect(scroll.mock.contexts).toEqual([telefono])
     expect(api.createReservation).not.toHaveBeenCalled()
+  })
+})
+
+// hz:dfe25992:D13: con un solo servicio no hay lista, y el lápiz del resumen llevaba al paso 0: la página en blanco y sin «Atrás». Tampoco
+// había dónde elegir sus complementos; con uno obligatorio el SERVIDOR rechazaba toda reserva.
+describe('hz:dfe25992:D13 · un negocio con un solo servicio', () => {
+  const grupo = (over: Record<string, unknown> = {}) => ({ id: 'g', name: 'Extras', description: null, required: false, allowMultiple: false,
+    minSelections: 0, maxSelections: 1, displayOrder: 0, modifiers: [
+      { id: 'masaje', name: 'Masaje', price: 150, durationMin: null, active: true },
+      { id: 'aceite', name: 'Aceite', price: 50, durationMin: null, active: true },
+    ], ...over })
+  const MASAJE = { productId: 'service-a', modifierId: 'masaje', quantity: 1 }
+  const con = (...modifierGroups: unknown[]) => ({ ...venue, name: 'Studio A', products: [{ ...venue.products[0], modifierGroups }] }) as any
+  const boton = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
+  const tocar = async (name: string | RegExp) => { fireEvent.click(boton(name)); await flush() }
+  const palomear = async (name: string) => { fireEvent.click(screen.getByLabelText(new RegExp(name))); await flush() }
+  const abrir = async (info: any) => { vi.mocked(api.getVenueInfo).mockResolvedValue(info); render(<BookingFlow props={props()} />); await flush() }
+  async function reservar() {
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+    await tocar('Reserva cita')
+    return vi.mocked(api.createReservation).mock.lastCall![1]
+  }
+
+  it.each([['sin complementos', []], ['con un grupo vacío', [grupo({ modifiers: [] })]]])(
+    '%s: entra directo al día y la hora, y sin lápiz (no hay nada que editar)', async (_caso, grupos) => {
+      await abrir(con(...grupos))
+      expect(boton('8 de octubre de 2026')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /^Editar/ })).toBeNull()
+      await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+      expect((await reservar()).modifierSelections).toBeUndefined()
+    })
+
+  it('con complementos: se eligen en su ficha, viajan en la reserva y el lápiz la vuelve a abrir', async () => {
+    await abrir(con(grupo()))
+    expect(boton('Siguiente').disabled).toBe(true)
+    await tocar(/Servicio propio/); await palomear('Aceite'); await tocar('Añadir'); await tocar('Siguiente')
+    await tocar('8 de octubre de 2026'); await tocar(/^Editar/)
+    expect((screen.getByLabelText(/Aceite/) as HTMLInputElement).checked).toBe(true)
+    await palomear('Masaje'); await tocar('Actualizar'); await tocar('Siguiente')
+    await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    expect((await reservar()).modifierSelections).toEqual([MASAJE])
+  })
+
+  it('con uno obligatorio: no se añade sin elegirlo, y así el SERVIDOR ya no rechaza la reserva', async () => {
+    await abrir(con(grupo({ required: true, minSelections: 1 })))
+    await tocar(/Servicio propio/)
+    expect(boton('Añadir').disabled).toBe(true)
+    await palomear('Masaje'); await tocar('Añadir'); await tocar('Siguiente')
+    await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    expect((await reservar()).modifierSelections).toEqual([MASAJE])
+  })
+
+  it.each([
+    ['le queda otro', [grupo({ modifiers: grupo().modifiers.slice(1) })]],
+    ['ya no tiene ninguno', []],
+  ])('el negocio quita el complemento con la página abierta y %s: sigue en la hora y se puede reservar', async (_caso, quedan) => {
+    await abrir(con(grupo()))
+    await tocar(/Servicio propio/); await palomear('Masaje'); await tocar('Añadir'); await tocar('Siguiente')
+    vi.mocked(api.getVenueInfo).mockResolvedValue(con(...quedan))
+    vi.mocked(api.createHold).mockRejectedValueOnce({ status: 400, data: { message: 'Modificador masaje no válido para el servicio seleccionado' } })
+    await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    await tocar(/10:00/)
+    expect((await reservar()).modifierSelections).toBeUndefined()
+  })
+
+  it('vuelve a la página después de 5 minutos y cambió el precio: sigue en el día, con su complemento', async () => {
+    await abrir(con(grupo()))
+    await tocar(/Servicio propio/); await palomear('Masaje'); await tocar('Añadir'); await tocar('Siguiente')
+    const nuevo = con(grupo()); nuevo.products[0].price = 999
+    vi.mocked(api.getVenueInfo).mockResolvedValue(nuevo)
+    const ver = vi.spyOn(document, 'visibilityState', 'get')
+    ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
+    vi.setSystemTime(Date.now() + 6 * 60_000)
+    ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
+    ver.mockRestore()
+    await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    expect((await reservar()).modifierSelections).toEqual([MASAJE])
+  })
+
+  it('una sola CLASE con complementos no estrena lista: las clases se eligen en su horario', () => {
+    state.venueInfo.value = { ...con(grupo()), products: [{ ...venue.products[0], type: 'CLASS', modifierGroups: [grupo()] }] }
+    state.flowType.value = 'classes'
+    expect(state.hasServiceStep.value).toBe(false)
   })
 })

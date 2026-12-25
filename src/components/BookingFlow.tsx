@@ -8,7 +8,7 @@ import * as api from '../api/booking'
 import {
   step, venueInfo, selectedProduct, selectedDate, selectedSlot,
   selectedSpotIds, bookingResult, isLoading, apiError, manageSecret,
-  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast,
+  hasServiceStep, hasStaffStep, pasaPorServicios, getStepConfig, resetBooking, showToast,
   creditPacks, customerCredits, selectedCreditBalance, creditPacksLoading, creditPacksLoaded,
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
@@ -1356,16 +1356,16 @@ export function BookingFlow({ props }: BookingFlowProps) {
           fresh.staffSelection?.staffByProductId ?? {},
           stillValid.map(product => product.id),
         )
-        const refreshedVisibleCount = fresh.products.filter(product => product.type !== 'CLASS').length
+        const refreshedHasService = pasaPorServicios(fresh.products.filter(product => product.type !== 'CLASS'))
         if (selectedStaffId.value && !refreshedEligibleStaff.some(staff => staff.id === selectedStaffId.value)) {
           selectedStaffId.value = null
           selectedDate.value = null
           selectedSlot.value = null
-          const refreshedConfig = getStepConfig(refreshedVisibleCount > 1, fresh.staffSelection?.enabled === true)
+          const refreshedConfig = getStepConfig(refreshedHasService, fresh.staffSelection?.enabled === true)
           step.value = refreshedConfig.staffStep || refreshedConfig.dateStep
           showToast(t('staffSelection.changed'), 'error')
         } else {
-          const refreshedConfig = getStepConfig(refreshedVisibleCount > 1, fresh.staffSelection?.enabled === true)
+          const refreshedConfig = getStepConfig(refreshedHasService, fresh.staffSelection?.enabled === true)
           if (stillValid.length === 0) {
             selectedDate.value = null
             step.value = refreshedConfig.serviceStep || refreshedConfig.staffStep || refreshedConfig.dateStep
@@ -1461,7 +1461,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
         const freshVisible = fresh.products.filter(product => product.type !== 'CLASS')
         const freshHasStaff = fresh.staffSelection?.enabled === true
-        const freshConfig = getStepConfig(freshVisible.length > 1, freshHasStaff)
+        const freshConfig = getStepConfig(pasaPorServicios(freshVisible), freshHasStaff)
         if (reconciled.products.length === 0) {
           selectedDate.value = null
           step.value = freshConfig.serviceStep || freshConfig.staffStep || freshConfig.dateStep
@@ -3408,10 +3408,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 selectedDate={selectedDate.value}
                 selectedSlot={selectedSlot.value}
                 staffLabel={staffSummaryLabel}
-                onEditProduct={(product) => {
+                // Sin lista no hay ficha que abrir ni nada que editar: el lápiz dejaba la página en blanco (hz:dfe25992:D13).
+                onEditProduct={hasServiceStep.value ? (product) => {
                   setDetailViewProduct({ product, mode: 'edit' })
                   step.value = config.serviceStep
-                }}
+                } : undefined}
                 t={t}
               />
             </aside>
