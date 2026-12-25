@@ -103,6 +103,8 @@ export type PublicCancellationPolicy = {
   creditRefundMode: 'NEVER' | 'ALWAYS' | 'TIME_BASED'
   creditFreeRefundHoursBefore: number
   creditLateRefundPercent: number
+  /** hz:0e9fdf20:D4: el negocio puede quedarse con lo pagado en línea si cancela tarde. Opcional: un SERVIDOR sin D4 no lo manda. */
+  forfeitDeposit?: boolean
 }
 
 export interface PublicVenueInfo {
@@ -451,7 +453,7 @@ export interface PublicReservationDetail {
   depositRequestedByStaff?: boolean
   /** Si ese anticipo se puede pagar ahora; si no, por qué. */
   depositPayable?: { ok: boolean; motivo: string | null }
-  /** Con menos de estas horas (o si no asiste) el negocio se queda ese anticipo; 0 = sólo si no asiste; null = siempre se devuelve. */
+  /** Si cancela con menos de estas horas o no asiste, el negocio puede quedarse con lo que pagó; 0 o null (ajuste apagado) = sólo si no asiste. */
   depositForfeitHours?: number | null
   cancellation?: {
     /** Full decision (venue toggle + status + time window). Disable the cancel

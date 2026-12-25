@@ -296,6 +296,48 @@ describe('D679 · cancelar una reserva pagada con un Ilimitado', () => {
   })
 })
 
+// hz:0e9fdf20:D4: lo que pagó al reservar en línea también lo puede perder; se lo dice la misma frase que leyó antes de pagar.
+describe('D4 · qué puede perder de lo que ya pagó en línea', () => {
+  const PUEDE_PERDER = 'Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $500.'
+  const pagado = (cambios: Partial<PublicReservationDetail> = {}) => ({ ...detail('PAID'), depositForfeitHours: 2, ...cambios })
+  const abrir = async (reserva: PublicReservationDetail) => {
+    vi.mocked(api.getReservation).mockResolvedValue(reserva)
+    render(<ManageBooking {...props} />); await flush()
+  }
+
+  it.each(['CONFIRMED', 'PENDING'])('pagado al reservar (%s): la frase, también con el cuadro de cancelar abierto', async status => {
+    await abrir(pagado({ status }))
+    expect(screen.getByText(PUEDE_PERDER)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
+    expect(screen.getByRole('button', { name: 'Confirmar Cancelación' })).toBeTruthy()
+    expect(screen.getByText(PUEDE_PERDER)).toBeTruthy()
+  })
+
+  it.each([
+    ['cancelada', { status: 'CANCELLED' }],
+    ['no asistió', { status: 'NO_SHOW' }],
+    ['ya llegó', { status: 'CHECKED_IN' }],
+    ['terminada', { status: 'COMPLETED' }],
+    ['en devolución', { refundStatus: 'PENDING' }],
+    ['devolución rechazada', { refundStatus: 'FAILED' }],
+    ['retenido', { depositStatus: 'FORFEITED' }],
+    ['sin pagar todavía', { depositStatus: 'PENDING', status: 'PENDING' }],
+    ['un SERVIDOR sin D4 no manda `depositForfeitHours`', { depositForfeitHours: undefined }],
+  ])('sin la frase: %s', async (_caso, cambios) => {
+    await abrir(pagado(cambios))
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('puede quedarse')
+  })
+
+  it('mientras cancela y no sabemos cómo quedó: sin la frase', async () => {
+    vi.mocked(api.cancelReservation).mockReturnValue(new Promise(() => {}))
+    await abrir(pagado())
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(document.body.textContent).not.toContain('puede quedarse')
+  })
+})
+
 // hz:cf6cbc51:D1 r3 #6: al volver de Stripe, «Tu Reservación» dice también lo que falta pagar en la cita.
 describe('D1 · lo que falta pagar en la cita', () => {
   it('con anticipo pagado y saldo de $250 → «Pago recibido» y «Pagas $250 en la cita»', async () => {

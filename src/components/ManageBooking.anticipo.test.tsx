@@ -251,20 +251,31 @@ describe('el aviso del anticipo dice la verdad', () => {
   })
 
   const CLASE = { reschedule: { allowed: true, kind: 'class' as const, minHoursBeforeStart: 2, productId: 'p' } }
+  // hz:0e9fdf20:D4: la misma frase que leyó al reservar; con el ajuste apagado también puede perderlo si no asiste.
+  const CON_24 = ['Si cancelas con menos de 24 h o no asistes, el negocio puede quedarse con los $300.', 'If you cancel less than 24 h before or don’t show up, the business may keep your MX$300.'] as const
+  const SI_NO_ASISTE = ['Si no asistes, el negocio puede quedarse con los $300.', 'If you don’t show up, the business may keep your MX$300.'] as const
   it.each([
-    ['24 h', { depositForfeitHours: 24 }, 'Si cancelas con menos de 24 h de anticipación o no asistes, el negocio se queda con el anticipo.', 'If you cancel less than 24 h in advance or don’t show up, the business keeps the deposit.'],
-    ['0 h', { depositForfeitHours: 0 }, 'Si no asistes, el negocio se queda con el anticipo.', 'If you don’t show up, the business keeps the deposit.'],
-    ['siempre se devuelve', { depositForfeitHours: null }, 'Si la cita se cancela, se te devuelve el anticipo.', 'If the appointment is cancelled, your deposit is refunded.'],
-    ['siempre se devuelve, una clase', { depositForfeitHours: null, ...CLASE }, 'Si tu clase se cancela, se te devuelve el anticipo.', 'If your class is cancelled, your deposit is refunded.'],
+    ['24 h', { depositForfeitHours: 24 }, ...CON_24],
+    ['0 h', { depositForfeitHours: 0 }, ...SI_NO_ASISTE],
+    ['el ajuste apagado', { depositForfeitHours: null }, ...SI_NO_ASISTE],
+    ['el ajuste apagado, una clase', { depositForfeitHours: null, ...CLASE }, ...SI_NO_ASISTE],
     ['un SERVIDOR anterior no la manda', {}, null, null],
     ['sin botón de pagar', { depositForfeitHours: 24, ...NO_SE_PAGA('HAS_BILL') }, null, null],
+    ['ya pagado', { depositForfeitHours: 24, ...PAGADO }, ...CON_24],
+    ['ya pagado, la cita sin confirmar', { depositForfeitHours: 24, ...PAGADO, status: 'PENDING' }, ...CON_24],
   ])('política de devolución junto al botón: %s', async (_caso, cambios, es, en) => {
     for (const [locale, texto] of [['es', es], ['en', en]] as const) {
       const { container } = await abrir(cita(cambios), { locale, t: createT(locale) })
       if (texto) expect(screen.getByText(texto)).toBeTruthy()
-      else expect(container.textContent).not.toMatch(/se queda con|se te devuelve|keeps the deposit|is refunded/)
+      else expect(container.textContent).not.toMatch(/quedarse con|may keep/)
       cleanup()
     }
+  })
+
+  it('con el cuadro de cancelar abierto se va el botón de pagar, pero sigue leyendo qué puede perder', async () => {
+    await abrir(cita({ depositForfeitHours: 24 }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush(); sinBoton()
+    expect(screen.getByText(CON_24[0])).toBeTruthy()
   })
 
   it.each([

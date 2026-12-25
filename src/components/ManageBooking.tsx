@@ -9,6 +9,7 @@ import { Textarea } from './ui/Input'
 import * as api from '../api/booking'
 import { RescheduleFlow } from './RescheduleFlow'
 import { avisoDelAnticipo, depositCheckoutUrl, depositNotice, savePendingReservation } from '../lib/depositReturn'
+import { lineaDelDeposito } from '../lib/politica'
 import { precio } from '../lib/precio'
 import { peticionesDeLaClienta } from '../lib/peticionesDeLaClienta'
 
@@ -419,10 +420,14 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   // Mientras no sabemos cómo quedó la cancelación no se enseñan el estado y el saldo de antes, que podrían ya no valer.
   // r17 #1: mientras se cancela (también el primer intento) no se sabe cómo quedó: ni estado ni saldo de antes.
   const revisando = cancelling || reintentando || sinConfirmar
-  const puedePagar = delPersonal && !!reservation.depositPayable?.ok && noticeKey !== 'deposit.advanceConfirming'
-    && !isCancelled && !revisando && !showCancel && !showReschedule
+  const porPagar = delPersonal && !!reservation.depositPayable?.ok && noticeKey !== 'deposit.advanceConfirming' && !isCancelled && !revisando
+  const puedePagar = porPagar && !showCancel && !showReschedule
+  // hz:0e9fdf20:D4: qué puede perder, mientras su reserva siga viva y tenga algo pagado (o por pagar aquí); también al ir a cancelar.
+  const pagado = reservation.depositStatus === 'PAID' && !reservation.refundStatus
+  const puedePerder = !revisando && (porPagar || pagado) && ['PENDING', 'CONFIRMED'].includes(reservation.status)
+    ? lineaDelDeposito(t, reservation.depositForfeitHours, reservation.depositAmount == null ? null : precio(reservation.depositAmount, 'MXN', locale))
+    : null
   const esClase = reservation.reschedule?.kind === 'class'
-  const politica = reservation.depositForfeitHours
   // hz:0e9fdf20:D1: por qué no la puede cambiar aquí (null: como siempre, con el botón). El SERVIDOR no da el horario de clases con las
   // reservas en línea apagadas: todos los días saldrían vacíos.
   const sinCambioPor = (delPersonal && !reservation.reschedule?.allowed ? reservation.reschedule?.reason : null)
@@ -436,16 +441,15 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       </h2>
 
       {!revisando && financialNotice}
-      {puedePagar && (
+      {(puedePagar || puedePerder) && (
         <div style={{ marginBottom: '16px' }}>
-          <Button fullWidth disabled={abriendoPago} onClick={() => pagarAnticipo(reservation.confirmationCode)}>
-            {abriendoPago ? t('deposit.opening') : t('deposit.payAdvance', { monto: precio(reservation.depositAmount ?? 0, 'MXN', locale) })}
-          </Button>
-          {politica !== undefined && (
-            <p style={{ margin: '8px 0 0', textAlign: 'center', fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>
-              {politica === null ? t(esClase ? 'deposit.refundedIfClassCancelled' : 'deposit.refundedIfCancelled')
-                : politica > 0 ? t('deposit.forfeitWindow', { horas: politica }) : t('deposit.forfeitNoShow')}
-            </p>
+          {puedePagar && (
+            <Button fullWidth disabled={abriendoPago} onClick={() => pagarAnticipo(reservation.confirmationCode)}>
+              {abriendoPago ? t('deposit.opening') : t('deposit.payAdvance', { monto: precio(reservation.depositAmount ?? 0, 'MXN', locale) })}
+            </Button>
+          )}
+          {puedePerder && (
+            <p style={{ margin: puedePagar ? '8px 0 0' : 0, textAlign: 'center', fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>{puedePerder}</p>
           )}
         </div>
       )}
