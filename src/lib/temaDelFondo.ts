@@ -25,8 +25,14 @@ function temaDelFondo(host: HTMLElement): 'light' | 'dark' {
     ;[r, g, b].forEach((c, i) => { suma[i] += falta * a * c })
     falta *= 1 - a
   }
-  for (let e: any = host; e && falta > 0.01; e = e.assignedSlot ?? e.parentNode ?? e.host)
-    if (e instanceof Element) sumar(getComputedStyle(e).backgroundColor)
+  for (let e: any = host; e && falta > 0.01; e = e.assignedSlot ?? e.parentNode ?? e.host) {
+    if (!(e instanceof Element)) continue
+    const { backgroundColor, backgroundImage } = getComputedStyle(e)
+    sumar(backgroundColor)
+    // Una foto o un degradado sin color debajo no se puede leer: ahí, como antes, decide el modo del aparato.
+    if (falta > 0.01 && backgroundImage && backgroundImage !== 'none')
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  }
   // Nadie lo tapó: se ve la hoja del navegador (blanca, o casi negra si el sitio acepta el modo oscuro sin pintar fondo). La dice
   // `column-rule-color: Canvas` de shared-styles.
   sumar(getComputedStyle(host).columnRuleColor)

@@ -89,6 +89,21 @@ describe('theme="auto" sigue al fondo real', () => {
     }
   })
 
+  it('sobre una foto o un degradado no se sabe si es clara: como antes, según el aparato', async () => {
+    const aparato = (oscuro: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: oscuro && q.includes('dark'), addEventListener() {}, removeEventListener() {} }))
+    for (const [oscuro, tema] of [[true, 'dark'], [false, 'light']] as const) {
+      aparato(oscuro)
+      expect(temaDe(await pegar('avoqado-booking', 'auto', cajas('#fff', 'url(noche.jpg)', 'transparent')))).toBe(tema)
+      document.body.innerHTML = ''
+      // Con color debajo de la foto (o de una textura), o en una tarjeta encima, sí se sabe.
+      expect(temaDe(await pegar('avoqado-booking', 'auto', cajas('#000', '#fff url(papel.png)')))).toBe('light')
+      document.body.innerHTML = ''
+      expect(temaDe(await pegar('avoqado-booking', 'auto', cajas('url(noche.jpg)', '#fff')))).toBe('light')
+      document.body.innerHTML = ''
+    }
+    vi.unstubAllGlobals()
+  })
+
   it('si el sitio cambia su fondo ya pegado (el aparato pasó a oscuro, un botón del sitio), la letra lo sigue', async () => {
     document.body.style.background = '#fff'
     const el = await pegar('avoqado-booking', 'auto')
