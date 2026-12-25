@@ -8,7 +8,7 @@ import * as api from '../api/booking'
 import {
   step, venueInfo, selectedProduct, selectedDate, selectedSlot,
   selectedSpotIds, bookingResult, isLoading, apiError, manageSecret,
-  hasServiceStep, hasStaffStep, pasaPorServicios, getStepConfig, resetBooking, showToast,
+  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast,
   creditPacks, customerCredits, selectedCreditBalance, creditPacksLoading, creditPacksLoaded,
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
@@ -75,6 +75,7 @@ import {
   intersectEligibleStaff,
   modifierDurationDelta,
   reconcileAppointmentSelection,
+  pasaPorServicios,
 } from '../lib/appointmentStaff'
 
 interface BookingFlowProps {
@@ -1442,7 +1443,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         selectedProduct.value = reconciled.products[0] ?? null
         selectedModifiers.value = reconciled.modifiers
         baseDurationOverrideRef.current =
-          reconciled.products.length === previousProducts.length && Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
+          reconciled.products.length === previousProducts.length && reconciled.products.every((p, i) => p.id === previousProducts[i].id) && Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
             ? { productKey: reconciled.products.map(product => product.id).join(','), duration: expectedBaseDurationMin! }
             : null
 

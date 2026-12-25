@@ -5,6 +5,7 @@ import {
   type SesionDeCliente, type Superficie,
 } from '../lib/sesionDeCliente'
 import { loadSession } from '../order/session'
+import { pasaPorServicios } from '../lib/appointmentStaff'
 import type { PublicVenueInfo, Product, PublicSlot, PublicBookingResult, CreditPackPublic, CustomerCreditBalance, CustomerPortalData, FlowType, ModifierSelection, ReservationBranding } from '../types'
 
 /** Reservation branding defaults — used until the venue payload arrives (and as
@@ -324,14 +325,6 @@ export const visibleProducts = computed<Product[]>(() => {
   // 'appointments' — exclude classes; include unspecified types as services
   return all.filter(p => p.type !== 'CLASS')
 })
-
-/** ¿Se pasa por la lista de servicios? Con uno solo se salta, salvo que tenga complementos: se eligen en su ficha, que se abre desde ahí
- *  (como Square, que con un solo servicio también enseña la lista; hz:dfe25992:D13). */
-export function pasaPorServicios(visibles: Product[]): boolean {
-  const [unico] = visibles
-  return visibles.length > 1
-    || (unico?.type !== 'CLASS' && !!unico?.modifierGroups?.some(group => group.modifiers.length > 0))
-}
 
 export const hasServiceStep = computed(() => pasaPorServicios(visibleProducts.value))
 export const hasStaffStep = computed(

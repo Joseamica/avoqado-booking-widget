@@ -5009,6 +5009,14 @@ describe('hz:dfe25992:D13 · un negocio con un solo servicio', () => {
     return vi.mocked(api.createReservation).mock.lastCall![1]
   }
 
+  async function dejarYVolver() {
+    const ver = vi.spyOn(document, 'visibilityState', 'get')
+    ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
+    vi.setSystemTime(Date.now() + 6 * 60_000)
+    ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
+    ver.mockRestore()
+  }
+
   it.each([['sin complementos', []], ['con un grupo vacío', [grupo({ modifiers: [] })]]])(
     '%s: entra directo al día y la hora, y sin lápiz (no hay nada que editar)', async (_caso, grupos) => {
       await abrir(con(...grupos))
@@ -5054,6 +5062,7 @@ describe('hz:dfe25992:D13 · un negocio con un solo servicio', () => {
     vi.mocked(api.getVenueInfo).mockResolvedValue(con(...quedan))
     vi.mocked(api.createHold).mockRejectedValueOnce({ status: 400, data: { message: 'Modificador masaje no válido para el servicio seleccionado' } })
     await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    expect(state.step.value).toBe(state.getStepConfig(state.hasServiceStep.value).timeStep)
     await tocar(/10:00/)
     expect((await reservar()).modifierSelections).toBeUndefined()
   })
@@ -5063,13 +5072,24 @@ describe('hz:dfe25992:D13 · un negocio con un solo servicio', () => {
     await tocar(/Servicio propio/); await palomear('Masaje'); await tocar('Añadir'); await tocar('Siguiente')
     const nuevo = con(grupo()); nuevo.products[0].price = 999
     vi.mocked(api.getVenueInfo).mockResolvedValue(nuevo)
-    const ver = vi.spyOn(document, 'visibilityState', 'get')
-    ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
-    vi.setSystemTime(Date.now() + 6 * 60_000)
-    ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
-    ver.mockRestore()
+    await dejarYVolver()
     await tocar('8 de octubre de 2026'); await tocar(/10:00/)
     expect((await reservar()).modifierSelections).toEqual([MASAJE])
+  })
+
+  // Auditoría r1 #1: sin lista donde elegirlo, volvía al calendario SIN servicio y el SERVIDOR aceptaba esa reserva.
+  const OTRO = { ...venue.products[0], id: 'service-b', name: 'Otro servicio' }
+  it.each([
+    ['no había elegido y al único le quitaron sus complementos', con(grupo()), null, { ...con(), products: [{ ...venue.products[0], price: 999 }] }, 'service-a'],
+    ['no había elegido y quedó uno solo', { ...con(), products: [venue.products[0], OTRO] }, null, con(), 'service-a'],
+    ['el que eligió ya no existe y quedó uno solo', { ...con(), products: [venue.products[0], OTRO] }, /Otro servicio/, con(), 'service-a'],
+  ])('vuelve después de 5 minutos, %s: queda elegido el único y la reserva lo lleva', async (_caso, antes, elige, queda, id) => {
+    await abrir(antes)
+    if (elige) { await tocar(elige); await tocar('Añadir') }
+    vi.mocked(api.getVenueInfo).mockResolvedValue(queda as any)
+    await dejarYVolver()
+    await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    expect((await reservar()).productId).toBe(id)
   })
 
   it('una sola CLASE con complementos no estrena lista: las clases se eligen en su horario', () => {
