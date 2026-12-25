@@ -14,7 +14,7 @@ import {
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
   flowType, visibleProducts,
   selectedProducts, selectedStaffId, totalDuration, totalPrice, modifiersTotal, selectedModifiers,
-  addSelectedProduct, removeSelectedProduct,
+  addSelectedProduct, removeSelectedProduct, setModifiersForProduct,
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
@@ -173,6 +173,11 @@ function codigosAntes(pr: ParaRevisarSiQuedo | null, classSessionId: string): Re
 function contarTipos(info: PublicVenueInfo): { clases: number; citas: number } {
   const clases = info.products.filter(p => p.type === 'CLASS').length
   return { clases, citas: info.products.length - clases }
+}
+
+/** El negocio cambió la duración o quitó un complemento con la página abierta: se lee otra vez el catálogo. Lo segundo no trae código. */
+function cambioLaCita(err: any): boolean {
+  return err?.data?.code === 'APPOINTMENT_WINDOW_CHANGED' || /^Modificador \S+ no válido/.test(err?.data?.message ?? '')
 }
 
 /** Avoqado avocado icon — inline SVG for Shadow DOM */
@@ -1233,7 +1238,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // El primer intento de soltarlo pudo llegar antes que el apartado. El que ya va en su reserva no se toca.
           return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
         }
-        if (err?.data?.code === 'APPOINTMENT_WINDOW_CHANGED') {
+        if (cambioLaCita(err)) {
           return recoverAppointmentWindow(undefined, err?.data?.details?.expectedBaseDurationMin)
         }
         if (err?.status === 409) {
@@ -2360,7 +2365,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         productName: selectedProduct.value?.name,
       })
     } catch (err: any) {
-      if (err?.data?.code === 'APPOINTMENT_WINDOW_CHANGED') {
+      if (cambioLaCita(err)) {
         await recoverAppointmentWindow(data, err?.data?.details?.expectedBaseDurationMin)
       } else if (err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED' || err?.data?.code === 'APPOINTMENT_BUSY_RETRY') {
         // hz:cf6cbc51:D1 y D2: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga (se vuelve a cotizar lo que
@@ -3244,16 +3249,20 @@ export function BookingFlow({ props }: BookingFlowProps) {
             <ServiceDetailView
               product={detailViewProduct.product}
               mode={detailViewProduct.mode}
-              onAdd={async () => {
+              onAdd={async selections => {
                 const applyAdd = () => {
                   addSelectedProduct(detailViewProduct.product)
+                  setModifiersForProduct(detailViewProduct.product.id, selections)
                   setDetailViewProduct(null)
                 }
                 if (slotHoldToken.value && !(await releaseHoldBefore(applyAdd))) return
                 applyAdd()
               }}
-              onUpdate={async () => {
-                const applyUpdate = () => setDetailViewProduct(null)
+              onUpdate={async selections => {
+                const applyUpdate = () => {
+                  setModifiersForProduct(detailViewProduct.product.id, selections)
+                  setDetailViewProduct(null)
+                }
                 if (slotHoldToken.value && !(await releaseHoldBefore(applyUpdate))) return
                 applyUpdate()
               }}

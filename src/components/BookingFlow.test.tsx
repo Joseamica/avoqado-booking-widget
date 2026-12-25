@@ -4738,6 +4738,130 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
   })
 })
 
+// hz:dfe25992:D12: palomeaba «Masaje» en un servicio, regresaba sin agregarlo y ya no podía reservar otro: el complemento viajaba suelto
+// y el SERVIDOR lo rechazaba («Modificador … no válido para el servicio seleccionado»). Sólo «Añadir» y «Actualizar» lo guardan.
+describe('hz:dfe25992:D12 · lo palomeado en un servicio sólo cuenta si se confirma', () => {
+  const grupo = (id: string, extra: Record<string, unknown> = {}) => ({ id: `g-${id}`, name: `Grupo ${id}`, description: null, required: false,
+    allowMultiple: true, minSelections: 0, maxSelections: null, displayOrder: 0, modifiers: [
+      { id: `${id}-masaje`, name: `Masaje ${id}`, price: 150, durationMin: null, active: true },
+      { id: `${id}-aceite`, name: `Aceite ${id}`, price: 50, durationMin: null, active: true },
+    ], ...extra })
+  const MASAJE_A = { productId: 'service-a', modifierId: 'a-masaje', quantity: 1 }
+  const ACEITE_A = { productId: 'service-a', modifierId: 'a-aceite', quantity: 1 }
+  const ACEITE_B = { productId: 'service-b', modifierId: 'b-aceite', quantity: 1 }
+  const boton = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
+  const tocar = async (name: string | RegExp) => { fireEvent.click(boton(name)); await flush() }
+  const palomear = async (name: string) => { fireEvent.click(screen.getByLabelText(new RegExp(name))); await flush() }
+  const palomeado = (name: string) => (screen.getByLabelText(new RegExp(name)) as HTMLInputElement).checked
+  /** «Atrás» o «adelante» del navegador: la dirección cambia y la página se acomoda a ella. */
+  const irA = async (ruta: string) => { window.history.replaceState({}, '', ruta); await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')) }); await flush() }
+  async function abrir(grupoA: Record<string, unknown> = {}) {
+    const products = [
+      { ...venue.products[0], modifierGroups: [grupo('a', grupoA)] },
+      { ...venue.products[0], id: 'service-b', name: 'Otro servicio', modifierGroups: [grupo('b')] },
+    ]
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({ ...venue, slug, name: 'Studio A', products }) as any)
+    render(<BookingFlow props={props()} />); await flush()
+  }
+  async function reservar() {
+    await tocar('Siguiente'); await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+    await tocar('Reserva cita')
+    return vi.mocked(api.createReservation).mock.calls[0][1]
+  }
+
+  it.each([
+    ['«Todos los servicios»', () => tocar('Todos los servicios')],
+    ['«atrás» del navegador', () => irA('/studio-a/appointments')],
+  ])('lo palomea y regresa con %s sin agregarlo: el otro servicio se cotiza, se aparta y se reserva sin ese complemento', async (_caso, regresar) => {
+    await abrir()
+    await tocar(/Servicio propio/); await palomear('Masaje a')
+    await regresar()
+    await tocar(/Otro servicio/); await tocar('Añadir')
+    const reserva = await reservar()
+    expect(reserva.productId).toBe('service-b')
+    expect(reserva.modifierSelections).toBeUndefined()
+    expect(vi.mocked(api.createHold).mock.calls[0][1]).not.toHaveProperty('modifierSelections')
+    expect(vi.mocked(api.cotizarCita)).toHaveBeenLastCalledWith('studio-a', { productIds: ['service-b'], partySize: 1 })
+  })
+
+  it('«Añadir» sí lo guarda, y viaja con su servicio', async () => {
+    await abrir()
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await tocar('Añadir')
+    await tocar(/Otro servicio/); await palomear('Aceite b'); await tocar('Añadir')
+    expect((await reservar()).modifierSelections).toEqual([MASAJE_A, ACEITE_B])
+  })
+
+  it('volver a abrir un servicio ya agregado, cambiarlo y regresar sin «Actualizar»: se queda como estaba', async () => {
+    await abrir({ required: true, allowMultiple: false, minSelections: 1, maxSelections: 1 })
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await tocar('Añadir')
+    await tocar(/Servicio propio/)
+    expect(palomeado('Masaje a')).toBe(true)
+    await palomear('Aceite a'); await tocar('Todos los servicios')
+    await tocar(/Servicio propio/)
+    expect(palomeado('Masaje a')).toBe(true)
+    await tocar('Todos los servicios')
+    expect((await reservar()).modifierSelections).toEqual([MASAJE_A])
+  })
+
+  it('«Actualizar» guarda el cambio de ese servicio y no toca los complementos del otro', async () => {
+    await abrir()
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await tocar('Añadir')
+    await tocar(/Otro servicio/); await palomear('Aceite b'); await tocar('Añadir')
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await palomear('Aceite a'); await tocar('Actualizar')
+    const { modifierSelections } = await reservar()
+    expect(modifierSelections).toHaveLength(2)
+    expect(modifierSelections).toEqual(expect.arrayContaining([ACEITE_A, ACEITE_B]))
+  })
+
+  it('«adelante» del navegador pasa de un servicio a otro sin salir del detalle: lo palomeado en el primero no se guarda', async () => {
+    await abrir()
+    await tocar(/Servicio propio/); await palomear('Masaje a')
+    await irA('/studio-a/appointments/services/service-b')
+    await palomear('Aceite b'); await tocar('Añadir')
+    expect((await reservar()).modifierSelections).toEqual([ACEITE_B])
+  })
+
+  it('«Actualizar» sin cambiar nada conserva el día ya elegido', async () => {
+    await abrir()
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await tocar('Añadir')
+    await tocar('Siguiente'); await tocar('8 de octubre de 2026')
+    await tocar(/^Editar/); await tocar('Actualizar')
+    expect(state.selectedDate.value).toBe('2026-10-08')
+  })
+
+  // El negocio quitó el complemento con la página abierta: antes leía el número interno y no podía reservar hasta recargar.
+  it.each([
+    ['al apartar la hora', () => vi.mocked(api.createHold)],
+    ['al reservar', () => vi.mocked(api.createReservation)],
+  ])('el SERVIDOR ya no reconoce el complemento %s: lo dice en llano, lo quita y deja reservar sin él', async (caso, quien) => {
+    await abrir()
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await tocar('Añadir')
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [
+      { ...venue.products[0], modifierGroups: [{ ...grupo('a'), modifiers: grupo('a').modifiers.slice(1) }] },
+      { ...venue.products[0], id: 'service-b', name: 'Otro servicio' },
+    ] } as any)
+    quien().mockRejectedValueOnce({ status: 400, data: { message: 'Modificador cmy2t8qx0001 no válido para el servicio seleccionado' } })
+    await tocar('Siguiente'); await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    if (caso === 'al reservar') {
+      fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
+      fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+      await tocar('Reserva cita')
+    }
+    expect(state.toastMessage.value?.text).toBe('Algunos servicios o complementos cambiaron. Revisa tu cita.')
+    expect(document.body.textContent).not.toContain('cmy2t8qx0001')
+    await tocar(/10:00/)
+    if (caso === 'al reservar') expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('Ana Prueba')
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+    await tocar('Reserva cita')
+    const ultima = vi.mocked(api.createReservation).mock.lastCall![1]
+    expect(ultima.productId).toBe('service-a')
+    expect(ultima.modifierSelections).toBeUndefined()
+  })
+})
+
 describe('hz:a71fa74a:D9 · cada paso abre con su inicio a la vista', () => {
   const scroll = vi.fn()
   beforeEach(() => { Element.prototype.scrollIntoView = scroll })

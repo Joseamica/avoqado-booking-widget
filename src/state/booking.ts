@@ -463,9 +463,13 @@ export function clearSelectedProducts() {
   selectedSlot.value = null
 }
 
-/** Replace all modifier selections (used by the picker's onChange). */
-export function setSelectedModifiers(next: ModifierSelection[]) {
-  selectedModifiers.value = next
+/** Guarda los complementos de UN servicio cuando la clienta lo confirma; los de los demás no se tocan. */
+export function setModifiersForProduct(productId: string, next: ModifierSelection[]) {
+  if (next === selectedModifiers.value) return // no cambió nada: se quedan el profesional, el día y la hora
+  selectedModifiers.value = [
+    ...selectedModifiers.value.filter(s => s.productId !== productId),
+    ...next.filter(s => s.productId === productId),
+  ]
   selectedStaffId.value = null
   selectedDate.value = null
   selectedSlot.value = null
