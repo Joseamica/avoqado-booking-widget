@@ -235,6 +235,25 @@ export function CustomerPortal({
     }
   }, [venueSlug])
 
+  // hz:0f02ba7c:D3: «atrás» desde la página de pago y el navegador revive la página desde su memoria, con «Comprar» girando. Vuelve a
+  // servir ya releída «Mi cuenta» (o fallada la lectura): si pagó, ve lo que compró antes de poder comprar otra vez. La relectura de «al
+  // volver» (arriba) suele ir ya en camino: se espera ésa, porque pedir otra igual hace fila en el navegador y tarda el doble.
+  const [revivida, setRevivida] = useState(false)
+  useEffect(() => {
+    const alRevivir = (e: PageTransitionEvent) => {
+      if (!e.persisted) return
+      if (!cuentaDe(venueSlug, sup).peek().leyendo) void releer.current()
+      setRevivida(true)
+    }
+    window.addEventListener('pageshow', alRevivir)
+    return () => window.removeEventListener('pageshow', alRevivir)
+  }, [venueSlug, sup])
+  useEffect(() => {
+    if (!revivida || cuenta.leyendo) return
+    setCheckoutLoading(null)
+    setRevivida(false)
+  }, [revivida, cuenta.leyendo])
+
   // Una página que no se pudo traer era de la lectura anterior: con datos nuevos, el aviso se va (sus páginas también).
   useEffect(() => { setFallaMas(null) }, [data])
 
