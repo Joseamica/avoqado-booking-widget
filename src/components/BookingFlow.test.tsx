@@ -2239,7 +2239,7 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
 
   // hz:0f02ba7c:D2: con mala señal la página de pago tarda en abrir y ésta sigue a la vista: otro toque guardaba OTRA reserva.
   describe('hz:0f02ba7c:D2 · la página de pago tarda en abrir', () => {
-    const MANDA = /^(Reserva cita|Reservando|Pagar |Confirmando)/
+    const MANDA = /^(Reserva cita|Reservando|Pagar \$|Confirmando)/
     const activo = () => { const b = boton(MANDA) as HTMLButtonElement; return !b.disabled }
     // jsdom avisa `popstate` al cambiar el «#» que aquí hace de página de pago; irse a otra página no lo hace.
     const callar = (e: Event) => { if (e.isTrusted) e.stopImmediatePropagation() }
@@ -2276,6 +2276,28 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
       await seFueAPagar(flujo); noSalio(); await advance(10_000)
       await act(async () => cambia()); await flush(); await toca()
       expect(api.createReservation).toHaveBeenCalledTimes(2)
+    })
+
+    // Revisión de D2: con otro extra, con otra persona o pagando con su paquete, la liga ya abierta le cobraría lo anterior.
+    it.each<[string, () => void]>([
+      ['agregó un extra', () => { state.selectedModifiers.value = [{ productId: 'service-a', modifierId: 'm1', quantity: 1 }] }],
+      ['escogió a otra persona', () => { state.selectedStaffId.value = 'staff-b' }],
+      ['va a pagar con su paquete', () => fireEvent.click(boton(/Pagar con créditos/)!)],
+    ])('🔴 si a los 10 s %s, es otra reserva; y «atrás» la deja en ella', async (_que, cambia) => {
+      anaConCreditos([{ id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE', itemBalances: [
+        { id: 'b-5', productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 },
+      ] }])
+      try {
+        vi.mocked(api.getReservation).mockResolvedValue(porPagar)
+        await openAppointmentForm() // con su cuenta no se le piden sus datos
+        fireEvent.click(boton(/Pagar sin usar créditos/)!); await flush()
+        await toca(); noSalio(); await advance(10_000)
+        await act(async () => cambia()); await flush()
+        await atras()
+        expect(screen.queryByText('Tu Reservación')).toBeNull()
+        await toca()
+        expect(api.createReservation).toHaveBeenCalledTimes(2)
+      } finally { state.clearCustomerSession('studio-a') }
     })
 
     it.each<[string, string, number]>([

@@ -83,10 +83,13 @@ interface BookingFlowProps {
 }
 
 const MANAGE_STEP = 99
-/** Otra hora, otro servicio, otras personas, otra clase u otros lugares es otra reserva (auditoría r3 #1); corregir el teléfono, no. */
-const pedidoDe = (personas?: number) => JSON.stringify([
-  selectedSlot.value?.startsAt, selectedProduct.value?.id, selectedProducts.value.map(p => p.id), personas,
-  selectedSlot.value?.classSessionId, [...selectedSpotIds.value].sort(),
+/** Otra hora, otro servicio u otras personas es otra reserva (auditoría r3 #1); corregir el teléfono, no. */
+const pedidoDe = (startsAt?: string, personas?: number) =>
+  JSON.stringify([startsAt, selectedProduct.value?.id, selectedProducts.value.map(p => p.id), personas])
+/** hz:0f02ba7c:D2: para volver a abrir la página de pago que ya tiene, también la clase, sus lugares, los extras, con quién y con qué paga. */
+const pedidoPorPagar = (personas: number | undefined, credito: unknown) => JSON.stringify([
+  pedidoDe(selectedSlot.value?.startsAt, personas), selectedSlot.value?.classSessionId, [...selectedSpotIds.value].sort(), selectedStaffId.value,
+  selectedModifiers.value.map(m => [m.productId, m.modifierId, m.quantity].join()).sort(), credito ?? null,
 ])
 /** hz:a71fa74a:D9: el widget de la página que se tocó al último (las señales del flujo son de todos los que haya). */
 let ultimoTocado: object | null = null
@@ -332,7 +335,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // hz:0f02ba7c:D1: la reserva con la que ESTA página mandó a la clienta a pagar. Si toca «atrás» y el navegador revive la página desde su
   // memoria (`persisted`), seguía el formulario lleno con su botón activo y mandaba otra: se abre «Tu Reservación», como al recargar. Si
   // revive por otra razón (fue a otra liga del sitio), sigue en lo que estaba haciendo aunque haya una reserva vieja guardada.
-  const mandadaAPagar = useRef<(NonNullable<ReturnType<typeof resolveDepositReturn>['saved']> & { abierta?: boolean; pedido: string; liga: string }) | null>(null)
+  const mandadaAPagar = useRef<(NonNullable<ReturnType<typeof resolveDepositReturn>['saved']> & { abierta?: boolean; pedido: string; enPantalla: string; liga: string }) | null>(null)
+  /** El paquete que se ve elegido, para comparar la pantalla con la que se mandó a pagar. */
+  const creditoElegido = useRef<unknown>(null)
   const [revividas, setRevividas] = useState(0)
   // hz:0f02ba7c:D2: con mala señal la página de pago tarda en abrir y ésta sigue a la vista: otro toque guardaba OTRA reserva. Lo que la mandó
   // a pagar sigue ocupado hasta irse; `soltar` corre si a los 10 s sigue aquí, si revive con «atrás» o si el widget se va a otro negocio.
@@ -371,7 +376,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // (medido en Chromium) y dejaba el formulario como si no hubiera reservado. Si ya cambió algo, es otra reserva y sigue en ella.
     const alRegresar = () => {
       if (showPortal.value || step.value !== getStepConfig(hasServiceStep.value, hasStaffStep.value).formStep
-        || mandadaAPagar.current?.pedido !== pedidoDe(guestDraftReader.current?.()?.partySize)) return
+        || mandadaAPagar.current?.enPantalla !== pedidoPorPagar(guestDraftReader.current?.()?.partySize, creditoElegido.current)) return
       viaje.current?.()
       abrirLaSuya()
     }
@@ -2335,7 +2340,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const slot = selectedSlot.value
     if (!slot || reservationSubmittingRef.current) return
     setGuestDraft(data)
-    const pedido = pedidoDe(data.partySize)
+    const pedido = pedidoPorPagar(data.partySize, creditPayload)
+    const enPantalla = pedidoPorPagar(data.partySize, creditoElegido.current)
     const suya = mandadaAPagar.current
     if (suya?.venue === props.venue && suya.pedido === pedido) return pagarLaMandada(suya.liga) // D2: ya está guardada, nunca otra
     // Una clase no se aparta (Task 13): no hay apartado que pueda vencer.
@@ -2369,8 +2375,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
       if (!clase && porSoltar.current.size > 0 && (!slotHoldToken.value || slotHoldToken.value === apartadoSinConfirmar.current)) {
         await Promise.race([soltarPendientes(), tope])
       }
-      if (!clase && numeroSinApartado.current?.pedido !== pedido) {
-        numeroSinApartado.current = { pedido, id: api.nuevoNumeroDeApartado() }
+      const pedidoSinApartado = pedidoDe(slot.startsAt, data.partySize)
+      if (!clase && numeroSinApartado.current?.pedido !== pedidoSinApartado) {
+        numeroSinApartado.current = { pedido: pedidoSinApartado, id: api.nuevoNumeroDeApartado() }
       }
       const spots = lugaresMandados
       const creditBalanceId = typeof creditPayload === 'string' ? creditPayload : undefined
@@ -2462,7 +2469,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       // flip the reservation to CONFIRMED on payment success.
       if (result.checkoutUrl) {
         savePendingReservation(props.venue, { ...result, ref: returnRef })
-        mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ref: returnRef, pedido, liga: result.checkoutUrl }
+        mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ref: returnRef, pedido, enPantalla, liga: result.checkoutUrl }
         pagarLaMandada(result.checkoutUrl)
         seFueAPagar = true
         return
@@ -2990,6 +2997,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
   const plan = claseAConfirmar ? planDeLaClase(claseAConfirmar.slot, claseAConfirmar.producto) : null
   planDeConfirmacion.current = plan
+  creditoElegido.current = plan?.elegida ?? (inlinePayment?.kind === 'credits' ? inlinePayment.balanceIdsByProduct : null)
   // Task 14: la reserva de clase que respondió es la que se enseña (de este negocio y con el mismo código); si no, la de siempre.
   const claseListaVisible = claseLista && claseLista.slug === props.venue
     && claseLista.confirmationCode === bookingResult.value?.confirmationCode ? claseLista : null
