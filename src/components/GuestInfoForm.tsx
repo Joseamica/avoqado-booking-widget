@@ -60,6 +60,11 @@ export const soloTelefono = (v: string) => v.replace(/[^\d+]/g, '').replace(/(?!
 // Vacío no es «corto»: eso lo dice «requerido».
 const DIEZ_DIGITOS = (v: string) => v === '' || v.replace(/\D/g, '').length >= 10
 
+/** El campo de cada error; `querySelector` da el primero en el orden de la pantalla. */
+const CAMPO: Record<string, string> = {
+  guestPhone: '#avq-phone', guestName: '#avq-name', guestEmail: '#avq-email', partySize: '#avq-party', specialRequests: '#avq-requests',
+}
+
 function createSchema(requireEmail: boolean, requirePhone: boolean) {
   return z.object({
     guestPhone: requirePhone
@@ -114,6 +119,17 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
     }
   }, [loggedInCustomer])
 
+  // hz:a71fa74a:D9: en el celular el botón va abajo y los campos quedan arriba de lo que se ve. Al centro, donde no lo tapan el
+  // encabezado ni los botones fijos; y en el mismo toque, que es cuando iOS deja abrir el teclado. El foco va sin `preventScroll`: dentro
+  // de un iframe de otro sitio, en Safari sólo el foco de un campo mueve la página de afuera (medido en WebKit, 24-dic).
+  const form = useRef<HTMLFormElement>(null)
+  function senalarFaltantes(errs: Record<string, string>) {
+    setErrors(errs)
+    const campo = form.current?.querySelector<HTMLElement>(Object.keys(errs).map(e => CAMPO[e]).join())
+    campo?.scrollIntoView?.({ block: 'center', behavior: 'instant' })
+    campo?.focus()
+  }
+
   function handleSubmit(e: Event) {
     e.preventDefault()
     if (isSubmitting) return
@@ -130,8 +146,9 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
         if (field === 'guestPhone') errs.guestPhone = issue.code === 'custom' ? t('validation.phoneShort') : t('validation.phoneRequired')
         else if (field === 'guestName') errs.guestName = t('validation.nameRequired')
         else if (field === 'guestEmail') errs.guestEmail = venueInfo.publicBooking.requireEmail ? t('validation.emailRequired') : t('validation.emailInvalid')
+        else errs[field] = '' // personas o nota: sin texto propio, se señala el campo
       }
-      setErrors(errs)
+      senalarFaltantes(errs)
       return
     }
 
@@ -139,7 +156,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
     if (selectedSlot?.remaining != null) {
       const requestedSize = result.data.partySize ?? 1
       if (requestedSize > selectedSlot.remaining) {
-        setErrors({ partySize: t(selectedSlot.remaining === 1 ? 'validation.partySizeExceeded_one' : 'validation.partySizeExceeded', { count: selectedSlot.remaining }) })
+        senalarFaltantes({ partySize: t(selectedSlot.remaining === 1 ? 'validation.partySizeExceeded_one' : 'validation.partySizeExceeded', { count: selectedSlot.remaining }) })
         return
       }
     }
@@ -167,7 +184,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
   const isLoggedIn = !!loggedInCustomer && !!(loggedInCustomer.phone || loggedInCustomer.email)
 
   return (
-    <form onSubmit={handleSubmit}>
+    <form ref={form} onSubmit={handleSubmit}>
       <h2 style={{ fontSize: '16px', fontWeight: '600', marginBottom: '20px', color: 'var(--avq-fg, #111827)' }}>
         {t('form.title')}
       </h2>

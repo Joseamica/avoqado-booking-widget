@@ -6,7 +6,10 @@ import { createT } from '../i18n'
 import * as api from '../api/booking'
 import type { PublicReservationDetail, PublicSlot, PublicVenueInfo } from '../types'
 
-vi.mock('../api/booking', () => ({ getAvailability: vi.fn(), rescheduleReservation: vi.fn() }))
+vi.mock('../api/booking', () => ({
+  getAvailability: vi.fn(), rescheduleReservation: vi.fn(),
+  getRescheduleAvailability: vi.fn(), createRescheduleHold: vi.fn(), cancelHold: vi.fn(),
+}))
 
 const venue: PublicVenueInfo = {
   slug: 'studio-a', name: 'Studio A', type: 'SALON', logo: null, address: null, phone: null,
@@ -271,4 +274,24 @@ it.each([['es', /mié,? 14 (de )?ene/], ['en', /Wed, Jan 14/]] as const)('el hor
   render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} venueInfo={venue} t={createT(locale)} onSuccess={vi.fn()} onChanged={vi.fn()} onDudosa={vi.fn()} onCancel={vi.fn()} />)
   await flush()
   expect(document.body.textContent).toMatch(fecha)
+})
+
+// hz:a71fa74a:D7: cerraba la ventana con el apartado en camino y nadie lo soltaba: esa hora quedaba ocupada 10 minutos.
+it('cita: cierra «Reprogramar» con el apartado en camino ⇒ se suelta cuando llega', async () => {
+  let llega!: (hold: any) => void
+  vi.mocked(api.cancelHold).mockResolvedValue(undefined)
+  vi.mocked(api.getRescheduleAvailability).mockResolvedValue({ slots: [{ ...slot('', '2099-01-15T16:00:00Z'), classSessionId: undefined }] } as any)
+  vi.mocked(api.createRescheduleHold).mockReturnValue(new Promise(ok => { llega = ok }))
+  const cita = { ...reserva, classSessionId: null, reschedule: { kind: 'appointment', productId: 'p-yoga' } } as unknown as PublicReservationDetail
+  const { unmount } = render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={cita} venueInfo={venue} t={createT('es')} onSuccess={vi.fn()} onChanged={vi.fn()} onDudosa={vi.fn()} onCancel={vi.fn()} />)
+  fireEvent.click(screen.getAllByRole('button').find(b => !(b as HTMLButtonElement).disabled && /^\d{1,2}$/.test((b.textContent ?? '').trim()))!)
+  await flush()
+  fireEvent.click(screen.getAllByRole('button').find(b => /\d{1,2}:\d{2}/.test(b.textContent ?? ''))!)
+  await flush()
+  expect(api.createRescheduleHold).toHaveBeenCalledTimes(1)
+  unmount()
+  expect(api.cancelHold).not.toHaveBeenCalled()
+  llega({ holdId: 'hold-tarde', expiresAt: '2099-01-15T16:10:00Z' })
+  await flush()
+  expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', 'hold-tarde']])
 })

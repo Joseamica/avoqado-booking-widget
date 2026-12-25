@@ -10,7 +10,8 @@ import type { CustomerCreditBalance, MiReservaDeClase, PublicVenueInfo, PublicRe
 
 vi.mock('../api/booking', () => ({
   getVenueInfo: vi.fn(), getCreditPacks: vi.fn(), getReservation: vi.fn(),
-  getAvailability: vi.fn(), getClassSessionsRange: vi.fn(), createReservation: vi.fn(), createHold: vi.fn(), cancelHold: vi.fn(),
+  getAvailability: vi.fn(), getClassSessionsRange: vi.fn(), createReservation: vi.fn(), createHold: vi.fn(), cancelHold: vi.fn(), holdReleaseUrl: vi.fn(),
+  nuevoNumeroDeApartado: vi.fn(() => 'c' + Math.random().toString(36).slice(2).padEnd(24, '0').slice(0, 24)),
   // hz:cf6cbc51:D1: sin cotización (como sin red): el resumen dice «—» y se puede reservar igual.
   cotizarCita: vi.fn(() => Promise.reject(new Error('sin cotizar'))),
   getCustomerCredits: vi.fn(), getCustomerPortal: vi.fn(), createPackCheckout: vi.fn(), getMisReservasDeClase: vi.fn(),
@@ -498,6 +499,11 @@ describe('BookingFlow booking repair', () => {
     let apartados: Apartado[]
     const boton = () => screen.getByRole('button', { name: 'Reserva cita' }) as HTMLButtonElement
     const mandadas = () => vi.mocked(api.createReservation).mock.calls.map(c => [c[1].startsAt, c[1].holdId])
+    const sinConfirmar = () => vi.mocked(api.createReservation).mock.calls.map(c => c[1].holdIdSinConfirmar)
+    /** hz:a71fa74a:D7: el número que la página escogió para su apartado `i`. */
+    const suNumero = (i: number) => vi.mocked(api.createHold).mock.calls[i][1].holdId!
+    /** Los números que mandó soltar, sin contar repeticiones: soltar dos veces el mismo no hace daño. */
+    const sueltos = () => [...new Set(vi.mocked(api.cancelHold).mock.calls.map(c => c[1]))]
     const elegir = async (hora: RegExp) => { fireEvent.click(screen.getByRole('button', { name: hora })); await flush() }
     const regresar = async () => { fireEvent.click(screen.getByRole('button', { name: /Regresar|Atrás|Volver/ })); await flush() }
     async function tocarReserva() {
@@ -536,26 +542,30 @@ describe('BookingFlow booking repair', () => {
     })
 
     it.each([
-      ['el SERVIDOR truena', { status: 503, data: { message: 'Intenta más tarde' } }],
-      ['no existe', { status: 404 }],
-      ['se cae la red', new TypeError('Failed to fetch')],
-    ])('el apartado es opcional: si %s, la reserva sale igual, sin apartado', async (_caso, err) => {
+      ['el SERVIDOR truena', { status: 503, data: { message: 'Intenta más tarde' } }, true],
+      ['no existe', { status: 404 }, false],
+      ['se cae la red', new TypeError('Failed to fetch'), true],
+    ])('el apartado es opcional: si %s, la reserva sale igual; con su número si pudo quedar (D7)', async (_caso, err, pudoQuedar) => {
       await openAppointmentForm()
       await tocarReserva()
       await apartados[0].falla(err)
       expect(mandadas()).toEqual([[detail.startsAt, undefined]])
+      // Siempre lleva un número: con él, volver a tocar no crea otra cita (auditoría r2 #1).
+      expect(sinConfirmar()).toEqual([pudoQuedar ? suNumero(0) : expect.stringMatching(/^c[a-z0-9]{24}$/)])
+      if (!pudoQuedar) expect(sinConfirmar()[0]).not.toBe(suNumero(0))
       expect(state.bookingResult.value?.confirmationCode).toBe('NEW-A')
     })
 
     it.each([
       ['llega', (a: Apartado) => a.llega('hold-tarde')],
       ['contesta 409', (a: Apartado) => a.falla({ status: 409, data: { message: 'Ocupado' } })],
-    ])('si no contesta en 5 s, la reserva sale sin él; cuando después %s, la cita ya hecha se queda en pantalla', async (_caso, despues) => {
+    ])('si no contesta en 5 s, la reserva sale con su número sin confirmar; cuando después %s, la cita ya hecha se queda en pantalla', async (_caso, despues) => {
       await openAppointmentForm()
       await tocarReserva()
       await advance(4900); expect(mandadas()).toEqual([])
       await advance(200); await flush()
       expect(mandadas()).toEqual([[detail.startsAt, undefined]])
+      expect(sinConfirmar()).toEqual([suNumero(0)])
       const paso = state.step.value
       await despues(apartados[0])
       expect(state.step.value).toBe(paso)
@@ -571,7 +581,7 @@ describe('BookingFlow booking repair', () => {
       expect(apartados.map(a => a.startsAt)).toEqual([detail.startsAt, LAS_10_30.startsAt])
       await tocarReserva()
       await apartados[0].llega('hold-10')
-      expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', 'hold-10']])
+      expect(sueltos()).toEqual([suNumero(0), 'hold-10'])
       expect(mandadas()).toEqual([])
       await apartados[1].llega('hold-10-30')
       expect(mandadas()).toEqual([[LAS_10_30.startsAt, 'hold-10-30']])
@@ -584,7 +594,7 @@ describe('BookingFlow booking repair', () => {
       await apartados[1].llega('hold-10-30')
       expect(mandadas()).toEqual([[LAS_10_30.startsAt, 'hold-10-30']])
       await apartados[0].llega('hold-10')
-      expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', 'hold-10']])
+      expect(sueltos()).toEqual([suNumero(0), 'hold-10'])
       expect(state.slotHoldToken.value).toBeNull()
       expect(state.bookingResult.value?.confirmationCode).toBe('NEW-A')
     })
@@ -609,17 +619,193 @@ describe('BookingFlow booking repair', () => {
       await tocarReserva()
       expect(mandadas()).toEqual([])
       await apartados[0].llega('hold-10')
-      expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', 'hold-10']])
+      expect(sueltos()).toEqual([suNumero(0), 'hold-10'])
       expect(mandadas()).toEqual([[LAS_10_30.startsAt, undefined]])
     })
 
-    it('regresó y volvió a elegir la misma hora: es el mismo apartado, no pide otro que chocaría con el suyo', async () => {
+    // hz:a71fa74a:D7: la página escoge el número antes de pedirlo; si la respuesta se pierde, sigue sabiendo cuál es el suyo.
+    describe('se pierde la respuesta del apartado', () => {
+      it('cada apartado lleva su propio número (cuid v1); con el confirmado, la reserva manda `holdId` y nada sin confirmar', async () => {
+        await openAppointmentForm()
+        await regresar(); await elegir(/10:30/)
+        expect(suNumero(0)).toMatch(/^c[a-z0-9]{24}$/)
+        expect(suNumero(1)).toMatch(/^c[a-z0-9]{24}$/)
+        expect(suNumero(1)).not.toBe(suNumero(0))
+        await apartados[1].llega(suNumero(1))
+        await tocarReserva()
+        expect(mandadas()).toEqual([[LAS_10_30.startsAt, suNumero(1)]])
+        expect(sinConfirmar()).toEqual([undefined])
+      })
+
+      it('la respuesta llega mientras la reserva ya va con ese número: no lo suelta', async () => {
+        vi.mocked(api.createReservation).mockImplementation(() => new Promise(() => {}))
+        await openAppointmentForm()
+        await tocarReserva()
+        await advance(5100); await flush()
+        expect(sinConfirmar()).toEqual([suNumero(0)])
+        await apartados[0].llega(suNumero(0))
+        expect(api.cancelHold).not.toHaveBeenCalled()
+        expect(state.slotHoldToken.value).toBe(suNumero(0))
+      })
+
+      it('regresa a los horarios: lo suelta por su número y el siguiente sale sin él', async () => {
+        await openAppointmentForm()
+        await apartados[0].falla(new TypeError('Failed to fetch'))
+        expect(state.toastMessage.value).toBeNull()
+        await regresar()
+        expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', suNumero(0)]])
+        await elegir(/10:30/)
+        await apartados[1].llega('hold-10-30')
+        await tocarReserva()
+        expect(mandadas()).toEqual([[LAS_10_30.startsAt, 'hold-10-30']])
+      })
+
+      it('se pierde cuando ya regresó: lo suelta callado', async () => {
+        await openAppointmentForm()
+        await regresar()
+        await apartados[0].falla(new TypeError('Failed to fetch'))
+        // Al regresar y otra vez al perderse: el primero pudo llegar al SERVIDOR antes que el apartado.
+        expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', suNumero(0)], ['studio-a', suNumero(0)]])
+        expect(state.toastMessage.value).toBeNull()
+        expect(state.slotHoldToken.value).toBeNull()
+      })
+
+      it('nunca contesta y ella ya eligió otra hora: suelta el viejo al momento, sin esperar su respuesta', async () => {
+        await openAppointmentForm()
+        await regresar(); await elegir(/10:30/)
+        expect(sueltos()).toEqual([suNumero(0)])
+      })
+
+      it('cierra la página con el apartado en camino: también lo suelta', async () => {
+        const salida = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
+        vi.mocked(api.holdReleaseUrl).mockImplementation((slug, id) => `https://api/${slug}/${id}`)
+        await openAppointmentForm()
+        window.dispatchEvent(new Event('pagehide'))
+        expect(salida).toHaveBeenCalledWith(`https://api/studio-a/${suNumero(0)}`, { method: 'DELETE', keepalive: true })
+        salida.mockRestore()
+      })
+    })
+
+    it('regresó y volvió a elegir la misma hora: suelta el de antes y pide otro; reserva con el nuevo', async () => {
       await openAppointmentForm()
       await regresar(); await elegir(/10:00/)
-      expect(apartados).toHaveLength(1)
+      expect(apartados).toHaveLength(2)
+      expect(suNumero(1)).not.toBe(suNumero(0))
       await tocarReserva()
-      await apartados[0].llega('hold-10')
-      expect(mandadas()).toEqual([[detail.startsAt, 'hold-10']])
+      await apartados[0].llega(suNumero(0))
+      await apartados[1].llega(suNumero(1))
+      expect(mandadas()).toEqual([[detail.startsAt, suNumero(1)]])
+      expect(vi.mocked(api.cancelHold).mock.calls.every(c => c[1] === suNumero(0))).toBe(true)
+    })
+
+    // Auditoría r2.
+    it('un restaurante sin servicios: no pide apartado ni sale aviso rojo; si se pierde la respuesta, vuelve a tocar con el MISMO número y la siguiente reserva lleva otro', async () => {
+      vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [] })
+      vi.mocked(api.createReservation).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await openAppointmentForm()
+      expect(api.createHold).not.toHaveBeenCalled()
+      expect(state.toastMessage.value).toBeNull()
+      await tocarReserva()
+      fireEvent.click(boton()); await flush()
+      const [uno, dos] = sinConfirmar()
+      expect(uno).toMatch(/^c[a-z0-9]{24}$/)
+      expect(dos).toBe(uno)
+      expect(mandadas()).toEqual([[detail.startsAt, undefined], [detail.startsAt, undefined]])
+      expect(state.bookingResult.value?.confirmationCode).toBe('NEW-A')
+    })
+
+    it('un restaurante: si cambia las personas antes de volver a tocar, es otra reserva y lleva otro número; el teléfono no', async () => {
+      vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [] })
+      vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+      await openAppointmentForm()
+      await tocarReserva()
+      fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5587654321' } })
+      fireEvent.click(boton()); await flush()
+      fireEvent.input(screen.getByLabelText(/personas/i), { target: { value: '6' } })
+      fireEvent.click(boton()); await flush()
+      const [uno, dos, tres] = sinConfirmar()
+      expect(dos).toBe(uno)
+      expect(tres).toMatch(/^c[a-z0-9]{24}$/)
+      expect(tres).not.toBe(uno)
+    })
+
+    it('se va a pagar el anticipo: suelta el apartado que pudo llegar tarde (el de la cita por pagar no lo toca el SERVIDOR)', async () => {
+      const salida = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
+      vi.mocked(api.holdReleaseUrl).mockImplementation((slug, id) => `https://api/${slug}/${id}`)
+      vi.mocked(api.createReservation).mockResolvedValue({ ...LISTA, status: 'PENDING', checkoutUrl: '#pagar-d7' } as any)
+      await openAppointmentForm()
+      await tocarReserva()
+      await apartados[0].falla(new TypeError('Failed to fetch'))
+      expect(window.location.hash).toBe('#pagar-d7')
+      window.dispatchEvent(new Event('pagehide'))
+      expect(salida).toHaveBeenCalledWith(`https://api/studio-a/${suNumero(0)}`, { method: 'DELETE', keepalive: true })
+      salida.mockRestore()
+      window.history.replaceState({}, '', window.location.pathname)
+    })
+
+    it('elige otro día y su lista no llega: no se quedan las horas del día anterior', async () => {
+      await openAppointmentForm()
+      await regresar()
+      expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+      vi.mocked(api.getAvailability).mockImplementation(() => new Promise(() => {}))
+      fireEvent.click(screen.getByRole('button', { name: '9 de octubre de 2026' })); await flush()
+      expect(state.selectedDate.value).toBe('2026-10-09')
+      expect(screen.queryByRole('button', { name: /10:00/ })).toBeNull()
+    })
+
+    // Auditoría r1 #1 y #4.
+    describe('regresa a los horarios con el apartado en camino', () => {
+      const listas = () => vi.mocked(api.getAvailability).mock.calls.length
+
+      it('lo suelta al regresar, sin esperar su respuesta, y vuelve a pedir los horarios cuando ya quedó suelto', async () => {
+        let suelto!: () => void
+        vi.mocked(api.cancelHold).mockImplementationOnce(() => new Promise(ok => { suelto = ok }))
+        await openAppointmentForm()
+        const antes = listas()
+        await regresar()
+        expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', suNumero(0)]])
+        expect(listas()).toBe(antes + 1) // ésta todavía puede traer su hora ocupada por ella misma
+        await act(async () => suelto()); await flush()
+        expect(listas()).toBe(antes + 2)
+        expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+      })
+
+      it('la lista pedida antes de soltarlo llega al último: no pisa a la buena', async () => {
+        await openAppointmentForm()
+        let vieja!: (r: any) => void
+        vi.mocked(api.getAvailability).mockImplementationOnce(() => new Promise(ok => { vieja = ok }))
+        await regresar()
+        await act(async () => vieja({ date: '2026-10-08', slots: [{ ...LAS_10_30, available: true }] })); await flush()
+        expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+      })
+
+      it('no se pudo soltar: lo intenta otra vez con el siguiente apartado y antes de reservar', async () => {
+        vi.mocked(api.cancelHold).mockRejectedValue(new TypeError('Failed to fetch'))
+        await openAppointmentForm()
+        await regresar()
+        await apartados[0].falla(new TypeError('Failed to fetch'))
+        expect(state.toastMessage.value).toBeNull()
+        await elegir(/10:30/)
+        await apartados[1].falla({ status: 409, data: { message: 'Ocupado' } }) // el suyo de las 10:00 se encima
+        const intentos = vi.mocked(api.cancelHold).mock.calls.length
+        expect(intentos).toBeGreaterThanOrEqual(3)
+        vi.mocked(api.cancelHold).mockResolvedValue(undefined)
+        await tocarReserva()
+        expect(vi.mocked(api.cancelHold).mock.calls.slice(intentos)).toEqual([['studio-a', suNumero(0)]])
+        expect(mandadas()).toEqual([[LAS_10_30.startsAt, undefined]])
+        expect(state.bookingResult.value?.confirmationCode).toBe('NEW-A')
+      })
+
+      it('cierra la página con uno sin soltar: también lo suelta', async () => {
+        const salida = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
+        vi.mocked(api.holdReleaseUrl).mockImplementation((slug, id) => `https://api/${slug}/${id}`)
+        vi.mocked(api.cancelHold).mockRejectedValue(new TypeError('Failed to fetch'))
+        await openAppointmentForm()
+        await regresar()
+        window.dispatchEvent(new Event('pagehide'))
+        expect(salida).toHaveBeenCalledWith(`https://api/studio-a/${suNumero(0)}`, { method: 'DELETE', keepalive: true })
+        salida.mockRestore()
+      })
     })
 
     it.each([
@@ -745,17 +931,17 @@ describe('BookingFlow booking repair', () => {
   it('D687: un rechazo del SERVIDOR sale UNA vez (el aviso que se queda, sin el toast repetido) y se lleva a la vista', async () => {
     const MSG = 'Ya tienes un lugar en esta clase con tu Ilimitado.'
     const scroll = vi.fn()
-    Element.prototype.scrollIntoView = scroll
     try {
       vi.mocked(api.createReservation).mockRejectedValueOnce({ status: 400, data: { code: 'CREDIT_UNLIMITED_SAME_CLASS', message: MSG } })
       await openAppointmentForm()
+      Element.prototype.scrollIntoView = scroll
       fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
       fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
       fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush()
       expect(screen.getAllByText(MSG)).toHaveLength(1)
       expect(screen.getByRole('alert').textContent).toBe(MSG)
       expect(state.toastMessage.value).toBeNull()
-      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll.mock.contexts).toEqual([screen.getByRole('alert')])
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
@@ -4385,5 +4571,59 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     await openAppointmentForm()
     await llenar(); await reservar()
     expect(state.selectedSlot.value).toBeNull()
+  })
+})
+
+describe('hz:a71fa74a:D9 · cada paso abre con su inicio a la vista', () => {
+  const scroll = vi.fn()
+  beforeEach(() => { Element.prototype.scrollIntoView = scroll })
+  afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView })
+  /** Lo que se llevó a la vista desde la última vez: una sola cosa, sin animación, que va antes del contenido del paso. */
+  const llevaAlInicioDe = (contenido: Element, cual: string) => {
+    expect(scroll, cual).toHaveBeenCalledTimes(1)
+    // `nearest`: si el inicio ya se ve, el navegador no mueve nada.
+    expect(scroll.mock.calls[0][0], cual).toEqual({ block: 'nearest', behavior: 'instant' })
+    expect((scroll.mock.contexts[0] as Element).compareDocumentPosition(contenido) & Node.DOCUMENT_POSITION_FOLLOWING, cual).toBeTruthy()
+    scroll.mockClear()
+  }
+
+  it('citas: al cargar no se mueve nada, el día y la hora son la misma pantalla, y elegir la hora lleva al inicio de «Tus datos»', async () => {
+    render(<BookingFlow props={props()} />); await flush()
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
+    expect(state.step.value).toBe(2) // cambió el paso, no la pantalla: el calendario se queda donde lo tocó
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+    llevaAlInicioDe(screen.getByLabelText(/Teléfono/), 'tus datos')
+    fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); await flush()
+    llevaAlInicioDe(screen.getByRole('button', { name: '8 de octubre de 2026' }), 'atrás')
+  })
+
+  it('pegado en otro sitio: si el paso cambia sin que la clienta haya tocado el widget, la página no brinca', async () => {
+    render(<BookingFlow props={props()} />); await flush()
+    await act(async () => { state.selectedDate.value = '2026-10-08'; state.step.value = 3 }); await flush()
+    expect(screen.getByLabelText(/Teléfono/)).toBeTruthy()
+    expect(scroll).not.toHaveBeenCalled()
+  })
+
+  it('clases: el detalle y «Confirma tu reserva» también abren en su inicio; sin datos, el foco va al teléfono', async () => {
+    const clase = { ...venue.products[0], id: 'class-a', name: 'Lagree', price: 325, duration: 50, type: 'CLASS' as const, upfrontPolicy: 'at_venue' as const }
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [clase] })
+    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [{
+      startsAt: '2026-10-08T21:00:00Z', endsAt: '2026-10-08T21:50:00Z', available: true, classSessionId: 's-15',
+      productId: 'class-a', productName: 'Lagree', remaining: 8, capacity: 10, enrolled: 2, takenSpotIds: [],
+    }] } as any)
+    window.history.replaceState({}, '', '/studio-a/classes')
+    render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush(); await flush()
+    expect(scroll).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Lagree.*15:00/ })); await flush()
+    llevaAlInicioDe(screen.getByRole('button', { name: 'Reservar' }), 'detalle')
+    fireEvent.click(screen.getByRole('button', { name: 'Reservar' })); await flush()
+    const telefono = screen.getByLabelText(/Teléfono/)
+    llevaAlInicioDe(telefono, 'confirma tu reserva')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar reserva' })); await flush()
+    expect(document.activeElement).toBe(telefono)
+    expect(scroll.mock.contexts).toEqual([telefono])
+    expect(api.createReservation).not.toHaveBeenCalled()
   })
 })
