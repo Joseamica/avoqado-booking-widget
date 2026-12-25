@@ -193,7 +193,13 @@
     "notCompleted": "No se completó el pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago",
     "payAdvance": "Pagar anticipo · {{monto}}",
     "opening": "Abriendo el pago…",
-    "openFailed": "No pudimos abrir el pago. Intenta de nuevo en un momento"
+    "openFailed": "No pudimos abrir el pago. Intenta de nuevo en un momento",
+    "advancePending": "Falta tu anticipo de {{monto}}. Se descuenta de tu cuenta.",
+    "advanceNotCompleted": "No se completó el pago. Puedes intentarlo otra vez.",
+    "advancePaid": "Ya pagaste tu anticipo de {{monto}}. Menciónalo al pagar el resto.",
+    "advanceOnlineOff": "El negocio no está recibiendo pagos en línea por ahora. Puedes pagar al llegar.",
+    "advanceAtVenue": "Si falta algo, lo pagas en el negocio.",
+    "advanceAboveTotal": "El anticipo ya no coincide con tu cita. Pídele al negocio que lo corrija."
   },
   "seats": {
     "title": "Elige tu lugar",

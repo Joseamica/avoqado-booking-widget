@@ -187,3 +187,110 @@ describe('pagar el anticipo', () => {
     expect(screen.getByText('Cancelada')).toBeTruthy(); sinBoton()
   })
 })
+
+describe('el aviso del anticipo dice la verdad', () => {
+  const NO_SE_PAGA = (motivo: string) => ({ depositPayable: { ok: false, motivo } })
+  const PAGADO = { depositStatus: 'PAID', ...NO_SE_PAGA('ALREADY_PAID') }
+  const aviso = () => screen.queryByRole('status')?.textContent ?? null
+
+  it.each([
+    ['por pagar', {}, {}, 'Falta tu anticipo de $300. Se descuenta de tu cuenta.', 'Your MX$300 deposit is pending. It will be deducted from your bill.'],
+    ['por pagar, la cita sin confirmar', { status: 'PENDING' }, {}, 'Falta tu anticipo de $300. Se descuenta de tu cuenta.', 'Your MX$300 deposit is pending. It will be deducted from your bill.'],
+    ['volvió sin terminar', {}, { depositReturn: true, paymentUnfinished: true, paymentCancelled: true }, 'No se completó el pago. Puedes intentarlo otra vez.', 'The payment wasn’t completed. You can try again.'],
+    ['volvió con «atrás» del navegador, la cita sin confirmar', { status: 'PENDING' }, { depositReturn: true, paymentUnfinished: true }, 'No se completó el pago. Puedes intentarlo otra vez.', 'The payment wasn’t completed. You can try again.'],
+    ['volvió de pagar y aún no llega el aviso', {}, { depositReturn: true }, 'Estamos confirmando el depósito', 'We are confirming the deposit'],
+    ['pagado', PAGADO, {}, 'Ya pagaste tu anticipo de $300. Menciónalo al pagar el resto.', 'Your MX$300 deposit is paid. Mention it when you pay the rest.'],
+    ['sin cobros en línea', NO_SE_PAGA('ONLINE_CHARGES_OFF'), {}, 'El negocio no está recibiendo pagos en línea por ahora. Puedes pagar al llegar.', 'Online payments are off right now. You can pay when you arrive.'],
+    ['ya llegó', { status: 'CHECKED_IN', ...NO_SE_PAGA('ARRIVED') }, {}, 'Si falta algo, lo pagas en el negocio.', 'If anything is left, you’ll pay it there.'],
+    ['ya tiene cuenta', NO_SE_PAGA('HAS_BILL'), {}, 'Si falta algo, lo pagas en el negocio.', 'If anything is left, you’ll pay it there.'],
+    ['el importe ya no cabe', NO_SE_PAGA('ABOVE_TOTAL'), {}, 'El anticipo ya no coincide con tu cita. Pídele al negocio que lo corrija.', 'The deposit no longer matches your booking. Please ask the business to fix it.'],
+    ['cancelada', { status: 'CANCELLED', ...NO_SE_PAGA('CANCELLED') }, {}, null, null],
+    ['no asistió', { status: 'NO_SHOW', ...NO_SE_PAGA('NO_SHOW') }, {}, null, null],
+    ['terminó', NO_SE_PAGA('ENDED'), {}, null, null],
+    ['sin anticipo pedido', NO_SE_PAGA('NOT_REQUESTED'), {}, null, null],
+    ['un motivo que esta página no conoce', NO_SE_PAGA('MOTIVO_NUEVO'), {}, null, null],
+    ['un motivo que es nombre de JavaScript', NO_SE_PAGA('constructor'), {}, null, null],
+    ['devuelto', { depositStatus: 'REFUNDED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'Depósito reembolsado', 'Deposit refunded'],
+    ['devolución en proceso', { ...PAGADO, refundStatus: 'PENDING' }, {}, 'Devolución del depósito en proceso', 'Deposit refund in progress'],
+    ['devolución rechazada', { ...PAGADO, refundStatus: 'FAILED' }, {}, 'No pudimos devolver tu depósito; contacta al negocio', 'We could not refund your deposit; please contact the business'],
+    ['en disputa', { ...PAGADO, depositStatus: 'DISPUTED' }, {}, 'Depósito en disputa', 'Deposit disputed'],
+    ['retenido', { ...PAGADO, depositStatus: 'FORFEITED' }, {}, 'Depósito retenido', 'Deposit retained'],
+    ['pagado y cancelada: ya no hay «resto»', { ...PAGADO, status: 'CANCELLED' }, {}, 'Pago recibido', 'Payment received'],
+  ] as const)('%s', async (_caso, cambios, regreso, es, en) => {
+    for (const [locale, texto] of [['es', es], ['en', en]] as const) {
+      const { container } = await abrir(cita(cambios), { ...regreso, locale, t: createT(locale) })
+      expect(aviso()).toBe(texto)
+      expect(container.textContent).not.toMatch(/se libera|Aún no se confirma|is released|not confirmed yet|MOTIVO_NUEVO/)
+      expect(screen.getByText(createT(locale)(`status.${cita(cambios).status}`))).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('volvió sin terminar: el botón sigue ahí; «Estamos confirmando»: no hay botón, tampoco cuando se acaban las consultas', async () => {
+    await abrir(cita(), { depositReturn: true, paymentUnfinished: true })
+    expect(pagar().disabled).toBe(false)
+    cleanup()
+    await abrir(cita(), { depositReturn: true }); sinBoton()
+    await advance(40_000); sinBoton()
+    expect(aviso()).toBe('Estamos confirmando el depósito')
+  })
+
+  it('volvió de pagar OTRA cita y abrió ésta desde «Mi cuenta»: ésta sigue por pagar', async () => {
+    await abrir(cita(), { depositReturn: true, returnIsForAnother: true })
+    expect(aviso()).toBe('Falta tu anticipo de $300. Se descuenta de tu cuenta.')
+    expect(pagar().disabled).toBe(false)
+  })
+
+  it('clase recién pagada: «Tu reservación» con el aviso, no la pantalla de «tu lugar está apartado» (ya lo estaba)', async () => {
+    await abrir(cita({ ...PAGADO, className: 'Lagree' }), { depositReturn: true, confirmacionDeClase: () => 'APARTADO' })
+    expect(screen.queryByText('APARTADO')).toBeNull()
+    expect(aviso()).toBe('Ya pagaste tu anticipo de $300. Menciónalo al pagar el resto.')
+  })
+
+  it('409 con el mismo texto que el aviso: sale una vez', async () => {
+    const mensaje = 'El negocio no está recibiendo pagos en línea por ahora. Puedes pagar al llegar.'
+    vi.mocked(api.payRequestedDeposit).mockRejectedValue(Object.assign(new Error(mensaje), { status: 409, data: { code: 'DEPOSIT_NOT_PAYABLE' } }))
+    await abrir()
+    vi.mocked(api.getReservation).mockResolvedValue(cita(NO_SE_PAGA('ONLINE_CHARGES_OFF')))
+    fireEvent.click(pagar()); await flush()
+    expect(screen.getAllByText(mensaje)).toHaveLength(1)
+  })
+
+  it('por pagar: lee la cita una vez; viniendo de pagar sigue consultando como hoy', async () => {
+    await abrir(); await advance(40_000)
+    expect(api.getReservation).toHaveBeenCalledTimes(1)
+    cleanup(); vi.mocked(api.getReservation).mockClear()
+    await abrir(cita(), { depositReturn: true }); await advance(40_000)
+    expect(api.getReservation).toHaveBeenCalledTimes(12)
+  })
+
+  it.each([
+    ['DEPOSIT_PENDING', false], ['DEPOSIT_REFUNDED', true], ['OTRO_MOTIVO', true], [undefined, true],
+  ])('clase que no se puede cambiar por %s → ¿sale «Cambiar horario» (apagado, como hoy)? %s', async (reason, sale) => {
+    const { container } = await abrir(cita({ ...PAGADO, reschedule: { allowed: false, minHoursBeforeStart: 2, productId: 'p', reason } }))
+    const boton = screen.queryByRole('button', { name: 'Cambiar horario' }) as HTMLButtonElement | null
+    expect(Boolean(boton)).toBe(sale)
+    if (boton) { expect(boton.disabled).toBe(true); expect(boton.title).toBe('Solo puedes cambiar el horario hasta 2h antes del inicio.') }
+    expect(container.textContent).not.toMatch(/DEPOSIT_|OTRO_MOTIVO|Falta tu anticipo/)
+  })
+
+  // Un SERVIDOR anterior no manda los campos; el de ahora manda `false` si no lo pidió el personal.
+  describe.each([
+    ['sin los campos nuevos', { depositRequestedByStaff: undefined, depositPayable: undefined }],
+    ['en `false`', { depositRequestedByStaff: false, depositPayable: { ok: false, motivo: 'NOT_REQUESTED' } }],
+  ])('%s, todo como hoy', (_nombre, sinAnticipo) => {
+    it.each([
+      [{ status: 'PENDING' }, {}, 'Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],
+      [{ status: 'PENDING' }, { depositReturn: true, paymentUnfinished: true, paymentCancelled: true }, 'No se completó el pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],
+      [{}, { depositReturn: true }, 'Estamos confirmando el depósito'],
+      [{}, {}, 'Aún no se confirma'],
+      [{ depositStatus: 'PAID' }, {}, 'Pago recibido'],
+    ])('%j %j → «%s»', async (cambios, regreso, texto) => {
+      await abrir(cita({ ...sinAnticipo, ...cambios, reschedule: { allowed: false, minHoursBeforeStart: 2, productId: 'p', reason: 'DEPOSIT_PENDING' } }), regreso)
+      expect(aviso()).toBe(texto); sinBoton()
+      expect(screen.getByRole('button', { name: 'Cambiar horario' })).toBeTruthy()
+      await advance(40_000)
+      expect(api.getReservation).toHaveBeenCalledTimes('depositStatus' in cambios ? 1 : 12)
+    })
+  })
+})

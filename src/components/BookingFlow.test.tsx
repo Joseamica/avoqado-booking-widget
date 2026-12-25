@@ -4157,6 +4157,22 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
         expect(texto()).not.toContain('apartado')
       })
 
+      it('hz:0e9fdf20:D1: volvió de pagar una y abre OTRA con su anticipo por pagar desde «Mi cuenta»: la puede pagar', async () => {
+        entrar()
+        vi.mocked(api.getCustomerPortal).mockResolvedValue(portalCon([{
+          confirmationCode: 'OTRA-1', cancelSecret: 'sec-otra', status: 'CONFIRMED', startsAt: '2026-10-09T21:00:00Z',
+          endsAt: '2026-10-09T21:50:00Z', product: { id: 'class-a', name: 'Lagree' },
+        }]))
+        await volverDeStripe(pagada)
+        vi.mocked(api.getReservation).mockResolvedValue({
+          ...pagada, confirmationCode: 'OTRA-1', depositStatus: 'PENDING', depositRequestedByStaff: true, depositPayable: { ok: true, motivo: null },
+        } as PublicReservationDetail)
+        fireEvent.click(boton('Ver mis reservas')); await flush(); await flush()
+        fireEvent.click(boton('Gestionar')); await flush(); await flush()
+        expect(screen.getByRole('status').textContent).toContain('Falta tu anticipo de $325')
+        expect(boton('Pagar anticipo · $325')).toBeTruthy()
+      })
+
       it('el depósito todavía pendiente: «Gestionar» como hoy, con «Estamos confirmando el depósito»', async () => {
         await volverDeStripe({ ...pagada, status: 'PENDING', depositStatus: 'PENDING' })
         expect(screen.getByText('Tu Reservación')).toBeTruthy()

@@ -105,3 +105,28 @@ export function depositNotice(
   return Object.prototype.hasOwnProperty.call(known, status ?? '')
     ? known[status!] : returned ? 'deposit.returnUnverified' : 'deposit.unknown'
 }
+
+/**
+ * hz:0e9fdf20:D1: el aviso del anticipo que pidió el PERSONAL. Aquí la cita ya existe y no se cancela sola por falta de pago: nunca dice
+ * «tu lugar se libera» ni «aún no se confirma». Un motivo que esta página no conoce no enseña nada.
+ */
+export function avisoDelAnticipo(
+  r: Pick<PublicReservationDetail, 'status' | 'depositStatus' | 'refundStatus' | 'depositPayable'>,
+  confirmando: boolean,
+): string | null {
+  if (r.depositStatus !== 'PENDING') {
+    const aviso = depositNotice(r.depositStatus, false, false, r.refundStatus, r.status)
+    // «Menciónalo al pagar el resto» sólo mientras quede algo por pagar en la cita.
+    return aviso === 'deposit.paid' && ['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(r.status) ? 'deposit.advancePaid' : aviso
+  }
+  if (confirmando) return 'deposit.confirming'
+  if (r.status === 'CANCELLED') return null
+  if (r.depositPayable?.ok) return 'deposit.advancePending'
+  switch (r.depositPayable?.motivo) {
+    case 'ONLINE_CHARGES_OFF': return 'deposit.advanceOnlineOff'
+    case 'ARRIVED':
+    case 'HAS_BILL': return 'deposit.advanceAtVenue'
+    case 'ABOVE_TOTAL': return 'deposit.advanceAboveTotal'
+    default: return null
+  }
+}
