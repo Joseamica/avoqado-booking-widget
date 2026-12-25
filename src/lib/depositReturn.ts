@@ -40,17 +40,21 @@ export function clearPendingReservation(venue: string) {
 
 export function resolveDepositReturn(venue: string) {
   const url = new URL(window.location.href)
-  const flag = url.searchParams.get('avq_payment')
+  const manage = url.searchParams.get('manage')
+  // hz:0e9fdf20:D1: si el SERVIDOR no acepta nuestra dirección de regreso, usa la suya: la liga de la cita con `payment`. Sólo cuenta con `manage`.
+  const nuestra = url.searchParams.get('avq_payment')
+  const flag = nuestra ?? (manage ? url.searchParams.get('payment') : null)
   const returned = flag === 'success' || flag === 'cancelled'
   // Ownership is checked before either return flag can consume anything.
   let saved = readSaved(reservationKey(venue), venue) ?? readSaved(legacyKey, venue)
   // D681: el navegador guarda UNA reserva por negocio. Si regresa de Stripe con la marca de otra (abrió un segundo pago en la misma
   // pestaña y volvió del primero), no se le habla de la guardada: es la vuelta de una reserva que este navegador ya no tiene.
   const ref = url.searchParams.get('avq_ref')
-  if (returned && saved?.ref && ref !== saved.ref) saved = null
-  // hz:0e9fdf20:D1: sólo la vuelta del anticipo del personal trae las dos marcas: la dirección dice qué cita es aunque aquí no se guarde nada.
-  const manage = url.searchParams.get('manage')
-  if (returned && !saved && ref && manage) saved = { venue, cancelSecret: manage, confirmationCode: '', ref, anticipo: true }
+  if (nuestra && returned && saved?.ref && ref !== saved.ref) saved = null
+  // hz:0e9fdf20:D1: sólo la vuelta del anticipo del personal trae `manage`: la dirección dice qué cita es aunque aquí no se guarde nada.
+  if (returned && manage && (ref || !nuestra)) {
+    saved = { ...(saved?.cancelSecret === manage ? saved : { venue, cancelSecret: manage, confirmationCode: '', ...(ref ? { ref } : {}) }), anticipo: true }
+  }
   // Pagó el anticipo de una cita y en la misma pestaña abrió la liga de otra: manda la de la dirección.
   if (!returned && saved?.anticipo && manage && manage !== saved.cancelSecret) saved = null
   if (saved) {
@@ -60,6 +64,7 @@ export function resolveDepositReturn(venue: string) {
     if (returned) {
       url.searchParams.delete('avq_payment')
       url.searchParams.delete('avq_ref')
+      if (saved.anticipo) url.searchParams.delete('payment')
       window.history.replaceState(window.history.state, '', url.toString())
     }
   }

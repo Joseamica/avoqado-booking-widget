@@ -449,6 +449,8 @@ export interface PublicReservationDetail {
   depositRequestedByStaff?: boolean
   /** Si ese anticipo se puede pagar ahora; si no, por qué. */
   depositPayable?: { ok: boolean; motivo: string | null }
+  /** Con menos de estas horas (o si no asiste) el negocio se queda ese anticipo; 0 = sólo si no asiste; null = siempre se devuelve. */
+  depositForfeitHours?: number | null
   cancellation?: {
     /** Full decision (venue toggle + status + time window). Disable the cancel
      *  control when false — never re-derive this client-side. */

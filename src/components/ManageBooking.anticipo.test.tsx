@@ -58,7 +58,7 @@ describe('pagar el anticipo', () => {
     expect([ida.get('avq_payment'), atras.get('avq_payment')]).toEqual(['success', 'cancelled'])
     expect([ida.get('manage'), atras.get('manage')]).toEqual(['local-a', 'local-a'])
     const ref = ida.get('avq_ref')
-    expect(ref).toMatch(/^[a-z0-9]{4,}$/); expect(atras.get('avq_ref')).toBe(ref)
+    expect(ref).toBe('OWN-A'); expect(atras.get('avq_ref')).toBe(ref) // fija por cita: el SERVIDOR repite la misma liga
     expect(JSON.parse(sessionStorage.getItem(GUARDADA)!)).toEqual({ venue: 'studio-a', cancelSecret: 'local-a', confirmationCode: 'OWN-A', ref, anticipo: true })
     expect(window.location.hash).toBe('#pago')
   })
@@ -105,6 +105,16 @@ describe('pagar el anticipo', () => {
     expect(api.payRequestedDeposit).toHaveBeenCalledTimes(2)
   })
 
+  it('el navegador no llegó a salir: a los 10 s el botón vuelve a servir', async () => {
+    vi.mocked(api.payRequestedDeposit).mockResolvedValue({ checkoutUrl: '#pago' })
+    await abrir()
+    fireEvent.click(pagar()); await flush(); await advance(9_900)
+    expect((screen.getByRole('button', { name: 'Abriendo el pago…' }) as HTMLButtonElement).disabled).toBe(true)
+    await advance(200)
+    fireEvent.click(pagar()); await flush()
+    expect(api.payRequestedDeposit).toHaveBeenCalledTimes(2)
+  })
+
   it('ya se había pagado (`paid`): no va a ningún lado, relee la cita y enseña lo que diga el SERVIDOR', async () => {
     vi.mocked(api.payRequestedDeposit).mockResolvedValue({ paid: true })
     await abrir()
@@ -125,6 +135,14 @@ describe('pagar el anticipo', () => {
     expect(screen.getByRole('alert').textContent).toBe(mensaje)
     expect(api.getReservation).toHaveBeenCalledTimes(2)
     expect(screen.getByText('Llegó')).toBeTruthy(); sinBoton()
+  })
+
+  it('409 en inglés: el mensaje del SERVIDOR viene en español, así que sale uno propio', async () => {
+    vi.mocked(api.payRequestedDeposit).mockRejectedValue(
+      Object.assign(new Error('Esta cita no tiene un anticipo por pagar.'), { status: 409, data: { code: 'DEPOSIT_NOT_PAYABLE' } }))
+    await abrir(cita(), { locale: 'en', t: createT('en') })
+    fireEvent.click(screen.getByRole('button', { name: 'Pay deposit · MX$300' })); await flush()
+    expect(screen.getByRole('alert').textContent).toBe('This deposit can no longer be paid here. Call the business.')
   })
 
   it.each([
@@ -224,6 +242,37 @@ describe('el aviso del anticipo dice la verdad', () => {
       expect(screen.getByText(createT(locale)(`status.${cita(cambios).status}`))).toBeTruthy()
       cleanup()
     }
+  })
+
+  const CLASE = { reschedule: { allowed: true, kind: 'class' as const, minHoursBeforeStart: 2, productId: 'p' } }
+  it.each([
+    ['24 h', { depositForfeitHours: 24 }, 'Si cancelas con menos de 24 h de anticipación o no asistes, el negocio se queda con el anticipo.', 'If you cancel less than 24 h in advance or don’t show up, the business keeps the deposit.'],
+    ['0 h', { depositForfeitHours: 0 }, 'Si no asistes, el negocio se queda con el anticipo.', 'If you don’t show up, the business keeps the deposit.'],
+    ['siempre se devuelve', { depositForfeitHours: null }, 'Si la cita se cancela, se te devuelve el anticipo.', 'If the appointment is cancelled, your deposit is refunded.'],
+    ['siempre se devuelve, una clase', { depositForfeitHours: null, ...CLASE }, 'Si tu clase se cancela, se te devuelve el anticipo.', 'If your class is cancelled, your deposit is refunded.'],
+    ['un SERVIDOR anterior no la manda', {}, null, null],
+    ['sin botón de pagar', { depositForfeitHours: 24, ...NO_SE_PAGA('HAS_BILL') }, null, null],
+  ])('política de devolución junto al botón: %s', async (_caso, cambios, es, en) => {
+    for (const [locale, texto] of [['es', es], ['en', en]] as const) {
+      const { container } = await abrir(cita(cambios), { locale, t: createT(locale) })
+      if (texto) expect(screen.getByText(texto)).toBeTruthy()
+      else expect(container.textContent).not.toMatch(/se queda con|se te devuelve|keeps the deposit|is refunded/)
+      cleanup()
+    }
+  })
+
+  it.each([
+    ['clase, sin reservas en línea', CLASE, false, false],
+    ['clase, con reservas en línea', CLASE, true, true],
+    ['cita, sin reservas en línea', { reschedule: { ...CLASE.reschedule, kind: 'appointment' as const } }, false, true],
+  ])('«Cambiar horario» en una %s', async (_caso, cambios, enLinea, boton) => {
+    const vencido = { cancellation: { ...cita().cancellation!, creditsUsed: 1, creditsLostToExpiry: 1 } }
+    await abrir(cita({ ...cambios, ...vencido }), { venueInfo: { ...venue, publicBooking: { ...venue.publicBooking, enabled: enLinea } } })
+    expect(Boolean(screen.queryByRole('button', { name: 'Cambiar horario' }))).toBe(boton)
+    expect(Boolean(screen.queryByText('Para cambiarla, llama al negocio'))).toBe(!boton)
+    // El cuadro de cancelar ofrece el mismo cambio cuando el paquete ya venció.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
+    expect(Boolean(screen.queryByRole('button', { name: 'Cambiar horario' }))).toBe(boton)
   })
 
   it('volvió sin terminar: el botón sigue ahí; «Estamos confirmando»: no hay botón, tampoco cuando se acaban las consultas', async () => {

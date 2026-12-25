@@ -8,7 +8,7 @@ import { Button } from './ui/Button'
 import { Textarea } from './ui/Input'
 import * as api from '../api/booking'
 import { RescheduleFlow } from './RescheduleFlow'
-import { avisoDelAnticipo, depositCheckoutUrl, depositNotice, newReturnRef, savePendingReservation } from '../lib/depositReturn'
+import { avisoDelAnticipo, depositCheckoutUrl, depositNotice, savePendingReservation } from '../lib/depositReturn'
 import { precio } from '../lib/precio'
 import { peticionesDeLaClienta } from '../lib/peticionesDeLaClienta'
 
@@ -201,7 +201,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setError(null)
     setCambio(null)
     setAbriendoPago(true)
-    const ref = newReturnRef()
+    // Fija por cita: el SERVIDOR repite la misma liga mientras siga abierta, y ésa regresa con la dirección del primer toque.
+    const ref = confirmationCode
     const reloj = setTimeout(() => tope.abort(), 20_000)
     try {
       const pago = await api.payRequestedDeposit(source.venueSlug, source.cancelSecret, {
@@ -212,15 +213,18 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       if (pago.checkoutUrl) {
         savePendingReservation(source.venueSlug, { cancelSecret: source.cancelSecret, confirmationCode, ref, anticipo: true })
         window.location.href = pago.checkoutUrl
-        return // sigue apagado hasta que el navegador salga
+        // Sigue apagado hasta que el navegador salga; si no salió, vuelve a servir (el SERVIDOR entrega la misma liga).
+        setTimeout(() => { if (pagoRef.current === tope) soltarPago() }, 10_000)
+        return
       }
       soltarPago()
       releerConAviso(null)
     } catch (err) {
       if (source !== sourceRef.current) return
       soltarPago()
-      if ((err as { data?: { code?: string } })?.data?.code === 'DEPOSIT_NOT_PAYABLE') releerConAviso((err as Error).message)
-      else setError(t('deposit.openFailed'))
+      if ((err as { data?: { code?: string } })?.data?.code === 'DEPOSIT_NOT_PAYABLE') {
+        releerConAviso(locale === 'es' ? (err as Error).message : t('deposit.noLongerPayable')) // el SERVIDOR sólo lo dice en español
+      } else setError(t('deposit.openFailed'))
     } finally {
       clearTimeout(reloj)
     }
@@ -409,8 +413,12 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const revisando = cancelling || reintentando || sinConfirmar
   const puedePagar = delPersonal && !!reservation.depositPayable?.ok && noticeKey !== 'deposit.confirming'
     && !isCancelled && !revisando && !showCancel && !showReschedule
-  // hz:0e9fdf20:D1: por qué el anticipo no la deja cambiar (null: como siempre, con el botón).
-  const sinCambioPor = delPersonal && !reservation.reschedule?.allowed ? reservation.reschedule?.reason : null
+  const esClase = reservation.reschedule?.kind === 'class'
+  const politica = reservation.depositForfeitHours
+  // hz:0e9fdf20:D1: por qué no la puede cambiar aquí (null: como siempre, con el botón). El SERVIDOR no da el horario de clases con las
+  // reservas en línea apagadas: todos los días saldrían vacíos.
+  const sinCambioPor = (delPersonal && !reservation.reschedule?.allowed ? reservation.reschedule?.reason : null)
+    ?? (esClase && venueInfo.publicBooking.enabled === false ? 'ONLINE_OFF' : null)
   const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
 
   return (
@@ -425,6 +433,12 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           <Button fullWidth disabled={abriendoPago} onClick={() => pagarAnticipo(reservation.confirmationCode)}>
             {abriendoPago ? t('deposit.opening') : t('deposit.payAdvance', { monto: precio(reservation.depositAmount ?? 0, 'MXN', locale) })}
           </Button>
+          {politica !== undefined && (
+            <p style={{ margin: '8px 0 0', textAlign: 'center', fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>
+              {politica === null ? t(esClase ? 'deposit.refundedIfClassCancelled' : 'deposit.refundedIfCancelled')
+                : politica > 0 ? t('deposit.forfeitWindow', { horas: politica }) : t('deposit.forfeitNoShow')}
+            </p>
+          )}
         </div>
       )}
       {error && <p role="alert">{error}</p>}
@@ -579,13 +593,13 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                     {reservation.cancellation.creditsUsed === 1
                       ? t('manage.expiredNoRefundOne')
                       : t('manage.expiredNoRefund', { count: reservation.cancellation.creditsUsed })}{' '}
-                    {reservation.reschedule?.allowed
+                    {reservation.reschedule?.allowed && !sinCambioPor
                       ? t('manage.expiredChangeIt')
                       : venueInfo.phone
                         ? t('manage.expiredAskStudioPhone', { phone: venueInfo.phone })
                         : t('manage.expiredAskStudio')}
                   </span>
-                  {reservation.reschedule?.allowed && (
+                  {reservation.reschedule?.allowed && !sinCambioPor && (
                     <div style={{ marginTop: '10px' }}>
                       <Button
                         variant="outline"
