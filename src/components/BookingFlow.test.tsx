@@ -2038,6 +2038,117 @@ describe('D683: volvió de Stripe sin pagar', () => {
   })
 })
 
+// hz:0f02ba7c:D1: toca «atrás» en la página de pago y el navegador revive la página desde su memoria (`pageshow` con `persisted`), tal como
+// se quedó: el formulario lleno y su botón activo, como si no hubiera reservado. Mandaba otra. Recargar sí abría «Tu Reservación».
+describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página revivida', () => {
+  const porPagar = { ...detail, status: 'PENDING', depositStatus: 'PENDING' } as PublicReservationDetail
+  const CLASE = { ...venue.products[0], id: 'class-a', name: 'Clase propia', type: 'CLASS' }
+  const GUARDADA = 'avq:pendingReservation:studio-a'
+  const boton = (name: string | RegExp) => screen.queryByRole('button', { name })
+  const nombre = () => screen.queryByLabelText(/Nombre/) as HTMLInputElement | null
+  async function revive(persisted = true) {
+    await act(async () => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted })) }); await flush()
+  }
+  /** Pagó y vio su confirmación en otra carga de la página. Medido en Chromium: la revivida trae su copia VIEJA de sessionStorage. */
+  function pagoEnOtraCarga() {
+    const vieja = sessionStorage.getItem(GUARDADA)!, aqui = window.location.href
+    window.history.replaceState({}, '', `/studio-a/appointments?avq_payment=success&avq_ref=${JSON.parse(vieja).ref}`)
+    expect(resolveDepositReturn('studio-a').paymentUnfinished).toBe(false)
+    sessionStorage.setItem(GUARDADA, vieja); window.history.replaceState({}, '', aqui)
+  }
+  async function datos() {
+    fireEvent.input(nombre()!, { target: { value: 'Ana Prueba' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } }); await flush()
+  }
+  async function seFueAPagar(flujo = 'cita') {
+    vi.mocked(api.getReservation).mockResolvedValue(porPagar)
+    if (flujo === 'cita') await openAppointmentForm()
+    else {
+      vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true, products: [CLASE] } as PublicVenueInfo)
+      vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [{
+        startsAt: '2026-10-08T17:00:00Z', endsAt: '2026-10-08T18:00:00Z', available: true,
+        classSessionId: 's1', productId: 'class-a', productName: 'Clase propia', remaining: 8, capacity: 10, enrolled: 2 }] } as any)
+      window.history.replaceState({}, '', '/studio-a/classes')
+      render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush()
+      fireEvent.click(boton(/Clase propia.*11:00/)!); await flush()
+      fireEvent.click(boton('Reservar')!); await flush()
+    }
+    await datos()
+    fireEvent.click(boton(/^(Reserva cita|Pagar )/)!); await flush()
+    expect(window.location.hash).toBe('#provider')
+    expect(api.createReservation).toHaveBeenCalledTimes(1)
+  }
+  function abrioSuReserva() {
+    expect(screen.getByText('Tu Reservación')).toBeTruthy()
+    expect(api.getReservation).toHaveBeenCalledWith('studio-a', 'new-a', expect.any(AbortSignal))
+    expect(nombre()).toBeNull()
+    expect(boton(/^(Reserva cita|Pagar )/)).toBeNull()
+  }
+
+  it.each(['cita', 'clase'])('🔴 %s: abre «Tu Reservación», que espera su pago; el formulario ya no está para mandar otra', async flujo => {
+    await seFueAPagar(flujo); await revive()
+    abrioSuReserva()
+    expect(screen.getByRole('status').textContent).toMatch(/^Esperando tu pago/)
+    // Desde ahí puede empezar otra, limpia; revivir otra vez no le regresa la anterior.
+    fireEvent.click(boton('Hacer una Nueva Reservación')!); await flush()
+    expect(state.selectedSlot.value).toBeNull()
+    await revive()
+    expect(screen.queryByText('Tu Reservación')).toBeNull()
+  })
+
+  it('pagó, vio su confirmación y tocó «atrás» hasta aquí: no le dice que falta su pago (el banco todavía no avisa)', async () => {
+    await seFueAPagar()
+    pagoEnOtraCarga()
+    await revive()
+    abrioSuReserva()
+    expect(screen.getByRole('status').textContent).toContain('Estamos confirmando el depósito')
+  })
+
+  it('volvió sin pagar, y con «adelante» sí pagó: al revivir otra vez ya no dice que falta su pago', async () => {
+    await seFueAPagar(); await revive()
+    await advance(40000) // ya dejó de consultar
+    pagoEnOtraCarga()
+    await revive()
+    expect(screen.getByRole('status').textContent).toContain('Estamos confirmando el depósito')
+  })
+
+  it('con el almacenamiento bloqueado también: la página se acuerda de la suya', async () => {
+    const bloqueo = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('blocked') })
+    try {
+      await seFueAPagar(); await revive()
+      expect(sessionStorage.getItem(GUARDADA)).toBeNull()
+      abrioSuReserva()
+    } finally { bloqueo.mockRestore() }
+  })
+
+  it('revive por otra razón (fue a otra liga del sitio) con una reserva vieja guardada: sigue en lo que estaba haciendo', async () => {
+    await openAppointmentForm(); await datos()
+    sessionStorage.setItem(GUARDADA, JSON.stringify(saved))
+    await revive()
+    expect(nombre()!.value).toBe('Ana Prueba')
+    expect(boton('Reserva cita')).toBeTruthy()
+    expect(api.getReservation).not.toHaveBeenCalled()
+  })
+
+  it('ya la vio y pasó a «Mi cuenta»: si de ahí sale y regresa, sigue en «Mi cuenta»', async () => {
+    await seFueAPagar(); await revive(); abrioSuReserva()
+    await act(async () => { state.showPortal.value = true }); await flush()
+    await revive()
+    expect(state.showPortal.value).toBe(true)
+  })
+
+  it('el widget ya es de otro negocio: no le abre la del anterior', async () => {
+    const vista = render(<BookingFlow props={props()} />); await flush()
+    fireEvent.click(boton('8 de octubre de 2026')!); await flush()
+    fireEvent.click(boton(/10:00/)!); await flush(); await datos()
+    fireEvent.click(boton('Reserva cita')!); await flush()
+    vista.rerender(<BookingFlow props={props('studio-b')} />); await flush()
+    await revive()
+    expect(api.getReservation).not.toHaveBeenCalled()
+    expect(screen.queryByText('Tu Reservación')).toBeNull()
+  })
+})
+
 function anaConCreditos(purchases: unknown[]) {
   guardarSesion('studio-a', {
     token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },

@@ -292,6 +292,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   function closeManage(info: PublicVenueInfo | null, quitarLiga = true) {
     clearPendingReservation(props.venue)
+    mandadaAPagar.current = null
     recovery.saved = null
     recovery.returned = false
     manageOwnerRef.current = null
@@ -321,6 +322,30 @@ export function BookingFlow({ props }: BookingFlowProps) {
       showPortal.value = false
       openManage(recovery.saved.cancelSecret)
     }
+  }, [props.venue])
+
+  // hz:0f02ba7c:D1: la reserva con la que ESTA página mandó a la clienta a pagar. Si toca «atrás» y el navegador revive la página desde su
+  // memoria (`persisted`), seguía el formulario lleno con su botón activo y mandaba otra: se abre «Tu Reservación», como al recargar. Si
+  // revive por otra razón (fue a otra liga del sitio), sigue en lo que estaba haciendo aunque haya una reserva vieja guardada.
+  const mandadaAPagar = useRef<(NonNullable<ReturnType<typeof resolveDepositReturn>['saved']> & { abierta?: boolean }) | null>(null)
+  const [revividas, setRevividas] = useState(0)
+  useEffect(() => {
+    const alRevivir = (e: PageTransitionEvent) => {
+      const suya = mandadaAPagar.current
+      if (!e.persisted || suya?.venue !== props.venue) return
+      if (suya.abierta && (showPortal.value || manageSecret.value !== suya.cancelSecret)) return // ya la vio y pasó a otra pantalla
+      suya.abierta = true
+      // Lo guardado, si es la misma, dice si ya pagó (volvió hasta aquí desde su confirmación). Sin almacenamiento, la que recuerda la página.
+      const guardada = resolveDepositReturn(props.venue).saved
+      const saved = guardada?.cancelSecret === suya.cancelSecret ? guardada : suya
+      Object.assign(recoveryRef.current!, { saved, paymentUnfinished: saved.outcome !== 'success' })
+      showPortal.value = false
+      setNotaDeClase('')
+      openManage(saved.cancelSecret)
+      setRevividas(n => n + 1) // la ficha se vuelve a leer: pudo pagar mientras tanto
+    }
+    window.addEventListener('pageshow', alRevivir)
+    return () => window.removeEventListener('pageshow', alRevivir)
   }, [props.venue])
 
   const [slots, setSlots] = useState<PublicSlot[]>([])
@@ -1847,7 +1872,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     return (
       <div>
         <ManageBooking
-          key={`${props.venue}:${manageSecret.value}`}
+          key={`${props.venue}:${manageSecret.value}:${revividas}`}
           venueSlug={props.venue}
           cancelSecret={manageSecret.value!}
           timezone={info.timezone}
@@ -2384,6 +2409,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         setHoldReleaseFailed(false)
         pendingHoldReleaseActionRef.current = null
         savePendingReservation(props.venue, { ...result, ref: returnRef })
+        mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode }
         window.location.href = result.checkoutUrl
         return
       }
