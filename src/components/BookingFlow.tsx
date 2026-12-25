@@ -534,6 +534,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // los datos quedaban escondidos y «Reserva cita» parecía no servir. Se lleva la vista a su inicio; `nearest` no mueve nada si ya se ve.
   // Sólo si lo último que se tocó fue ESTE widget: al cargar, o con otro igual en la página, el sitio donde está pegado no brinca.
   const inicioDeLaPantalla = useRef<HTMLDivElement>(null)
+  const puente = useRef<HTMLInputElement>(null)
   const safariEnIframe = window.self !== window.top && 'GestureEvent' in window // `GestureEvent` sólo existe en Safari y en el iPhone
   const pantalla = [
     step.value === config.timeStep ? config.dateStep : step.value, // el día y la hora son la misma pantalla
@@ -542,22 +543,31 @@ export function BookingFlow({ props }: BookingFlowProps) {
   ].join()
   useLayoutEffect(() => {
     if (ultimoTocado !== inicioDeLaPantalla) return
+    if (puente.current) puente.current.style.top = '0px'
     inicioDeLaPantalla.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
     // hz:a71fa74a:D12: dentro de un iframe de otro sitio, Safari no deja que eso mueva la página de afuera y el paso abría arriba de lo que se ve.
-    // Lo único que la mueve es el foco de un campo: uno invisible y de sólo lectura (no abre el teclado) al inicio de la pantalla. Medido en un iPhone:
-    // si se suelta enseguida o mide 1 px no mueve nada; con 500 px y 400 ms, sí. Va después del scroll, que si no lo anula, y es nuevo en cada
-    // pantalla (`key`): enfocar dos veces el mismo tampoco. Avisarle al sitio no serviría: el panel da el iframe justo para los que bloquean <script>.
+    // Lo único que la mueve es el foco de un campo: uno invisible y de sólo lectura (no abre el teclado) al inicio de la pantalla. Lo medido:
+    // · iPhone: si se suelta enseguida o mide 1 px no mueve nada; con 500 px y 400 ms, sí.
+    // · iPad: si el cursor ya se ve no mueve nada (por eso va al inicio, con `paddingBottom`), y el primer campo que lo toma espera un teclado que
+    //   nunca sale: se mueve con el segundo. Por eso el puente va antes, sin mover nada él.
+    // Va después del scroll, que si no lo anula, y es nuevo en cada pantalla (`key`): enfocar dos veces el mismo tampoco. Avisarle al sitio no
+    // serviría: el panel da el iframe justo para los que bloquean <script>.
     const punto = inicioDeLaPantalla.current?.querySelector('input')
+    puente.current?.focus({ preventScroll: true })
     punto?.focus()
     if (punto) setTimeout(() => punto.blur(), 400)
   }, [pantalla])
-  // Si la pantalla nueva espera al SERVIDOR, el iPhone sólo se mueve si un campo tuvo el cursor desde el toque: éste, puesto donde se tocó.
-  const puente = useRef<HTMLInputElement>(null)
+  // Si la pantalla nueva espera al SERVIDOR, el iPhone sólo se mueve si un campo tuvo el cursor desde el toque: el puente, puesto donde se tocó para que
+  // la página no brinque, y sólo mientras espera: si se queda abajo, alarga la página del recuadro.
+  const tocado = useRef(0)
   async function conCursor(enviar: () => Promise<void>) {
     const p = puente.current
     const enFoco = p && (p.getRootNode() as Document | ShadowRoot).activeElement
-    if (!enFoco?.matches('input, textarea, select')) p?.focus()
-    try { await enviar() } finally { if (p) setTimeout(() => p.blur(), 400) }
+    if (p && !enFoco?.matches('input, textarea, select')) {
+      p.style.top = `${tocado.current - inicioDeLaPantalla.current!.getBoundingClientRect().top}px`
+      p.focus()
+    }
+    try { await enviar() } finally { if (p) { p.style.top = '0px'; setTimeout(() => p.blur(), 400) } }
   }
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
@@ -2961,10 +2971,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   )
 
   return (
-    <div style={accentOverride} onClickCapture={e => {
-      ultimoTocado = inicioDeLaPantalla
-      if (puente.current) puente.current.style.top = `${e.clientY - inicioDeLaPantalla.current!.getBoundingClientRect().top}px`
-    }}>
+    <div style={accentOverride} onClickCapture={e => { ultimoTocado = inicioDeLaPantalla; tocado.current = e.clientY }}>
       {/* Venue header — suppressed when the host page already shows the brand
           (e.g. book.avoqado.io's topnav). External embeds keep it. */}
       {!props.hideVenueHeader && (
@@ -3032,7 +3039,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
       {/* Antes de los avisos, para que se vean con el paso. 80 px por el encabezado fijo de la página (64). */}
       <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px', position: 'relative' }}>
-        {safariEnIframe && <input key={pantalla} readOnly tabIndex={-1} aria-hidden="true" style={{ ...CAMPO_INVISIBLE, height: '500px' }} />}
+        {safariEnIframe && <input key={pantalla} readOnly tabIndex={-1} aria-hidden="true" style={{ ...CAMPO_INVISIBLE, height: '500px', boxSizing: 'border-box', paddingBottom: '480px' }} />}
         {safariEnIframe && <input key="puente" ref={puente} readOnly tabIndex={-1} aria-hidden="true" style={CAMPO_INVISIBLE} />}
       </div>
 

@@ -4472,22 +4472,29 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     try {
       await openAppointmentForm()
       ;(document.activeElement as HTMLElement | null)?.blur()
-      await reservar()
+      fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' }), { clientY: 640 }); await flush()
       const puente = conCursor()
-      expect([puente.tagName, puente.readOnly], 'mientras espera, un campo de sólo lectura tiene el cursor').toEqual(['INPUT', true])
+      const alMover = vi.fn()
+      Element.prototype.scrollIntoView = () => { alMover(puente.style.top) }
+      expect([puente.tagName, puente.readOnly, puente.style.top], 'mientras espera, un campo de sólo lectura tiene el cursor, donde se tocó').toEqual(['INPUT', true, '640px'])
       if (cual.startsWith('con')) {
         await act(async () => responde({ customer: { id: 'c1' }, purchases: [{
           id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE',
           itemBalances: [{ id: 'b-5', productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }],
         }] })); await flush()
         expect(screen.getByText('Usar crédito')).toBeTruthy()
+        expect(alMover, 'al llevar la vista al inicio, el puente ya no alarga la página del recuadro').toHaveBeenLastCalledWith('0px')
         expect(conCursor().tagName).toBe('INPUT')
         expect(conCursor(), 'lo toma el de la pantalla nueva').not.toBe(puente)
       } else {
         await act(async () => falla({ status: 403, data: { code: 'PLAN_REQUIRED', message: 'x' } })); await flush()
       }
       await vi.waitFor(() => expect(document.activeElement).toBe(document.body), 1000)
-    } finally { state.clearCustomerSession('studio-a'); self.mockRestore(); vi.unstubAllGlobals() }
+      expect(puente.style.top, 'si se queda abajo, alarga la página del recuadro').toBe('0px')
+    } finally {
+      state.clearCustomerSession('studio-a'); self.mockRestore(); vi.unstubAllGlobals()
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
   })
 
   it('hz:99e19f75:D2 — una cita gratis se reserva sin ofrecerle gastar una sesión de su paquete', async () => {
@@ -4579,13 +4586,18 @@ describe('hz:a71fa74a:D9 · cada paso abre con su inicio a la vista', () => {
       render(<BookingFlow props={props()} />); await flush()
       expect(foco).not.toHaveBeenCalled() // al cargar, el sitio no brinca
       fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush()
-      fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /10:00/ }), { clientY: 900 }); await flush()
       llevaAlInicioDe(screen.getByLabelText(/Teléfono/), 'tus datos')
+      expect((foco.mock.contexts as HTMLInputElement[]).filter(f => f.style.height === '1px').map(f => f.style.top), 'el puente no se queda donde se tocó: alargaría la página del recuadro').toEqual(veces ? ['0px'] : [])
       fireEvent.click(screen.getByRole('button', { name: 'Atrás' })); await flush()
-      const puntos = foco.mock.contexts as HTMLInputElement[]
+      const campos = foco.mock.contexts as HTMLInputElement[], puntos = campos.filter(c => c.style.height === '500px')
+      // Medido en un iPad: el primero que toma el cursor no mueve nada (Safari espera un teclado que no sale); el segundo del mismo toque, sí.
+      expect(campos.map(c => c.style.height), 'el puente justo antes de cada uno').toEqual(Array(veces).fill(['1px', '500px']).flat())
       expect(puntos).toHaveLength(veces)
       expect(new Set(puntos).size, 'uno nuevo por pantalla: Safari no mueve nada al enfocar el mismo').toBe(veces)
-      expect(puntos.every(p => p.readOnly), 'de sólo lectura: no abre el teclado').toBe(true)
+      expect(campos.every(c => c.readOnly), 'de sólo lectura: no abre el teclado').toBe(true)
+      // Medido en un iPad: con el cursor a la mitad del campo, si ésa ya se ve, Safari no mueve nada aunque el inicio siga escondido.
+      expect(puntos.every(p => p.style.paddingBottom === '480px'), 'el cursor queda al inicio').toBe(true)
       await vi.waitFor(() => expect(document.activeElement).toBe(document.body), 1000) // lo suelta a los 400 ms: antes, el iPhone no mueve nada
     } finally { foco.mockRestore(); self?.mockRestore(); vi.unstubAllGlobals() }
   })
