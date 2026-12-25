@@ -205,7 +205,17 @@
     "advancePaid": "Your {{monto}} deposit is paid. Mention it when you pay the rest.",
     "advanceOnlineOff": "Online payments are off right now. You can pay when you arrive.",
     "advanceAtVenue": "If anything is left, you’ll pay it there.",
-    "advanceAboveTotal": "The deposit no longer matches your booking. Please ask the business to fix it."
+    "advanceAboveTotal": "The deposit no longer matches your booking. Please ask the business to fix it.",
+    "advanceConfirming": "We're confirming your payment…",
+    "advanceRefunding": "Deposit refund in progress",
+    "advanceRefundFailed": "We could not refund your deposit; please contact the business",
+    "advanceRefunded": "Deposit refunded",
+    "advanceRefundedNoAmount": "Deposit refunded",
+    "advanceForfeited": "Deposit retained",
+    "advanceForfeitedNoAmount": "Deposit retained",
+    "advanceExpired": "The deposit deadline expired",
+    "advanceDisputed": "Deposit disputed",
+    "advanceUnknown": "We could not confirm the deposit status yet"
   },
   "seats": {
     "title": "Choose your spot",

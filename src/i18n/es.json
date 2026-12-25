@@ -205,7 +205,17 @@
     "advancePaid": "Ya pagaste tu anticipo de {{monto}}. Menciónalo al pagar el resto.",
     "advanceOnlineOff": "El negocio no está recibiendo pagos en línea por ahora. Puedes pagar al llegar.",
     "advanceAtVenue": "Si falta algo, lo pagas en el negocio.",
-    "advanceAboveTotal": "El anticipo ya no coincide con tu cita. Pídele al negocio que lo corrija."
+    "advanceAboveTotal": "El anticipo ya no coincide con tu cita. Pídele al negocio que lo corrija.",
+    "advanceConfirming": "Estamos confirmando tu pago…",
+    "advanceRefunding": "La devolución de tu anticipo está en proceso.",
+    "advanceRefundFailed": "No pudimos devolver tu anticipo; contacta al negocio",
+    "advanceRefunded": "Te devolvimos tu anticipo de {{monto}}.",
+    "advanceRefundedNoAmount": "Te devolvimos tu anticipo.",
+    "advanceForfeited": "El negocio se quedó con tu anticipo de {{monto}}.",
+    "advanceForfeitedNoAmount": "El negocio se quedó con tu anticipo.",
+    "advanceExpired": "El plazo del anticipo expiró",
+    "advanceDisputed": "Anticipo en disputa",
+    "advanceUnknown": "Aún no pudimos confirmar el estado del anticipo"
   },
   "seats": {
     "title": "Elige tu lugar",

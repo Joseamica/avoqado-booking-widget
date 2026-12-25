@@ -937,7 +937,7 @@ describe('BookingFlow deposit return through mounted components', () => {
       expect(screen.getByText('cita-a')).toBeTruthy()
       await abrir('/studio-a?manage=cita-a')
       expect(screen.getByText('cita-a')).toBeTruthy()
-      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando el depósito')
+      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando tu pago…')
       await abrir('/studio-a?manage=cita-b')
       expect(screen.getByText('cita-b')).toBeTruthy()
       expect(vi.mocked(api.getReservation).mock.calls.map(c => c[1])).toEqual(['cita-b'])
@@ -969,7 +969,7 @@ describe('BookingFlow deposit return through mounted components', () => {
       expect(api.payRequestedDeposit).toHaveBeenCalledTimes(2)
       await abrir(successUrl)
       expect(screen.getByText('cita-a')).toBeTruthy()
-      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando el depósito')
+      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando tu pago…')
     })
     it('dos citas desde «Mi cuenta»: la vuelta de una no abre la otra', async () => {
       vi.mocked(api.payRequestedDeposit).mockResolvedValue({ checkoutUrl: '#pago' })
@@ -985,7 +985,7 @@ describe('BookingFlow deposit return through mounted components', () => {
 
     // El dominio del sitio no coincide con el registrado: el SERVIDOR ignora nuestras direcciones y regresa a la liga de la cita.
     it.each([
-      ['success', 'Estamos confirmando el depósito'], ['cancelled', 'No se completó el pago. Puedes intentarlo otra vez.'],
+      ['success', 'Estamos confirmando tu pago…'], ['cancelled', 'No se completó el pago. Puedes intentarlo otra vez.'],
     ])('regresa por la dirección propia del SERVIDOR (payment=%s): es la vuelta de ESA cita, aunque haya otra guardada', async (payment, texto) => {
       savePendingReservation('studio-a', { cancelSecret: 'otra', confirmationCode: 'otra' })
       await abrir(`/studio-a?manage=cita-a&payment=${payment}&reservationId=r1`)
@@ -994,12 +994,19 @@ describe('BookingFlow deposit return through mounted components', () => {
       expect(window.location.search).toBe('?manage=cita-a&reservationId=r1')
       await advance(5_000); expect(vi.mocked(api.getReservation).mock.calls.length).toBeGreaterThan(1) // viene de pagar: sigue consultando
     })
+    it('volvió de A por la dirección del SERVIDOR (guardada sin marca) y luego vuelve el pago de otra reserva: no abre A', async () => {
+      await abrir('/studio-a?manage=cita-a&payment=cancelled')
+      expect(screen.getByText('cita-a')).toBeTruthy()
+      await abrir('/studio-a?avq_payment=success&avq_ref=de-otra&payment=success')
+      expect(api.getReservation).not.toHaveBeenCalled()
+      expect(screen.getByText(/No pudimos recuperar esta reserva/)).toBeTruthy()
+    })
     it('la vuelta con nuestras direcciones también quita `payment`, y recargar sigue diciendo lo mismo', async () => {
       savePendingReservation('studio-a', { cancelSecret: 'cita-a', confirmationCode: 'cita-a', ref: 'cita-a', anticipo: true })
       await abrir('/studio-a?manage=cita-a&avq_payment=success&avq_ref=cita-a&payment=success')
       expect(window.location.search).toBe('?manage=cita-a')
       await abrir('/studio-a?manage=cita-a')
-      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando el depósito')
+      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando tu pago…')
     })
     it.each([
       ['sin `manage`, `payment` solo no es una vuelta', '/studio-a/appointments?payment=success&reservationId=r1', undefined],

@@ -50,7 +50,8 @@ export function resolveDepositReturn(venue: string) {
   // D681: el navegador guarda UNA reserva por negocio. Si regresa de Stripe con la marca de otra (abrió un segundo pago en la misma
   // pestaña y volvió del primero), no se le habla de la guardada: es la vuelta de una reserva que este navegador ya no tiene.
   const ref = url.searchParams.get('avq_ref')
-  if (nuestra && returned && saved?.ref && ref !== saved.ref) saved = null
+  // hz:0e9fdf20:D1: un anticipo que volvió por la dirección del SERVIDOR se guardó sin marca: una vuelta con marca no es la suya.
+  if (nuestra && returned && saved && (saved.ref || saved.anticipo) && ref !== (saved.ref ?? null)) saved = null
   // hz:0e9fdf20:D1: sólo la vuelta del anticipo del personal trae `manage`: la dirección dice qué cita es aunque aquí no se guarde nada.
   if (returned && manage && (ref || !nuestra)) {
     saved = { ...(saved?.cancelSecret === manage ? saved : { venue, cancelSecret: manage, confirmationCode: '', ...(ref ? { ref } : {}) }), anticipo: true }
@@ -119,18 +120,30 @@ export function depositNotice(
 
 /**
  * hz:0e9fdf20:D1: el aviso del anticipo que pidió el PERSONAL. Aquí la cita ya existe y no se cancela sola por falta de pago: nunca dice
- * «tu lugar se libera» ni «aún no se confirma». Un motivo que esta página no conoce no enseña nada.
+ * «tu lugar se libera» ni «aún no se confirma», y siempre dice «anticipo», nunca «depósito». Un motivo que esta página no conoce no
+ * enseña nada.
  */
 export function avisoDelAnticipo(
-  r: Pick<PublicReservationDetail, 'status' | 'depositStatus' | 'refundStatus' | 'depositPayable'>,
+  r: Pick<PublicReservationDetail, 'status' | 'depositStatus' | 'depositAmount' | 'refundStatus' | 'depositPayable'>,
   confirmando: boolean,
 ): string | null {
   if (r.depositStatus !== 'PENDING') {
     const aviso = depositNotice(r.depositStatus, false, false, r.refundStatus, r.status)
-    // «Menciónalo al pagar el resto» sólo mientras quede algo por pagar en la cita.
-    return aviso === 'deposit.paid' && ['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(r.status) ? 'deposit.advancePaid' : aviso
+    const conImporte = r.depositAmount != null
+    switch (aviso) {
+      // «Menciónalo al pagar el resto» sólo mientras quede algo por pagar en la cita.
+      case 'deposit.paid': return ['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(r.status) ? 'deposit.advancePaid' : aviso
+      case 'deposit.refunding': return 'deposit.advanceRefunding'
+      case 'deposit.refundFailed': return 'deposit.advanceRefundFailed'
+      case 'deposit.refunded': return conImporte ? 'deposit.advanceRefunded' : 'deposit.advanceRefundedNoAmount'
+      case 'deposit.forfeited': return conImporte ? 'deposit.advanceForfeited' : 'deposit.advanceForfeitedNoAmount'
+      case 'deposit.expired': return 'deposit.advanceExpired'
+      case 'deposit.disputed': return 'deposit.advanceDisputed'
+      case 'deposit.unknown': return 'deposit.advanceUnknown'
+      default: return aviso
+    }
   }
-  if (confirmando) return 'deposit.confirming'
+  if (confirmando) return 'deposit.advanceConfirming'
   if (r.status === 'CANCELLED') return null
   if (r.depositPayable?.ok) return 'deposit.advancePending'
   switch (r.depositPayable?.motivo) {

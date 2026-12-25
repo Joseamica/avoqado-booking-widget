@@ -80,6 +80,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const [cancelling, setCancelling] = useState(false)
   // hz:ea4f509b:D2: aviso de que la reserva cambió mientras la clienta tenía esta página abierta (se relee la vigente).
   const [cambio, setCambio] = useState<string | null>(null)
+  /** hz:0e9fdf20:D1: `cambio` es el 409 de pagar el anticipo: sobra si, al releer, la página ya dice por qué no se puede. */
+  const [cambioDelPago, setCambioDelPago] = useState(false)
   // hz:0e9fdf20:D1: pidiendo la liga del anticipo. La petición en camino frena el segundo toque y se corta al salir de la cita.
   const [abriendoPago, setAbriendoPago] = useState(false)
   const pagoRef = useRef<AbortController | null>(null)
@@ -223,7 +225,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       if (source !== sourceRef.current) return
       soltarPago()
       if ((err as { data?: { code?: string } })?.data?.code === 'DEPOSIT_NOT_PAYABLE') {
-        releerConAviso(locale === 'es' ? (err as Error).message : t('deposit.noLongerPayable')) // el SERVIDOR sólo lo dice en español
+        releerConAviso(locale === 'es' ? (err as Error).message : t('deposit.noLongerPayable'), true) // el SERVIDOR sólo lo dice en español
       } else setError(t('deposit.openFailed'))
     } finally {
       clearTimeout(reloj)
@@ -235,10 +237,11 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   }
 
   /** Cierra lo abierto, olvida la reserva de antes y relee la vigente con el aviso arriba. */
-  function releerConAviso(aviso: string | null) {
+  function releerConAviso(aviso: string | null, delPago = false) {
     setShowCancel(false)
     setShowReschedule(false)
     setCambio(aviso)
+    setCambioDelPago(delPago)
     // Codex r6 #4: la de antes ya no vale: se olvida y se relee la vigente. Si releer falla, la pantalla dice que cambió (sin botones).
     setReservation(null)
     startRound(true)
@@ -352,13 +355,12 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     : awaitingPayment
     ? (paymentCancelled ? 'deposit.notCompleted' : 'deposit.waiting')
     : depositNotice(reservation?.depositStatus ?? null, querying && returnedPaid, depositReturn, reservation?.refundStatus, reservation?.status)
-  const textoDelAviso = noticeKey && t(noticeKey, { monto: precio(reservation?.depositAmount ?? 0, 'MXN', locale) })
   // hz:cf6cbc51:D1 + D3: sin depósito no hay aviso de su estado, pero «Pagas $X en la cita» se sigue enseñando.
   // hz:0e9fdf20:D1: con su anticipo por pagar es el total completo, y junto a «Falta tu anticipo» se leería como dinero de más.
   const aPagarEnLaCitaDeLaFicha = delPersonal && reservation?.depositStatus === 'PENDING' ? 0 : reservation?.aPagarEnLaCita ?? 0
   const financialNotice = (noticeKey || aPagarEnLaCitaDeLaFicha > 0) && (
     <div role="status" aria-live="polite" style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '12px', background: 'var(--avq-muted, #f8f9fb)', fontSize: '13px' }}>
-      {textoDelAviso}
+      {noticeKey && t(noticeKey, { monto: precio(reservation?.depositAmount ?? 0, 'MXN', locale) })}
       {/* hz:cf6cbc51:D1 r3 #6: lo que falta pagar en la cita (antes sólo se veía el estado del anticipo). */}
       {aPagarEnLaCitaDeLaFicha > 0 && (
         <div style={{ marginTop: noticeKey ? '4px' : 0 }}>{t('deposit.owedAtAppointment', { monto: precio(aPagarEnLaCitaDeLaFicha, 'MXN', locale) })}</div>
@@ -411,7 +413,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   // Mientras no sabemos cómo quedó la cancelación no se enseñan el estado y el saldo de antes, que podrían ya no valer.
   // r17 #1: mientras se cancela (también el primer intento) no se sabe cómo quedó: ni estado ni saldo de antes.
   const revisando = cancelling || reintentando || sinConfirmar
-  const puedePagar = delPersonal && !!reservation.depositPayable?.ok && noticeKey !== 'deposit.confirming'
+  const puedePagar = delPersonal && !!reservation.depositPayable?.ok && noticeKey !== 'deposit.advanceConfirming'
     && !isCancelled && !revisando && !showCancel && !showReschedule
   const esClase = reservation.reschedule?.kind === 'class'
   const politica = reservation.depositForfeitHours
@@ -442,7 +444,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      {cambio && cambio !== textoDelAviso && <p role="alert">{cambio}</p>}
+      {cambio && !(cambioDelPago && noticeKey && !reservation.depositPayable?.ok) && <p role="alert">{cambio}</p>}
       {reintentando ? <p role="status">{t('manage.cancelRetrying')}</p> : sinConfirmar && <p role="alert">{t('errors.cancelUnconfirmed')}</p>}
 
       {/* Status (r14: oculto mientras no sabemos cómo quedó la cancelación) */}

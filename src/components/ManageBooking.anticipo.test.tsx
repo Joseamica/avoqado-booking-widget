@@ -125,16 +125,16 @@ describe('pagar el anticipo', () => {
     expect(screen.getByText('OWN-A')).toBeTruthy(); sinBoton()
   })
 
-  it('409 DEPOSIT_NOT_PAYABLE: enseña el mensaje del SERVIDOR tal cual y relee la cita', async () => {
-    const mensaje = 'El negocio ya registró tu llegada: lo que falte lo pagas ahí.'
+  it('409 DEPOSIT_NOT_PAYABLE sin un aviso propio que lo explique: enseña el mensaje del SERVIDOR tal cual y relee la cita', async () => {
+    const mensaje = 'Esta cita ya terminó: el anticipo no se puede pagar aquí.'
     vi.mocked(api.payRequestedDeposit).mockRejectedValue(
-      Object.assign(new Error(mensaje), { status: 409, data: { message: mensaje, code: 'DEPOSIT_NOT_PAYABLE', details: { motivo: 'ARRIVED' } } }))
+      Object.assign(new Error(mensaje), { status: 409, data: { message: mensaje, code: 'DEPOSIT_NOT_PAYABLE', details: { motivo: 'ENDED' } } }))
     await abrir()
-    vi.mocked(api.getReservation).mockResolvedValue(cita({ status: 'CHECKED_IN', depositPayable: { ok: false, motivo: 'ARRIVED' } }))
+    vi.mocked(api.getReservation).mockResolvedValue(cita({ depositPayable: { ok: false, motivo: 'ENDED' } }))
     fireEvent.click(pagar()); await flush()
     expect(screen.getByRole('alert').textContent).toBe(mensaje)
     expect(api.getReservation).toHaveBeenCalledTimes(2)
-    expect(screen.getByText('Llegó')).toBeTruthy(); sinBoton()
+    expect(screen.queryByRole('status')).toBeNull(); sinBoton()
   })
 
   it('409 en inglés: el mensaje del SERVIDOR viene en español, así que sale uno propio', async () => {
@@ -216,7 +216,7 @@ describe('el aviso del anticipo dice la verdad', () => {
     ['por pagar, la cita sin confirmar', { status: 'PENDING' }, {}, 'Falta tu anticipo de $300. Se descuenta de tu cuenta.', 'Your MX$300 deposit is pending. It will be deducted from your bill.'],
     ['volvió sin terminar', {}, { depositReturn: true, paymentUnfinished: true, paymentCancelled: true }, 'No se completó el pago. Puedes intentarlo otra vez.', 'The payment wasn’t completed. You can try again.'],
     ['volvió con «atrás» del navegador, la cita sin confirmar', { status: 'PENDING' }, { depositReturn: true, paymentUnfinished: true }, 'No se completó el pago. Puedes intentarlo otra vez.', 'The payment wasn’t completed. You can try again.'],
-    ['volvió de pagar y aún no llega el aviso', {}, { depositReturn: true }, 'Estamos confirmando el depósito', 'We are confirming the deposit'],
+    ['volvió de pagar y aún no llega el aviso', {}, { depositReturn: true }, 'Estamos confirmando tu pago…', 'We\'re confirming your payment…'],
     ['pagado', PAGADO, {}, 'Ya pagaste tu anticipo de $300. Menciónalo al pagar el resto.', 'Your MX$300 deposit is paid. Mention it when you pay the rest.'],
     ['sin cobros en línea', NO_SE_PAGA('ONLINE_CHARGES_OFF'), {}, 'El negocio no está recibiendo pagos en línea por ahora. Puedes pagar al llegar.', 'Online payments are off right now. You can pay when you arrive.'],
     ['ya llegó', { status: 'CHECKED_IN', ...NO_SE_PAGA('ARRIVED') }, {}, 'Si falta algo, lo pagas en el negocio.', 'If anything is left, you’ll pay it there.'],
@@ -228,16 +228,23 @@ describe('el aviso del anticipo dice la verdad', () => {
     ['sin anticipo pedido', NO_SE_PAGA('NOT_REQUESTED'), {}, null, null],
     ['un motivo que esta página no conoce', NO_SE_PAGA('MOTIVO_NUEVO'), {}, null, null],
     ['un motivo que es nombre de JavaScript', NO_SE_PAGA('constructor'), {}, null, null],
-    ['devuelto', { depositStatus: 'REFUNDED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'Depósito reembolsado', 'Deposit refunded'],
-    ['devolución en proceso', { ...PAGADO, refundStatus: 'PENDING' }, {}, 'Devolución del depósito en proceso', 'Deposit refund in progress'],
-    ['devolución rechazada', { ...PAGADO, refundStatus: 'FAILED' }, {}, 'No pudimos devolver tu depósito; contacta al negocio', 'We could not refund your deposit; please contact the business'],
-    ['en disputa', { ...PAGADO, depositStatus: 'DISPUTED' }, {}, 'Depósito en disputa', 'Deposit disputed'],
-    ['retenido', { ...PAGADO, depositStatus: 'FORFEITED' }, {}, 'Depósito retenido', 'Deposit retained'],
+    ['devuelto', { depositStatus: 'REFUNDED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'Te devolvimos tu anticipo de $300.', 'Deposit refunded'],
+    ['devuelto, sin el importe', { depositStatus: 'REFUNDED', depositAmount: null, ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'Te devolvimos tu anticipo.', 'Deposit refunded'],
+    ['devolución en proceso', { ...PAGADO, refundStatus: 'PENDING' }, {}, 'La devolución de tu anticipo está en proceso.', 'Deposit refund in progress'],
+    ['devolución rechazada', { ...PAGADO, refundStatus: 'FAILED' }, {}, 'No pudimos devolver tu anticipo; contacta al negocio', 'We could not refund your deposit; please contact the business'],
+    ['en disputa', { ...PAGADO, depositStatus: 'DISPUTED' }, {}, 'Anticipo en disputa', 'Deposit disputed'],
+    ['retenido', { ...PAGADO, depositStatus: 'FORFEITED' }, {}, 'El negocio se quedó con tu anticipo de $300.', 'Deposit retained'],
+    ['retenido, sin el importe', { ...PAGADO, depositStatus: 'FORFEITED', depositAmount: null }, {}, 'El negocio se quedó con tu anticipo.', 'Deposit retained'],
+    ['vencido', { depositStatus: 'EXPIRED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'El plazo del anticipo expiró', 'The deposit deadline expired'],
+    ['un estado que esta página no conoce', { ...PAGADO, depositStatus: 'NUEVO' }, {}, 'Aún no pudimos confirmar el estado del anticipo', 'We could not confirm the deposit status yet'],
     ['pagado y cancelada: ya no hay «resto»', { ...PAGADO, status: 'CANCELLED' }, {}, 'Pago recibido', 'Payment received'],
+    ['pagado y no asistió', { ...PAGADO, status: 'NO_SHOW' }, {}, 'Pago recibido', 'Payment received'],
+    ['pagado y terminada', { ...PAGADO, status: 'COMPLETED' }, {}, 'Pago recibido', 'Payment received'],
   ] as const)('%s', async (_caso, cambios, regreso, es, en) => {
     for (const [locale, texto] of [['es', es], ['en', en]] as const) {
       const { container } = await abrir(cita(cambios), { ...regreso, locale, t: createT(locale) })
       expect(aviso()).toBe(texto)
+      if (locale === 'es') expect(container.textContent).not.toMatch(/dep[oó]sito/i) // le dijimos «anticipo»: una sola palabra
       expect(container.textContent).not.toMatch(/se libera|Aún no se confirma|is released|not confirmed yet|MOTIVO_NUEVO/)
       expect(screen.getByText(createT(locale)(`status.${cita(cambios).status}`))).toBeTruthy()
       cleanup()
@@ -281,7 +288,7 @@ describe('el aviso del anticipo dice la verdad', () => {
     cleanup()
     await abrir(cita(), { depositReturn: true }); sinBoton()
     await advance(40_000); sinBoton()
-    expect(aviso()).toBe('Estamos confirmando el depósito')
+    expect(aviso()).toBe('Estamos confirmando tu pago…')
   })
 
   it('volvió de pagar OTRA cita y abrió ésta desde «Mi cuenta»: ésta sigue por pagar', async () => {
@@ -296,13 +303,28 @@ describe('el aviso del anticipo dice la verdad', () => {
     expect(aviso()).toBe('Ya pagaste tu anticipo de $300. Menciónalo al pagar el resto.')
   })
 
-  it('409 con el mismo texto que el aviso: sale una vez', async () => {
-    const mensaje = 'El negocio no está recibiendo pagos en línea por ahora. Puedes pagar al llegar.'
-    vi.mocked(api.payRequestedDeposit).mockRejectedValue(Object.assign(new Error(mensaje), { status: 409, data: { code: 'DEPOSIT_NOT_PAYABLE' } }))
-    await abrir()
-    vi.mocked(api.getReservation).mockResolvedValue(cita(NO_SE_PAGA('ONLINE_CHARGES_OFF')))
-    fireEvent.click(pagar()); await flush()
-    expect(screen.getAllByText(mensaje)).toHaveLength(1)
+  it.each([
+    ['ya no recibe pagos en línea', NO_SE_PAGA('ONLINE_CHARGES_OFF'), 'El negocio no está recibiendo pagos en línea por ahora. Puedes pagar al llegar.', 'Online payments are off right now. You can pay when you arrive.'],
+    ['ya registró su llegada', { status: 'CHECKED_IN', ...NO_SE_PAGA('ARRIVED') }, 'Si falta algo, lo pagas en el negocio.', 'If anything is left, you’ll pay it there.'],
+    ['ya se pagó en otro lado', PAGADO, 'Ya pagaste tu anticipo de $300. Menciónalo al pagar el resto.', 'Your MX$300 deposit is paid. Mention it when you pay the rest.'],
+  ] as const)('409 y al releer la página ya dice por qué (%s): sólo ese aviso', async (_caso, cambios, es, en) => {
+    vi.mocked(api.payRequestedDeposit).mockRejectedValue(Object.assign(new Error('Mensaje del SERVIDOR'), { status: 409, data: { code: 'DEPOSIT_NOT_PAYABLE' } }))
+    for (const [locale, texto] of [['es', es], ['en', en]] as const) {
+      await abrir(cita(), { locale, t: createT(locale) })
+      vi.mocked(api.getReservation).mockResolvedValue(cita(cambios))
+      fireEvent.click(screen.getByRole('button', { name: /^(Pagar anticipo|Pay deposit)/ })); await flush()
+      expect(aviso()).toBe(texto); expect(screen.queryByRole('alert')).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('su cita cambió mientras cancelaba, con el anticipo pagado: ese aviso sí sale junto al del anticipo', async () => {
+    vi.mocked(api.cancelReservation).mockRejectedValue(Object.assign(new Error('x'), { status: 409, data: { code: 'RESERVATION_CHANGED' } }))
+    await abrir(cita(PAGADO))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: createT('es')('manage.cancelConfirm') })); await flush()
+    expect(screen.getByRole('alert').textContent).toBe(createT('es')('manage.reservationChangedGeneric'))
+    expect(aviso()).toContain('Ya pagaste tu anticipo')
   })
 
   it('por pagar: lee la cita una vez; viniendo de pagar sigue consultando como hoy', async () => {
