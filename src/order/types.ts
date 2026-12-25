@@ -1,4 +1,4 @@
-import type { CreditPackPublic } from '../types'
+import type { CreditPackPublic, PagadoAlLlegar, SalidaDePedido } from '../types'
 
 // Espejo del contrato público de «Pedidos en línea» (avoqado-server, rutas /venues/:slug/ordering/* y /auth/otp/*).
 // Nombres exactos del servidor; dinero en PESOS como `number`, salvo `expectedTotal` y `CreatedOrder.total` («206.00»).
@@ -38,6 +38,11 @@ export interface StoreInfo {
    */
   paymentModes: { payAtPickup: boolean; cardOnline?: boolean }
   alLlegar?: AlLlegarInfo | null
+  /**
+   * hz:be9ff982:D1, aditivo: con la caja apagada, la tarjeta se ofrece igual (se cobra al pedir y se prepara cuando ella llegue), con esta ventana
+   * (ISO). También puede venir con `OPEN` si ninguna caja contesta (`cardOnline: false`): ahí pagar en caja sigue siendo un pedido de ahora.
+   */
+  tarjetaAlLlegar?: { valeHasta: string; abrimos: string | null } | null
   /**
    * D661, aditivo: el SERVIDOR puede devolver como saldo a favor. La tienda ya no lo usa para prometer nada (pasada por familias, Ruling
    * 87): devolver, y a dónde, lo decide el negocio, y «No lo recogió» se queda con el cobro.
@@ -87,8 +92,9 @@ export interface MenuCategory { id: string; name: string; productCount: number; 
 /**
  * `paquetes` (paquete en el folio), aditivo: los paquetes de clases que se venden en la tienda (la misma forma de `/credit-packs`).
  * Sólo viene en «Nadie» y con paquetes a la venta; un SERVIDOR viejo no lo manda y la tienda sale sin «Paquetes».
+ * `salida` (hz:a5bfc2b4:D1), opcional: la hora (ISO) con que el SERVIDOR calculó la carta de una salida.
  */
-export interface Menu { generatedAt: string; truncated: boolean; categories: MenuCategory[]; paquetes?: CreditPackPublic[] }
+export interface Menu { generatedAt: string; truncated: boolean; categories: MenuCategory[]; paquetes?: CreditPackPublic[]; salida?: string }
 
 type ConPrecioDeRed<T> = Omit<T, 'price'> & { price: string | number }
 type RenglonDePaquete = CreditPackPublic['items'][number]
@@ -107,6 +113,10 @@ export interface QuoteItem {
   quantity: number
   modifiers?: { modifierId: string; quantity?: number }[]
   note?: string
+  /** hz:a5bfc2b4:D1: ella eligió «Pagarlo aparte»: no se cubre con su paquete. Va al cotizar y al pedir. */
+  aparte?: true
+  /** hz:a5bfc2b4:D1, sólo en `/orders`: las unidades que VIO cubiertas. Si ya no alcanzan, el SERVIDOR contesta 409 `PRICE_CHANGED`. */
+  conPaquete?: number
 }
 export interface QuoteLine {
   productId: string
@@ -118,6 +128,10 @@ export interface QuoteLine {
   lineTotal: number
   /** Renglón (desde 0) del carrito al que pertenece; un SERVIDOR viejo no lo manda (se empareja por posición). */
   lineIndex?: number
+  /** hz:a5bfc2b4:D1, opcional: las unidades que cubre su paquete (ya descontadas en `lineTotal`; los extras no) y cuántas le quedarían. */
+  conPaquete?: { unidades: number; quedan: number }
+  /** hz:a5bfc2b4:D1, opcional: las que su paquete podría cubrir si ella no lo pagara `aparte`. */
+  podrias?: number
 }
 /** Lo que trae un paquete: `sessions` = las sesiones de los renglones NO ilimitados (`null` si todo es ilimitado); `validityDays` `null` = no vence. */
 export interface PackContents {
@@ -213,10 +227,13 @@ export interface CreateOrderBody {
   channel?: 'QR' | 'LINK'
   /** W3 (S11): lo que eligió usar; sólo con sesión (sin ella el SERVIDOR responde `PRICE_CHANGED` con `motivo: 'SIN_SESION'`). */
   beneficios?: EleccionDeBeneficios
-  /** Pedir y pagar al llegar: sólo con la tienda cerrada; lo que la clienta VIO, para que el SERVIDOR detecte si cambió. */
+  /** «Al llegar» (pagar en caja con la tienda cerrada, o con tarjeta: hz:be9ff982:D1); lo que la clienta VIO, para que el SERVIDOR detecte si cambió. */
   modalidad?: Modalidad
   abrimosVisto?: string | null
   valeHastaVisto?: string
+  /** hz:a5bfc2b4:D1: para la salida de qué reserva es y a qué hora sale, como se le enseñó (ISO). Van los dos o ninguno. */
+  salidaCodigo?: string
+  salidaVista?: string
 }
 
 export type OnlineOrderStatus =
@@ -263,6 +280,8 @@ export interface CreatedCardOrder {
   status: string
   total: string
   replay: boolean
+  /** hz:be9ff982:D1, opcional: sólo en la repetición de uno que espera a que ella llegue; `pagado: false`, el banco sigue confirmando. */
+  alLlegar?: PagadoAlLlegar
 }
 
 export interface TrackingItem {
@@ -317,6 +336,13 @@ export interface Tracking {
    * negocio todavía la debe.
    */
   refund?: { status: 'PENDING' | 'DONE' | 'REVERSED'; medio: 'TARJETA' | 'SALDO' | 'EFECTIVO' | 'TRANSFERENCIA' }
+  /** hz:a5bfc2b4:D1, opcional: es para la salida de esa clase; `hora` (ISO), la de hoy. */
+  salida?: SalidaDePedido
+  /** hz:a5bfc2b4:D1, opcional: ya está pagado y todavía no se prepara. Viene siempre que espera, aunque `salida` no venga o no traiga `sale`. */
+  enEspera?: true
+  alLlegar?: PagadoAlLlegar
+  /** Opcional: la tarjeta se soltó porque el total cambió mientras pagaba. `total` (PESOS): el nuevo; `null` = no se pudo calcular. */
+  precioNuevo?: { total: number | null }
 }
 
 /** Un pedido guardado (pagar al llegar): el seguimiento lo enseña como vale, sin estado de cocina. */
@@ -327,6 +353,12 @@ export interface GuardadoVista {
   abrimos: string | null
   total: string
   lines: Array<{ name: string | null; quantity: number; note: string | null; modifiers: Array<{ name: string | null; quantity: number }>; esPaquete?: boolean }>
+  /** hz:a5bfc2b4:D1, opcional: es para la salida de esa clase; `hora` (ISO), la de hoy. */
+  salida?: { hora: string; clase: string }
+  /** hz:a5bfc2b4:D1, opcional: la zona del negocio, como en `Tracking` (un SERVIDOR viejo no la manda: la de `/info`). */
+  venueTimezone?: string
+  /** hz:a5bfc2b4:D1, opcional, como en `Tracking`: lo que usó en este pedido ya regresó a su cuenta. */
+  beneficioRegresado?: boolean
 }
 export type TrackingResponse = Tracking | { guardado: GuardadoVista }
 

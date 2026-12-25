@@ -15,9 +15,10 @@ import { loadSession } from '../session'
 import { CartScreen } from './CartScreen'
 import { OrderApp } from './OrderApp'
 import { STORE_CSS } from './theme'
+import { setQuantity } from '../cart'
 import { infoOf, makeStore, menuOf, product, withStore } from './testKit'
 import type { CartLine, ProductLine } from '../cart'
-import type { Quote, QuoteLine, StoreInfo } from '../types'
+import type { Quote, QuoteItem, QuoteLine, StoreInfo } from '../types'
 
 beforeEach(() => {
   sessionStorage.clear()
@@ -400,8 +401,20 @@ describe('carrito cotizado por el servidor', () => {
     expect(checkoutOf(s).draft.value.note).toBe('Paso a las 2')
   })
 
+  it('hz:a5bfc2b4:D1: con todo cubierto ($0) el total no dice «Pagas al recoger»', async () => {
+    await show([flautas], quoteOf(0))
+    expect(screen.getByText('IVA incluido')).toBeTruthy()
+    expect(screen.queryByText('IVA incluido. Pagas al recoger.')).toBeNull()
+  })
+
   it('fase 2: con tarjeta en línea el total no promete «Pagas al recoger» (lo elige en «Tus datos»)', async () => {
     await show([flautas], quoteOf(170), infoOf({ paymentModes: { payAtPickup: true, cardOnline: true } }))
+    expect(screen.queryByText('IVA incluido. Pagas al recoger.')).toBeNull()
+    expect(screen.getByText('IVA incluido')).toBeTruthy()
+  })
+
+  it('hz:be9ff982:D1: tampoco si la tarjeta se ofrece con la caja apagada', async () => {
+    await show([flautas], quoteOf(170), infoOf({ requiresAcceptance: false, tarjetaAlLlegar: { valeHasta: new Date(Date.now() + 3_600_000).toISOString(), abrimos: null } }))
     expect(screen.queryByText('IVA incluido. Pagas al recoger.')).toBeNull()
     expect(screen.getByText('IVA incluido')).toBeTruthy()
   })
@@ -1326,5 +1339,278 @@ describe('paquetes en el carrito', () => {
     expect(screen.queryByText('Para comprar un paquete, entra a tu cuenta.')).toBeNull()
     expect(within(rowOf('10 clases')).getByText('$1,500')).toBeTruthy()
     expect(continueBtn().disabled).toBe(false)
+  })
+})
+
+describe('hz:a5bfc2b4:D1: el carrito con su paquete', () => {
+  const PHONE = '+525512345678'
+  const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`
+  const de = (sub: string) => ({
+    token: jwt(sub), customer: { id: sub, firstName: 'Ana', lastName: null, email: null, phone: PHONE },
+    contactos: [{ tipo: 'PHONE' as const, valor: PHONE, metodo: 'WHATSAPP' as const, probadoEn: 1 }], guardadaEn: Date.now(),
+  })
+  const shake: ProductLine = { lineId: 's', productId: 'p-shake', name: 'Shake', unitPrice: 95, quantity: 1, note: null,
+    modifiers: [{ modifierId: 'm1', name: 'Proteína', price: 20, quantity: 1 }] }
+  /** El SERVIDOR de mentira: con sesión, cubre con `creditos` el shake ($95 + $20 de extra) que no venga «aparte»; sin ella, precio completo. */
+  const servidor = (creditos: number) => async (_slug: string, items: QuoteItem[], opts: any = {}): Promise<Quote> => {
+    const lines: QuoteLine[] = items.map((x, lineIndex) => {
+      const base = { ...qline(x.productId!, 0), quantity: x.quantity, lineIndex }
+      if (x.productId !== 'p-shake') return { ...base, lineTotal: 25 * x.quantity }
+      const cubre = opts.token ? Math.min(creditos, x.quantity) : 0
+      const unidades = x.aparte ? 0 : cubre
+      return {
+        ...base, lineTotal: 115 * x.quantity - 95 * unidades,
+        ...(unidades ? { conPaquete: { unidades, quedan: creditos - unidades } } : {}),
+        ...(x.aparte && cubre ? { podrias: cubre } : {}),
+      }
+    })
+    const total = lines.reduce((s, l) => s + l.lineTotal, 0)
+    return quoteOf(total, { lines, subtotal: total })
+  }
+  async function abrir(cart: CartLine[], creditos: number, { locale = 'es' as 'es' | 'en', sesion = true, info = infoOf() } = {}) {
+    const s = makeStore(info, menuOf(), locale)
+    if (sesion) {
+      guardarSesion(s.slug, de('c1'))
+      fijarPagina(s.slug, 'pedidos', loadSession(s.slug))
+    }
+    s.cart.value = cart
+    vi.mocked(quote).mockImplementation(servidor(creditos) as any)
+    s.go('cart')
+    render(withStore(s, <CartScreen />))
+    await flush()
+    return s
+  }
+  const boton = (name: string) => screen.queryByRole('button', { name }) as HTMLButtonElement | null
+  const precio = (name: string) => rowOf(name).querySelector('.avq-o-line__price')?.textContent
+  const ultimos = () => vi.mocked(quote).mock.lastCall![1]
+
+  it('cubierto entero: «Con tu paquete · te quedarán 9», el importe de la cotización y «Pagarlo aparte»; los demás renglones, como siempre', async () => {
+    await abrir([shake, refresco], 10)
+    const fila = rowOf('Shake')
+    expect(within(fila).getByText('Con tu paquete · te quedarán 9')).toBeTruthy()
+    expect(precio('Shake')).toBe('$20')
+    const b = boton('Pagarlo aparte: Shake')!
+    expect(b.textContent).toBe('Pagarlo aparte')
+    expect(b.type).toBe('button')
+    expect(fila.contains(b)).toBe(true)
+    expect(precio('Refresco')).toBe('$25')
+    expect(within(rowOf('Refresco')).queryByText(/paquete|aparte/)).toBeNull()
+    expect(continueBtn().textContent).toBe('Continuar $45')
+  })
+
+  it('sin extras el renglón queda en $0', async () => {
+    await abrir([{ ...shake, modifiers: [] }], 10)
+    vi.mocked(quote).mockResolvedValue(quoteOf(0, { lines: [{ ...qline('p-shake', 0), lineIndex: 0, conPaquete: { unidades: 1, quedan: 9 } }] }))
+    fireEvent.click(boton('Más Shake')!)
+    await flush()
+    expect(precio('Shake')).toBe('$0')
+    expect(continueBtn().textContent).toBe('Continuar $0')
+    expect(continueBtn().disabled).toBe(false)
+  })
+
+  it('sin nadie en caja y todo en $0: el aviso de arriba no habla de pagar, ni brinca al volver a cotizar; con algo que pagar, el de siempre', async () => {
+    const info = infoOf({ status: 'OFFLINE', reason: 'NO_DEVICE', alLlegar: { permitido: true, abrimos: null, valeHasta: new Date(Date.now() + 3_600_000).toISOString() } })
+    const DE_HOY = /^Puedes pedir ahora y pagar al llegar\. Tu pedido se prepara cuando llegues a caja\. Vale hasta /
+    const EN_CERO = /^Puedes pedir ahora\. Tu pedido se prepara cuando llegues a caja\. Vale hasta /
+    const solo = (dice: RegExp, no: RegExp) => { expect(screen.getByText(dice)).toBeTruthy(); expect(screen.queryByText(no)).toBeNull() }
+    const s = makeStore(info, menuOf())
+    s.cart.value = [{ ...shake, modifiers: [] }]
+    vi.mocked(quote).mockResolvedValue(quoteOf(0))
+    s.go('cart')
+    render(withStore(s, <CartScreen />))
+    solo(DE_HOY, EN_CERO) // todavía sin cotización
+    await flush()
+    solo(EN_CERO, DE_HOY)
+    fireEvent.click(boton('Más Shake')!)
+    expect(s.quote.value).toBeNull()
+    solo(EN_CERO, DE_HOY)
+    vi.mocked(quote).mockResolvedValue(quoteOf(95))
+    await flush()
+    solo(DE_HOY, EN_CERO)
+    cleanup()
+    await abrir([shake], 10, { info }) // sólo los extras
+    solo(DE_HOY, EN_CERO)
+    cleanup()
+    await show([{ kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 0, quantity: 1 }], quoteOf(0), info)
+    solo(DE_HOY, EN_CERO) // no hay nada que recoger
+  })
+
+  it('cubierto a medias: «1 con tu paquete · te quedarán 0»; y con uno, «te quedará 1»', async () => {
+    await abrir([{ ...shake, quantity: 2 }], 1)
+    expect(within(rowOf('Shake')).getByText('1 con tu paquete · te quedarán 0')).toBeTruthy()
+    expect(precio('Shake')).toBe('$135')
+    cleanup()
+    await abrir([shake], 2)
+    expect(within(rowOf('Shake')).getByText('Con tu paquete · te quedará 1')).toBeTruthy()
+    cleanup()
+    // Los dos singulares: una unidad cubierta de tres, y le queda uno.
+    await abrir([{ ...shake, quantity: 3 }], 1)
+    vi.mocked(quote).mockResolvedValue(quoteOf(250, { lines: [{ ...qline('p-shake', 250), quantity: 4, lineIndex: 0, conPaquete: { unidades: 2, quedan: 1 } }] }))
+    fireEvent.click(boton('Más Shake')!)
+    await flush()
+    expect(within(rowOf('Shake')).getByText('2 con tu paquete · te quedará 1')).toBeTruthy()
+  })
+
+  it('«Pagarlo aparte» vuelve a cotizar con `aparte` y sale «Usar mi paquete» (sin nota); tocarlo lo regresa', async () => {
+    const s = await abrir([shake], 10)
+    fireEvent.click(boton('Pagarlo aparte: Shake')!)
+    await flush()
+    expect(ultimos()).toMatchObject([{ productId: 'p-shake', aparte: true }])
+    expect(precio('Shake')).toBe('$115')
+    expect(within(rowOf('Shake')).queryByText(/te quedar/)).toBeNull()
+    expect(boton('Pagarlo aparte: Shake')).toBeNull()
+    expect(boton('Usar mi paquete: Shake')!.textContent).toBe('Usar mi paquete')
+    fireEvent.click(boton('Usar mi paquete: Shake')!)
+    await flush()
+    expect(ultimos()[0]).not.toHaveProperty('aparte')
+    expect((s.cart.value[0] as ProductLine).aparte).toBeUndefined()
+    expect(within(rowOf('Shake')).getByText('Con tu paquete · te quedarán 9')).toBeTruthy()
+  })
+
+  it('mientras se vuelve a cotizar el renglón no brinca: misma nota, mismo importe y el MISMO botón, con su foco y sin hacer caso a otro toque', async () => {
+    const s = await abrir([shake, refresco], 10)
+    const b = boton('Pagarlo aparte: Shake')!
+    b.focus()
+    fireEvent.click(b)
+    expect(s.quote.value).toBeNull()
+    expect(within(rowOf('Shake')).getByText('Con tu paquete · te quedarán 9')).toBeTruthy()
+    expect(precio('Shake')).toBe('$20')
+    expect(precio('Refresco')).toBeUndefined() // sin paquete, como siempre: espera su importe
+    expect(b.isConnected).toBe(true)
+    expect(b.getAttribute('aria-disabled')).toBe('true')
+    expect(b.disabled).toBe(false)
+    const antes = s.cart.value
+    fireEvent.click(b) // un toque de más no lo regresa
+    expect(s.cart.value).toBe(antes)
+    await flush()
+    // Es el mismo botón con el otro nombre: el foco del teclado no se pierde.
+    expect(boton('Usar mi paquete: Shake')).toBe(b)
+    expect(document.activeElement).toBe(b)
+    expect(b.getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('si al cotizar otra vez el botón con el foco ya no está, el foco pasa a su renglón y se anuncia; sin el foco ahí, nada se mueve', async () => {
+    const YA_NO = 'Tu paquete ya no cubre este producto.'
+    const s = await abrir([refresco, shake], 1)
+    vi.mocked(quote).mockImplementation(servidor(0) as any) // en otro lado gastó el último
+    const b = boton('Pagarlo aparte: Shake')!
+    b.focus()
+    fireEvent.click(b)
+    await flush()
+    expect(b.isConnected).toBe(false)
+    expect(document.activeElement).toBe(rowOf('Shake'))
+    expect(within(rowOf('Shake')).getByText(YA_NO).getAttribute('role')).toBe('status')
+    fireEvent.input(screen.getByLabelText('Nota para el negocio'), { target: { value: 'x' } }) // otro repintado no lo repite ni lo quita
+    expect(screen.getAllByText(YA_NO)).toHaveLength(1)
+    act(() => { s.cart.value = setQuantity(s.cart.value, 's', 2) }) // cambia el pedido: ya no viene al caso
+    await flush()
+    expect(screen.queryByText(YA_NO)).toBeNull()
+    cleanup()
+    await abrir([refresco, shake], 1)
+    vi.mocked(quote).mockImplementation(servidor(0) as any)
+    const nota = screen.getByLabelText('Nota para el negocio')
+    fireEvent.click(boton('Pagarlo aparte: Shake')!)
+    nota.focus()
+    await flush()
+    expect(boton('Pagarlo aparte: Shake')).toBeNull()
+    expect(document.activeElement).toBe(nota)
+    expect(screen.queryByText(YA_NO)).toBeNull()
+  })
+
+  it('si el botón se va porque se cerró su sesión, el foco pasa al renglón pero no se le echa la culpa a su paquete', async () => {
+    const s = await abrir([shake], 1)
+    boton('Pagarlo aparte: Shake')!.focus()
+    await act(async () => { soltarLaPagina(s.slug, 'pedidos', jwt('c1'), () => loadSession(s.slug)) })
+    await flush()
+    expect(document.activeElement).toBe(rowOf('Shake'))
+    expect(screen.queryByText(/ya no cubre/)).toBeNull()
+  })
+
+  it('al quitar el renglón de arriba, el de abajo conserva lo SUYO (por renglón, no por lugar)', async () => {
+    await abrir([refresco, shake], 10)
+    fireEvent.click(trashOf('Refresco'))
+    expect(precio('Shake')).toBe('$20')
+    expect(within(rowOf('Shake')).getByText('Con tu paquete · te quedarán 9')).toBeTruthy()
+  })
+
+  it('si cotizar falla no promete nada (ni nota ni importe), y el botón sigue ahí para volver a intentarlo', async () => {
+    const s = await abrir([shake], 10)
+    vi.mocked(quote).mockRejectedValueOnce(new ApiError('', 0, undefined, undefined, true))
+    const b = boton('Pagarlo aparte: Shake')!
+    b.focus()
+    fireEvent.click(b)
+    await flush()
+    expect(screen.getByText(/Sin conexión/)).toBeTruthy()
+    expect(precio('Shake')).toBeUndefined()
+    expect(within(rowOf('Shake')).queryByText(/te quedar/)).toBeNull()
+    expect(document.activeElement).toBe(b)
+    fireEvent.click(b) // lo que ella pidió, otra vez
+    await flush()
+    expect((s.cart.value[0] as ProductLine).aparte).toBe(true)
+    expect(precio('Shake')).toBe('$115')
+  })
+
+  it('la sesión que se cierra quita la línea y el botón, y enseña el precio completo', async () => {
+    const s = await abrir([shake], 10)
+    await act(async () => { soltarLaPagina(s.slug, 'pedidos', jwt('c1'), () => loadSession(s.slug)) })
+    expect(within(rowOf('Shake')).queryByText(/paquete|aparte/i)).toBeNull() // ni mientras cotiza
+    expect(precio('Shake')).toBeUndefined()
+    await flush()
+    expect(within(rowOf('Shake')).queryByText(/paquete|aparte/i)).toBeNull()
+    expect(precio('Shake')).toBe('$115')
+    expect(screen.getByText('Tu sesión se cerró')).toBeTruthy()
+  })
+
+  it('al volver a entrar al carrito no se pinta lo de la visita anterior: espera su cotización', async () => {
+    const s = await abrir([shake], 10)
+    cleanup()
+    render(withStore(s, <CartScreen />))
+    expect(within(rowOf('Shake')).queryByText(/te quedar/)).toBeNull()
+    expect(precio('Shake')).toBeUndefined()
+    await flush()
+    expect(within(rowOf('Shake')).getByText('Con tu paquete · te quedarán 9')).toBeTruthy()
+  })
+
+  it('el premio que cae en ese renglón convive: la nota del paquete en su línea y «Gratis» en la del importe; un renglón en $0 no dice «Gratis»', async () => {
+    const con = (unidades: number, quantity: number, lineTotal: number, monto: number) => quoteOf(lineTotal - monto, {
+      lines: [{ ...qline('p-shake', lineTotal), quantity, lineIndex: 0, conPaquete: { unidades, quedan: 0 } }],
+      subtotal: lineTotal, aplicados: [{ tipo: 'PREMIO', nombre: 'Shake gratis', monto, lineIndex: 0 }],
+    })
+    await abrir([{ ...shake, modifiers: [], quantity: 2 }], 1)
+    vi.mocked(quote).mockResolvedValue(con(1, 3, 95, 95))
+    fireEvent.click(boton('Más Shake')!)
+    await flush()
+    const nota = within(rowOf('Shake')).getByText('1 con tu paquete · te quedarán 0')
+    expect(precio('Shake')).toBe('$95 Gratis')
+    expect(nota.contains(within(rowOf('Shake')).getByText('Gratis'))).toBe(false)
+    vi.mocked(quote).mockResolvedValue(con(4, 4, 0, 0))
+    fireEvent.click(boton('Más Shake')!)
+    expect(precio('Shake')).toBe('$95 Gratis') // tampoco brinca
+    await flush()
+    expect(precio('Shake')).toBe('$0')
+  })
+
+  it('en inglés sale traducido', async () => {
+    await abrir([shake], 10, { locale: 'en' })
+    expect(within(rowOf('Shake')).getByText('With your pack · 9 left')).toBeTruthy()
+    expect(boton('Pay for it separately: Shake')!.textContent).toBe('Pay for it separately')
+    fireEvent.click(boton('Pay for it separately: Shake')!)
+    await flush()
+    expect(boton('Use my pack: Shake')!.textContent).toBe('Use my pack')
+    cleanup()
+    await abrir([{ ...shake, quantity: 2 }], 1, { locale: 'en' })
+    expect(within(rowOf('Shake')).getByText('1 with your pack · 0 left')).toBeTruthy()
+  })
+
+  it('sin sesión, o con un SERVIDOR que no lo manda, el renglón sale como siempre', async () => {
+    await abrir([shake], 10, { sesion: false })
+    expect(precio('Shake')).toBe('$115')
+    expect(within(rowOf('Shake')).queryByText(/paquete|aparte/i)).toBeNull()
+  })
+
+  it('el botón mide lo de los demás (44 px) y su texto baja de renglón en un teléfono angosto', () => {
+    expect(STORE_CSS).toMatch(/\.avq-o-btn--quiet\{min-height:44px/)
+    expect(STORE_CSS).toMatch(/\.avq-o-line__info>\.avq-o-btn\{[^}]*text-align:left/)
+    expect(STORE_CSS).not.toMatch(/\.avq-o-line__info>\.avq-o-btn\{[^}]*nowrap/)
   })
 })

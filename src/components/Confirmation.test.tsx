@@ -8,6 +8,8 @@ import { Confirmation, ConfirmacionDeClase } from './Confirmation'
 import { ManageBooking } from './ManageBooking'
 import { AppointmentConfirmation } from './AppointmentConfirmation'
 import { DatePicker } from './DatePicker'
+import { borrarSesion, guardarSesion, leerSesion } from '../lib/sesionDeCliente'
+import { entroAqui } from '../state/booking'
 
 vi.mock('../api/booking', () => ({
   getReservation: vi.fn(), cancelReservation: vi.fn(), cancelHold: vi.fn(),
@@ -281,6 +283,56 @@ describe('«¡Tu lugar está apartado!» (Task 14)', () => {
     const compu = css.slice(0, css.indexOf('@media (max-width: 640px)'))
     expect(compu).toMatch(/\.avq-ls-titulo \{[^}]*font-size: 26px/)
     expect(compu).toMatch(/\.avq-ls-btn[^{]*\{[^}]*min-height: 52px/)
+  })
+})
+
+describe('pedir para la salida, en «¡Tu lugar está apartado!» (hz:a5bfc2b4:D1)', () => {
+  const cuenta = { slug: 'studio-a', token: 'tok-ana' }
+  const OFERTA = { permitido: true, clase: 'Lagree', salida: '2026-10-08T21:50:00.000Z', cierre: '2026-10-08T22:20:00.000Z', libres: 4 }
+  const responde = (data: unknown) => new Response(JSON.stringify({ success: true, data }), { status: 200 })
+  const fetchMock = vi.fn()
+  beforeEach(() => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-06T18:00:00Z'))
+    fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock)
+    guardarSesion('studio-a', {
+      token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: null, email: null, phone: null }, contactos: [], guardadaEn: Date.now(),
+    })
+    entroAqui('studio-a', leerSesion('studio-a')!)
+  })
+  afterEach(() => borrarSesion('studio-a'))
+
+  it('mientras pregunta, la pantalla es la de hoy; al llegar, sale entre lo que gastó de su paquete y las acciones', async () => {
+    let llega: (r: Response) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise(ok => { llega = ok }))
+    const canje = { usadas: 1, saldo: saldo(), soloEstaClase: true }
+    const deHoy = pinta({ canje }).container.innerHTML
+    cleanup()
+    const { container } = pinta({ canje, cuenta }); await flush()
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/venues\/studio-a\/ordering\/salida\/OK-1$/)
+    expect(container.innerHTML).toBe(deHoy)
+    llega(responde(OFERTA)); await flush(); await flush()
+    expect(screen.getByText('Lo tienes listo a tu salida, 15:50.')).toBeTruthy()
+    const orden = [container.querySelector('.avq-ls-uso')!, screen.getByRole('link', { name: 'Pedir' }), container.querySelector('.avq-ls-acciones')!]
+    expect(orden[0].compareDocumentPosition(orden[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(orden[1].compareDocumentPosition(orden[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // El mismo botón que los secundarios de esta pantalla (alto, letra y anillo de foco).
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar a mi calendario' }))
+    expect(screen.getByRole('link', { name: 'Pedir' }).className).toBe(screen.getByRole('link', { name: 'Google Calendar' }).className)
+  })
+
+  it('si no se puede (404 de un SERVIDOR viejo), la pantalla queda igual que hoy', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 404 }))
+    const deHoy = pinta().container.innerHTML
+    cleanup()
+    const { container } = pinta({ cuenta }); await flush(); await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(container.innerHTML).toBe(deHoy)
+  })
+
+  it('si la cuenta ya no es la que reservó, ni pregunta ni enseña nada', async () => {
+    pinta({ cuenta, cambioDeCuenta: true }); await flush()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.queryByRole('link', { name: 'Pedir' })).toBeNull()
   })
 })
 

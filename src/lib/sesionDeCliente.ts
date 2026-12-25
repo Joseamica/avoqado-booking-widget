@@ -188,6 +188,11 @@ export function salidaDe(slug: string): string | null {
  */
 export const llaveCompraConTarjeta = (slug: string) => `avq_card_attempt:${slug}`
 export const llaveIntentoDePedido = (slug: string) => `avq_order_attempt:${slug}`
+/**
+ * hz:a5bfc2b4:D1: lo que la clienta arma para la salida de una clase (carrito e intento) se guarda aparte de lo de la tienda y de lo de otra
+ * salida: con esto en lugar del slug (que nunca trae «:»).
+ */
+export const ambitoDeSalida = (slug: string, codigo: string) => `${slug}:salida:${codigo}`
 
 /** Los dos tokens de hoy de ese negocio (pedidos y reservas). */
 function quitarTokensDeHoy(slug: string): void {
@@ -381,7 +386,9 @@ export function soltarLaPagina(slug: string, s: Superficie, tokenQueFallo: strin
       /* sin almacenamiento no hubo compra compartida */
     }
     try {
-      sessionStorage.removeItem(llaveIntentoDePedido(slug))
+      const suyo = llaveIntentoDePedido(slug)
+      sessionStorage.removeItem(suyo)
+      for (const k of Object.keys(sessionStorage)) if (k.startsWith(ambitoDeSalida(suyo, ''))) sessionStorage.removeItem(k)
     } catch {
       /* sin almacenamiento no hubo intento */
     }

@@ -14,7 +14,8 @@
   "common": {
     "offline": "Sin conexión. Revisa tu internet y vuelve a intentar.",
     "retry": "Reintentar",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "loading": "Cargando…"
   },
   "status": {
     "OPEN": "Abierto",
@@ -30,7 +31,7 @@
     "range": "{{open}} a {{close}}"
   },
   "store": {
-    "alLlegar": { "offlineTitle": "Ahorita no hay nadie en caja", "closedTitle": "Cerrado: abrimos {{when}}", "text": "Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta {{until}}.", "chip": "Pagas al llegar" },
+    "alLlegar": { "offlineTitle": "Ahorita no hay nadie en caja", "closedTitle": "Cerrado: abrimos {{when}}", "text": "Puedes pedir ahora y pagar al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta {{until}}.", "textConTarjeta": "Puedes pedir ahora y pagar con tarjeta o al llegar. Tu pedido se prepara cuando llegues a caja. Vale hasta {{until}}.", "textSinPago": "Puedes pedir ahora. Tu pedido se prepara cuando llegues a caja. Vale hasta {{until}}.", "chip": "Pagas al llegar" },
     "disabled": "Este negocio no recibe pedidos en línea por el momento.",
     "notFound": "No encontramos este negocio.",
     "loadFailed": "No pudimos cargar la tienda.",
@@ -62,6 +63,7 @@
     "counterNoticeTitle": "Paga en caja para que lo preparen",
     "cardOrCounterNoticeTitle": "Paga en línea con tarjeta o en caja para que lo preparen",
     "counterNoticeText": "Después de pedir tienes 30 min para pasar a pagar.",
+    "counterNoticeTextConTarjeta": "Después de pedir tienes 30 min para pasar a pagar. Con tarjeta pagas ahora y se prepara cuando llegues.",
     "cardOrCounterNoticeText": "Con tarjeta, se cobra cuando el negocio abra tu pedido. En caja, tienes 30 min para pasar a pagar.",
     "noDeviceChip": "No está recibiendo pedidos ahora",
     "noDeviceTitle": "Pide directo en caja",
@@ -151,6 +153,17 @@
       "PACK_NOT_FOR_LATER": "Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.",
       "checkOptions": "Revisa las opciones de este producto."
     },
+    "withPack": {
+      "all": "Con tu paquete · te quedarán {{n}}",
+      "allOne": "Con tu paquete · te quedará 1",
+      "part": "{{u}} con tu paquete · te quedarán {{n}}",
+      "partOne": "{{u}} con tu paquete · te quedará 1",
+      "gone": "Tu paquete ya no cubre este producto.",
+      "aside": "Pagarlo aparte",
+      "asideAria": "Pagarlo aparte: {{name}}",
+      "use": "Usar mi paquete",
+      "useAria": "Usar mi paquete: {{name}}"
+    },
     "benefits": {
       "premioAsk": "¡Tienes {{premio}}! ¿Lo usas?",
       "premioYes": "Sí",
@@ -201,6 +214,8 @@
     "back": "Volver al pedido",
     "helper": "Con tu nombre te entregan el pedido en el mostrador.",
     "phoneHelp": "Aquí te mandamos un código para confirmar tu pedido.",
+    "phoneSuyo": "Tu pedido va con tu WhatsApp, {{phone}}.",
+    "phoneSePide": "Al pedir te pedimos confirmar tu WhatsApp.",
     "summary": "{{n}} productos, para recoger",
     "summaryOne": "1 producto, para recoger",
     "taxIncluded": "IVA incluido",
@@ -209,6 +224,9 @@
     "payCard": "Pagar ahora con tarjeta",
     "payPickup": "Pagar al recoger",
     "payCounter": "Pagar en caja",
+    "payCardAlLlegar": "Pagar con tarjeta ahora · se prepara cuando llegues",
+    "payCounterAlLlegar": "Pagar en caja al llegar",
+    "cardAlLlegarNote": "Se te cobra ahora y tu pedido se prepara cuando llegues a caja. Vale hasta {{hasta}}. Si no puedes ir, pide tu devolución a {{quien}}.",
     "payCardNote": "Pagas ahora con tarjeta.",
     "helperNadie": "Con tu nombre te encuentran en caja y te entregan tu pedido.",
     "note": "Nota para el negocio (opcional)",
@@ -216,6 +234,7 @@
     "privacyNadie": "Al pedir aceptas el aviso de privacidad de {{venue}}.",
     "confirmNadie": "Pedir",
     "payAtCounter": "Pagas en caja: tarjeta o efectivo.",
+    "nothingToPay": "No tienes que pagar nada",
     "cardNeedsAccount": "Para pagar en línea, entra a tu cuenta.",
     "payLocked": "Tu pedido sigue en camino: reintenta o empieza de nuevo.",
     "payLockedSesion": "Tu pedido sigue en camino: entra otra vez o empieza de nuevo.",
@@ -225,7 +244,7 @@
     "startOver": "Empezar de nuevo",
     "startOverRepeats": "Si tu pedido ya llegó, empezar de nuevo puede repetirlo.",
     "cardNadieNote": "Se cobra a tu tarjeta cuando {{negocio}} abra tu pedido; si nadie lo abre a tiempo, no se te cobra. Si no lo recoges o cambias de opinión, no se te devuelve solo: lo decide {{negocio}}.",
-    "premiosTitulo": "¿Tienes premios en {{venue}}?",
+    "premiosTitulo": "¿Tienes premios o paquetes en {{venue}}?",
     "premiosTexto": "Entra para usarlos en este pedido.",
     "premiosEntrar": "Entrar"
   },
@@ -242,7 +261,7 @@
     "sesionCambio": "Tu sesión cambió mientras se mandaba tu pedido. Si llegó, lo ves en «Mi cuenta» al entrar."
   },
   "checkout": {
-    "alLlegar": { "submit": "Pedir y pagar al llegar", "estimado": "Total estimado {{total}} · tu cupón y tus puntos se aplican al pagar en caja", "estimadoSinBeneficios": "Total estimado {{total}} · pagas al llegar a caja", "cambio": "Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.", "actualizando": "Actualizando…" },
+    "alLlegar": { "submit": "Pedir y pagar al llegar", "estimado": "Total estimado {{total}} · tu cupón y tus puntos se aplican al pagar en caja", "estimadoSinBeneficios": "Total estimado {{total}} · pagas al llegar a caja", "cambio": "Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.", "enEspera": "Ya tienes varios pedidos en espera o sin terminar de pagar en este negocio. Recógelos o termínalos antes de pedir otro, o pide directo en caja.", "actualizando": "Actualizando…" },
     "pending": "Tu pedido anterior no se confirmó por la conexión. Reintenta para saber si llegó.",
     "pendingSesion": "Se cerró tu sesión antes de confirmar tu pedido anterior. Ya entraste: reintenta para terminarlo.",
     "priceChanged": "El precio cambió: el nuevo total es {{total}}. ¿Confirmas?",
@@ -251,6 +270,8 @@
     "packChanged": "El paquete de tu pedido cambió",
     "packChangedTotal": "El total es {{total}}. ¿Confirmas?",
     "packChangedReview": "El paquete cambió; revisa tu pedido.",
+    "packCovers": "Tu paquete cubre parte de tu pedido. Ahora son {{total}}.",
+    "packCoversAll": "Tu paquete cubre tu pedido. No tienes que pagar nada.",
     "tooManyPending": "Ya tienes 3 pedidos esperando respuesta en este negocio.",
     "rateLimited": "Demasiados intentos. Espera un minuto.",
     "noStorage": "Tu navegador no deja guardar datos de esta página. Ábrela en otro navegador o fuera del modo privado para pedir.",
@@ -260,6 +281,7 @@
     "cardNotAccepted": "Este negocio ya no acepta tarjeta en línea. Elige pagar al recoger.",
     "cardNotAcceptedOnly": "Este negocio ya no acepta tarjeta en línea.",
     "cardAmountOutOfRange": "El total no se puede pagar con tarjeta en línea (mínimo $10, máximo $50,000).",
+    "cardAmountCovered": "Agrega algo más o quita el extra.",
     "cardProviderUnavailable": "No pudimos abrir el pago. Intenta de nuevo.",
     "cardNadieUnavailable": "Pagar en línea no está disponible ahora. Puedes pagar en caja.",
     "cardNadieBusy": "Ahora hay muchos pagos en línea. Puedes pagar en caja o intentar en unos minutos.",
@@ -267,11 +289,12 @@
     "cardNadieAmount": "Este monto no se puede pagar con tarjeta en línea. Paga en caja.",
     "tooManyUnpaid": "Hay muchos pedidos esperando pago. Pide directo en caja.",
     "zeroTotal": "Tu pedido no tiene costo: pídelo directo en caja.",
-    "needsPhone": "Este negocio cambió cómo recibe pedidos. Escribe tu WhatsApp para pedir.",
+    "needsPhone": "Este negocio cambió cómo recibe pedidos: ahora pide tu WhatsApp. Revisa tus datos y pide otra vez.",
     "premioUsed": "Tu {{premio}} ya se usó en otro pedido",
     "premioUsedGeneric": "Tu premio ya se usó en otro pedido",
     "pointsGone": "Tus puntos ya no alcanzan",
     "couponGone": "Tu cupón ya no está disponible",
+    "packShort": "Tu paquete ya no alcanza para este pedido",
     "newTotal": "El nuevo total es {{total}}. ¿Confirmas?",
     "backToOrder": "Volver a mi pedido",
     "orderWithout": "Pedir sin beneficios · {{total}}",
@@ -330,10 +353,13 @@
     "restaurant": "Negocio",
     "loading": "Cargando tu pedido…",
     "updateFailed": "No pudimos actualizar tu pedido; reintentando…",
+    "noPaguesOtraVez": "Si ya pagaste, no pagues otra vez: esta página se actualiza sola.",
     "inProgress": "Tienes un pedido en curso",
     "view": "Ver",
     "orderMore": "Pedir algo más",
     "notCompleted": "No se completó el pago. No se te cobró nada.",
+    "totalChanged": "Mientras pagabas, el total cambió a {{total}}. Vuelve a pedirlo si lo quieres así.",
+    "totalChangedUnknown": "Mientras pagabas, el total de tu pedido cambió. Vuelve a pedirlo para ver el nuevo.",
     "abandoning": "Cancelando el pago…",
     "paymentFailed": "No se pudo cobrar tu tarjeta.",
     "backToMenu": "Volver al menú",
@@ -381,6 +407,7 @@
       "head": {
         "pay": "Pasa a pagar en caja",
         "paid": "¡Pagado! Lo están preparando",
+        "espera": "Pagado · lo tienes listo {{cuando}}",
         "ready": "¡Listo para recoger!",
         "completed": "Entregado",
         "expired": "Se canceló tu pedido",
@@ -420,6 +447,7 @@
       "paidTodayOn": "Pagado el {{date}} a las {{time}}",
       "paidToday": "Pagado hoy",
       "live": "En vivo · {{time}}",
+      "leido": "Leído a las {{time}}",
       "offline": "Sin conexión: te enseñamos lo último que supimos; se actualiza solo al volver.",
       "tab": "¡Listo! · {{venue}}",
       "reminderTitle": "Tu folio {{folio}}",
@@ -455,6 +483,7 @@
     "title": "Tu pedido {{folio}}",
     "state": "Todavía no se prepara",
     "sub": "Paga en caja cuando llegues: ahí se prepara.",
+    "subSinPago": "Dile tu folio a la caja al llegar: ahí se prepara.",
     "valeHasta": "Vale hasta {{when}}",
     "abrimos": "Abrimos {{when}}",
     "total": "Total estimado {{total}}",
@@ -462,6 +491,66 @@
     "cancelConfirm": "¿Cancelar tu pedido? No se ha cobrado nada.",
     "vencido": "Este pedido venció: no se preparó y no se cobró nada.",
     "cancelado": "Pedido cancelado. No se cobró nada.",
+    "enDuda": "Estamos revisando si se canceló.",
+    "enDudaSub": "Se actualiza solo en cuanto haya conexión.",
     "reminder": "Tu pedido {{folio}} · se prepara al llegar"
+  },
+  "alLlegar": {
+    "quien": "{{negocio}} al {{telefono}}",
+    "espera": {
+      "AL_LLEGAR": {
+        "titulo": "Pagado · se prepara cuando llegues",
+        "detalle": "Enseña tu folio en caja. Vale hasta {{hasta}}. Si no puedes ir, pide tu devolución a {{quien}}.",
+        "linea": "Pagado · se prepara al llegar"
+      },
+      "PASO_LA_HORA": {
+        "titulo": "Pagado",
+        "detalle": "Valía hasta {{hasta}}. Si todavía no lo recoges, revísalo con {{quien}} con tu folio.",
+        "linea": "Pagado · revisa con el negocio"
+      },
+      "CONFIRMANDO": {
+        "titulo": "Confirmando tu pago…",
+        "detalle": "Esta pantalla se actualiza sola.",
+        "linea": "Confirmando tu pago…"
+      },
+      "VENCIDO": {
+        "titulo": "Tu pedido venció sin que lo recogieras",
+        "detalle": "Pide tu devolución a {{quien}} con tu folio.",
+        "linea": "Tu pedido venció sin que lo recogieras. Pide tu devolución a {{quien}} con tu folio."
+      },
+      "SIN_HORA": {
+        "titulo": "Pagado · todavía no se prepara",
+        "detalle": "Enseña esta pantalla al recoger.",
+        "linea": "Todavía no se prepara"
+      }
+    }
+  },
+  "salida": {
+    "para": "Para tu salida {{cuando}} · {{clase}}",
+    "paga": "Paga en la barra al llegar, antes de tu clase.",
+    "sinPago": "Dile tu folio a la barra al llegar",
+    "apuntado": "Apuntado para tu salida {{cuando}}",
+    "cambio": "Tu salida cambió: ahora es {{cuando}}. Confirma tu pedido para esa hora.",
+    "quedan": "Ya sólo quedan {{n}} lugares para tu salida. Quita algo e inténtalo otra vez.",
+    "quedaUno": "Ya sólo queda 1 lugar para tu salida. Quita algo e inténtalo otra vez.",
+    "llena": "La barra ya está llena para tu salida. Puedes pedir directo ahí.",
+    "yaPediste": "Ya pediste para esta salida.",
+    "verMiPedido": "Ver mi pedido",
+    "noDisponible": "Ya no puedes pedir para esta salida.",
+    "lejos": "Todavía no puedes pedir para esta salida. Vuelve desde 2 días antes de tu clase.",
+    "verTienda": "Ver la tienda",
+    "otraVez": "Para pedir otra vez, busca tu clase y toca «Pedir».",
+    "fallo": "No pudimos revisar tu salida",
+    "noEsDeEstaCuenta": "Esa reserva no es de esta cuenta",
+    "entraConLaOtra": "Si reservaste con otra, entra con ella.",
+    "otraCuenta": "Entrar con otra cuenta",
+    "reentrar": "Entraste con contraseña: para pedir algo para tu salida, entra otra vez con un código.",
+    "entrar": "Para pedir algo para tu salida. Sin contraseña: te mandamos un código.",
+    "espera": {
+      "listo": "Lo tienes listo {{cuando}}",
+      "CLASE_CANCELADA": "Tu clase se canceló. Si prefieres tu dinero, pídelo en la barra.",
+      "BARRA_CERRADA": "Tu clase termina con la barra ya cerrada. Pide en la barra que lo preparen antes o que te regresen tu dinero.",
+      "otro": "Enseña esta pantalla al recoger."
+    }
   }
 }

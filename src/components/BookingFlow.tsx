@@ -1690,6 +1690,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         direccion={info.address}
         puedeEscribir={info.chat?.canMessage !== false}
         conCuenta={conCuenta}
+        cuenta={misClases.cuenta}
         onVerMisReservas={conCuenta ? () => { showPortal.value = true } : x.verGestion}
         onVerEstaReserva={x.verGestion}
         onVerPaquetes={creditPacks.value.length > 0 ? () => setShowCreditPacksModal(true) : undefined}
