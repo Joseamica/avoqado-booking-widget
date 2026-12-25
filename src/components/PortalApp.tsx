@@ -8,19 +8,22 @@ import { Button } from './ui/Button'
 import { CustomerPortal } from './CustomerPortal'
 import { Spinner } from './ui/Spinner'
 import { Toast } from './ui/Toast'
+import { useTema } from '../lib/temaDelFondo'
 
 interface PortalAppProps {
   venue: string
   locale: 'en' | 'es'
   theme: 'light' | 'dark' | 'auto'
   accentColor?: string
+  hostElement: HTMLElement
 }
 
 /**
  * Standalone portal component — renders login/register or account dashboard.
  * Used as <avoqado-portal venue="slug"> on any page.
  */
-export function PortalApp({ venue, locale, theme, accentColor }: PortalAppProps) {
+export function PortalApp({ venue, locale, theme: elegido, accentColor, hostElement }: PortalAppProps) {
+  const theme = useTema(elegido, hostElement)
   const t = createT(locale)
 
   // D10 (16-nov): si leer el negocio falla, se DICE (sin red, mucha gente entrando o error) con «Reintentar». Antes el error se
