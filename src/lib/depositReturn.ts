@@ -137,7 +137,7 @@ export function avisoDelAnticipo(
       case 'deposit.refundFailed': return 'deposit.advanceRefundFailed'
       case 'deposit.refunded': return conImporte ? 'deposit.advanceRefunded' : 'deposit.advanceRefundedNoAmount'
       case 'deposit.forfeited': return conImporte ? 'deposit.advanceForfeited' : 'deposit.advanceForfeitedNoAmount'
-      case 'deposit.expired': return 'deposit.advanceExpired'
+      case 'deposit.expired': return null // sólo queda así con la cita cancelada: nunca se le pasó un plazo
       case 'deposit.disputed': return 'deposit.advanceDisputed'
       case 'deposit.unknown': return 'deposit.advanceUnknown'
       default: return aviso

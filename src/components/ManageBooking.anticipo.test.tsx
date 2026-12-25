@@ -201,8 +201,10 @@ describe('pagar el anticipo', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush(); sinBoton()
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush(); sinBoton()
     vi.mocked(api.getReservation).mockRejectedValue(new TypeError('offline'))
-    respuesta.resolve({ confirmationCode: 'OWN-A', status: 'CANCELLED', cancelledAt: '2026-10-07T16:00:00Z' }); await flush()
+    // El SERVIDOR cierra como EXPIRED el anticipo que nadie abrió a pagar: canceló el cliente, no se le pasó ningún plazo.
+    respuesta.resolve({ confirmationCode: 'OWN-A', status: 'CANCELLED', cancelledAt: '2026-10-07T16:00:00Z', depositStatus: 'EXPIRED' }); await flush()
     expect(screen.getByText('Cancelada')).toBeTruthy(); sinBoton()
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })
 
@@ -235,7 +237,6 @@ describe('el aviso del anticipo dice la verdad', () => {
     ['en disputa', { ...PAGADO, depositStatus: 'DISPUTED' }, {}, 'Anticipo en disputa', 'Deposit disputed'],
     ['retenido', { ...PAGADO, depositStatus: 'FORFEITED' }, {}, 'El negocio se quedó con tu anticipo de $300.', 'Deposit retained'],
     ['retenido, sin el importe', { ...PAGADO, depositStatus: 'FORFEITED', depositAmount: null }, {}, 'El negocio se quedó con tu anticipo.', 'Deposit retained'],
-    ['vencido', { depositStatus: 'EXPIRED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'El plazo del anticipo expiró', 'The deposit deadline expired'],
     ['un estado que esta página no conoce', { ...PAGADO, depositStatus: 'NUEVO' }, {}, 'Aún no pudimos confirmar el estado del anticipo', 'We could not confirm the deposit status yet'],
     ['pagado y cancelada: ya no hay «resto»', { ...PAGADO, status: 'CANCELLED' }, {}, 'Pago recibido', 'Payment received'],
     ['pagado y no asistió', { ...PAGADO, status: 'NO_SHOW' }, {}, 'Pago recibido', 'Payment received'],

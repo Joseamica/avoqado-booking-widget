@@ -213,7 +213,6 @@
     "advanceRefundedNoAmount": "Deposit refunded",
     "advanceForfeited": "Deposit retained",
     "advanceForfeitedNoAmount": "Deposit retained",
-    "advanceExpired": "The deposit deadline expired",
     "advanceDisputed": "Deposit disputed",
     "advanceUnknown": "We could not confirm the deposit status yet"
   },

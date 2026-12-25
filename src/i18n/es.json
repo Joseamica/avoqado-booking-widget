@@ -213,7 +213,6 @@
     "advanceRefundedNoAmount": "Te devolvimos tu anticipo.",
     "advanceForfeited": "El negocio se quedó con tu anticipo de {{monto}}.",
     "advanceForfeitedNoAmount": "El negocio se quedó con tu anticipo.",
-    "advanceExpired": "El plazo del anticipo expiró",
     "advanceDisputed": "Anticipo en disputa",
     "advanceUnknown": "Aún no pudimos confirmar el estado del anticipo"
   },
