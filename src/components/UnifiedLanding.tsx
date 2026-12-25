@@ -12,6 +12,8 @@ import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, bordeDePaquete } 
 interface UnifiedLandingProps {
   /** Product list from venueInfo — used to decide which CTAs to surface. */
   products: Product[]
+  /** Su giro reserva mesas: aunque no tenga servicios, «Reservar» lleva al calendario (hz:dfe25992:D21). */
+  reservaMesa?: boolean
   /** Credit packs the venue offers (loaded async — empty array = none configured). */
   creditPacks: CreditPackPublic[]
   /** Customer picked the appointments path. Switches flowType + URL. */
@@ -49,6 +51,7 @@ export type Tab = 'book' | 'packs'
  */
 export function UnifiedLanding({
   products,
+  reservaMesa,
   creditPacks,
   onPickAppointments,
   onPickClasses,
@@ -133,6 +136,7 @@ export function UnifiedLanding({
         <BookTab
           hasAppointments={hasAppointments}
           hasClasses={hasClasses}
+          soloMesa={!!reservaMesa && products.length === 0}
           onPickAppointments={onPickAppointments}
           onPickClasses={onPickClasses}
           t={t}
@@ -154,12 +158,14 @@ export function UnifiedLanding({
 function BookTab({
   hasAppointments,
   hasClasses,
+  soloMesa,
   onPickAppointments,
   onPickClasses,
   t,
 }: {
   hasAppointments: boolean
   hasClasses: boolean
+  soloMesa: boolean
   onPickAppointments: () => void
   onPickClasses: () => void
   t: TFunction
@@ -170,14 +176,14 @@ function BookTab({
       <p style={subtitleStyle()}>{t('landing.subtitle')}</p>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {hasAppointments && (
+        {(hasAppointments || soloMesa) && (
           <button type="button" onClick={onPickAppointments} style={ctaCardStyle()}>
             <div style={ctaIconStyle('accent')}>
               <CalendarIcon />
             </div>
             <div style={{ textAlign: 'left', flex: 1 }}>
-              <div style={ctaTitleStyle()}>{t('landing.appointmentsTitle')}</div>
-              <div style={ctaSubtitleStyle()}>{t('landing.appointmentsSubtitle')}</div>
+              <div style={ctaTitleStyle()}>{t(soloMesa ? 'manage.table' : 'landing.appointmentsTitle')}</div>
+              <div style={ctaSubtitleStyle()}>{t(soloMesa ? 'date.title' : 'landing.appointmentsSubtitle')}</div>
             </div>
             <ChevronIcon />
           </button>
@@ -196,7 +202,7 @@ function BookTab({
           </button>
         )}
 
-        {!hasAppointments && !hasClasses && (
+        {!hasAppointments && !hasClasses && !soloMesa && (
           <div style={emptyStateStyle()}>{t('service.noProducts')}</div>
         )}
       </div>

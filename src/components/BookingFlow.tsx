@@ -175,6 +175,10 @@ function contarTipos(info: PublicVenueInfo): { clases: number; citas: number } {
   return { clases, citas: info.products.length - clases }
 }
 
+// hz:dfe25992:D21: giros donde una reserva sin servicio es una mesa. Son los de comida del panel (`sector-terminology.ts`) más el
+// antro, que ahí también reserva mesas (`mesa-del-giro.ts`). En los demás, sin servicios de verdad no hay qué reservar.
+const GIROS_DE_MESA = new Set(['RESTAURANT', 'BAR', 'CAFE', 'BAKERY', 'FOOD_TRUCK', 'FAST_FOOD', 'CATERING', 'CLOUD_KITCHEN', 'HOTEL_RESTAURANT', 'NIGHTCLUB'])
+
 /** Avoqado avocado icon — inline SVG for Shadow DOM */
 function AvoqadoLogo() {
   return (
@@ -815,7 +819,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         return
       }
       if (!creditPacksLoaded.value) return
-      if (citas > 0 && creditPacks.value.length === 0) irAlFlujo('appointments', true)
+      if ((citas > 0 || GIROS_DE_MESA.has(info.type)) && creditPacks.value.length === 0) irAlFlujo('appointments', true)
       return
     }
     if (hayClasesProximas.value === false && citas > 0 && flowType.value === 'classes'
@@ -3109,6 +3113,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         {showLanding && flowType.value === 'unified' && (
           <UnifiedLanding
             products={hayClasesProximas.value === false ? info.products.filter(p => p.type !== 'CLASS') : info.products}
+            reservaMesa={GIROS_DE_MESA.has(info.type)}
             creditPacks={creditPacks.value}
             buyingPackId={buyingPackId}
             initialTab={landingInitialTab}

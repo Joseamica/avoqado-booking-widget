@@ -2209,6 +2209,70 @@ describe('Portada: identidad del negocio, horario directo y «Clases | Citas»',
     expect(screen.getByText('Sesiones sólo para ti: eliges el servicio, el día y la hora')).toBeTruthy()
   })
 
+  // hz:dfe25992:D21: un restaurante que sólo reserva mesas no tiene servicios; su portada decía «No hay servicios disponibles» sin nada que tocar.
+  describe('sin servicios ni clases', () => {
+    beforeEach(() => { state.creditPacksLoaded.value = false })
+    const vacio = (type: string): PublicVenueInfo => ({ ...venue, type, products: [], canCharge: true })
+    const paquete = { id: 'p1', name: 'Cuatro catas', price: 900, currency: 'MXN',
+      items: [{ id: 'i1', quantity: 4, product: { id: 'cata', name: 'Cata', type: 'EVENT' } }] } as any
+    const calendario = () => screen.queryByRole('button', { name: '8 de octubre de 2026' })
+    const sinServicios = () => screen.queryByText('No hay servicios disponibles')
+
+    it.each(['RESTAURANT', 'BAR', 'CAFE', 'BAKERY', 'FOOD_TRUCK', 'FAST_FOOD', 'CATERING', 'CLOUD_KITCHEN', 'HOTEL_RESTAURANT', 'NIGHTCLUB'])(
+      '%s reserva mesas: abre directo en el calendario', async type => {
+        const { navegaciones } = montar(vacio(type), { showIdentity: true }); await flush()
+        expect(sinServicios()).toBeNull()
+        expect(calendario()).toBeTruthy()
+        expect(navegaciones).toEqual([{ flow: 'appointments', replace: true }])
+      })
+
+    it.each(['SALON', 'CLINIC', 'FITNESS', 'RETAIL_STORE', 'HOTEL', 'CINEMA', 'OTHER'])(
+      '%s no reserva mesas: sigue diciendo que no hay servicios', async type => {
+        montar(vacio(type)); await flush()
+        expect(sinServicios()).toBeTruthy()
+        expect(calendario()).toBeNull()
+      })
+
+    it('pegado en el sitio del restaurante: reserva hasta el final con sus personas y sin servicio', async () => {
+      const { navegaciones } = montar(vacio('RESTAURANT')); await flush()
+      expect(navegaciones).toEqual([])
+      fireEvent.click(calendario()!); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+      fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5500001234' } })
+      fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } })
+      fireEvent.input(screen.getByLabelText(/Número de personas/), { target: { value: '4' } })
+      fireEvent.click(screen.getByRole('button', { name: /Reserva cita/ })); await flush()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      const pedido = vi.mocked(api.createReservation).mock.calls[0][1]
+      expect(pedido).toMatchObject({ partySize: 4, startsAt: detail.startsAt })
+      expect(pedido.productId).toBeUndefined()
+    })
+
+    it('restaurante con paquetes: siguen las dos pestañas y «Reservar» lleva al calendario', async () => {
+      vi.mocked(api.getCreditPacks).mockResolvedValue([paquete])
+      montar(vacio('RESTAURANT')); await flush()
+      expect(screen.getByRole('tab', { name: 'Comprar paquetes' })).toBeTruthy()
+      expect(sinServicios()).toBeNull()
+      expect(screen.queryByText('Citas')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: /Mesa/ })); await flush()
+      expect(calendario()).toBeTruthy()
+    })
+
+    it('estética con paquetes y sin servicios: «Reservar» sigue diciendo que no hay', async () => {
+      vi.mocked(api.getCreditPacks).mockResolvedValue([paquete])
+      montar(vacio('SALON')); await flush()
+      expect(sinServicios()).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /Mesa/ })).toBeNull()
+    })
+
+    it('mientras no llegan los paquetes (internet lento), el restaurante no lee «No hay servicios disponibles»', async () => {
+      vi.mocked(api.getCreditPacks).mockReturnValue(new Promise(() => {}))
+      montar(vacio('RESTAURANT')); await flush()
+      expect(sinServicios()).toBeNull()
+      expect(screen.getByRole('button', { name: /Mesa/ })).toBeTruthy()
+    })
+  })
+
   it('incrustado en otro sitio: tocar «Citas» no cambia la URL del sitio; cambia el flujo por dentro con su servicio elegido', async () => {
     window.history.replaceState({}, '', '/pagina-del-estudio')
     const push = vi.spyOn(window.history, 'pushState')
