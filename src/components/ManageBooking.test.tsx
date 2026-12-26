@@ -792,9 +792,10 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
     expect(screen.getAllByRole('button', { name: /^\d\d:\d\d$/ }).map(b => b.textContent)).toEqual(['12:00'])
   })
 
-  it('la consulta dice que ya está cancelada: no dice «Listo»', async () => {
-    await cambiar(cita, () => Promise.resolve({ ...cita, ...viernes, status: 'CANCELLED' }))
-    expect(screen.getByText('Cancelada')).toBeTruthy()
+  // Codex r5 #2: también si la hora coincide, con «No se presentó» o ya atendida «Listo» se contradice con la ficha.
+  it.each([['Cancelada', 'CANCELLED'], ['No se presentó', 'NO_SHOW'], ['Llegó', 'CHECKED_IN'], ['Completada', 'COMPLETED']])('la consulta la trae como «%s»: ya no dice «Listo»', async (letrero, status) => {
+    await cambiar(cita, () => Promise.resolve({ ...cita, ...viernes, status }))
+    expect(screen.getByText(letrero)).toBeTruthy()
     expect(screen.queryByText(/Listo/)).toBeNull()
   })
 
