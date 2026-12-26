@@ -13,7 +13,7 @@ import {
   creditPacks, customerCredits, selectedCreditBalance, creditPacksLoading, creditPacksLoaded,
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
-  flowType, visibleProducts, mesaEnLinea,
+  flowType, visibleProducts, mesaEnLinea, personasDeLaMesa,
   selectedProducts, selectedStaffId, totalDuration, totalPrice, modifiersTotal, selectedModifiers,
   addSelectedProduct, removeSelectedProduct, setModifiersForProduct,
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
@@ -554,14 +554,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // after the function returns, so they need the binding initialized by then.
   const config = getStepConfig(hasServiceStep.value, hasStaffStep.value)
 
-  // hz:dfe25992:D21: se reserva una MESA y para cuántos. Lo que ella eligió (o el número con que abrió) ya no cambia aunque cambie la mesa mayor: si
-  // no caben, aquí se le dice a quién llamar, y al guardar lo revisa el SERVIDOR. «Más de N personas» es Infinity.
+  // hz:dfe25992:D21: se reserva una MESA, y para cuántos (`personasDeLaMesa`).
   const mesa = mesaEnLinea.value
   const maximoPorMesa = Math.min(mesa?.maxPartySize || 20, 100) // el SERVIDOR no recibe más de 100 en una reserva
-  const [elegidas, setElegidas] = useState<number | null>(null)
-  const deFabrica = useRef<number | null>(null)
-  if (mesa) deFabrica.current ??= Math.min(2, maximoPorMesa)
-  const personas = elegidas ?? deFabrica.current ?? 2
+  const personas = personasDeLaMesa.value
   const noCaben = !!mesa && personas > maximoPorMesa
   const [horasFallaron, setHorasFallaron] = useState<string | null>(null)
   /** Junto al calendario: en el recuadro no hay lugar (y sigue en otra pestaña), y un grupo que no cabe no reserva aquí. */
@@ -1370,11 +1366,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const staffCapabilityChanged =
           prev.appointmentWindowSemantics !== fresh.appointmentWindowSemantics ||
           JSON.stringify(prev.staffSelection) !== JSON.stringify(fresh.staffSelection)
-        // hz:dfe25992:D21: empezó o dejó de recibir mesas en línea (`null` no es lo mismo que no venir). Si sólo cambió su mesa mayor, se estrena
-        // ahí mismo sin moverla de donde va: también en «Gracias por tu reserva» y «Gestionar», que la usan para «Cambiar horario».
-        const mesasChanged = (prev.tableBooking && true) !== (fresh.tableBooking && true)
-        if ((!mesasChanged || step.value === MANAGE_STEP) && prev.tableBooking?.maxPartySize !== fresh.tableBooking?.maxPartySize) {
-          venueInfo.value = { ...prev, tableBooking: fresh.tableBooking }
+        // hz:dfe25992:D21: empezó o dejó de recibir mesas en línea. Lo que sólo se lee (la mesa mayor y a quién llamar) se estrena ahí mismo, sin
+        // moverla de donde va: también en «Gracias por tu reserva» y «Gestionar», que lo usan para «Cambiar horario».
+        const mesasChanged = !prev.tableBooking !== !fresh.tableBooking
+        const loQueLee = ({ name, phone, chat, tableBooking }: PublicVenueInfo) => ({ name, phone, chat, tableBooking })
+        if ((!mesasChanged || step.value === MANAGE_STEP) && JSON.stringify(loQueLee(prev)) !== JSON.stringify(loQueLee(fresh))) {
+          venueInfo.value = { ...prev, ...loQueLee(fresh) }
         }
         if (!productsChanged && !hoursChanged && !staffCapabilityChanged && !mesasChanged) {
           catalogoEnEspera.current = null
@@ -1664,7 +1661,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     window.history.replaceState(window.history.state, '', url.toString())
     const ultimo = ymdEn(Date.now() + (info.scheduling?.maxAdvanceDays ?? 30) * 86_400_000, info.timezone)
     if (!liga || liga.dia < ymdEn(Date.now(), info.timezone) || liga.dia > ultimo || step.value === MANAGE_STEP) return
-    setElegidas(liga.personas)
+    personasDeLaMesa.value = liga.personas
     selectedDate.value = liga.dia
     step.value = config.timeStep
   }, [mesa])
@@ -3505,7 +3502,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   personas={Math.min(personas, maximoPorMesa + 1)}
                   maximo={maximoPorMesa}
                   onElegir={n => {
-                    setElegidas(n > maximoPorMesa ? Infinity : n)
+                    personasDeLaMesa.value = n > maximoPorMesa ? Infinity : n
                     selectedSlot.value = null
                     setSlots([]) // las horas de otro grupo no se quedan a la vista
                     if (selectedDate.value) setSlotsLoading(true)

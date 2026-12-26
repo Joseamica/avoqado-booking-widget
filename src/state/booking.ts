@@ -49,6 +49,11 @@ export const selectedProducts = signal<Product[]>([])
 export const selectedStaffId = signal<string | null>(null)
 export const selectedDate = signal<string | null>(null)   // YYYY-MM-DD
 export const selectedSlot = signal<PublicSlot | null>(null)
+/**
+ * hz:dfe25992:D21: para cuántos es la MESA. Va aquí, con su día y su hora: dos formularios del mismo restaurante en una página son una sola reserva.
+ * No cambia sola aunque cambie la mesa mayor: si no caben, la página le dice a quién llamar y al guardar lo revisa el SERVIDOR. «Más de N» es Infinity.
+ */
+export const personasDeLaMesa = signal(2)
 export const selectedSpotIds = signal<string[]>([])
 /**
  * Task 11: la clienta ya tenía lugar en esta clase y tocó «Reservar otro lugar para alguien» en su detalle. Guarda el
@@ -518,6 +523,7 @@ export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false)
   const staffSelectionEnabled = flowType.value === 'appointments' && venueData.staffSelection?.enabled === true && !venueData.tableBooking
   const config = getStepConfig(pasaPorServicios(visible), staffSelectionEnabled)
   selectedSlot.value = null
+  personasDeLaMesa.value = Math.min(2, venueData.tableBooking?.maxPartySize || 2)
   selectedSpotIds.value = []
   otroLugarEnLaClase.value = null
   selectedProducts.value = []

@@ -41,6 +41,13 @@ async function montar(info: Partial<PublicVenueInfo> = {}, extra: Partial<Widget
   }
   render(<BookingFlow props={p} />); await flush()
 }
+/** El mismo restaurante, dos veces en la misma página del sitio: comparten el día, la hora y el paso. */
+const otroFormulario = async () => {
+  const p: WidgetProps = { venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'unified', hostElement: document.createElement('div') }
+  const { container } = render(<BookingFlow props={p} />, { container: document.body.appendChild(document.createElement('div')) })
+  await flush()
+  return within(container as HTMLElement)
+}
 const selector = (nombre = '¿Para cuántas personas?') => screen.queryByLabelText(nombre) as HTMLSelectElement | null
 const elige = async (n: number) => { fireEvent.change(selector()!, { target: { value: String(n) } }); await flush() }
 const toca = async (nombre: string | RegExp) => {
@@ -310,16 +317,15 @@ describe('reservar la mesa', () => {
     expect(enLaPantalla()).toContain('Para grupos de más de 4')
   })
 
-  it('dos formularios del mismo restaurante: el que eligió 6 dice 6 y manda 6 aunque el otro se haya enterado antes de que ya no caben', async () => {
+  it('dos formularios del mismo restaurante: los dos dicen 6 y manda 6 aunque el otro se haya enterado antes de que ya no caben', async () => {
     await montar()
-    const otro = within(render(<BookingFlow props={{ venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'unified', hostElement: document.createElement('div') }} />, { container: document.body.appendChild(document.createElement('div')) }).container as HTMLElement); await flush()
+    const otro = await otroFormulario()
     const segundo = async (nombre: string) => { fireEvent.click(otro.getByRole('button', { name: nombre })); await flush() }
     fireEvent.change(otro.getByRole('combobox'), { target: { value: '6' } }); await flush(); await segundo(DIA); await segundo('10:00')
     const [nombre, telefono] = ['text', 'tel'].map(tipo => otro.getAllByRole('textbox').find(e => (e as HTMLInputElement).type === tipo)!)
     fireEvent.input(nombre, { target: { value: 'Ana' } }); fireEvent.input(telefono, { target: { value: '5512345678' } })
     await regresaCon({ tableBooking: { maxPartySize: 4 } })
-    expect(screen.queryByText('Mesa para 5 personas')).toBeNull()
-    expect(screen.getByText('Mesa para 6 personas')).toBeTruthy()
+    expect(screen.getAllByText(/^Mesa para/).map(e => e.textContent)).toEqual(['Mesa para 6 personas', 'Mesa para 6 personas'])
     await segundo('Reservar mesa')
     expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ partySize: 6 })
   })
@@ -342,6 +348,30 @@ describe('reservar la mesa', () => {
   it('una tienda sin servicios corrige su giro a restaurante y todavía no recibe mesas: se entera', async () => {
     await montar({ tableBooking: undefined }); await regresaCon({ tableBooking: null })
     expect(enLaPantalla()).toContain(NO_RECIBE)
+  })
+
+  it('el DUEÑO corrige el giro a restaurante mientras la CLIENTA llena sus datos para una cata: sigue ahí, con su hora apartada y lo escrito', async () => {
+    const cata = { id: 'cata', name: 'Cata', price: 100, duration: 60, type: 'APPOINTMENTS_SERVICE' } as unknown as Product
+    const conCata = { products: [cata, { ...cata, id: 'maridaje', name: 'Maridaje' }], tableBooking: undefined }
+    await montar({ ...conCata, type: 'SALON' } as Partial<PublicVenueInfo>, { flowType: 'appointments' })
+    await act(async () => {
+      state.selectedProducts.value = [cata]; state.selectedProduct.value = cata; state.selectedDate.value = '2026-10-08'
+      state.selectedSlot.value = alas('16:00'); state.slotHoldToken.value = 'apartado'; state.slotHoldExpiresAt.value = Date.now() + 9 * 60_000
+      state.step.value = state.getStepConfig(true, false).formStep
+    }); await flush()
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } })
+    await regresaCon({ ...conCata, tableBooking: null })
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    expect(state.toastMessage.value).toBeNull()
+    expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('Ana')
+    expect(state.selectedSlot.value?.startsAt).toBe('2026-10-08T16:00:00Z')
+  })
+
+  it.each([['otro', '55 1111 1111', '55 2222 2222'], ['uno', undefined, '55 2222 2222']])('ya no cabe su grupo y el DUEÑO puso %s teléfono: lee el de ahora', async (_, antes, ahora) => {
+    await montar({ phone: antes as any }); await elige(6)
+    await regresaCon({ tableBooking: { maxPartySize: 4 }, phone: ahora })
+    expect(enLaPantalla()).toContain('Para grupos de más de 4')
+    expect(screen.getByRole('link', { name: ahora }).getAttribute('href')).toBe('tel:5522222222')
   })
 
   it('«Más de 6 personas» no se vuelve «7 personas» cuando el DUEÑO pone una mesa de 8', async () => {
@@ -376,6 +406,27 @@ describe('reservar la mesa', () => {
     await regresaCon({ tableBooking: { maxPartySize: 4 } })
     await toca(/Cambiar horario|Reprogramar/)
     expect(enLaPantalla()).toContain('Para cambiar')
+  })
+
+  it.each([
+    [6, '6 personas', 'No hay mesa para 6 personas ese día'], [7, 'Más de 6 personas', 'Para grupos de más de 6'],
+  ])('dos formularios del mismo restaurante: en uno dice %s y el otro no le ofrece las horas de otro grupo', async (cuantas, dice, lee) => {
+    vi.mocked(api.getAvailability).mockImplementation(async (_, p) => ({ date: '2026-10-08', slots: p.partySize === 2 ? [alas('16:00')] : [] }))
+    await montar(); const otro = await otroFormulario()
+    fireEvent.change(otro.getByRole('combobox'), { target: { value: String(cuantas) } }); await flush()
+    if (cuantas === 6) { fireEvent.click(otro.getByRole('button', { name: DIA })); await flush() }
+    for (const c of screen.getAllByRole('combobox') as HTMLSelectElement[]) expect(c.selectedOptions[0].text).toBe(dice)
+    expect(screen.queryByRole('button', { name: '10:00' })).toBeNull()
+    expect(enLaPantalla().split(lee)).toHaveLength(3)
+  })
+
+  it('… y si vuelve a 4 en el primero, los dos ofrecen las horas de 4 y se reserva para 4', async () => {
+    await montar(); const otro = await otroFormulario()
+    fireEvent.change(otro.getByRole('combobox'), { target: { value: '7' } }); await flush()
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: '4' } }); await flush()
+    fireEvent.click(otro.getByRole('button', { name: DIA })); await flush()
+    fireEvent.click(otro.getByRole('button', { name: '10:00' })); await flush()
+    expect(screen.getAllByText('Mesa para 4 personas')).toHaveLength(2)
   })
 
   it('dos formularios del mismo restaurante en una página: los dos confirman las personas de la reserva que se hizo', async () => {
