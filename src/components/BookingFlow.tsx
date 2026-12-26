@@ -536,6 +536,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const setShowCreditPacksModal = (v: boolean) => { packsAbierta.value = v }
   const pendingHoldReleaseActionRef = useRef<(() => void | Promise<void>) | null>(null)
   const baseDurationOverrideRef = useRef<{ productKey: string; duration: number } | null>(null)
+  // hz:341cde6e:D1: turno de cada intento de apartar o reservar, y el del último que avisó «la duración cambió»: un aviso de antes no pisa al de después.
+  const turnoDeCita = useRef(0), ultimoAviso = useRef(0)
+  const soltando = useRef<{ token: string; fin: Promise<boolean> } | null>(null)
 
   // Step config — hoisted ABOVE every useEffect so closures that reference
   // it never hit TDZ when an early-return guard (isLoading / portal / manage
@@ -629,6 +632,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
       setHoldReleaseFailed(false)
       return true
     }
+    // Dos toques en «Atrás» sueltan una sola vez: si no, el primero, al vencer sus 20 s, ofrecía soltar la hora que ya había elegido después.
+    if (soltando.current?.token === token) return soltando.current.fin
+    const fin = soltarEste(token).finally(() => { if (soltando.current?.token === token) soltando.current = null })
+    soltando.current = { token, fin }
+    return fin
+  }
+
+  async function soltarEste(token: string): Promise<boolean> {
     try {
       await api.cancelHold(props.venue, token)
       if (slotHoldToken.value === token) {
@@ -1231,6 +1242,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const sueltos = soltarPendientes()
     const este = { id: api.nuevoNumeroDeApartado(), clave, fin: Promise.resolve() as Promise<unknown> }
     apartadoEnCurso.current = este
+    const turno = ++turnoDeCita.current
     const contesto = () => { sinContestar.current.delete(este.id); porSoltar.current.delete(este.id) } // abajo se vuelve a apuntar si toca
     const respuesta = api.createHold(props.venue, { ...pedido, holdId: este.id }, customerToken.value ?? undefined)
       .then(async res => {
@@ -1249,20 +1261,16 @@ export function BookingFlow({ props }: BookingFlowProps) {
       .catch((err: any) => {
         contesto()
         const pudoQuedar = !err?.status || err.status >= 500
-        if (apartadoEnCurso.current !== este) {
-          // hz:341cde6e:D1: tocó «Atrás» antes de este aviso. Si sigue con la misma cita, las horas a la vista son de la duración de antes.
-          if (cambioLaCita(err) && flowType.value === 'appointments' && elegidos().join() === pedido.productIds.join()) {
-            const nueva = err?.data?.details?.expectedBaseDurationMin
-            if (step.value === config.timeStep || step.value === config.dateStep) return recoverAppointmentWindow(undefined, nueva)
-            anotaDuracion(nueva)
-            return
-          }
-          // El primer intento de soltarlo pudo llegar antes que el apartado. El que ya va en su reserva no se toca.
-          return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
-        }
         if (cambioLaCita(err)) {
-          return recoverAppointmentWindow(undefined, err?.data?.details?.expectedBaseDurationMin)
+          // hz:341cde6e:D1: también si ya tocó «Atrás»: las horas a la vista son de la duración de antes. Si está en otra cita o en «Clases», nada.
+          if (flowType.value !== 'appointments' || elegidos().join() !== pedido.productIds.join()) return
+          const nueva = err?.data?.details?.expectedBaseDurationMin
+          if (apartadoEnCurso.current === este || step.value === config.timeStep || step.value === config.dateStep) return recoverAppointmentWindow(undefined, nueva, turno)
+          anotaDuracion(nueva, turno)
+          return
         }
+        // El primer intento de soltarlo pudo llegar antes que el apartado. El que ya va en su reserva no se toca.
+        if (apartadoEnCurso.current !== este) return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
         if (err?.status === 409) {
           if (habiaOtro) return // puede chocar con su propio apartado viejo, que se está soltando: decide la reserva
           selectedSlot.value = null
@@ -1337,6 +1345,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // Un aviso rojo a la vista (por qué no quedó su reserva) no se tapa con «el catálogo se actualizó».
     const avisa: typeof showToast = (text, type) => { if (toastMessage.value?.type !== 'error') showToast(text, type) }
     async function refreshStaleVenue() {
+      const aviso = ultimoAviso.current
       try {
         const fresh = await api.getVenueInfo(props.venue)
         const prev = venueInfo.value
@@ -1359,6 +1368,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // hz:be63b0ba:D2: ya reservó, se está mandando o revisando, o está en «Gestionar»: no se le mueve la pantalla.
         const reservaHecha = () => !!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current
         if (!reservaHecha() && slotHoldToken.value && !(await releaseHoldBefore(refreshStaleVenue))) return
+        if (ultimoAviso.current !== aviso) return // hz:341cde6e:D1: este catálogo se pidió antes de que la duración cambiara
         if (reservaHecha()) {
           catalogoEnEspera.current = fresh
           return
@@ -1492,20 +1502,26 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   const elegidos = () => (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : []).map(p => p.id)
   /** hz:341cde6e:D1: la duración que acaba de decir el SERVIDOR vale desde ya para estos servicios, aunque el catálogo tarde o no llegue. */
-  function anotaDuracion(minutos?: number) {
-    baseDurationOverrideRef.current = Number.isInteger(minutos) && minutos! > 0 ? { productKey: elegidos().join(), duration: minutos! } : null
+  function anotaDuracion(minutos: number | undefined, turno: number): boolean {
+    if (turno < ultimoAviso.current) return false
+    ultimoAviso.current = turno
+    if (minutos && Number.isInteger(minutos) && minutos > 0) baseDurationOverrideRef.current = { productKey: elegidos().join(), duration: minutos }
+    return true
   }
 
-  async function recoverAppointmentWindow(draft?: GuestFormData, expectedBaseDurationMin?: number): Promise<void> {
+  async function recoverAppointmentWindow(draft?: GuestFormData, minutos?: number, turno = ++turnoDeCita.current): Promise<void> {
     if (draft) setGuestDraft(draft)
-    anotaDuracion(expectedBaseDurationMin)
+    if (!anotaDuracion(minutos, turno)) return
     // La recuperación es de ESTA cita: si mientras tanto eligió otro servicio o se fue a «Clases», ya no le toca nada.
     const elegido = () => [flowType.value, selectedProduct.value?.id, ...selectedProducts.value.map(p => p.id)].join()
     const era = elegido()
+    // Tampoco si mientras cargaba ya eligió otra hora, salió del calendario o llegó un aviso más nuevo.
+    const yaNoEsEsta = () => elegido() !== era || !!selectedSlot.value || step.value < config.dateStep || step.value > config.formStep || ultimoAviso.current !== turno
     const continueRecovery = async () => {
       // hz:dfe25992:D32: si el catálogo no llega se dice (abajo): esta lista tampoco llegó. Lo pedido con la duración de antes ya no cuenta.
       const olvidaLoPedido = () => { horariosPedidos.current = ++turnoDeHorarios.current; horariosEnCamino.current = null }
       olvidaLoPedido()
+      recuperarCita.current = null
       setHorasFallaron(null)
       setSlotsLoading(true)
       selectedSlot.value = null
@@ -1518,11 +1534,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
       try {
         const fresh = await api.getVenueInfo(props.venue)
-        if (elegido() !== era) return
+        if (yaNoEsEsta()) return
         const previousProducts = selectedProducts.value.length > 0
           ? selectedProducts.value
           : (selectedProduct.value ? [selectedProduct.value] : [])
         const reconciled = reconcileAppointmentSelection(previousProducts, selectedModifiers.value, fresh)
+        if (!minutos) baseDurationOverrideRef.current = null // el aviso no la traía: manda el catálogo que acaba de llegar
 
         estrenarCatalogo(fresh)
         selectedProducts.value = reconciled.products
@@ -1558,14 +1575,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
         step.value = selectedDate.value ? freshConfig.timeStep : freshConfig.dateStep
         if (selectedDate.value) await fetchSlots()
       } catch (err: any) {
-        if (elegido() !== era) return
+        if (yaNoEsEsta()) return
         olvidaLoPedido()
         setSlots([])
         setHorasFallaron(porQueFallaron(err, t))
         recuperarCita.current = continueRecovery
         step.value = config.timeStep
       } finally {
-        if (horariosEnCamino.current === null) setSlotsLoading(false)
+        if (horariosEnCamino.current === null && ultimoAviso.current === turno) setSlotsLoading(false)
       }
     }
     if (!(await releaseHoldBefore(continueRecovery))) {

@@ -213,6 +213,96 @@ describe('reservar una cita de cero', () => {
       expect(new Set(duraciones().slice(antes))).not.toContain(90)
       expect(state.selectedProduct.value!.id).toBe('tinte')
     })
+    let tardio: { no: (e: Error) => void }[] = []
+    const alFormularioSinApartado = async () => { tardio = pendientes(vi.mocked(api.createHold)); await alFormulario() }
+    // Lo que encontró la auditoría: un aviso o una recuperación de antes no le mueve nada a lo que ya hizo después.
+    const cambio = (min?: number) => Object.assign(new Error('x'), { status: 409, data: { code: 'APPOINTMENT_WINDOW_CHANGED', message: 'x', details: min ? { expectedBaseDurationMin: min } : undefined } })
+    const con = (duration: number) => ({ ...base, products: [{ ...base.products[0], duration }] })
+    const pendientes = <T,>(fn: any) => { const v: { ok: (x: T) => void; no: (e: Error) => void }[] = []; fn.mockReset().mockImplementation(() => new Promise<T>((ok, no) => v.push({ ok, no }))); return v }
+    const elige10 = async () => { fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush() }
+    const luego = async (f: () => void) => { await act(async () => f()); await flush() }
+    const volver = async () => {
+      const visible = vi.spyOn(document, 'visibilityState', 'get')
+      visible.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
+      vi.setSystemTime(Date.now() + 6 * 60_000)
+      visible.mockReturnValue('visible'); document.dispatchEvent(new Event('visibilitychange')); await flush(); visible.mockRestore()
+    }
+    it('dos avisos que llegan al revés: vale el del último intento', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockResolvedValue(con(30))
+      const apartados = pendientes(vi.mocked(api.createHold))
+      await alFormulario(); await atras(); await elige10()
+      await luego(() => apartados[1].no(cambio(30)))
+      await luego(() => apartados[0].no(cambio(45)))
+      await dia(9)
+      expect(duraciones().slice(-1)).toEqual([30])
+      expect(state.selectedProduct.value!.duration).toBe(30)
+    })
+    it('ya eligió otra hora cuando llega el catálogo del aviso tardío: no la regresa al calendario', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base)
+      await alFormularioSinApartado()
+      const catalogos = pendientes(vi.mocked(api.getVenueInfo)); await atras()
+      await luego(() => tardio[0].no(CAMBIO)); await dia(9); await elige10()
+      const enElFormulario = state.step.value
+      await luego(() => catalogos[0].ok(nuevo))
+      expect(state.step.value).toBe(enElFormulario)
+      expect(state.selectedSlot.value).toBeTruthy()
+    })
+    it('ya regresó a otro paso cuando llega el catálogo del aviso tardío: no la jala al calendario', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base)
+      await alFormularioSinApartado()
+      const catalogos = pendientes(vi.mocked(api.getVenueInfo)); await atras()
+      await luego(() => tardio[0].no(CAMBIO))
+      await luego(() => { state.step.value = 0 }); await luego(() => catalogos[0].ok(nuevo))
+      expect(state.step.value).toBe(0)
+    })
+    it('un aviso sin minutos no borra la duración que ya se sabía si el catálogo no llega', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockResolvedValueOnce(base).mockRejectedValue(sinRed())
+      await alFormulario(); await reserva()
+      expect(duraciones().slice(-1)).toEqual([90])
+      vi.mocked(api.createReservation).mockRejectedValue(cambio())
+      await elige10(); await reserva()
+      await dia(9)
+      expect(duraciones().slice(-1)).toEqual([90])
+    })
+    it('reintentó y toca «Atrás» mientras carga: el catálogo no se pide dos veces', async () => {
+      vi.mocked(api.cancelHold).mockReset().mockRejectedValueOnce(sinRed()).mockResolvedValue(undefined)
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base)
+      await alFormulario()
+      const catalogos = pendientes(vi.mocked(api.getVenueInfo))
+      await reserva(); await reintenta(); await atras()
+      expect(catalogos).toHaveLength(1)
+      expect(duraciones().slice(-1)).toEqual([90])
+    })
+    it('dos toques en «Atrás» con el soltar colgado: el primero, al fallar, no le quita la hora nueva', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(base)
+      await alFormulario()
+      const soltar = pendientes<void>(vi.mocked(api.cancelHold))
+      await atras(); await atras()
+      expect(soltar).toHaveLength(1)
+      await luego(() => soltar[0].ok()); await elige10()
+      expect(state.slotHoldToken.value).toBeTruthy()
+      expect(pagina()).not.toContain('No pudimos liberar')
+    })
+    it('volvió a la pestaña y el catálogo pedido antes del aviso llega después: no regresa a la duración vieja', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base)
+      await alFormulario()
+      const catalogos = pendientes(vi.mocked(api.getVenueInfo)); await volver()
+      vi.mocked(api.createReservation).mockRejectedValue(cambio(30)); await reserva()
+      await luego(() => catalogos[1].ok(con(30)))
+      await luego(() => catalogos[0].ok({ ...base, products: [{ ...base.products[0], name: 'Corte viejo' }] })); await dia(9)
+      expect(duraciones().slice(-1)).toEqual([30])
+      expect(state.selectedProduct.value!.duration).toBe(30)
+    })
+    it('se fue a «Clases» con el apartado en camino y llega el aviso: su clase se queda', async () => {
+      vi.mocked(api.getClassSessionsRange).mockImplementation(() => new Promise(() => {}))
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(base)
+      await alFormularioSinApartado()
+      const yoga = { ...base.products[0], id: 'yoga', name: 'Yoga', price: 120, type: 'CLASS' }
+      await luego(() => { state.flowType.value = 'classes'; state.selectedProduct.value = yoga; state.selectedProducts.value = [yoga]; state.selectedSlot.value = { ...LAS_10, classSessionId: 's1' } as any })
+      await luego(() => tardio[0].no(CAMBIO))
+      expect(state.selectedSlot.value).toBeTruthy()
+      expect(api.getVenueInfo).toHaveBeenCalledTimes(1)
+    })
     it('quitaron su servicio: al reintentar no busca horas de algo que ya no existe', async () => {
       vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockRejectedValueOnce(sinRed())
         .mockResolvedValue({ ...base, products: [{ ...base.products[0], id: 'tinte', name: 'Tinte', duration: 45 }] })
