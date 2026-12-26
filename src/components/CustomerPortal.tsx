@@ -235,6 +235,33 @@ export function CustomerPortal({
     }
   }, [venueSlug])
 
+  // hz:0f02ba7c:D3: «atrás» desde la página de pago y el navegador revive la página desde su memoria, con «Comprar» girando. Vuelve a
+  // servir ya releída «Mi cuenta» (o fallada la lectura): si pagó, ve lo que compró antes de poder comprar otra vez. La relectura de «al
+  // volver» (arriba) suele ir ya en camino: se espera ésa, porque pedir otra igual hace fila en el navegador y tarda el doble. Sólo si se
+  // fue a pagar: ni una compra que empieza mientras se relee ni una que sigue en camino recuperan el botón antes de tiempo.
+  const [revivida, setRevivida] = useState(false)
+  // hz:0f02ba7c:D4: el paquete que se fue a pagar. No se olvida al volver: puede irse otra vez con «adelante» y pagar.
+  const seFueAPagar = useRef<{ packId: string; soltar: () => void } | null>(null)
+  useEffect(() => {
+    const alRevivir = (e: PageTransitionEvent) => {
+      if (!e.persisted) return
+      setFallaCompra(null)
+      const ido = seFueAPagar.current
+      ido?.soltar()
+      if (!ido || comprandoPaquete.has(venueSlug)) return
+      setCheckoutLoading(ido.packId)
+      if (!cuentaDe(venueSlug, sup).peek().leyendo) void releer.current()
+      setRevivida(true)
+    }
+    window.addEventListener('pageshow', alRevivir)
+    return () => window.removeEventListener('pageshow', alRevivir)
+  }, [venueSlug, sup])
+  useEffect(() => {
+    if (!revivida || cuenta.leyendo) return
+    setCheckoutLoading(null)
+    setRevivida(false)
+  }, [revivida, cuenta.leyendo])
+
   // Una página que no se pudo traer era de la lectura anterior: con datos nuevos, el aviso se va (sus páginas también).
   useEffect(() => { setFallaMas(null) }, [data])
 
@@ -524,10 +551,12 @@ export function CustomerPortal({
     const packId = pack.id
     const cust = data?.customer
     // D656: el candado no espera al repintado y es de toda la página (dos toques, otro botón u otro portal = un solo pago preparado).
-    if (!cust || comprandoPaquete.has(venueSlug)) return
+    if (!cust) return
+    if (comprandoPaquete.has(venueSlug)) return setFallaCompra({ packId, msg: t('creditPacks.otroPagoEnCurso'), customerId: cust.id })
     comprandoPaquete.add(venueSlug)
     setFallaCompra(null)
     setCheckoutLoading(packId)
+    let abriendoElPago = false
     try {
       // Fase 0.B: the portal is always a logged-in surface — bind the purchase
       // to the session customer (server metadata.customerId), not to the contact.
@@ -541,7 +570,25 @@ export function CustomerPortal({
         shown: queVioAlPagar(pack),
       }, customerToken.value)
       // D656: sólo si quien tocó sigue en «Mi cuenta» (otra sesión la vacía al instante; renovar no). Por ficha, no por token.
-      if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) return void (window.location.href = result.checkoutUrl)
+      if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) {
+        window.location.href = result.checkoutUrl
+        abriendoElPago = true
+        // La página de pago puede tardar: el candado sigue hasta que abra, reviva (aunque ya no esté en «Mi cuenta») o pasen 10 s, como en el
+        // horario. Una sola vez: después, el candado puede ser de otra compra.
+        let suelto = false
+        const soltar = () => {
+          if (suelto) return
+          suelto = true
+          clearTimeout(reloj)
+          window.removeEventListener('pageshow', alVolver)
+          comprandoPaquete.delete(venueSlug)
+        }
+        const alVolver = (e: PageTransitionEvent) => { if (e.persisted) soltar() }
+        const reloj = setTimeout(() => { soltar(); setCheckoutLoading(null) }, 10_000)
+        window.addEventListener('pageshow', alVolver)
+        seFueAPagar.current = { packId, soltar }
+        return
+      }
       setCheckoutLoading(null)
     } catch (err: any) {
       if (err?.status !== 401) setFallaCompra({ packId, msg: err?.data?.message ?? t('errors.generic'), customerId: cust.id })
@@ -549,7 +596,7 @@ export function CustomerPortal({
       if (err?.data?.code === 'KIOSK_PACK_CHANGED') void loadPacks()
       setCheckoutLoading(null)
     } finally {
-      comprandoPaquete.delete(venueSlug)
+      if (!abriendoElPago) comprandoPaquete.delete(venueSlug)
     }
   }
 

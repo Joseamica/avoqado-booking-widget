@@ -2,10 +2,27 @@ import type { PublicBookingResult, PublicReservationDetail } from '../types'
 
 const legacyKey = 'avq:pendingReservation'
 const reservationKey = (venue: string) => `${legacyKey}:${venue}`
+/** hz:0f02ba7c:D1: la marca (`ref`, no es secreta) del último pago hecho. En localStorage: una página que el navegador revive con «atrás»
+ *  trae su copia vieja de sessionStorage y no se entera de que ya se pagó (medido en Chromium). */
+const paidRefKey = (venue: string) => `avq:paidRef:${venue}`
+export function pagoHecho(venue: string, ref?: string | null, anotar = false) {
+  if (!ref) return false
+  try {
+    if (anotar) localStorage.setItem(paidRefKey(venue), ref)
+    return localStorage.getItem(paidRefKey(venue)) === ref
+  } catch { return false }
+}
 /** Cómo regresó de Stripe: por la liga de pago hecho (`success`) o por la de «atrás» (`cancelled`). */
 type PaymentOutcome = 'success' | 'cancelled'
 /** `ref`: la marca que viaja en las ligas de regreso de ESA reserva (D681). Si regresa con otra, la vuelta es de otra reserva. */
-type SavedReservation = { venue: string; cancelSecret: string; confirmationCode: string; outcome?: PaymentOutcome; ref?: string }
+type SavedReservation = {
+  venue: string; cancelSecret: string; confirmationCode: string; outcome?: PaymentOutcome; ref?: string
+  /** hz:0e9fdf20:D1: la abre la liga de su reserva (`?manage=`): el anticipo que pidió el personal o, desde hz:0f02ba7c:D8, una reserva en
+   *  línea que volvió por la dirección del SERVIDOR. Los textos no salen de aquí: los decide `depositRequestedByStaff`. */
+  anticipo?: boolean
+  /** hz:0f02ba7c:D7: su página de pago, para «Pagar» en «Tu Reservación» si regresa sin pagar. Es la única: nunca se pide otra. */
+  liga?: string
+}
 
 function readSaved(key: string, venue: string): SavedReservation | null {
   try {
@@ -17,12 +34,12 @@ function readSaved(key: string, venue: string): SavedReservation | null {
 
 export function savePendingReservation(
   venue: string,
-  result: Pick<PublicBookingResult, 'cancelSecret' | 'confirmationCode'> & { outcome?: PaymentOutcome; ref?: string },
+  result: Pick<PublicBookingResult, 'cancelSecret' | 'confirmationCode'> & Pick<SavedReservation, 'outcome' | 'ref' | 'anticipo' | 'liga'>,
 ) {
   try {
     const outcome = result.outcome === 'success' || result.outcome === 'cancelled' ? { outcome: result.outcome } : {}
     const ref = typeof result.ref === 'string' && result.ref.length > 0 ? { ref: result.ref } : {}
-    sessionStorage.setItem(reservationKey(venue), JSON.stringify({ venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ...outcome, ...ref }))
+    sessionStorage.setItem(reservationKey(venue), JSON.stringify({ venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ...outcome, ...ref, ...(result.anticipo ? { anticipo: true } : {}), ...(result.liga ? { liga: result.liga } : {}) }))
     if (readSaved(legacyKey, venue)) sessionStorage.removeItem(legacyKey)
   } catch { /* blocked storage: the return screen explains it */ }
 }
@@ -36,20 +53,34 @@ export function clearPendingReservation(venue: string) {
 
 export function resolveDepositReturn(venue: string) {
   const url = new URL(window.location.href)
-  const flag = url.searchParams.get('avq_payment')
+  const manage = url.searchParams.get('manage')
+  // hz:0e9fdf20:D1: si el SERVIDOR no acepta nuestra dirección de regreso, usa la suya: la liga de la cita con `payment`. Sólo cuenta con `manage`.
+  const nuestra = url.searchParams.get('avq_payment')
+  const flag = nuestra ?? (manage ? url.searchParams.get('payment') : null)
   const returned = flag === 'success' || flag === 'cancelled'
+  if (flag === 'success') pagoHecho(venue, url.searchParams.get('avq_ref'), true)
   // Ownership is checked before either return flag can consume anything.
   let saved = readSaved(reservationKey(venue), venue) ?? readSaved(legacyKey, venue)
   // D681: el navegador guarda UNA reserva por negocio. Si regresa de Stripe con la marca de otra (abrió un segundo pago en la misma
   // pestaña y volvió del primero), no se le habla de la guardada: es la vuelta de una reserva que este navegador ya no tiene.
-  if (returned && saved?.ref && url.searchParams.get('avq_ref') !== saved.ref) saved = null
+  const ref = url.searchParams.get('avq_ref')
+  // hz:0e9fdf20:D1: un anticipo que volvió por la dirección del SERVIDOR se guardó sin marca: una vuelta con marca no es la suya.
+  if (nuestra && returned && saved && (saved.ref || saved.anticipo) && ref !== (saved.ref ?? null)) saved = null
+  // hz:0e9fdf20:D1 y hz:0f02ba7c:D8: la vuelta que trae `manage` dice qué reserva es, aunque aquí no se guarde nada (reservó desde otro sitio).
+  if (returned && manage && (ref || !nuestra)) {
+    saved = { ...(saved?.cancelSecret === manage ? saved : { venue, cancelSecret: manage, confirmationCode: '', ...(ref ? { ref } : {}) }), anticipo: true }
+  }
+  // Pagó el anticipo de una cita y en la misma pestaña abrió la liga de otra: manda la de la dirección.
+  if (!returned && saved?.anticipo && manage && manage !== saved.cancelSecret) saved = null
   if (saved) {
     // D683: se recuerda cómo regresó, para que recargar no cambie lo que se le dice.
     if (flag === 'success' || flag === 'cancelled') saved.outcome = flag
+    if (pagoHecho(venue, saved.ref)) saved.outcome = 'success'
     savePendingReservation(venue, saved)
     if (returned) {
       url.searchParams.delete('avq_payment')
       url.searchParams.delete('avq_ref')
+      if (saved.anticipo) url.searchParams.delete('payment')
       window.history.replaceState(window.history.state, '', url.toString())
     }
   }
@@ -57,9 +88,11 @@ export function resolveDepositReturn(venue: string) {
   return { saved, returned, paymentUnfinished: Boolean(saved) && saved?.outcome !== 'success' }
 }
 
-export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string) {
+/** `manage` (hz:0e9fdf20:D1): la cita que se paga. Vuelve en la dirección sólo si ya venía en ella (abrió la liga del WhatsApp). */
+export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string, manage?: string) {
   const url = new URL(window.location.href)
-  url.searchParams.delete('manage')
+  if (manage && url.searchParams.has('manage')) url.searchParams.set('manage', manage)
+  else url.searchParams.delete('manage')
   // La lista o la cuenta abiertas (#packs / #cuenta) y el recordatorio de paquetes (?packs=1) no viajan a Stripe: al volver
   // reabrían la lista encima del resultado del depósito (codex r1 #4, r3 #4).
   if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
@@ -98,4 +131,40 @@ export function depositNotice(
   }
   return Object.prototype.hasOwnProperty.call(known, status ?? '')
     ? known[status!] : returned ? 'deposit.returnUnverified' : 'deposit.unknown'
+}
+
+/**
+ * hz:0e9fdf20:D1: el aviso del anticipo que pidió el PERSONAL. Aquí la cita ya existe y no se cancela sola por falta de pago: nunca dice
+ * «tu lugar se libera» ni «aún no se confirma», y siempre dice «anticipo», nunca «depósito». Un motivo que esta página no conoce no
+ * enseña nada.
+ */
+export function avisoDelAnticipo(
+  r: Pick<PublicReservationDetail, 'status' | 'depositStatus' | 'refundStatus' | 'depositPayable'>,
+  confirmando: boolean,
+): string | null {
+  if (r.depositStatus !== 'PENDING') {
+    const aviso = depositNotice(r.depositStatus, false, false, r.refundStatus, r.status)
+    switch (aviso) {
+      // «Menciónalo al pagar el resto» sólo mientras quede algo por pagar en la cita.
+      case 'deposit.paid': return ['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(r.status) ? 'deposit.advancePaid' : aviso
+      case 'deposit.refunding': return 'deposit.advanceRefunding'
+      case 'deposit.refundFailed': return 'deposit.advanceRefundFailed'
+      case 'deposit.refunded': return 'deposit.advanceRefunded'
+      case 'deposit.forfeited': return 'deposit.advanceForfeited'
+      case 'deposit.expired': return null // sólo queda así con la cita cancelada: nunca se le pasó un plazo
+      case 'deposit.disputed': return 'deposit.advanceDisputed'
+      case 'deposit.unknown': return 'deposit.advanceUnknown'
+      default: return aviso
+    }
+  }
+  if (confirmando) return 'deposit.advanceConfirming'
+  if (r.status === 'CANCELLED') return null
+  if (r.depositPayable?.ok) return 'deposit.advancePending'
+  switch (r.depositPayable?.motivo) {
+    case 'ONLINE_CHARGES_OFF': return 'deposit.advanceOnlineOff'
+    case 'ARRIVED':
+    case 'HAS_BILL': return 'deposit.advanceAtVenue'
+    case 'ABOVE_TOTAL': return 'deposit.advanceAboveTotal'
+    default: return null
+  }
 }

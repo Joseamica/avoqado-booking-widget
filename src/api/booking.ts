@@ -253,6 +253,16 @@ export function cancelReservation(
   })
 }
 
+/** hz:0e9fdf20:D1: la liga para pagar el anticipo que pidió el personal, o `paid` si ya estaba pagado. */
+export function payRequestedDeposit(
+  slug: string,
+  cancelSecret: string,
+  body: { successUrl: string; cancelUrl: string },
+  signal?: AbortSignal,
+): Promise<{ checkoutUrl?: string; paid?: true }> {
+  return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/deposit/checkout`, { method: 'POST', body: JSON.stringify(body), signal })
+}
+
 export function rescheduleReservation(
   slug: string,
   cancelSecret: string,
@@ -296,7 +306,8 @@ export function createRescheduleHold(
   })
 }
 
-/** Confirm an appointment reschedule to `startsAt` (consuming the hold). */
+/** Confirm an appointment reschedule to `startsAt` (consuming the hold). Sin tope a propósito (hz:dfe25992:D31): los 15 s de la clase sirven
+ *  porque allá el SERVIDOR deja de guardar a los 10 s; en citas no, y diríamos «no supimos» de un cambio que sigue en curso. */
 export function rescheduleAppointment(
   slug: string,
   cancelSecret: string,
