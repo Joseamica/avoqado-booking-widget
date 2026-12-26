@@ -392,8 +392,9 @@ export function RevisionDeLaReserva({
         <div class="avq-rv-accion">
           {estado === 'quedo-falta-pagar' && deposito && <p class="avq-cf-deposito">{deposito}</p>}
           {estado === 'quedo-falta-pagar' && <button type="button" class="avq-cf-btn" onClick={onIntentar}>{botonDeLaClase(t, 'tarjeta', precio ?? null)}</button>}
-          {quedo && (
-            <button type="button" class={`avq-cf-btn${estado === 'quedo-falta-pagar' ? ' avq-cf-btn--sec' : ''}`} onClick={onVerMiReserva}>{t(`${R}.verMiReserva`)}</button>
+          {/* hz:0f02ba7c:D5: si falta pagar, no: su liga nunca llegó a este navegador y allá no tendría con qué. */}
+          {quedo && estado !== 'quedo-falta-pagar' && (
+            <button type="button" class="avq-cf-btn" onClick={onVerMiReserva}>{t(`${R}.verMiReserva`)}</button>
           )}
           {estado === 'sin-red' && (
             <button type="button" class="avq-cf-btn" onClick={onRevisar}><Icono nombre="repetir" size={20} />{t(`${R}.revisarOtraVez`)}</button>

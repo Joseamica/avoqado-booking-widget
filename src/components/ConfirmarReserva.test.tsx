@@ -348,16 +348,22 @@ describe('RevisionDeLaReserva', () => {
     expect(screen.getByRole('button', { name: 'Intentar de nuevo' })).toBeTruthy()
   })
 
-  it.each([
-    ['quedo-falta-pagar', 'Tu lugar quedó apartado, pero falta pagar'],
-    ['quedo-por-aprobar', 'Tu reserva quedó y espera la aprobación del estudio'],
-  ] as const)('%s: «%s» y «Ver mi reserva»', (estado, titulo) => {
+  it('quedo-por-aprobar: «Tu reserva quedó y espera la aprobación del estudio» y «Ver mi reserva»', () => {
     const a = acciones()
-    render(<RevisionDeLaReserva estado={estado} {...datos} precio={325} deposito="Puede quedarse con $325" puedeEscribir {...a} t={t} />)
-    expect(screen.getByRole('heading', { name: titulo })).toBeTruthy()
-    // hz:0e9fdf20:D4: lo que puede perder, sólo donde se cobra.
-    expect(screen.queryByText('Puede quedarse con $325') !== null).toBe(estado === 'quedo-falta-pagar')
+    render(<RevisionDeLaReserva estado="quedo-por-aprobar" {...datos} precio={325} deposito="Puede quedarse con $325" puedeEscribir {...a} t={t} />)
+    expect(screen.getByRole('heading', { name: 'Tu reserva quedó y espera la aprobación del estudio' })).toBeTruthy()
+    expect(screen.queryByText('Puede quedarse con $325')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Ver mi reserva' }))
     expect(a.onVerMiReserva).toHaveBeenCalledTimes(1)
+  })
+
+  it('quedo-falta-pagar: lo que puede perder y «Pagar $325»; «Ver mi reserva» no, que ahí no la puede pagar', () => {
+    const a = acciones()
+    render(<RevisionDeLaReserva estado="quedo-falta-pagar" {...datos} precio={325} deposito="Puede quedarse con $325" puedeEscribir {...a} t={t} />)
+    expect(screen.getByRole('heading', { name: 'Tu lugar quedó apartado, pero falta pagar' })).toBeTruthy()
+    expect(screen.getByText('Puede quedarse con $325')).toBeTruthy() // hz:0e9fdf20:D4: sólo donde se cobra
+    expect(screen.queryByRole('button', { name: 'Ver mi reserva' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Pagar $325' }))
+    expect(a.onIntentar).toHaveBeenCalledTimes(1)
   })
 })

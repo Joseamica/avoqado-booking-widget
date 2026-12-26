@@ -4043,7 +4043,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     ['CONFIRMED con el depósito pendiente', 'Tu lugar quedó apartado, pero falta pagar', { status: 'CONFIRMED' as const, depositStatus: 'PENDING' }],
     ['CHECKED_IN con el depósito pendiente', 'Tu lugar quedó apartado, pero falta pagar', { status: 'CHECKED_IN' as const, depositStatus: 'PENDING' }],
     ['PENDING sin depósito', 'Tu reserva quedó y espera la aprobación del estudio', { status: 'PENDING' as const, depositStatus: null }],
-  ])('la encontrada está %s ⇒ «%s» y «Ver mi reserva» lleva a «Gestionar»', async (_caso, titulo, extra) => {
+  ])('la encontrada está %s ⇒ «%s», con «Pagar» si falta; si no, «Ver mi reserva» lleva a «Gestionar»', async (_caso, titulo, extra) => {
     entrar()
     respuestaPerdida(extra)
     await aConfirmar(enEstudio)
@@ -4051,6 +4051,11 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     await advance(2000); await flush()
     expect(screen.getByRole('heading', { name: titulo })).toBeTruthy()
     expect(texto()).not.toContain('¡Tu lugar está apartado!')
+    if (extra.depositStatus) {
+      expect(boton('Pagar $325')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Ver mi reserva' })).toBeNull()
+      return
+    }
     fireEvent.click(boton('Ver mi reserva')); await flush()
     expect(state.manageSecret.value).toBe('sec-nueva')
     expect(state.step.value).toBe(99)
@@ -4099,7 +4104,8 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       fireEvent.click(boton(/^Pagar /)); await flush()
       await advance(2000); await flush()
       expect(screen.getByRole('heading', { name: 'Tu lugar quedó apartado, pero falta pagar' })).toBeTruthy()
-      expect(boton('Ver mi reserva')).toBeTruthy()
+      // Codex r2 #4: «Ver mi reserva» la sacaba de la única pantalla con la que puede pagarla: su liga nunca llegó a este navegador.
+      expect(screen.queryByRole('button', { name: 'Ver mi reserva' })).toBeNull()
       // El SERVIDOR no pudo abrir el pago esta vez: sigue siendo la suya, nunca «No encontramos tu reserva».
       vi.mocked(api.createReservation).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 503, data: { code: 'DEPOSIT_LINK_UNAVAILABLE' } }))
       fireEvent.click(boton('Pagar $325')); await flush()
@@ -4112,6 +4118,62 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       // Lo que dice el botón viaja en los tres: si el negocio cambió el precio, el SERVIDOR no le abre otro importe.
       expect(vi.mocked(api.createReservation).mock.calls.map(c => c[1].aPagarHoyEsperado)).toEqual([325, 325, 325])
       expect(Object.values({ ...sessionStorage }).join()).toContain(PAGA.checkoutUrl)
+    })
+
+    // Codex r2 #2: con el número nuevo en cada «Reservar otro lugar para alguien», el segundo intento apartaba un tercer lugar.
+    it('con cuenta: pide otro lugar, se pierde la respuesta y tampoco se pudo revisar; pedirlo otra vez lleva el MISMO número', async () => {
+      guardadas = [mia({ confirmationCode: 'PRIMERA', cancelSecret: 'sec-primera' })]
+      entrar()
+      await abrirClase(enEstudio)
+      const pideOtro = async () => {
+        fireEvent.click(boton('Reservar otro lugar para alguien')); await flush(); await flush()
+        fireEvent.click(boton('Confirmar reserva')); await flush()
+      }
+      vi.mocked(api.createReservation).mockImplementationOnce(async () => { lecturasSinRed = true; throw sinRed() })
+      await pideOtro(); await revisar()
+      expect(screen.getByText('Sin conexión')).toBeTruthy()
+      fireEvent.click(boton('Atrás')); await flush(); await flush()
+      if (screen.queryByRole('button', { name: /Lagree.*15:00/ })) { fireEvent.click(boton(/Lagree.*15:00/)); await flush() }
+      await pideOtro()
+      expect(numeros()).toHaveLength(2)
+      expect(numeros()[1]).toBe(numeros()[0])
+    })
+
+    // Codex r2 #3: la página de pago no abrió y ella sigue aquí. La liga recordada sólo sirve para lo mismo que se le mandó a pagar.
+    describe('la página de pago no abrió (10 s) y vuelve a tocar', () => {
+      const callar = (e: Event) => { if (e.isTrusted) e.stopImmediatePropagation() }
+      beforeEach(() => window.addEventListener('popstate', callar))
+      afterEach(() => window.removeEventListener('popstate', callar))
+      const noAbrio = async () => {
+        vi.mocked(api.createReservation).mockResolvedValue({ ...PAGA, checkoutUrl: '#pago' })
+        fireEvent.click(boton('Pagar $325')); await flush()
+        expect(window.location.hash).toBe('#pago')
+        window.history.replaceState({}, '', window.location.pathname); await advance(10_000)
+      }
+
+      it('subió el precio: no la manda a la de $325 con un botón que dice «Pagar $400»; abre su reserva, que dice lo que cuesta', async () => {
+        guardadas = [mia({ cancelSecret: PAGA.cancelSecret, status: 'PENDING', depositStatus: 'PENDING' })]
+        await aConfirmar(enLinea); datosDeInvitada(); await noAbrio()
+        vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true, products: [{ ...enLinea, price: 400 } as any] })
+        await dejarYVolver()
+        fireEvent.click(boton('Pagar $400')); await flush()
+        expect(window.location.hash).toBe('')
+        expect(api.createReservation).toHaveBeenCalledTimes(1)
+        expect(screen.getByText('Tu Reservación')).toBeTruthy()
+      })
+
+      it.each([
+        ['otra cuenta', async () => { await act(async () => { entrar(SES_BEA) }); await flush() }],
+        ['otro lugar en la misma clase', async () => { await act(async () => { state.otroLugarEnLaClase.value = 's-15' }); await flush() }],
+      ])('%s: es otra reserva, con otro número', async (_que, cambia) => {
+        entrar()
+        vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
+        await aConfirmar(enLinea); await noAbrio()
+        await cambia()
+        fireEvent.click(boton('Pagar $325')); await flush()
+        expect(numeros()).toHaveLength(2)
+        expect(numeros()[1]).not.toBe(numeros()[0])
+      })
     })
 
     it.each([

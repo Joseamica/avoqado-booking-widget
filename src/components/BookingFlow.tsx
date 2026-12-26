@@ -89,10 +89,13 @@ const MANAGE_STEP = 99
 /** Otra hora, otro servicio u otras personas es otra reserva (auditoría r3 #1); corregir el teléfono, no. */
 const pedidoDe = (startsAt?: string, personas?: number) =>
   JSON.stringify([startsAt, selectedProduct.value?.id, selectedProducts.value.map(p => p.id), personas])
-/** hz:0f02ba7c:D2: para volver a abrir la página de pago que ya tiene, también la clase, sus lugares, los extras, con quién y con qué paga. */
+/**
+ * hz:0f02ba7c:D2: para volver a abrir la página de pago que ya tiene, también la clase, sus lugares, los extras, con quién y con qué paga.
+ * D5: y si es otro lugar para alguien, que es otra reserva aunque todo lo demás sea igual.
+ */
 const pedidoPorPagar = (personas: number | undefined, credito: unknown) => JSON.stringify([
   pedidoDe(selectedSlot.value?.startsAt, personas), selectedSlot.value?.classSessionId, [...selectedSpotIds.value].sort(), selectedStaffId.value,
-  selectedModifiers.value.map(m => [m.productId, m.modifierId, m.quantity].join()).sort(), credito ?? null,
+  selectedModifiers.value.map(m => [m.productId, m.modifierId, m.quantity].join()).sort(), credito ?? null, esOtroLugarEnLaClase(),
 ])
 /** hz:a71fa74a:D9: el widget de la página que se tocó al último (las señales del flujo son de todos los que haya). */
 let ultimoTocado: object | null = null
@@ -341,7 +344,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   // hz:0f02ba7c:D1: la reserva con la que ESTA página mandó a la clienta a pagar. Si toca «atrás» y el navegador revive la página desde su
   // memoria (`persisted`), seguía el formulario lleno con su botón activo y mandaba otra: se abre «Tu Reservación», como al recargar. Si
   // revive por otra razón (fue a otra liga del sitio), sigue en lo que estaba haciendo aunque haya una reserva vieja guardada.
-  const mandadaAPagar = useRef<(NonNullable<ReturnType<typeof resolveDepositReturn>['saved']> & { abierta?: boolean; pedido: string; enPantalla: string; liga: string }) | null>(null)
+  const mandadaAPagar = useRef<(NonNullable<ReturnType<typeof resolveDepositReturn>['saved']> & { abierta?: boolean; pedido: string; enPantalla: string; importe?: string; liga: string }) | null>(null)
   /** El paquete que se ve elegido, para comparar la pantalla con la que se mandó a pagar. */
   const creditoElegido = useRef<unknown>(null)
   const [revividas, setRevividas] = useState(0)
@@ -356,24 +359,25 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const reloj = setTimeout(fin, 10_000)
     viaje.current = fin
   }
+  /** «Tu Reservación» de la que mandó a pagar: dice cómo va, cuánto cuesta y, si falta, la lleva a su página de pago. */
+  function abrirLaSuya() {
+    const suya = mandadaAPagar.current
+    if (suya?.venue !== props.venue) return
+    // Lo guardado, si es la misma, dice si ya pagó (volvió hasta aquí desde su confirmación). Si no, la que recuerda la página.
+    // Su marca se pregunta antes: si la dirección trae la vuelta de otro pago, resolveDepositReturn anota esa encima.
+    if (pagoHecho(props.venue, suya.ref)) suya.outcome = 'success'
+    const guardada = resolveDepositReturn(props.venue).saved
+    const saved = guardada?.cancelSecret === suya.cancelSecret ? guardada : suya
+    Object.assign(recoveryRef.current!, { saved, paymentUnfinished: saved.outcome !== 'success' })
+    if (suya.abierta && (showPortal.value || manageSecret.value !== suya.cancelSecret)) return // ya la vio y pasó a otra pantalla
+    if (suya.abierta) ultimoTocado = null // hz:0f02ba7c:D7: ya la había visto; viene del menú del sitio, por ejemplo, y la página no se mueve sola
+    suya.abierta = true
+    showPortal.value = false
+    setNotaDeClase('')
+    openManage(saved.cancelSecret)
+    setRevividas(n => n + 1) // la ficha se vuelve a leer: pudo pagar mientras tanto
+  }
   useEffect(() => {
-    const abrirLaSuya = () => {
-      const suya = mandadaAPagar.current
-      if (suya?.venue !== props.venue) return
-      // Lo guardado, si es la misma, dice si ya pagó (volvió hasta aquí desde su confirmación). Si no, la que recuerda la página.
-      // Su marca se pregunta antes: si la dirección trae la vuelta de otro pago, resolveDepositReturn anota esa encima.
-      if (pagoHecho(props.venue, suya.ref)) suya.outcome = 'success'
-      const guardada = resolveDepositReturn(props.venue).saved
-      const saved = guardada?.cancelSecret === suya.cancelSecret ? guardada : suya
-      Object.assign(recoveryRef.current!, { saved, paymentUnfinished: saved.outcome !== 'success' })
-      if (suya.abierta && (showPortal.value || manageSecret.value !== suya.cancelSecret)) return // ya la vio y pasó a otra pantalla
-      if (suya.abierta) ultimoTocado = null // hz:0f02ba7c:D7: ya la había visto; viene del menú del sitio, por ejemplo, y la página no se mueve sola
-      suya.abierta = true
-      showPortal.value = false
-      setNotaDeClase('')
-      openManage(saved.cancelSecret)
-      setRevividas(n => n + 1) // la ficha se vuelve a leer: pudo pagar mientras tanto
-    }
     const alRevivir = (e: PageTransitionEvent) => {
       if (!e.persisted) return
       viaje.current?.()
@@ -2347,15 +2351,19 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     aplicar()
   }
 
-  /** A pagar la reserva que ya está guardada: la primera vez y, si la página de pago no abrió, cada toque sobre la misma (D2). */
-  function pagarLaMandada(liga: string) {
-    // D7: con anticipo en línea, uno que llegó tarde no es el de su cita: al irse a pagar se suelta (el de la cita por pagar no se toca).
+  /** D7: con anticipo en línea, un apartado que llegó tarde no es el de su cita: al irse a pagar se suelta (el de la cita por pagar no se toca). */
+  function soltarElQueSobra() {
     if (slotHoldToken.value) porSoltar.current.add(slotHoldToken.value)
     apartadoEnCurso.current = null
     slotHoldToken.value = null
     slotHoldExpiresAt.value = null
     setHoldReleaseFailed(false)
     pendingHoldReleaseActionRef.current = null
+  }
+
+  /** A pagar la reserva que ya está guardada: la primera vez y, si la página de pago no abrió, cada toque sobre la misma (D2). */
+  function pagarLaMandada(liga: string) {
+    soltarElQueSobra()
     irALaPaginaDePago(liga, () => { reservationSubmittingRef.current = false; setYendoAPagar(false) })
     reservationSubmittingRef.current = true
     setYendoAPagar(true) // de esta instancia: `isLoading` es de toda la página
@@ -2373,10 +2381,16 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const slot = selectedSlot.value
     if (!slot || reservationSubmittingRef.current) return
     setGuestDraft(data)
-    const pedido = pedidoPorPagar(data.partySize, creditPayload)
+    // hz:0f02ba7c:D5: en una clase, otra cuenta es otra reserva.
+    const pedido = JSON.stringify([pedidoPorPagar(data.partySize, creditPayload), clase?.intento?.identidad])
+    const importe = JSON.stringify([cobroCita?.aPagarHoy, cobroCita?.aPagarEnLaCita, clase?.comoSePago.precio])
     const enPantalla = pedidoPorPagar(data.partySize, creditoElegido.current)
     const suya = mandadaAPagar.current
-    if (suya?.venue === props.venue && suya.pedido === pedido) return pagarLaMandada(suya.liga) // D2: ya está guardada, nunca otra
+    if (suya?.venue === props.venue && suya.pedido === pedido) { // D2: ya está guardada, nunca otra
+      if (suya.importe === importe) return pagarLaMandada(suya.liga)
+      soltarElQueSobra() // D5: su página de pago cobra el importe de antes, no el que dice el botón
+      return abrirLaSuya()
+    }
     // Una clase no se aparta (Task 13): no hay apartado que pueda vencer.
     if (!clase && holdHasExpired()) {
       await expireSelectedSlot()
@@ -2410,7 +2424,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         await Promise.race([soltarPendientes(), tope])
       }
       // hz:0f02ba7c:D5: una clase también lleva número (no aparta): el mismo mientras sea el mismo pedido y la misma cuenta.
-      const pedidoDelNumero = clase ? JSON.stringify([pedido, clase.intento?.identidad]) : pedidoDe(slot.startsAt, data.partySize)
+      const pedidoDelNumero = clase ? pedido : pedidoDe(slot.startsAt, data.partySize)
       if (numeroSinApartado.current?.pedido !== pedidoDelNumero) {
         numeroSinApartado.current = { pedido: pedidoDelNumero, id: api.nuevoNumeroDeApartado() }
       }
@@ -2515,7 +2529,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       // flip the reservation to CONFIRMED on payment success.
       if (result.checkoutUrl) {
         savePendingReservation(props.venue, { ...result, ref: returnRef, liga: result.checkoutUrl })
-        mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ref: returnRef, pedido, enPantalla, liga: result.checkoutUrl }
+        mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ref: returnRef, pedido, enPantalla, importe, liga: result.checkoutUrl }
         pagarLaMandada(result.checkoutUrl)
         seFueAPagar = true
         return
@@ -2938,7 +2952,6 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   /** «Reservar» (o «Reservar otro lugar para alguien», con el `classSessionId` de ESA clase): al mapa o al formulario. */
   const seguirDesdeElDetalle = (otroLugar: string | null) => {
     otroLugarEnLaClase.value = otroLugar
-    if (otroLugar) numeroSinApartado.current = null // hz:0f02ba7c:D5: con el número del primero recibiría el primero
     setClassDetailActive(false)
     const ahora = getStepConfig(hasServiceStep.value, hasStaffStep.value) // si entró a su cuenta, los pasos pudieron recorrerse mientras
     if (selectedProduct.value?.layoutConfig) {
