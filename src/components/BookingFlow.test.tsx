@@ -3362,6 +3362,16 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
       for (const cual of ['#uno', '#dos']) expect(within(fila(/Lagree.*11:00/, container.querySelector<HTMLElement>(cual)!)).getByText('Incluida en tu paquete')).toBeTruthy()
     })
 
+    it('las dos respuestas llegan juntas: ninguno espera al siguiente intento para ponerse al día (codex r7 #1)', async () => {
+      const { container } = render(<><div id="uno">{horarioDe()}</div><div id="dos">{horarioDe()}</div></>); await flush(); await flush()
+      const llegan: ((v: unknown) => void)[] = []
+      vi.mocked(api.getCustomerCredits).mockImplementation(() => new Promise(r => { llegan.push(r as any) }))
+      await paga(); expect(llegan).toHaveLength(2)
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(LAGREE_5())
+      await act(async () => { llegan[1](LAGREE_5()); llegan[0](LAGREE_5()) }); await flush(); await flush()
+      for (const cual of ['#uno', '#dos']) expect(within(fila(/Lagree.*11:00/, container.querySelector<HTMLElement>(cual)!)).getByText('Incluida en tu paquete')).toBeTruthy()
+    })
+
     it('cerró la ventana antes de que llegara y la volvió a abrir: lo retoma (codex r4 #3)', async () => {
       const { rerender } = render(horarioDe('1')); await flush(); await flush()
       await paga()

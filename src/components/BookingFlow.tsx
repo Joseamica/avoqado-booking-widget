@@ -1137,9 +1137,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         // El saldo es uno para toda la página: si otro horario (o su cita) lo cambió mientras ésta venía, puede ser más vieja que lo que ya se
         // ve. No entra: se vuelve a pedir (codex r3 #1, r5 #2, r6 #1).
         const alDia = customerCredits.value === alPedir
-        if ((alDia && newCount > baselineCount) || attempts >= maxAttempts) {
+        const yaLlego = newCount > baselineCount || attempts >= maxAttempts
+        // Lo de este horario se relee siempre que llega: esperar al siguiente intento lo dejaba ofreciendo cobrar la clase (codex r7 #1).
+        if (yaLlego) refrescarMisClases.current()
+        if ((alDia && yaLlego) || attempts >= maxAttempts) {
           if (alDia) customerCredits.value = fresh
-          refrescarMisClases.current()
           return
         }
       } catch (err: any) {
