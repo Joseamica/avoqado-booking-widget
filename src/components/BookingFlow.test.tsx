@@ -3824,10 +3824,51 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(mandado(2).aPagarHoyEsperado).toBe(400)
     })
 
-    it('decía «Pagas en el estudio» y ya se paga en línea: no va a Stripe, ve el importe y la frase, y paga al segundo toque', async () => {
-      await aConfirmar(enEstudio, CON_D4)
+    it('el aviso es de ESA clase y sigue al botón: con «Atrás» ya no sale; si vuelve y elige dos lugares, nombra el total de los dos', async () => {
+      await aConfirmar({ ...enLinea, layoutConfig: DADO }, CON_D4, ['1'])
       datosDeInvitada()
-      expect(texto()).toContain('Pagas en el estudio')
+      vi.mocked(api.createReservation).mockRejectedValueOnce(cambio())
+      vi.mocked(api.getVenueInfo).mockResolvedValue(estudio({ ...enLinea, layoutConfig: DADO, price: 400 }))
+      fireEvent.click(boton('Pagar $325')); await flush()
+      expect(texto()).toContain('vuelve a tocar «Pagar $400».')
+      fireEvent.click(boton('Atrás')); await flush()
+      expect(texto()).not.toContain('Cambió lo que se paga')
+      fireEvent.click(boton(/Lagree.*15:00/)); await flush()
+      fireEvent.click(boton('Reservar')); await flush()
+      for (const l of ['1', '2']) { fireEvent.click(boton(`Lugar ${l}`)); await flush() }
+      fireEvent.click(boton(/^Continuar con /)); await flush(); await flush()
+      expect(boton('Pagar $800')).toBeTruthy()
+      expect(screen.getByRole('alert').textContent).toContain('vuelve a tocar «Pagar $800».')
+    })
+
+    it('el negocio empezó a cobrar en línea con la página abierta: el aviso nombra el botón que quedó', async () => {
+      await aConfirmar(enLinea, { ...CON_D4, canCharge: false })
+      datosDeInvitada()
+      vi.mocked(api.createReservation).mockRejectedValueOnce(cambio())
+      vi.mocked(api.getVenueInfo).mockResolvedValue(estudio(enLinea))
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(boton('Pagar $325')).toBeTruthy()
+      expect(screen.getByRole('alert').textContent).toContain('vuelve a tocar «Pagar $325».')
+    })
+
+    it('junto con el precio quitaron el mapa: vuelve al horario y se le dice', async () => {
+      await aConfirmar({ ...enLinea, layoutConfig: DADO }, CON_D4, ['1'])
+      datosDeInvitada()
+      vi.mocked(api.createReservation).mockRejectedValueOnce(cambio())
+      vi.mocked(api.getVenueInfo).mockResolvedValue(estudio({ ...enLinea, price: 400 }))
+      fireEvent.click(boton('Pagar $325')); await flush()
+      expect(state.selectedSlot.value).toBeNull()
+      expect(state.toastMessage.value?.text).toBe('El catálogo se actualizó.')
+      expect(texto()).not.toContain('Cambió lo que se paga')
+    })
+
+    it.each([
+      ['decía «Pagas en el estudio»', enEstudio, 'Pagas en el estudio'],
+      ['decía «Clase sin costo»', gratis, 'Clase sin costo'],
+    ])('%s y ya se paga en línea: no va a Stripe, ve el importe y la frase, y paga al segundo toque', async (_caso, producto, decia) => {
+      await aConfirmar(producto, CON_D4)
+      datosDeInvitada()
+      expect(texto()).toContain(decia)
       vi.mocked(api.createReservation).mockRejectedValueOnce(cambio())
       vi.mocked(api.getVenueInfo).mockResolvedValue(estudio(enLinea))
       fireEvent.click(boton('Confirmar reserva')); await flush()
@@ -3842,8 +3883,8 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(window.location.hash).toBe('#pago')
     })
 
-    it('se paga en el estudio de verdad: manda 0 y reserva al primer toque', async () => {
-      await aConfirmar(enEstudio)
+    it.each([['se paga en el estudio', enEstudio], ['es gratis', gratis]])('%s de verdad: manda 0 y reserva al primer toque', async (_caso, producto) => {
+      await aConfirmar(producto)
       datosDeInvitada()
       fireEvent.click(boton('Confirmar reserva')); await flush()
       expect(api.createReservation).toHaveBeenCalledTimes(1)
@@ -3871,7 +3912,6 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
 
     it.each([
       ['con su paquete', enLinea, {}, true],
-      ['clase sin costo', gratis, {}, false],
       ['con tarjeta y los precios escondidos', enLinea, { branding: { ...state.DEFAULT_BRANDING, showPrices: false } }, false],
     ] as const)('%s: no manda importe', async (_caso, producto, estudioCon, conSesion) => {
       if (conSesion) entrar()

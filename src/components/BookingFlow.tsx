@@ -446,9 +446,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const planDeConfirmacion = useRef<PlanDeLaConfirmacion | null>(null)
   const expiryTransition = useSignal<Promise<void> | null>(null)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
+  // hz:0e9fdf20:D4: la clase cuyo precio cambió al pagarla. El texto se arma al pintar, para nombrar siempre el botón que está a la vista.
+  const [claseConPrecioNuevo, setClaseConPrecioNuevo] = useState<string | null>(null)
   // D687: el rechazo sale UNA vez, en el aviso que se queda (sin el toast repetido); si quedó fuera de la vista, se lleva a ella.
   const submissionErrorRef = useRef<HTMLParagraphElement>(null)
-  useEffect(() => { if (submissionError) submissionErrorRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [submissionError])
+  useEffect(() => { submissionErrorRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [submissionError, claseConPrecioNuevo])
   // Square-style /appointments wizard: ServiceDetailView intermediate page.
   // When non-null, the service-step main column renders the detail view instead
   // of the list. mode='add' for products not yet picked, 'edit' for ones already
@@ -1395,7 +1397,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
               return
             }
           }
-          if (!porElPrecio) avisa(
+          if (!porElPrecio || !selectedSlot.value) avisa(
             props.locale === 'en' ? 'The catalog was updated.' : 'El catálogo se actualizó.',
             'success',
           )
@@ -2281,6 +2283,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     reservationSubmittingRef.current = true
     let expireAfterError = false
     setSubmissionError(null)
+    setClaseConPrecioNuevo(null)
     isLoading.value = true
     const lugaresMandados = selectedSpotIds.value
     try {
@@ -2372,8 +2375,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           ...(cobroCita && !esMesa ? { aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita } : {}),
         } : {}),
         // Una clase que se paga con tarjeta manda el precio que leyó en el botón (con los precios escondidos, nada); una que decía
-        // «Pagas en el estudio», 0: si ya se paga en línea, el 409 se lo enseña antes de ir a pagar.
-        ...(clase?.comoSePago.pagaCon === 'estudio' ? { aPagarHoyEsperado: 0 }
+        // «Pagas en el estudio» o «Clase sin costo», 0: si ya se paga en línea, el 409 se lo enseña antes de ir a pagar.
+        ...(clase?.comoSePago.pagaCon === 'estudio' || clase?.comoSePago.pagaCon === 'gratis' ? { aPagarHoyEsperado: 0 }
           : clase?.comoSePago.pagaCon === 'tarjeta' && clase.comoSePago.precio != null
           ? { aPagarHoyEsperado: Math.round(clase.comoSePago.precio * 100) / 100 }
           : {}),
@@ -2441,11 +2444,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       } else if (clase && err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED') {
         // hz:0e9fdf20:D4: no se apartó nada. Ve el precio nuevo en el botón y en la frase, y sólo paga si lo vuelve a tocar.
         await releerNegocio.current(true)
-        const producto = selectedProduct.value
-        if (producto && selectedSlot.value === slot) {
-          const p = planDeLaClase(slot as PublicClassSessionSlot, producto)
-          setSubmissionError(t('errors.appointmentAmountChanged', { reserva: reservaDe(t, ['CLASS']), boton: botonDeLaClase(t, p.pago, p.precio) }))
-        }
+        setClaseConPrecioNuevo(clase.classSessionId)
       } else if (err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED' || err?.data?.code === 'APPOINTMENT_BUSY_RETRY') {
         // hz:cf6cbc51:D1 y D2: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga (se vuelve a cotizar lo que
         // está elegido ahora) o hubo mucho movimiento: se dice en el idioma de la página (el aviso que se queda, D687) y la clienta
@@ -2945,6 +2944,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const loQuePuedePerder = (monto: number | null) =>
     lineaDelDeposito(t, horasDelDeposito(info.cancellationPolicy), monto === null ? null : precio(monto, 'MXN', props.locale))
   planDeConfirmacion.current = plan
+  const avisoRojo = plan && claseAConfirmar?.slot.classSessionId === claseConPrecioNuevo
+    ? t('errors.appointmentAmountChanged', { reserva: reservaDe(t, ['CLASS']), boton: botonDeLaClase(t, plan.pago, plan.precio) })
+    : submissionError
   // Task 14: la reserva de clase que respondió es la que se enseña (de este negocio y con el mismo código); si no, la de siempre.
   const claseListaVisible = claseLista && claseLista.slug === props.venue
     && claseLista.confirmationCode === bookingResult.value?.confirmationCode ? claseLista : null
@@ -3147,7 +3149,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       )}
 
       {/* 80 px: el encabezado fijo de la página (64) tapaba el aviso al llevarlo a la vista. */}
-      {submissionError && <p ref={submissionErrorRef} role="alert" style={{ scrollMarginTop: '80px' }}>{submissionError}</p>}
+      {avisoRojo && <p ref={submissionErrorRef} role="alert" style={{ scrollMarginTop: '80px' }}>{avisoRojo}</p>}
       {/* En clases, el botón de «Confirma tu reserva» y la revisión ya dicen lo que pasa. */}
       {reservationSubmittingRef.current && flowType.value !== 'classes' && <p role="status">{t('form.submitting')}</p>}
 
