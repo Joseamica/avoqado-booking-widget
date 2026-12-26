@@ -1,14 +1,16 @@
 import { h } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
-import { OrderStoreContext } from '../store'
+import { OrderStoreContext, type OrderStore } from '../store'
 import { addPack, esPack, MAX_LINES } from '../cart'
 import { checkoutOf } from '../checkout'
+import { abrirEnSuPagina } from '../events'
 import { ordenarPaquetes, precioPorSesion } from '../../lib/paquetes'
 import { listaDeNombres } from '../../lib/palabras'
 import { createOrderT } from '../i18n'
 import { formatMXN, toCents } from '../money'
 import { formatTime } from '../hours'
+import type { CreditPackPublic } from '../../types'
 import type { Menu, StoreInfo } from '../types'
 import { ClosingSoonNotice, Notice, StoreStatusBanner, VerLaTienda } from './StoreStatusBanner'
 import { ProductSheet } from './ProductSheet'
@@ -31,6 +33,15 @@ const Magnifier = () => (
     <path d="M20 20l-3.5-3.5" />
   </svg>
 )
+
+const tienePaquete = (store: OrderStore, id: string) => store.cart.value.some(l => esPack(l) && l.creditPackId === id)
+
+function agregarPaquete(store: OrderStore, p: CreditPackPublic) {
+  // El mismo tope y el mismo texto que la ficha del producto (un paquete ya agregado no cuenta: no suma otro renglón).
+  if (!tienePaquete(store, p.id) && store.cart.value.length >= MAX_LINES) { store.notice.value = createOrderT(store.locale)('sheet.maxLines'); return }
+  store.cart.value = addPack(store.cart.value, { creditPackId: p.id, name: p.name, unitPrice: p.price })
+  if (!checkoutOf(store).conSesion.value) store.go('entrar')
+}
 
 /**
  * Buscador, pestañas de categorías (pegajosas; llevan a su sección en lugar de filtrar), secciones con sus filas y la nota del final.
@@ -130,7 +141,7 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
               // una agotada o con la tienda no abierta se llama como el producto.
               <button key={p.id} type="button" class={photo ? 'avq-o-row' : 'avq-o-row avq-o-row--bare'} disabled={!open} data-product-id={p.id}
                 aria-label={plus ? t('menu.addAria', { name: p.name }) : p.name} aria-describedby={infoId}
-                onClick={() => { if (open) store.productId.value = p.id }}>
+                onClick={() => { if (open && !abrirEnSuPagina(store, p.id)) store.productId.value = p.id }}>
                 <span class="avq-o-row__text">
                   <span class="avq-o-row__name">{p.name}</span>
                   <span class="avq-o-row__info" id={infoId}>
@@ -160,18 +171,12 @@ function MenuList({ menu, open, query, onQuery }: { menu: Menu; open: boolean; q
           {packs.map(p => {
             const infoId = `${uid}-packs-${p.id}`
             const porSesion = precioPorSesion(p)
-            const enCarrito = store.cart.value.some(l => esPack(l) && l.creditPackId === p.id)
+            const enCarrito = tienePaquete(store, p.id)
             return (
               // Como un producto sin foto: toda la fila es el botón. Agrega directo (no tiene ficha: ni opciones ni cantidad). Sin sesión,
               // el paquete queda en el carrito y se va a «Entrar»; al entrar se vuelve al carrito, que ya lo trae (`entroEnLaTienda`).
               <button key={p.id} type="button" class="avq-o-row avq-o-row--bare" disabled={!packOpen} aria-label={t('menu.addAria', { name: p.name })} aria-describedby={infoId}
-                onClick={() => {
-                  if (!packOpen) return
-                  // El mismo tope y el mismo texto que la ficha del producto (un paquete ya agregado no cuenta: no suma otro renglón).
-                  if (!enCarrito && store.cart.value.length >= MAX_LINES) { store.notice.value = t('sheet.maxLines'); return }
-                  store.cart.value = addPack(store.cart.value, { creditPackId: p.id, name: p.name, unitPrice: p.price })
-                  if (!checkoutOf(store).conSesion.value) store.go('entrar')
-                }}>
+                onClick={() => { if (packOpen && !abrirEnSuPagina(store, p.id)) agregarPaquete(store, p) }}>
                 <span class="avq-o-row__text">
                   <span class="avq-o-row__name">{p.name}</span>
                   <span class="avq-o-row__info" id={infoId}>
@@ -215,6 +220,18 @@ export function MenuScreen() {
   const stale = !!pid && !!menu && !menu.categories.some(c => c.products.some(p => p.id === pid))
   // La carta se recargó y el producto de la ficha ya no está: de vuelta a la carta.
   useEffect(() => { if (stale) store.productId.value = null }, [stale])
+
+  // hz:dfe25992:D26: viene del sitio del negocio con algo ya tocado: se hace lo mismo que ese toque, en cuanto hay carta. Lo que ya no está, o
+  // con la tienda no abierta, se queda en la carta, que lo dice.
+  useLayoutEffect(() => {
+    if (!store.abrir || !menu || !info) return
+    const id = store.abrir
+    store.abrir = null
+    if (!puedePedir(info)) return
+    if (menu.categories.some(c => c.products.some(p => p.id === id))) store.productId.value = id
+    const paquete = esAlLlegar(info) ? undefined : menu.paquetes?.find(p => p.id === id)
+    if (paquete) agregarPaquete(store, paquete)
+  }, [menu, info])
 
   // Al cerrar la ficha (X, Escape, «Agregar» o porque el producto ya no está), y SÓLO si el foco estaba dentro de ella, el foco
   // vuelve a la fila de ESE producto (si ya no existe, al buscador; sin buscador, nada) sin mover la página; sólo si no está a la

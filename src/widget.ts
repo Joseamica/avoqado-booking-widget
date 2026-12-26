@@ -267,11 +267,13 @@ class AvoqadoOrderWidget extends HTMLElement {
       this.store = venue
         ? createOrderStore(venue, {
             locale, trackingToken: tracking, host: this, channel,
+            abrir: this.getAttribute('abrir'),
             paymentReturn: !tracking || !pago ? null : pago === 'cancelado' ? 'cancelled' : 'returned',
             salida: salida ? { codigo: salida, verTienda: this._verTienda, verSalida: this._verSalida } : null,
           })
         : null
       this.storeKey = key
+      this.removeAttribute('abrir') // sólo la primera vez: cambiar el idioma no lo vuelve a abrir
     }
     if (!this.store) return void render(null, container)
     container.setAttribute('data-avq-theme', this.getAttribute('theme') ?? 'light')

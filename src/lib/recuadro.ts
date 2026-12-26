@@ -15,10 +15,10 @@ let abiertaEn = 0
  * Abre `ruta` de la página del negocio en otra pestaña o, si el sitio no deja, en la misma. Va dentro del toque: después, el navegador
  * ya no lo permite. `false`: no es un recuadro, o el sitio no deja ninguna de las dos; se sigue adentro, como siempre.
  */
-export function abrirSuPagina(slug: string, ruta: string, locale: string): boolean {
+export function abrirSuPagina(slug: string, ruta: string, locale: string, sitio = 'https://book.avoqado.io'): boolean {
   if (!enRecuadro()) return false
   if (Math.abs(Date.now() - abiertaEn) < 1000) return true // doble toque: una sola pestaña
-  const url = new URL(`https://book.avoqado.io/${slug}${ruta}`) // el slug tal cual: la página propia lo trae ya codificado («derm%C3%A9dica»)
+  const url = new URL(`${sitio}/${slug}${ruta}`) // el slug tal cual: la página propia lo trae ya codificado («derm%C3%A9dica»)
   if (locale !== 'es') url.searchParams.set('locale', locale)
   try {
     if (!window.open(url.href, '_blank')) window.top!.location.href = url.href
