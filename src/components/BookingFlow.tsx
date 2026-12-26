@@ -493,7 +493,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const turnoDeHorarios = useRef(0)
   // hz:a71fa74a:D7 (auditoría r2 #1): el número de la reserva que sale sin apartado (mesa, evento, apartado rechazado). El SERVIDOR lo guarda
   // en la reserva y, si vuelve a tocar tras perder la respuesta, le contesta la misma.
-  const numeroSinApartado = useRef<{ pedido: string; id: string } | null>(null)
+  // hz:0f02ba7c:D5: con él va su marca de regreso (D681): la página de pago que le contesta es la del primer envío y regresa con ésa.
+  const numeroSinApartado = useRef<{ pedido: string; id: string; ref: string } | null>(null)
   // Task 13: «Confirma tu reserva». La nota para su coach, la forma de pago que eligió con «Cambiar» (de ESA clase; si ya no vale,
   // se vuelve al default) y la revisión tras un error de red. Todo en el estado de ESTA instancia, nunca en las señales compartidas.
   const [notaDeClase, setNotaDeClase] = useState('')
@@ -2382,7 +2383,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       }
       const pedidoSinApartado = pedidoDe(slot.startsAt, data.partySize)
       if (!clase && numeroSinApartado.current?.pedido !== pedidoSinApartado) {
-        numeroSinApartado.current = { pedido: pedidoSinApartado, id: api.nuevoNumeroDeApartado() }
+        numeroSinApartado.current = { pedido: pedidoSinApartado, id: api.nuevoNumeroDeApartado(), ref: newReturnRef() }
       }
       const spots = lugaresMandados
       const creditBalanceId = typeof creditPayload === 'string' ? creditPayload : undefined
@@ -2390,7 +2391,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       // If the venue requires upfront payment, the server will return checkoutUrl
       // and we'll redirect to Stripe. Tell Stripe where to send the customer back.
       // D681: las dos ligas llevan la marca de ESTA reserva, para reconocer de cuál regresa.
-      const returnRef = newReturnRef()
+      const returnRef = clase ? newReturnRef() : numeroSinApartado.current!.ref
       const successUrl = depositCheckoutUrl('success', returnRef)
       const cancelUrl = depositCheckoutUrl('cancelled', returnRef)
       // Multi-service appointments: send the full ordered productIds[] when

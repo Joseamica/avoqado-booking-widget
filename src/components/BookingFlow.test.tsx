@@ -509,6 +509,7 @@ describe('BookingFlow booking repair', () => {
     const boton = () => screen.getByRole('button', { name: 'Reserva cita' }) as HTMLButtonElement
     const mandadas = () => vi.mocked(api.createReservation).mock.calls.map(c => [c[1].startsAt, c[1].holdId])
     const sinConfirmar = () => vi.mocked(api.createReservation).mock.calls.map(c => c[1].holdIdSinConfirmar)
+    const marcas = () => vi.mocked(api.createReservation).mock.calls.map(c => new URL(c[1].successUrl!).searchParams.get('avq_ref'))
     /** hz:a71fa74a:D7: el número que la página escogió para su apartado `i`. */
     const suNumero = (i: number) => vi.mocked(api.createHold).mock.calls[i][1].holdId!
     /** Los números que mandó soltar, sin contar repeticiones: soltar dos veces el mismo no hace daño. */
@@ -735,6 +736,40 @@ describe('BookingFlow booking repair', () => {
       const [uno, dos, tres] = sinConfirmar()
       expect(dos).toBe(uno)
       expect(tres).toMatch(/^c[a-z0-9]{24}$/)
+      expect(tres).not.toBe(uno)
+    })
+
+    // hz:0f02ba7c:D5: el SERVIDOR le contesta la misma reserva con la página de pago del PRIMER envío, que regresa con la marca de ése.
+    it.each([
+      ['con su apartado confirmado', venue, true],
+      ['sin apartado (una mesa)', { ...venue, products: [] }, false],
+    ])('se perdió la respuesta y vuelve a tocar, %s: manda la MISMA marca de regreso y es la que guarda para cuando vuelva de pagar', async (_caso, info, conApartado) => {
+      vi.mocked(api.getVenueInfo).mockResolvedValue(info as any)
+      vi.mocked(api.createReservation).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({ ...LISTA, status: 'PENDING', checkoutUrl: '#pagar-d5' } as any)
+      await openAppointmentForm()
+      if (conApartado) await apartados[0].llega(suNumero(0))
+      await tocarReserva()
+      fireEvent.click(boton()); await flush()
+      const [uno, dos] = marcas()
+      expect(uno).toMatch(/^[a-z0-9]{4,}$/)
+      expect(dos).toBe(uno)
+      expect(JSON.parse(sessionStorage.getItem('avq:pendingReservation:studio-a')!).ref).toBe(uno)
+      window.history.replaceState({}, '', window.location.pathname)
+    })
+
+    it('otra reserva (cambió las personas) lleva otra marca de regreso; corregir el teléfono, no (hz:0f02ba7c:D5)', async () => {
+      vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [] })
+      vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+      await openAppointmentForm()
+      await tocarReserva()
+      fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5587654321' } })
+      fireEvent.click(boton()); await flush()
+      fireEvent.input(screen.getByLabelText(/personas/i), { target: { value: '6' } })
+      fireEvent.click(boton()); await flush()
+      const [uno, dos, tres] = marcas()
+      expect(dos).toBe(uno)
+      expect(tres).toMatch(/^[a-z0-9]{4,}$/)
       expect(tres).not.toBe(uno)
     })
 
