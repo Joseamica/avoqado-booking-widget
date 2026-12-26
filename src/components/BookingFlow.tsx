@@ -11,13 +11,14 @@ import {
   hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast, toastMessage, paquetePagadoDe, paquetePagadoEn,
   creditPacks, customerCredits, selectedCreditBalance, creditPacksLoading, creditPacksLoaded,
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
-  bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, activeVenueSlug, hayClasesProximas,
+  bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
   flowType, visibleProducts,
   selectedProducts, selectedStaffId, totalDuration, totalPrice, modifiersTotal, selectedModifiers,
   addSelectedProduct, removeSelectedProduct, setModifiersForProduct,
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
+import { pedirSaldoNuevo, saldoNuevo } from '../state/saldoNuevo'
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, olvidarCompra, pagoHecho, paquetePagadoAqui, paquetePagadoEnLaGeneral, recordarCompra, volvioDePagarPaquete } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
@@ -417,7 +418,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const intentoDeEntrar = useRef(0)
   const alEntrarSigue = useRef<(() => void) | null>(null)
   // Fix r1: el sondeo al volver de Stripe y el regreso a la pestaña también ponen al día la franja, «Incluida» y las marcas.
-  const refrescarMisClases = useRef<() => void>(() => {})
+  const refrescarMisClases = useRef<(cargando?: boolean) => void>(() => {})
   const [buyingPackId, setBuyingPackId] = useState<string | null>(null)
   // El paquete que espera a que la clienta entre a su cuenta (sin sesión, «Comprar» abre «Entra a tu cuenta»), y su número de intento.
   // hz:79185340:D6: el paquete ENTERO que tocó (no sólo su id): de él sale lo que vio al pagar, aunque entre antes a su cuenta.
@@ -1102,58 +1103,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.venue])
 
-  // El saldo nuevo, la haya leído quien la haya leído. Cada horario lo pide para sí: tiene sus propias clases que refrescar, y si se cierra a
-  // la mitad, el que se abra después lo retoma (codex r4 #2 y #3). Se apunta al empezar: si la sesión de este negocio llega después, se pide
-  // entonces (hz:8c06746c:D2, codex r2 #4, r3 #4).
-  const saldoPedidoDe = useRef<object | null>(null)
-  const pagoDelPaquete = paquetePagadoDe(props.venue)
-  useEffect(() => {
-    if (!pagoDelPaquete || activeVenueSlug.value !== props.venue || saldoPedidoDe.current === pagoDelPaquete) return
-    // Fase 0.B: the balance is account data — only a logged-in customer can
-    // poll it. A guest purchase still succeeds server-side (bound by contact);
-    // we just can't show the fresh balance without a session.
-    // Codex r5 #5: y sólo si quien vuelve es quien compró (en otra pestaña pudo entrar otra persona mientras pagaba en Stripe). Si no,
-    // un aviso neutro: el SERVIDOR acredita a quien pagó, no a la sesión de ahora.
-    const pollToken = customerToken.value
-    const esQuienCompro = !!pagoDelPaquete.cliente && pagoDelPaquete.cliente === (leerSesion(props.venue)?.customer?.id ?? null)
-    if (!pollToken || !esQuienCompro) return
-    saldoPedidoDe.current = pagoDelPaquete
-    const vueltaRetorno = cambiosDeNegocio.current
-    const epocaRetorno = epocaDe(props.venue)
-
-    // Poll the balance endpoint up to 5 times (every 1.5s) waiting for the webhook to fulfill.
-    let attempts = 0
-    const maxAttempts = 5
-    const baselineCount = (customerCredits.value?.purchases?.length ?? 0)
-    const tick = async () => {
-      attempts++
-      const alPedir = customerCredits.value
-      try {
-        const fresh = await api.getCustomerCredits(props.venue, {}, pollToken)
-        // No publica un saldo en un widget retirado, en otro negocio ni si la sesión cambió aquí o en otra pestaña (r5 #5, r6 #1).
-        if (!montado.current || cambiosDeNegocio.current !== vueltaRetorno || epocaDe(props.venue) !== epocaRetorno
-          || !tokenParaMandar(props.venue, pollToken)) return
-        const newCount = fresh.purchases.length
-        // El saldo es uno para toda la página: si otro horario (o su cita) lo cambió mientras ésta venía, puede ser más vieja que lo que ya se
-        // ve. No entra: se vuelve a pedir (codex r3 #1, r5 #2, r6 #1).
-        const alDia = customerCredits.value === alPedir
-        const yaLlego = newCount > baselineCount || attempts >= maxAttempts
-        // Lo de este horario se relee siempre que llega: esperar al siguiente intento lo dejaba ofreciendo cobrar la clase (codex r7 #1).
-        if (yaLlego) refrescarMisClases.current()
-        if ((alDia && yaLlego) || attempts >= maxAttempts) {
-          if (alDia) customerCredits.value = fresh
-          return
-        }
-      } catch (err: any) {
-        // codex-r5 E6: con un 401 (o si la sesión de la página cambió) se acaba: no sigue ni pasa a otra sesión.
-        if (err?.status === 401 || err?.data?.code === 'CUSTOMER_SESSION_CHANGED') return
-      }
-      if (attempts >= maxAttempts) return
-      setTimeout(tick, 1500)
-    }
-    tick()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagoDelPaquete, props.venue, customerToken.value])
+  // hz:8c06746c:D2: el saldo nuevo lo pregunta uno por página, la haya leído quien la haya leído; aquí se relee lo de este horario.
+  useEffect(() => { pedirSaldoNuevo(props.venue) }, [paquetePagadoDe(props.venue), props.venue, customerToken.value])
+  useEffect(() => { if (saldoNuevo.value) refrescarMisClases.current(true) }, [saldoNuevo.value])
 
   // ----- Service-detail URL routing (Square-style deep link) ----------------
   // Hosted page can deep-link directly to a service's detail screen via
@@ -1244,6 +1196,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const token = customerToken.value
     const product = selectedProduct.value
     if (!token || !product) return // Fase 0.B: balance is session-bound
+    if (showCreditSelector || showPaymentSelector) return // ya está eligiendo con qué pagar, con el saldo que se pidió al enviar
+    let vigente = true
     const seats = Math.max(selectedSpotIds.value.length, 1)
     // Multi-service: pass every selected productId so the server returns
     // balances for any of them. PaymentChoiceInline then verifies coverage
@@ -1254,10 +1208,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     // hz:58b8415a:D2: con el horario, el SERVIDOR dice por saldo si sirve; se vuelve a pedir al cambiar horario o lugares.
     const startsAt = productIds.length > 1 ? undefined : selectedSlot.value?.startsAt // varios servicios: como antes (Codex r3 #1)
     api.getCustomerCredits(props.venue, { seats, productIds, startsAt }, token)
-      .then(credits => { customerCredits.value = credits })
+      .then(credits => { if (vigente) customerCredits.value = credits })
       .catch(() => { /* silent — picker just won't render */ })
+    return () => { vigente = false } // la de antes no pisa a la nueva
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step.value, customerToken.value, selectedProduct.value?.id, selectedProducts.value.length, flowType.value, props.venue, selectedSlot.value?.startsAt, selectedSpotIds.value.length])
+  }, [step.value, customerToken.value, selectedProduct.value?.id, selectedProducts.value.length, flowType.value, props.venue, selectedSlot.value?.startsAt, selectedSpotIds.value.length, saldoNuevo.value])
 
   // Slot hold: when the Square /appointments wizard reaches the payment step
   // with a slot picked, ask the server to hold that window for 10 min and

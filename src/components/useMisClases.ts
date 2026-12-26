@@ -173,7 +173,7 @@ export interface MisClases {
    * de AHORA de este estudio y las mismas guardas (lo que llega de otra cuenta o de otro estudio no se pinta). No hace nada si este
    * widget nunca las leyó (otro flujo) o ya no hay sesión.
    */
-  refrescar: () => void
+  refrescar: (cargando?: boolean) => void
 }
 
 interface Leido<T> {
@@ -306,10 +306,12 @@ export function useMisClases(
     void leerSaldo(c)
   }
 
-  const refrescar = () => {
+  /** `cargando`: acaba de llegar un paquete; hasta releer, la confirmación espera en vez de ofrecer cobrar la clase (hz:8c06746c:D2). */
+  const refrescar = (cargando = false) => {
     if (!yaLeyo.current) return
     const c = cuentaDelEstudio(slugVivo.current)
     if (!c) return
+    if (cargando) setSaldoIntentado(null)
     void leerSaldo(c)
     const v = ventanaViva.current
     if (v) void leerReservas(c, v)

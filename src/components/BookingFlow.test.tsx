@@ -3336,7 +3336,7 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     vi.mocked(api.getClassSessionsRange).mockResolvedValue({ ...VENTANA, slots: [s11, s13, s15] })
     render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />)
     await flush(); await flush()
-    expect(state.customerCredits.value?.purchases).toHaveLength(1)
+    expect(franja()).toBe('Hola, Ana · tienes 5 sesiones de Lagree · vencen el 11 dic')
     state.paquetePagadoEn.value = null
   })
 
@@ -3362,13 +3362,14 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
       for (const cual of ['#uno', '#dos']) expect(within(fila(/Lagree.*11:00/, container.querySelector<HTMLElement>(cual)!)).getByText('Incluida en tu paquete')).toBeTruthy()
     })
 
-    it('las dos respuestas llegan juntas: ninguno espera al siguiente intento para ponerse al día (codex r7 #1)', async () => {
+    it('con dos horarios se pregunta UNA vez, y lo que se ve sale de lo que cada uno relee después (codex r3 #1, r7 #1)', async () => {
       const { container } = render(<><div id="uno">{horarioDe()}</div><div id="dos">{horarioDe()}</div></>); await flush(); await flush()
-      const llegan: ((v: unknown) => void)[] = []
+      const llegan: ((v: unknown) => void)[] = [], antes = vi.mocked(api.getCustomerCredits).mock.calls.length
       vi.mocked(api.getCustomerCredits).mockImplementation(() => new Promise(r => { llegan.push(r as any) }))
-      await paga(); expect(llegan).toHaveLength(2)
-      vi.mocked(api.getCustomerCredits).mockResolvedValue(LAGREE_5())
-      await act(async () => { llegan[1](LAGREE_5()); llegan[0](LAGREE_5()) }); await flush(); await flush()
+      await paga(); expect(llegan).toHaveLength(1)
+      await act(async () => { llegan[0](LAGREE_5()) }); await flush()
+      expect(vi.mocked(api.getCustomerCredits).mock.calls.length - antes).toBe(3) // la pregunta y la relectura de cada horario
+      await act(async () => { llegan[2](LAGREE_5()); llegan[1](LAGREE_5()) }); await flush()
       for (const cual of ['#uno', '#dos']) expect(within(fila(/Lagree.*11:00/, container.querySelector<HTMLElement>(cual)!)).getByText('Incluida en tu paquete')).toBeTruthy()
     })
 
@@ -3382,29 +3383,24 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
       expect(incluidas()).toBe(true)
     })
 
-    it('una respuesta que salió antes que el saldo de su cita no se lo cambia, traiga las compras que traiga; se vuelve a pedir (codex r3 #1, r5 #2, r6 #1)', async () => {
-      const viejo = (id: string) => saldo({ id, restante: 1, original: 4, vence: '2026-10-11T18:00:00Z' }).purchases[0]
-      render(horarioDe()); await flush(); await flush()
-      let llega = (_: unknown) => {}
-      vi.mocked(api.getCustomerCredits).mockReturnValueOnce(new Promise(r => { llega = r }) as any)
-      await paga()
-      const deSuCita = LAGREE_5(); state.customerCredits.value = deSuCita // sólo el paquete que sirve para esa cita
-      await act(async () => { llega({ customer: null, purchases: [viejo('v1'), viejo('v2')] }) }); await flush()
-      expect(state.customerCredits.value).toBe(deSuCita)
-      const todo = { ...deSuCita, purchases: [viejo('v1'), viejo('v2'), ...deSuCita.purchases] }
-      vi.mocked(api.getCustomerCredits).mockResolvedValue(todo)
-      await advance(1500); await flush()
-      expect(state.customerCredits.value).toBe(todo)
-    })
-
-    it('con la sesión de otro negocio activa no lo pide; lo pide cuando regresa la de éste (codex r3 #4)', async () => {
+    it('con otro negocio activo en la página, pregunta con la sesión de ÉSTE y su horario queda al día (codex r3 #4)', async () => {
       render(horarioDe()); await flush(); await flush()
       await act(async () => { state.bindCustomerSessionToVenue('studio-b') }); await flush()
-      const pedidos = () => vi.mocked(api.getCustomerCredits).mock.calls.length, antes = pedidos()
-      await paga(); expect(pedidos()).toBe(antes)
-      vi.mocked(api.getCustomerCredits).mockResolvedValue(LAGREE_5())
-      await act(async () => { state.bindCustomerSessionToVenue('studio-a') }); await flush()
-      expect(state.customerCredits.value?.purchases).toHaveLength(1)
+      vi.mocked(api.getCustomerCredits).mockClear().mockResolvedValue(LAGREE_5())
+      await paga(); await flush()
+      expect(vi.mocked(api.getCustomerCredits).mock.calls.every(([negocio, , token]) => negocio === 'studio-a' && token === 'tok-ana')).toBe(true)
+      expect(incluidas()).toBe(true)
+    })
+
+    it('la sesión llega después de volver: pregunta entonces; y nunca por la compra de otra persona', async () => {
+      state.clearCustomerSession('studio-a')
+      render(horarioDe()); await flush(); await flush()
+      vi.mocked(api.getCustomerCredits).mockClear()
+      await paga(); expect(api.getCustomerCredits).not.toHaveBeenCalled()
+      await act(async () => { entrar('studio-a', SES_BEA) }); await flush()
+      const deBea = vi.mocked(api.getCustomerCredits).mock.calls.length
+      await advance(1500 * 5); await flush()
+      expect(vi.mocked(api.getCustomerCredits).mock.calls.length).toBe(deBea) // sólo leyó lo suyo
     })
   })
 
@@ -4733,6 +4729,22 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBe('b5')
   })
 
+  it('hz:8c06746c:D2: su paquete llega cuando ya está por pagar la clase ⇒ el botón espera la relectura y ya no ofrece cobrarla (codex r7 #1)', async () => {
+    entrar()
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({ customer: null, purchases: [] } as any)
+    await aConfirmar(enLinea)
+    expect(elBoton().textContent).toContain('Pagar ')
+    let relee!: (s: CustomerCreditBalance) => void
+    vi.mocked(api.getCustomerCredits).mockResolvedValueOnce(saldo(B5)).mockImplementationOnce(() => new Promise(ok => { relee = ok }))
+    await act(async () => { state.paquetePagadoEn.value = { venue: 'studio-a', cliente: ANA.id } }); await flush()
+    expect(elBoton().disabled).toBe(true)
+    fireEvent.click(elBoton()); await flush()
+    expect(api.createReservation).not.toHaveBeenCalled()
+    await act(async () => relee(saldo(B5))); await flush()
+    expect(boton('Confirmar reserva').disabled).toBe(false)
+    state.paquetePagadoEn.value = null
+  })
+
   describe('fix r1', () => {
     it('#1: con `showPrices` apagado, el resumen lateral de una clase que se paga en línea no enseña montos ni un «$0» que no es real', async () => {
       await aConfirmar(enLinea, { branding: { ...state.DEFAULT_BRANDING, showPrices: false } })
@@ -5399,6 +5411,38 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     // Compatibilidad r1 #1: aun sin cotización, la página nueva dice que cobra por servicio; el SERVIDOR no la confunde con la
     // página publicada (que no manda importes) y no le aplica la regla vieja del primer servicio.
     expect(enviado(0).cobroPorServicio).toBe(true)
+  })
+
+  // hz:8c06746c:D2 (codex r5 #2, r6 #1, r7 #2): el saldo de la cita viene filtrado por su servicio; el aviso de «ya llegó» no se lo cambia.
+  it('volvió de pagar y está en «Usar crédito»: lo que se pregunta por el paquete no le quita el botón, traiga lo que traiga', async () => {
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({
+      ...venue, slug, name: 'Studio A', products: [{ ...venue.products[0], requireCreditForBooking: true }],
+    }))
+    guardarSesion('studio-a', {
+      token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
+      contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
+    } as any)
+    state.bindCustomerSessionToVenue('studio-a')
+    state.entroAqui('studio-a', leerSesion('studio-a')!)
+    vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
+    const compra = (id: string, producto: string) => ({ id, creditPack: { name: id }, status: 'ACTIVE',
+      itemBalances: [{ id: `b-${id}`, productId: producto, product: { id: producto, name: producto, type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }] })
+    let atrasada!: (v: unknown) => void, general = 0
+    vi.mocked(api.getCustomerCredits).mockImplementation(((_: string, o: any) => (o.productId || o.productIds
+      ? Promise.resolve({ customer: null, purchases: [compra('nuevo', 'service-a')] })
+      : general++ ? Promise.resolve({ customer: null, purchases: [] }) : new Promise(r => { atrasada = r }))) as any)
+    try {
+      state.paquetePagadoEn.value = { venue: 'studio-a', cliente: 'c1' }
+      await openAppointmentForm()
+      await reservar()
+      const boton = () => screen.queryByText('Usar crédito')
+      expect(boton()).toBeTruthy()
+      await act(async () => { atrasada({ customer: null, purchases: [compra('yoga-1', 'otro'), compra('yoga-2', 'otro')] }) }); await flush()
+      expect(boton()).toBeTruthy()
+      await advance(1500 * 5); await flush()
+      expect(general).toBe(5)
+      expect(boton()).toBeTruthy()
+    } finally { state.paquetePagadoEn.value = null; state.clearCustomerSession('studio-a') }
   })
 
   // hz:cf6cbc51:D2 r7 #3: pagando con el selector de créditos, el botón que se vuelve a tocar es «Usar crédito», no «Reserva cita».
