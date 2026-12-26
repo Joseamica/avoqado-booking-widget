@@ -732,6 +732,17 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
     expect(avisos()).toEqual([])
   })
 
+  // Visto en una tableta acostada: con la pantalla bajita, la ficha se releía sin que la página volviera arriba y el aviso quedaba sin verse.
+  it.each<[string, () => Promise<PublicReservationDetail>]>([
+    ['al llegar la consulta', async () => cita],
+    ['aunque la consulta también falle', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('cita: si se pierde la respuesta, la lleva a ese aviso %s', async (_, consulta) => {
+    await cambiar(cita, consulta, { confirma: () => Promise.reject(new TypeError('Failed to fetch')) })
+    const aviso = screen.getByText(NO_SUPIMOS)
+    expect(scroll.mock.contexts).toEqual([aviso])
+    expect(document.activeElement).toBe(aviso)
+  })
+
   const sueltos = () => vi.mocked(api.cancelHold).mock.calls.map(c => c[1])
   // Codex r2 #2 y #3: desde que se manda la confirmación, la hora apartada es del SERVIDOR.
   it('cita: si el apartado vence mientras se confirma, ni dice que se agotó el tiempo ni suelta la hora: espera la respuesta', async () => {

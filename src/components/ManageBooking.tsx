@@ -77,7 +77,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const [showReschedule, setShowReschedule] = useState(false)
   // hz:dfe25992:D31: la hora (`startsAt`) en que quedó su cambio: se le dice arriba de la ficha mientras siga en ésa y no haga otra cosa.
   const [movida, setMovida] = useState<string | null>(null)
-  const avisoRef = useRef<HTMLDivElement>(null)
+  const avisoRef = useRef<HTMLDivElement & HTMLParagraphElement>(null) // «Listo» o `cambio`, el que haya
   const [cancelReason, setCancelReason] = useState('')
   const [cancelling, setCancelling] = useState(false)
   // hz:ea4f509b:D2: aviso de que la reserva cambió mientras la clienta tenía esta página abierta (se relee la vigente).
@@ -291,13 +291,13 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     && reservation.status === 'CONFIRMED' && reservation.depositStatus === 'PAID'
   )
   useEffect(() => { if (conConfirmacion) onConfirmacionVista?.() }, [conConfirmacion])
-  // hz:dfe25992:D31: al cerrarse el cuadro, en el celular se quedaba hasta abajo y no veía ni la hora nueva ni el aviso. El foco, para que lo
+  // hz:dfe25992:D31: al cerrarse el cuadro, la pantalla se quedaba hasta abajo y no veía ni la hora nueva ni el aviso. El foco, para que lo
   // lea un lector de pantalla. (En Safari, en un recuadro de otro sitio, nada de esto mueve la página de afuera: ve la hora nueva, y el aviso cortado.)
   useEffect(() => {
-    if (!movida) return
+    if (loading || !(movida || cambio)) return
     avisoRef.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' })
     avisoRef.current?.focus()
-  }, [movida])
+  }, [movida, cambio, loading])
 
   const returnedPaid = depositReturn && !paymentUnfinished
   const awaitingPayment = reservation?.status === 'PENDING' && reservation.depositStatus === 'PENDING' && !returnedPaid
@@ -332,7 +332,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'var(--avq-muted, #f8f9fb)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--avq-muted-fg, #9ca3af)" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
         </div>
-        {cambio && <p role="alert" style={{ fontWeight: '600', color: 'var(--avq-fg, #111827)', marginBottom: '4px' }}>{cambio}</p>}
+        {cambio && <p ref={avisoRef} role="alert" tabIndex={-1} style={{ fontWeight: '600', color: 'var(--avq-fg, #111827)', marginBottom: '4px', outline: 'none' }}>{cambio}</p>}
         <p style={{ fontWeight: cambio ? '400' : '600', color: 'var(--avq-fg, #111827)', marginBottom: '4px' }}>{error ?? t('errors.reservationQueryFailed')}</p>
         {notFound && <p style={{ fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)', marginBottom: '20px' }}>{t('errors.reservationNotFoundDescription')}</p>}
         {depositReturn && financialNotice}
@@ -398,7 +398,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       )}
       {!revisando && financialNotice}
       {error && <p role="alert">{error}</p>}
-      {cambio && <p role="alert">{cambio}</p>}
+      {cambio && <p ref={avisoRef} role="alert" tabIndex={-1} style={{ outline: 'none' }}>{cambio}</p>}
       {reintentando ? <p role="status">{t('manage.cancelRetrying')}</p> : sinConfirmar && <p role="alert">{t('errors.cancelUnconfirmed')}</p>}
 
       {/* Status (r14: oculto mientras no sabemos cómo quedó la cancelación) */}
