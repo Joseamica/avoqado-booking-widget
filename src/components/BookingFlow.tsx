@@ -675,11 +675,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
       pendingHoldReleaseActionRef.current = null
       return true
     }
-    pendingHoldReleaseActionRef.current = async () => {
-      if (!(await releaseHold())) return
+    const accion = async () => {
+      if (!(await releaseHold()) || pendingHoldReleaseActionRef.current !== accion) return // dos toques: sigue uno solo
       pendingHoldReleaseActionRef.current = null
       await continueAction()
     }
+    pendingHoldReleaseActionRef.current = accion
     return false
   }
 
@@ -1242,7 +1243,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const sueltos = soltarPendientes()
     const este = { id: api.nuevoNumeroDeApartado(), clave, fin: Promise.resolve() as Promise<unknown> }
     apartadoEnCurso.current = este
-    const turno = ++turnoDeCita.current
+    const turno = ++turnoDeCita.current, cita = citaElegida()
     const contesto = () => { sinContestar.current.delete(este.id); porSoltar.current.delete(este.id) } // abajo se vuelve a apuntar si toca
     const respuesta = api.createHold(props.venue, { ...pedido, holdId: este.id }, customerToken.value ?? undefined)
       .then(async res => {
@@ -1262,12 +1263,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         contesto()
         const pudoQuedar = !err?.status || err.status >= 500
         if (cambioLaCita(err)) {
-          // hz:341cde6e:D1: también si ya tocó «Atrás»: las horas a la vista son de la duración de antes. Si está en otra cita o en «Clases», nada.
-          if (flowType.value !== 'appointments' || elegidos().join() !== pedido.productIds.join()) return
-          const nueva = err?.data?.details?.expectedBaseDurationMin
-          if (apartadoEnCurso.current === este || step.value === config.timeStep || step.value === config.dateStep) return recoverAppointmentWindow(undefined, nueva, turno)
-          anotaDuracion(nueva, turno)
-          return
+          return laDuracionCambio(err, { cita, turno, esLaSuya: apartadoEnCurso.current === este })
         }
         // El primer intento de soltarlo pudo llegar antes que el apartado. El que ya va en su reserva no se toca.
         if (apartadoEnCurso.current !== este) return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
@@ -1349,7 +1345,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       try {
         const fresh = await api.getVenueInfo(props.venue)
         const prev = venueInfo.value
-        if (!prev) return
+        if (!prev || ultimoAviso.current !== aviso) return // hz:341cde6e:D1: este catálogo se pidió antes de que la duración cambiara
         // Compare only the fields that matter for the customer's in-flight
         // booking — id, name, price, duration. Image / description churn is
         // fine to swallow silently.
@@ -1368,7 +1364,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // hz:be63b0ba:D2: ya reservó, se está mandando o revisando, o está en «Gestionar»: no se le mueve la pantalla.
         const reservaHecha = () => !!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current
         if (!reservaHecha() && slotHoldToken.value && !(await releaseHoldBefore(refreshStaleVenue))) return
-        if (ultimoAviso.current !== aviso) return // hz:341cde6e:D1: este catálogo se pidió antes de que la duración cambiara
+        if (ultimoAviso.current !== aviso) return // el aviso llegó mientras se soltaba
         if (reservaHecha()) {
           catalogoEnEspera.current = fresh
           return
@@ -1500,7 +1496,27 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (catalogoEnEspera.current && !isLoading.value && step.value < config.formStep) void releerNegocio.current()
   }, [isLoading.value, step.value])
 
+  /** Un catálogo que llegó cuando ella ya va en otra cosa: precios y duraciones al día, sin moverla ni quitarle nada. */
+  function ponerAlDia(fresh: PublicVenueInfo) {
+    if (reservationSubmittingRef.current || bookingResult.value || step.value === MANAGE_STEP) { catalogoEnEspera.current = fresh; return }
+    const pasos = getStepConfig(pasaPorServicios(fresh.products.filter(p => p.type !== 'CLASS')), fresh.staffSelection?.enabled === true)
+    if (JSON.stringify(pasos) !== JSON.stringify(getStepConfig(hasServiceStep.value, hasStaffStep.value))) return // otros pasos la moverían
+    const alDia = (p: Product) => fresh.products.find(f => f.id === p.id) ?? p
+    estrenarCatalogo(fresh)
+    selectedProducts.value = selectedProducts.value.map(alDia)
+    if (selectedProduct.value) selectedProduct.value = alDia(selectedProduct.value)
+  }
+
   const elegidos = () => (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : []).map(p => p.id)
+  const citaElegida = () => [flowType.value, ...elegidos()].join()
+  /** El SERVIDOR contestó que la duración cambió. `cita`: la de ese pedido; si ya está en otra o en «Clases», nada. */
+  function laDuracionCambio(err: any, de: { cita: string; turno: number; esLaSuya: boolean; draft?: GuestFormData }): Promise<void> | undefined {
+    if (citaElegida() !== de.cita) return
+    const minutos = err?.data?.details?.expectedBaseDurationMin
+    // También si ya tocó «Atrás»: las horas a la vista son de la duración de antes.
+    if (de.esLaSuya || step.value === config.timeStep || step.value === config.dateStep) return recoverAppointmentWindow(de.draft, minutos, de.turno)
+    anotaDuracion(minutos, de.turno)
+  }
   /** hz:341cde6e:D1: la duración que acaba de decir el SERVIDOR vale desde ya para estos servicios, aunque el catálogo tarde o no llegue. */
   function anotaDuracion(minutos: number | undefined, turno: number): boolean {
     if (turno < ultimoAviso.current) return false
@@ -1509,14 +1525,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
     return true
   }
 
-  async function recoverAppointmentWindow(draft?: GuestFormData, minutos?: number, turno = ++turnoDeCita.current): Promise<void> {
+  async function recoverAppointmentWindow(draft: GuestFormData | undefined, minutos: number | undefined, turno: number): Promise<void> {
     if (draft) setGuestDraft(draft)
     if (!anotaDuracion(minutos, turno)) return
     // La recuperación es de ESTA cita: si mientras tanto eligió otro servicio o se fue a «Clases», ya no le toca nada.
-    const elegido = () => [flowType.value, selectedProduct.value?.id, ...selectedProducts.value.map(p => p.id)].join()
-    const era = elegido()
-    // Tampoco si mientras cargaba ya eligió otra hora, salió del calendario o llegó un aviso más nuevo.
-    const yaNoEsEsta = () => elegido() !== era || !!selectedSlot.value || step.value < config.dateStep || step.value > config.formStep || ultimoAviso.current !== turno
+    const era = citaElegida()
+    // Tampoco si mientras cargaba ya eligió otra hora o salió del calendario.
+    const yaVaEnOtraCosa = () => citaElegida() !== era || !!selectedSlot.value || step.value < config.dateStep || step.value > config.formStep
     const continueRecovery = async () => {
       // hz:dfe25992:D32: si el catálogo no llega se dice (abajo): esta lista tampoco llegó. Lo pedido con la duración de antes ya no cuenta.
       const olvidaLoPedido = () => { horariosPedidos.current = ++turnoDeHorarios.current; horariosEnCamino.current = null }
@@ -1531,10 +1546,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
       setShowNoCreditsBuyPrompt(false)
       setShowPaymentSelector(false)
       setPendingFormData(null)
+      const inicio = turnoDeHorarios.current, duraba = totalDuration.value
+      // Las horas se borraron al empezar, o son de la duración de antes: sin esto, al volver al calendario diría «no hay» sin haber preguntado.
+      const repideHoras = () => { if (flowType.value === 'appointments' && !selectedSlot.value && (horariosPedidos.current === inicio || totalDuration.value !== duraba)) void fetchSlots() }
 
       try {
         const fresh = await api.getVenueInfo(props.venue)
-        if (yaNoEsEsta()) return
+        if (ultimoAviso.current !== turno) return // hay un aviso más nuevo: su recuperación trae el suyo
+        if (yaVaEnOtraCosa()) {
+          ponerAlDia(fresh)
+          repideHoras()
+          return
+        }
         const previousProducts = selectedProducts.value.length > 0
           ? selectedProducts.value
           : (selectedProduct.value ? [selectedProduct.value] : [])
@@ -1575,7 +1598,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         step.value = selectedDate.value ? freshConfig.timeStep : freshConfig.dateStep
         if (selectedDate.value) await fetchSlots()
       } catch (err: any) {
-        if (yaNoEsEsta()) return
+        if (ultimoAviso.current !== turno) return
+        if (yaVaEnOtraCosa()) return repideHoras()
+        if (minutos && horariosALaVista.current > inicio) return // ya salieron las horas de la duración nueva: no se las borra
         olvidaLoPedido()
         setSlots([])
         setHorasFallaron(porQueFallaron(err, t))
@@ -2330,6 +2355,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     setSubmissionError(null)
     isLoading.value = true
     const lugaresMandados = selectedSpotIds.value
+    const turno = ++turnoDeCita.current, cita = citaElegida()
     try {
       // hz:a71fa74a:D4: sin esto la reserva salía sin su apartado y el SERVIDOR la rechazaba por el apartado de ella misma.
       const tope = new Promise(listo => setTimeout(listo, ESPERA_DEL_APARTADO_MS))
@@ -2475,7 +2501,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       })
     } catch (err: any) {
       if (cambioLaCita(err)) {
-        await recoverAppointmentWindow(data, err?.data?.details?.expectedBaseDurationMin)
+        await laDuracionCambio(err, { cita, turno, esLaSuya: selectedSlot.value?.startsAt === slot.startsAt, draft: data })
       } else if (err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED' || err?.data?.code === 'APPOINTMENT_BUSY_RETRY') {
         // hz:cf6cbc51:D1 y D2: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga (se vuelve a cotizar lo que
         // está elegido ahora) o hubo mucho movimiento: se dice en el idioma de la página (el aviso que se queda, D687) y la clienta
