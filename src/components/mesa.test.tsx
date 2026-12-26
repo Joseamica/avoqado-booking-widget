@@ -382,7 +382,7 @@ describe('«Tu Reservación» de una mesa', () => {
     it.each([
       ['se pierde la respuesta', new TypeError('Failed to fetch')],
       ['el SERVIDOR falla', Object.assign(new Error('x'), { status: 503, data: { message: 'Algo salió mal' } })],
-    ])('al confirmar %s: enseña cómo quedó de verdad; un solo envío y el apartado se suelta una vez', async (_, error) => {
+    ])('al confirmar %s: enseña cómo quedó de verdad; un solo envío y el apartado no se toca', async (_, error) => {
       vi.mocked(api.rescheduleAppointment).mockRejectedValueOnce(error)
       await hastaLaHora()
       vi.mocked(api.getReservation).mockResolvedValue({ ...r, startsAt: '2026-10-08T18:00:00Z', endsAt: '2026-10-08T19:00:00Z' } as PublicReservationDetail)
@@ -390,7 +390,7 @@ describe('«Tu Reservación» de una mesa', () => {
       expect(screen.getByRole('alert').textContent).toBe('No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.')
       expect(enLaPantalla()).toContain('12:00 p.m. - 01:00 p.m.')
       expect(api.rescheduleAppointment).toHaveBeenCalledTimes(1)
-      expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', 'h1']])
+      expect(api.cancelHold).not.toHaveBeenCalled() // hz:dfe25992:D31: es del SERVIDOR hasta que diga que no; vence solo
       await toca('Cambiar horario'); await toca('8') // nada se quedó trabado
       expect(screen.getByRole('button', { name: /12:00/ })).toBeTruthy()
     })
