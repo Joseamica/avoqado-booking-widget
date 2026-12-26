@@ -1153,7 +1153,7 @@
           .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j } }) })
           .then(function (out) {
             if (!out.ok) {
-              aviso('No encontramos este negocio', (out.body && out.body.message) || 'Revisa el código del mostrador o pide ayuda ahí mismo.')
+              aviso(out.body && out.body.code === 'PLAN_REQUIRED' ? 'Todavía no hay tarjeta' : 'No encontramos este negocio', (out.body && out.body.message) || 'Revisa el código del mostrador o pide ayuda ahí mismo.')
               return
             }
             negocio.name = out.body.venue && out.body.venue.name

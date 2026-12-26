@@ -1034,9 +1034,9 @@ export function CustomerPortal({
         </div>
       )}
 
-      {/* Tarjeta de sellos — 🔴 la seccion completa depende de `enabled`, que manda el
-          servidor. Dibujar el boton sin ese dato lo haria responder 403 al tocarlo, y
-          el cliente creeria que el negocio le esta fallando. */}
+      {/* Tarjeta de sellos — 🔴 la seccion depende de `enabled` y las ligas para guardarla de `canSave`, que manda el
+          servidor. Dibujarlas sin el plan las haria responder 403 al tocarlas, y el cliente creeria que el negocio le
+          esta fallando. Los sellos y el premio ya ganado no se esconden. */}
       {sellos && customer && (
         <div style={bloque}>
           <p style={tituloBloque}>{t('portal.stampCard')}</p>
@@ -1049,35 +1049,39 @@ export function CustomerPortal({
           {data.premioDisponible
             ? <span style={{ ...pildora(true), marginTop: '8px' }}>{t('cuenta.premio', { premio: data.premioDisponible.etiqueta })}</span>
             : sellos.rewardLabel && <small style={chico}>{t('cuenta.alCompletar', { premio: sellos.rewardLabel })}</small>}
-          <a
-            href={isAndroidDevice ? api.googleWalletPassUrl(venueSlug, customer.id) : api.walletPassUrl(venueSlug, customer.id)}
-            // 🔴 El portal va incrustado en el sitio del negocio. La liga de Apple dispara
-            // una descarga y la página se queda; la de Google hace un 302 a
-            // pay.google.com y SE LLEVA el sitio del negocio, sin regreso, si no abre en
-            // pestaña nueva. `rel="noopener"` evita que esa pestaña nueva controle la de
-            // origen (`window.opener`).
-            target="_blank"
-            rel="noopener"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '44px', marginTop: '10px', borderRadius: '12px', background: 'var(--avq-fg, #000)', color: 'var(--avq-bg, #FFF)', fontSize: '14px', fontWeight: '600', textDecoration: 'none' }}
-          >
-            {t('portal.saveCard')}
-          </a>
-          {/* 🔴 La salida existe porque la detección falla: tablets raras, navegadores
-              con user-agent modificado. Sin ella ese cliente se queda sin tarjeta y no
-              hay a quién preguntarle en el mostrador. */}
-          <p style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', margin: '10px 0 0', textAlign: 'center' }}>
-            <a
-              href={isAndroidDevice ? api.walletPassUrl(venueSlug, customer.id) : api.googleWalletPassUrl(venueSlug, customer.id)}
-              // 🔴 Misma razón que la liga principal: esta es la de escape (la otra
-              // cartera), y también puede ser la de Google — mismo riesgo de llevarse el
-              // sitio del negocio.
-              target="_blank"
-              rel="noopener"
-              style={{ color: 'var(--avq-muted-fg, #6b7280)' }}
-            >
-              {t('portal.saveOnOther', { sistema: isAndroidDevice ? 'iPhone' : 'Android' })}
-            </a>
-          </p>
+          {sellos.canSave !== false && (
+            <>
+              <a
+                href={isAndroidDevice ? api.googleWalletPassUrl(venueSlug, customer.id) : api.walletPassUrl(venueSlug, customer.id)}
+                // 🔴 El portal va incrustado en el sitio del negocio. La liga de Apple dispara
+                // una descarga y la página se queda; la de Google hace un 302 a
+                // pay.google.com y SE LLEVA el sitio del negocio, sin regreso, si no abre en
+                // pestaña nueva. `rel="noopener"` evita que esa pestaña nueva controle la de
+                // origen (`window.opener`).
+                target="_blank"
+                rel="noopener"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '44px', marginTop: '10px', borderRadius: '12px', background: 'var(--avq-fg, #000)', color: 'var(--avq-bg, #FFF)', fontSize: '14px', fontWeight: '600', textDecoration: 'none' }}
+              >
+                {t('portal.saveCard')}
+              </a>
+              {/* 🔴 La salida existe porque la detección falla: tablets raras, navegadores
+                  con user-agent modificado. Sin ella ese cliente se queda sin tarjeta y no
+                  hay a quién preguntarle en el mostrador. */}
+              <p style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', margin: '10px 0 0', textAlign: 'center' }}>
+                <a
+                  href={isAndroidDevice ? api.walletPassUrl(venueSlug, customer.id) : api.googleWalletPassUrl(venueSlug, customer.id)}
+                  // 🔴 Misma razón que la liga principal: esta es la de escape (la otra
+                  // cartera), y también puede ser la de Google — mismo riesgo de llevarse el
+                  // sitio del negocio.
+                  target="_blank"
+                  rel="noopener"
+                  style={{ color: 'var(--avq-muted-fg, #6b7280)' }}
+                >
+                  {t('portal.saveOnOther', { sistema: isAndroidDevice ? 'iPhone' : 'Android' })}
+                </a>
+              </p>
+            </>
+          )}
         </div>
       )}
 
