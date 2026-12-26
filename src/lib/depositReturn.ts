@@ -106,11 +106,6 @@ export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string, 
 /** hz:0f02ba7c:D11: a dónde vuelve quien pagó un paquete desde la ventana del botón: la página general, que enseña su aviso. */
 export const paquetePagadoEnLaGeneral = (venue: string) => `https://book.avoqado.io/${encodeURIComponent(venue)}?avq_credits=success`
 
-/** D681: marca de una sola reserva para sus ligas de regreso de Stripe. No es secreta: sólo distingue una vuelta de otra. */
-export function newReturnRef() {
-  return Math.random().toString(36).slice(2, 12)
-}
-
 /** `null` = sin aviso: la reserva no tiene depósito en línea (pagada con paquete, o «pagas en el estudio»: el SERVIDOR deja
  *  `depositStatus` en null) y no volvió de Stripe. Antes caía en «deposit.unknown» y parecía un pago mal hecho (hz:cf6cbc51:D3). */
 export function depositNotice(

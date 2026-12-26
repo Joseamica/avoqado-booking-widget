@@ -189,7 +189,7 @@
     "unknown": "We could not confirm the deposit status yet",
     "owedAtAppointment": "You pay {{monto}} at the appointment",
     "owedAtClass": "You pay {{monto}} when you arrive for your class",
-    "missingReference": "We could not recover this reservation in this browser. Check your confirmation or contact the business",
+    "missingReference": "We could not recover this reservation in this browser. If you already paid, do not pay again: check your confirmation or contact the business",
     "close": "Close notice",
     "waiting": "Waiting for your payment. If you don't finish it, your spot is released automatically when the payment link expires",
     "notCompleted": "The payment wasn't completed. If you don't finish it, your spot is released automatically when the payment link expires",

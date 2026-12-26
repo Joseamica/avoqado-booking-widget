@@ -1136,7 +1136,7 @@ describe('BookingFlow deposit return through mounted components', () => {
     render(<BookingFlow props={props()} />); await flush()
     expect(api.getReservation).not.toHaveBeenCalled(); expect(sessionStorage.getItem('avq:pendingReservation')).toBe(other)
     expect(window.location.search).toBe(`?avq_payment=${flag}`)
-    expect(screen.getByText('No pudimos recuperar esta reserva en este navegador. Consulta tu confirmación o contacta al negocio')).toBeTruthy()
+    expect(screen.getByText('No pudimos recuperar esta reserva en este navegador. Si ya pagaste, no vuelvas a pagar: busca tu confirmación o contacta al negocio')).toBeTruthy()
   })
   it('another venue mounted first cannot consume or query the owner reference', async () => {
     sessionStorage.setItem('avq:pendingReservation', JSON.stringify(saved)); window.history.replaceState({}, '', '?avq_payment=success')
@@ -1154,7 +1154,7 @@ describe('BookingFlow deposit return through mounted components', () => {
     if (mode === 'blocked') vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('blocked') })
     window.history.replaceState({}, '', '?avq_payment=success&manage=url-secret')
     render(<BookingFlow props={props()} />); await flush(); await advance(5000)
-    expect(screen.getByText('No pudimos recuperar esta reserva en este navegador. Consulta tu confirmación o contacta al negocio')).toBeTruthy()
+    expect(screen.getByText('No pudimos recuperar esta reserva en este navegador. Si ya pagaste, no vuelvas a pagar: busca tu confirmación o contacta al negocio')).toBeTruthy()
     expect(api.getReservation).not.toHaveBeenCalled(); expect(window.location.search).toContain('avq_payment=success')
     expect(window.location.search).toContain('manage=url-secret')
     expect(screen.queryByText(/correo|WhatsApp|sin cargo|Pago recibido/i)).toBeNull()
@@ -2335,7 +2335,7 @@ describe('D683: volvió de Stripe sin pagar', () => {
     await volver('/studio-a/classes?avq_payment=cancelled&avq_ref=marca-de-a&payment=cancelled&reservationId=ra', sinPagar,
       { ...saved, ref: 'marca-de-b' })
     expect(api.getReservation).not.toHaveBeenCalled()
-    expect(screen.getByText('No pudimos recuperar esta reserva en este navegador. Consulta tu confirmación o contacta al negocio')).toBeTruthy()
+    expect(screen.getByText('No pudimos recuperar esta reserva en este navegador. Si ya pagaste, no vuelvas a pagar: busca tu confirmación o contacta al negocio')).toBeTruthy()
     expect(screen.queryByText(/No se completó el pago|Esperando tu pago/)).toBeNull()
     expect(JSON.parse(sessionStorage.getItem('avq:pendingReservation:studio-a')!)).toEqual({ ...saved, ref: 'marca-de-b' })
   })
