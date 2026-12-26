@@ -3903,7 +3903,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(mandado(1).aPagarHoyEsperado).toBe(0)
     })
 
-    it('tres lugares de $110.10: manda 330.3, sin la cola de decimales que el SERVIDOR nunca aceptaría', async () => {
+    it('tres lugares de $110.10: manda 330.3, sin cola de decimales', async () => {
       await aConfirmar({ ...enLinea, price: 110.1, layoutConfig: DADO }, {}, ['1', '2', '3'])
       datosDeInvitada()
       fireEvent.click(boton('Pagar $330.30')); await flush()
