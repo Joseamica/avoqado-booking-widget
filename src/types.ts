@@ -447,6 +447,12 @@ export interface PublicReservationDetail {
   refundStatus?: string | null
   /** hz:cf6cbc51:D1 r3 #6: con anticipo en línea, lo que queda para pagar en la cita (servicios + extras − anticipo). */
   aPagarEnLaCita?: number | null
+  /** hz:0e9fdf20:D1: el anticipo lo pidió el personal (no nació al reservar en línea). Opcionales: un SERVIDOR previo no los manda. */
+  depositRequestedByStaff?: boolean
+  /** Si ese anticipo se puede pagar ahora; si no, por qué. */
+  depositPayable?: { ok: boolean; motivo: string | null }
+  /** Con menos de estas horas (o si no asiste) el negocio se queda ese anticipo; 0 = sólo si no asiste; null = siempre se devuelve. */
+  depositForfeitHours?: number | null
   cancellation?: {
     /** Full decision (venue toggle + status + time window). Disable the cancel
      *  control when false — never re-derive this client-side. */
@@ -476,6 +482,8 @@ export interface PublicReservationDetail {
     kind?: 'class' | 'appointment'
     minHoursBeforeStart: number | null
     productId: string | null
+    /** hz:0e9fdf20:D1, sólo en una clase: `DEPOSIT_PENDING`, `DEPOSIT_REFUNDED` u otro que esta página no conozca. */
+    reason?: string | null
   }
   modifiers?: {
     id: string
