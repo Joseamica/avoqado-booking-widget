@@ -56,12 +56,14 @@ export function RescheduleFlow(props: RescheduleFlowProps) {
 }
 
 /**
- * Lo que contestó el SERVIDOR (en una cita no siempre es la hora: «Contacta al negocio»). Si no dijo nada, o a la MESA le ganaron la hora (ahí
- * el mensaje puede traer el folio de otra persona), que elija otra.
+ * Sólo un 409 es que la hora ya no está: lo que dijo el SERVIDOR (en una cita puede ser otra cosa: «Contacta al negocio»), menos en una MESA,
+ * donde ese mensaje puede traer el folio de otra persona. Lo demás (se cayó la red, un 400), como la clase.
  */
 const porQueNo = (err: any, esMesa: boolean, t: TFunction): string =>
-  (!(err.status === 409 && (esMesa || err.data?.code === 'SIN_MESA')) && err.data?.message)
-  || t('reschedule.slotTakenError', { defaultValue: 'Este horario ya no está disponible. Elige otro.' })
+  err.status === 409
+    ? (!esMesa && err.data?.code !== 'SIN_MESA' && err.data?.message)
+      || t('reschedule.slotTakenError', { defaultValue: 'Este horario ya no está disponible. Elige otro.' })
+    : err.data?.message ?? t('errors.generic')
 
 /** Shared "what you're moving" banner shown above either flow. */
 function RescheduleContextBanner({
@@ -292,7 +294,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
 // APPOINTMENT reschedule (pick new slot → hold 10 min → confirm)
 // ============================================================================
 
-function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onCancel }: RescheduleFlowProps) {
+function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onDudosa, onCancel }: RescheduleFlowProps) {
   const [step, setStep] = useState<'date' | 'time' | 'confirm'>('date')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<PublicSlot[]>([])
@@ -382,6 +384,8 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
       await api.rescheduleAppointment(venueSlug, cancelSecret, { startsAt: selectedSlot.startsAt, holdId: holdId ?? undefined })
       onSuccess()
     } catch (err: any) {
+      // Como la clase: no se sabe si el cambio quedó; la gestión relee la reserva y lo dice. El apartado se suelta solo al cerrarse esto.
+      if (esRespuestaDudosa(err)) return onDudosa()
       // Hold expired or slot taken → release + send back to pick again.
       if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
       setHoldId(null)

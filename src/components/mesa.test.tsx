@@ -41,7 +41,11 @@ async function montar(info: Partial<PublicVenueInfo> = {}, extra: Partial<Widget
 }
 const selector = (nombre = '¿Para cuántas personas?') => screen.queryByLabelText(nombre) as HTMLSelectElement | null
 const elige = async (n: number) => { fireEvent.change(selector()!, { target: { value: String(n) } }); await flush() }
-const toca = async (nombre: string | RegExp) => { fireEvent.click(screen.getByRole('button', { name: nombre })); await flush() }
+const toca = async (nombre: string | RegExp) => {
+  const boton = screen.getByRole('button', { name: nombre }) as HTMLButtonElement
+  expect(boton.disabled, `«${nombre}» está apagado`).toBe(false) // `fireEvent` lo tocaría igual
+  fireEvent.click(boton); await flush()
+}
 const DIA = '8 de octubre de 2026'
 const pedidas = () => vi.mocked(api.getAvailability).mock.calls.map(([, p]) => [p.date, p.partySize])
 /** Lo que se lee, sin las hojas de estilo que van entre los componentes. */
@@ -258,7 +262,7 @@ describe('«Tu Reservación» de una mesa', () => {
   const reserva = {
     confirmationCode: 'RES-A', status: 'CONFIRMED', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', duration: 60, partySize: 4,
     guestName: 'Ana', product: null, assignedStaff: null, table: null, specialRequests: null, depositAmount: null, depositStatus: null,
-    cancellation: { allowed: true }, reschedule: { kind: 'appointment' },
+    cancellation: { allowed: true }, reschedule: { allowed: true, kind: 'appointment' },
   } as unknown as PublicReservationDetail
   const abre = async (info: PublicVenueInfo, r = reserva) => {
     vi.mocked(api.getReservation).mockResolvedValue(r)
@@ -327,15 +331,52 @@ describe('«Tu Reservación» de una mesa', () => {
     })
   })
 
-  it('si falla por otra cosa y vuelve a tocar el mismo día, ve las horas de ahora', async () => {
+  it('si el SERVIDOR lo rechaza por otra cosa, dice cuál; y si vuelve a tocar el mismo día, ve las horas de ahora', async () => {
     vi.mocked(api.cancelHold).mockResolvedValue(undefined)
     vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'h1', expiresAt: '2099-01-01T00:00:00Z', ttlSeconds: 600 })
     vi.mocked(api.getRescheduleAvailability).mockResolvedValueOnce({ date: '2026-10-08', slots: [alas('18:00')] })
       .mockResolvedValue({ date: '2026-10-08', slots: [alas('20:00')] })
-    vi.mocked(api.rescheduleAppointment).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 500, data: { message: 'Algo salió mal' } }))
+    const TARDE = 'No puedes cambiar el horario con menos de 2 horas de anticipación.'
+    vi.mocked(api.rescheduleAppointment).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 400, data: { message: TARDE } }))
     await abre(restaurante); await toca('Cambiar horario'); await toca('8'); await toca(/12:00/); await toca('Confirmar cambio')
+    expect(screen.getByRole('alert').textContent).toBe(TARDE)
     await toca('8')
     expect(screen.getByRole('button', { name: /14:00/ })).toBeTruthy()
+  })
+
+  describe.each([['de una mesa', restaurante, reserva], ['de una cita', ...cita]] as const)('si se cae la red al cambiar el horario %s', (_, info, r) => {
+    const hastaLaHora = async () => { await abre(info, r as PublicReservationDetail); await toca('Cambiar horario'); await toca('8'); await toca(/12:00/) }
+    beforeEach(() => {
+      vi.mocked(api.cancelHold).mockResolvedValue(undefined)
+      vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'h1', expiresAt: '2099-01-01T00:00:00Z', ttlSeconds: 600 })
+      vi.mocked(api.getRescheduleAvailability).mockResolvedValue({ date: '2026-10-08', slots: [alas('18:00')] })
+    })
+
+    it('al apartar la hora: dice que falló, no que la hora se fue, y la puede tocar otra vez', async () => {
+      vi.mocked(api.createRescheduleHold).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await hastaLaHora()
+      expect(screen.getByRole('alert').textContent).toBe('Algo salió mal. Por favor intenta de nuevo.')
+      await toca(/12:00/)
+      expect(screen.getByRole('button', { name: 'Confirmar cambio' })).toBeTruthy()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    // Como en la clase (hz:ea4f509b:D2): el cambio pudo quedar. No se dice que la hora se fue: se relee su reserva y se dice.
+    it.each([
+      ['se pierde la respuesta', new TypeError('Failed to fetch')],
+      ['el SERVIDOR falla', Object.assign(new Error('x'), { status: 503, data: { message: 'Algo salió mal' } })],
+    ])('al confirmar %s: enseña cómo quedó de verdad; un solo envío y el apartado se suelta una vez', async (_, error) => {
+      vi.mocked(api.rescheduleAppointment).mockRejectedValueOnce(error)
+      await hastaLaHora()
+      vi.mocked(api.getReservation).mockResolvedValue({ ...r, startsAt: '2026-10-08T18:00:00Z', endsAt: '2026-10-08T19:00:00Z' } as PublicReservationDetail)
+      await toca('Confirmar cambio')
+      expect(screen.getByRole('alert').textContent).toBe('No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.')
+      expect(enLaPantalla()).toContain('12:00 p.m. - 01:00 p.m.')
+      expect(api.rescheduleAppointment).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', 'h1']])
+      await toca('Cambiar horario'); await toca('8') // nada se quedó trabado
+      expect(screen.getByRole('button', { name: /12:00/ })).toBeTruthy()
+    })
   })
 
   it('un grupo más grande que su mesa mayor no se cambia solo: a dónde llamar, sin calendario', async () => {
