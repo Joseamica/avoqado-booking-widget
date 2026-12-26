@@ -455,7 +455,9 @@ describe('reservar una cita de cero', () => {
       expect(state.toastMessage.value).toBeNull()
       expect(api.getVenueInfo).toHaveBeenCalledTimes(pedidos)
       vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30))
-      await luego(() => { state.flowType.value = 'appointments'; state.selectedSlot.value = null; state.step.value = 3 }); await elegir('corte'); await terminaCon(30)
+      await luego(() => { state.flowType.value = 'appointments'; state.selectedSlot.value = null; state.step.value = 3 })
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) }) // los toques justo tras cambiar de pantalla se ignoran
+      await elegir('corte'); await terminaCon(30)
     })
     it('perdió la respuesta de su reserva y el aviso era de un apartado anterior: el reintento es la misma cita, no otra', async () => {
       const apartados = await enElFormulario(); await atras(); await elegir('tinte'); apartaBien(); await dia(9); await elige10()
