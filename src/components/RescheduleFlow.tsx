@@ -112,8 +112,12 @@ function RescheduleContextBanner({
 }
 
 function ErrorBanner({ message }: { message: string }) {
+  // hz:dfe25992:D21: sale arriba de las horas y en el celular quedaba fuera de lo que se ve: el toque parecía no hacer nada.
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => ref.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' }), [message])
   return (
     <div
+      ref={ref}
       role="alert"
       style={{
         marginBottom: '12px',

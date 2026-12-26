@@ -2,7 +2,7 @@
 // personas son, enseña sólo las horas donde cabe ese grupo y dice «mesa» de principio a fin. Las citas y las clases no cambian.
 import { h } from 'preact'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 import * as api from '../api/booking'
 import { createT } from '../i18n'
 import en from '../i18n/en.json'
@@ -224,6 +224,14 @@ describe('reservar la mesa', () => {
     expect(screen.getByText('Tu reserva está pendiente de confirmación por el negocio. Te avisaremos cuando la aprueben.')).toBeTruthy()
   })
 
+  it('espera la aprobación y además debe un anticipo al llegar: no dice que su mesa ya está reservada', async () => {
+    vi.mocked(api.createReservation).mockResolvedValue({ ...HECHA, status: 'PENDING', owesAtVenue: true, depositAmount: 200 } as any)
+    await hastaTusDatos(); await llena(); await toca('Reservar mesa')
+    expect(screen.getByText('Solicitud recibida')).toBeTruthy()
+    expect(screen.queryByText('Tu mesa está reservada.')).toBeNull()
+    expect(enLaPantalla()).toContain('$200')
+  })
+
   it('la hora se llenó mientras escribía: lo dice, regresa a las horas y las vuelve a pedir para su grupo; lo escrito se queda', async () => {
     vi.mocked(api.createReservation).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 409, data: { code: 'SIN_MESA', message: 'x' } }))
     await hastaTusDatos(); await llena()
@@ -355,8 +363,13 @@ describe('«Tu Reservación» de una mesa', () => {
 
     it('al apartar la hora: dice que falló, no que la hora se fue, y la puede tocar otra vez', async () => {
       vi.mocked(api.createRescheduleHold).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      // jsdom no la trae. En el celular el aviso sale arriba de las horas, fuera de lo que se ve: la página la lleva a él.
+      const vistos: Element[] = []
+      Element.prototype.scrollIntoView = function (this: Element) { vistos.push(this) }
+      onTestFinished(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView })
       await hastaLaHora()
       expect(screen.getByRole('alert').textContent).toBe('Algo salió mal. Por favor intenta de nuevo.')
+      expect(vistos).toContain(screen.getByRole('alert'))
       await toca(/12:00/)
       expect(screen.getByRole('button', { name: 'Confirmar cambio' })).toBeTruthy()
       expect(screen.queryByRole('alert')).toBeNull()

@@ -87,9 +87,10 @@ export function AppointmentConfirmation({
   // approval (NOT a deposit/checkout-pending PENDING). Reflect that in the
   // heading so the customer doesn't think they're confirmed and show up.
   // hz:cf6cbc51:D1 (r2 #3): una cita que se paga en el local también puede esperar la aprobación del negocio.
+  // hz:dfe25992:D21: una mesa sin liga de pago sólo queda pendiente por eso, aunque deba algo al llegar.
   const awaitingApproval =
     booking.status === 'PENDING' && !booking.checkoutUrl &&
-    (booking.cobro ? booking.cobro.forma !== 'EN_LINEA' : booking.depositAmount == null && !booking.owesAtVenue)
+    (booking.cobro ? booking.cobro.forma !== 'EN_LINEA' : !!mesa || (booking.depositAmount == null && !booking.owesAtVenue))
 
   const tx = locale === 'en'
     ? {
