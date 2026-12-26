@@ -221,8 +221,8 @@ export function MenuScreen() {
   // La carta se recargó y el producto de la ficha ya no está: de vuelta a la carta.
   useEffect(() => { if (stale) store.productId.value = null }, [stale])
 
-  // hz:dfe25992:D26: viene del sitio del negocio con algo ya tocado: se hace lo mismo que ese toque, en cuanto hay carta. Lo que ya no está, o
-  // con la tienda no abierta, se queda en la carta, que lo dice.
+  // hz:dfe25992:D26: viene del sitio del negocio con algo ya tocado: se hace lo mismo que ese toque, en cuanto hay carta. Si ya no está, o
+  // con la tienda no abierta, se queda en la carta vigente.
   useLayoutEffect(() => {
     if (!store.abrir || !menu || !info) return
     const id = store.abrir
