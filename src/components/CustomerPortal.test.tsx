@@ -359,6 +359,17 @@ describe('W4: secciones sólo con lo prendido', () => {
     expect(document.querySelector('a[href*="/wallet/"]')).toBeNull()
   })
 
+  it('con lealtad en el plan (`canSave: true`): salen las dos ligas, la de su teléfono y la de la otra cartera', async () => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({
+      stampCard: { enabled: true, stampsEarned: 3, stampsRequired: 10, rewardLabel: 'café gratis', canSave: true },
+    }))
+    renderPortal()
+    await screen.findByText('Hola, Ana')
+    expect(screen.getByRole('link', { name: 'Guardar mi tarjeta' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '¿Tienes Android? guárdala aquí' })).toBeTruthy()
+  })
+
   it('todo apagado: no sale ninguna de esas secciones (ni vacías)', async () => {
     anaAdentro()
     vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({
