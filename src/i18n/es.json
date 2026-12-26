@@ -220,6 +220,7 @@
     "generic": "Algo salió mal. Por favor intenta de nuevo.",
     "muchoMovimiento": "Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.",
     "reservationQueryFailed": "No pudimos consultar la reserva",
+    "sinHorarios": "No pudimos cargar los horarios. Revisa tu internet y vuelve a intentar.",
     "muchaGente": "Hay mucha gente entrando en este momento. Espera unos segundos y vuelve a intentar.",
     "cancelUnconfirmed": "No pudimos confirmar tu cancelación. Revisa tu conexión y toca «Reintentar»: no se cancela dos veces."
   },

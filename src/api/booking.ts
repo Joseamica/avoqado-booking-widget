@@ -94,7 +94,7 @@ export function walletPassUrl(slug: string, customerId: string): string {
 }
 
 export function getVenueInfo(slug: string): Promise<PublicVenueInfo> {
-  return request(`${BASE}/venues/${slug}/info`)
+  return request(`${BASE}/venues/${slug}/info`, { signal: conTope() })
 }
 
 export function getAvailability(slug: string, params: {
@@ -121,7 +121,7 @@ export function getAvailability(slug: string, params: {
   if (params.staffId) q.append('staffId', params.staffId)
   if (params.windowSemantics) q.append('windowSemantics', params.windowSemantics)
   if (params.type) q.append('type', params.type)
-  return request(`${BASE}/venues/${slug}/availability?${q}`)
+  return request(`${BASE}/venues/${slug}/availability?${q}`, { signal: conTope() }) // hz:dfe25992:D32: sin tope, «Cargando…» giraba para siempre
 }
 
 /**
@@ -137,7 +137,7 @@ export function getClassSessionsRange(slug: string, params: {
   const q = new URLSearchParams({ dateFrom: params.dateFrom, type: 'class' })
   if (params.dateTo) q.append('dateTo', params.dateTo)
   if (params.productId) q.append('productId', params.productId)
-  return request(`${BASE}/venues/${slug}/availability?${q}`)
+  return request(`${BASE}/venues/${slug}/availability?${q}`, { signal: conTope() })
 }
 
 export function createReservation(
@@ -281,7 +281,7 @@ export function getRescheduleAvailability(
   params: { date: string },
 ): Promise<PublicAvailabilityResponse> {
   const q = new URLSearchParams({ date: params.date })
-  return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule/availability?${q}`)
+  return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule/availability?${q}`, { signal: conTope() })
 }
 
 /** Reserve the target appointment slot for ~10 min before confirming. */
