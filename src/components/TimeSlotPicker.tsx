@@ -163,7 +163,7 @@ export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoad
                         cursor: isFull ? 'not-allowed' : 'pointer',
                         opacity: isFull ? 0.55 : 1,
                         transition: 'all 0.15s ease',
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px',
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
                         boxShadow: isSelected
                           ? '0 0 0 3px color-mix(in srgb, var(--avq-accent, #6366f1) 8%, transparent)'
                           : isHov && !isFull ? 'var(--avq-card-shadow, 0 1px 3px rgba(0,0,0,0.04))' : 'none',
