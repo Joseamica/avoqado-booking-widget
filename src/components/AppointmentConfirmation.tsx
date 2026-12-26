@@ -1,7 +1,7 @@
 import { h } from 'preact'
 import type { PublicBookingResult, PublicVenueInfo, Product } from '../types'
 import type { TFunction } from '../i18n'
-import { selectedModifiers } from '../state/booking'
+import { duracionAvisada, selectedModifiers } from '../state/booking'
 import { precio } from '../lib/precio'
 import { downloadIcs } from './Confirmation'
 
@@ -65,6 +65,8 @@ export function AppointmentConfirmation({
     }
     return times
   })()
+  // hz:341cde6e:D1: si sólo se sabe cuánto duran juntos, no se adivina a qué hora empieza el segundo.
+  const soloLaSuma = (duracionAvisada.value?.ids.length ?? 0) > 1 && selectedProducts.some(p => duracionAvisada.value!.ids.includes(p.id))
 
   // hz:99e19f75:D2: una cita gratis no se paga en ningún lado; sin esto le decíamos «Pagarás en la cita». Manda el total, no la
   // forma: `SIN_COBRO` también es una cita de paga que se cobra al llegar.
@@ -201,11 +203,11 @@ export function AppointmentConfirmation({
                 <div style={{ fontSize: '15px', fontWeight: '600', color: 'var(--avq-fg, #111827)', lineHeight: 1.35 }}>
                   {entry.product.name}
                 </div>
-                <div style={{ fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>
+                {(idx === 0 || !soloLaSuma) && <div style={{ fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)', marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>
                   {formatTime(entry.startsAt, venueInfo.timezone)}
                   {' '}
                   {tzShortLabel(venueInfo.timezone)}
-                </div>
+                </div>}
                 {/* Picked modifiers for this service. We read from selectedModifiers
                     signal — still populated post-booking until the customer hits
                     "Reservar de nuevo". Falls back gracefully when no modifiers. */}

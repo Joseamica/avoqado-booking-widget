@@ -331,14 +331,29 @@ export const hasStaffStep = computed(
   () => flowType.value === 'appointments' && venueInfo.value?.staffSelection?.enabled === true,
 )
 
-/** Combined duration of all selected products PLUS picked modifier duration deltas,
+/** hz:341cde6e:D1: lo último que dijo el SERVIDOR (409): estos servicios juntos duran `minutos`, aunque el catálogo tarde o no llegue.
+ *  `conCatalogo`: ya llegó uno pedido después, así que cada servicio suelto se le cree a él. */
+export const duracionAvisada = signal<{ ids: string[]; minutos: number; conCatalogo?: boolean } | null>(null)
+
+/** Cuánto duran, sin complementos. `null`: sólo se sabe la suma de varios y ya no los lleva a todos: calcularla sería adivinar. */
+const duracionBase = computed<number | null>(() => {
+  const products = selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : []
+  const suma = (de: Product[]) => de.reduce((sum, p) => sum + (p.duration ?? 0), 0)
+  const aviso = duracionAvisada.value
+  const otros = aviso ? products.filter(p => !aviso.ids.includes(p.id)) : products
+  if (!aviso || otros.length === products.length) return suma(products)
+  if (products.length - otros.length === aviso.ids.length) return aviso.minutos + suma(otros)
+  return aviso.conCatalogo ? suma(products) : null
+})
+export const duracionIncierta = computed(() => duracionBase.value === null)
+
+/** The ONE duration: the summary shows it, the calendar searches with it. Combined duration of all selected products PLUS picked modifier duration deltas,
  *  in minutes. Used by the date/time picker to query availability for the full
  *  appointment span (Square pattern: if you pick a 45-min Iyashi + a 15-min
  *  recolección, we look for 60-min slots; if a modifier adds 20 min, 80-min slots). */
 export const totalDuration = computed<number>(() => {
-  const products = selectedProducts.value
-  const baseDuration =
-    products.length === 0 ? selectedProduct.value?.duration ?? 0 : products.reduce((sum, p) => sum + (p.duration ?? 0), 0)
+  const baseDuration = duracionBase.value
+  if (baseDuration === null) return 0
 
   // Add modifier duration deltas. Skip picks whose modifier can't be resolved —
   // the server rejects those at booking time anyway.

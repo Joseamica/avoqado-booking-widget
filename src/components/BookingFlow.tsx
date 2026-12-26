@@ -13,7 +13,7 @@ import {
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
   flowType, visibleProducts,
-  selectedProducts, selectedStaffId, totalDuration, totalPrice, modifiersTotal, selectedModifiers,
+  selectedProducts, selectedStaffId, totalDuration, duracionAvisada, duracionIncierta, totalPrice, modifiersTotal, selectedModifiers,
   addSelectedProduct, removeSelectedProduct, setModifiersForProduct,
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
@@ -74,7 +74,6 @@ import type { CobroDeLaCita, CreditPackPublic, Product, PublicReservationDetail 
 import {
   baseWindowForSlot,
   intersectEligibleStaff,
-  modifierDurationDelta,
   reconcileAppointmentSelection,
   pasaPorServicios,
 } from '../lib/appointmentStaff'
@@ -277,6 +276,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
     venueDeEsteEstudio.current = fresh
     venueInfo.value = fresh
     branding.value = fresh.branding ?? DEFAULT_BRANDING
+    const aviso = duracionAvisada.value
+    if (!aviso) return
+    const suma = fresh.products.reduce((min, p) => min + (aviso.ids.includes(p.id) ? p.duration ?? 0 : 0), 0)
+    duracionAvisada.value = suma === aviso.minutos ? null : { ...aviso, conCatalogo: true }
   }
   /** Empieza otra reserva, con el catálogo que estaba en espera si lo hay. */
   function empezarOtra(info: PublicVenueInfo, conservaCuenta = false) {
@@ -535,7 +538,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const showCreditPacksModal = packsAbierta.value
   const setShowCreditPacksModal = (v: boolean) => { packsAbierta.value = v }
   const pendingHoldReleaseActionRef = useRef<(() => void | Promise<void>) | null>(null)
-  const baseDurationOverrideRef = useRef<{ productKey: string; duration: number } | null>(null)
   // hz:341cde6e:D1: turno de cada intento de apartar o reservar, y el del último que avisó «la duración cambió»: un aviso de antes no pisa al de después.
   const turnoDeCita = useRef(0), ultimoAviso = useRef(0)
   const soltando = useRef<{ token: string; fin: Promise<boolean> } | null>(null)
@@ -877,6 +879,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     apiError.value = null
     api.getVenueInfo(props.venue)
       .then(info => {
+        duracionAvisada.value = null
         estrenarCatalogo(info)
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
@@ -1417,7 +1420,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         selectedProducts.value = stillValid
         selectedProduct.value = stillValid[0] ?? null
         selectedModifiers.value = reconciled.modifiers
-        if (reconciled.changed) baseDurationOverrideRef.current = null
+        if (reconciled.changed) duracionAvisada.value = null
         selectedSlot.value = null
         selectedSpotIds.value = []
         setSlots([])
@@ -1515,25 +1518,26 @@ export function BookingFlow({ props }: BookingFlowProps) {
   /** El SERVIDOR contestó que la duración cambió. `cita`: la de ese pedido; si ya va en otra, sólo se trae el catálogo, callado; en «Clases», nada. */
   function laDuracionCambio(err: any, de: { cita: string; turno: number; esLaSuya: boolean; draft?: GuestFormData }): Promise<void> | undefined {
     if (flowType.value !== de.cita.split(',')[0]) return
-    const laMisma = citaElegida() === de.cita
     const minutos = err?.data?.details?.expectedBaseDurationMin
     // También si ya tocó «Atrás»: las horas a la vista son de la duración de antes.
-    if (laMisma && (de.esLaSuya || step.value === config.timeStep || step.value === config.dateStep)) return recoverAppointmentWindow(de.draft, minutos, de.turno)
-    if (laMisma && !anotaDuracion(minutos, de.turno)) return
-    return api.getVenueInfo(props.venue).then(ponerAlDia).catch(() => { /* si no llega, el siguiente intento lo vuelve a decir */ })
+    if (citaElegida() === de.cita && (de.esLaSuya || step.value === config.timeStep || step.value === config.dateStep)) return recoverAppointmentWindow(de.draft, minutos, de.turno)
+    const duraba = totalDuration.value
+    if (!anotaDuracion(minutos, de.turno, de.cita.split(',').slice(1))) return
+    if (totalDuration.value !== duraba && step.value < config.formStep) void fetchSlots()
+    return api.getVenueInfo(props.venue).then(fresh => { if (ultimoAviso.current === de.turno) ponerAlDia(fresh) })
+      .catch(() => { /* si no llega, ya se sabe lo que dijo el SERVIDOR */ })
   }
-  /** hz:341cde6e:D1: la duración que acaba de decir el SERVIDOR vale desde ya para estos servicios, aunque el catálogo tarde o no llegue. */
-  function anotaDuracion(minutos: number | undefined, turno: number): boolean {
+  /** La duración que acaba de decir el SERVIDOR vale desde ya para esos servicios, aunque el catálogo tarde o no llegue. */
+  function anotaDuracion(minutos: number | undefined, turno: number, ids = elegidos()): boolean {
     if (turno < ultimoAviso.current) return false
     ultimoAviso.current = turno
-    if (minutos && Number.isInteger(minutos) && minutos > 0) {
-      baseDurationOverrideRef.current = { productKey: elegidos().join(), duration: minutos }
-      // Con un solo servicio se sabe cuál cambió: el resumen dice ya lo mismo que se va a reservar. Con varios sólo se sabe la suma.
-      if (elegidos().length === 1) {
-        if (selectedProduct.value) selectedProduct.value = { ...selectedProduct.value, duration: minutos }
-        selectedProducts.value = selectedProducts.value.map(p => ({ ...p, duration: minutos }))
-      }
-    }
+    if (!minutos || !Number.isInteger(minutos) || minutos < 0 || ids.length === 0) return true
+    duracionAvisada.value = { ids, minutos }
+    if (ids.length > 1) return true // sólo se sabe la suma
+    const corrige = (p: Product) => (p.id === ids[0] ? { ...p, duration: minutos } : p)
+    if (venueInfo.value) venueDeEsteEstudio.current = venueInfo.value = { ...venueInfo.value, products: venueInfo.value.products.map(corrige) }
+    selectedProducts.value = selectedProducts.value.map(corrige)
+    if (selectedProduct.value) selectedProduct.value = corrige(selectedProduct.value)
     return true
   }
 
@@ -1574,7 +1578,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           ? selectedProducts.value
           : (selectedProduct.value ? [selectedProduct.value] : [])
         const reconciled = reconcileAppointmentSelection(previousProducts, selectedModifiers.value, fresh)
-        if (!minutos) baseDurationOverrideRef.current = null // el aviso no la traía: manda el catálogo que acaba de llegar
+        if (!minutos) duracionAvisada.value = null // el aviso no la traía: manda el catálogo que acaba de llegar
 
         estrenarCatalogo(fresh)
         selectedProducts.value = reconciled.products
@@ -1612,7 +1616,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       } catch (err: any) {
         if (ultimoAviso.current !== turno) return
         if (yaVaEnOtraCosa()) return repideHoras()
-        if (minutos && elegidos().length === 1 && horariosALaVista.current > inicio) return // ya salieron las horas de la duración nueva y el resumen la dice
+        if (minutos && horariosALaVista.current > inicio) return // ya salieron las horas de la duración nueva, y el resumen la dice
         olvidaLoPedido()
         setSlots([])
         setHorasFallaron(porQueFallaron(err, t))
@@ -1640,6 +1644,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // server returns the full result as before. The mapping is intentionally
     // explicit so future flow types (e.g. 'eventos') can extend it cleanly.
     const flow = flowType.value
+    if (flow === 'appointments' && duracionIncierta.value) {
+      if (!callado) await recoverAppointmentWindow(undefined, undefined, ++turnoDeCita.current) // sin catálogo no se sabe qué buscar
+      return
+    }
     const typeFilter: 'class' | 'appointment' | undefined =
       flow === 'classes' ? 'class' : flow === 'appointments' ? 'appointment' : undefined
     // Multi-service: ask the backend for slots wide enough to fit EVERY
@@ -1650,18 +1658,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       ? selectedProducts.value.map(product => product.id)
       : (selectedProduct.value ? [selectedProduct.value.id] : [])
     const usesBaseWindow = flow === 'appointments' && info.appointmentWindowSemantics === 'base'
-    const modifierDelta = modifierDurationDelta(
-      selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : []),
-      selectedModifiers.value,
-    )
-    const matchingBaseOverride = baseDurationOverrideRef.current?.productKey === productIds.join(',')
-      ? baseDurationOverrideRef.current.duration
-      : null
-    const combinedDuration = usesBaseWindow && matchingBaseOverride
-      ? matchingBaseOverride + modifierDelta
-      : totalDuration.value > 0
-        ? totalDuration.value
-        : (selectedProduct.value?.duration ?? undefined)
+    const combinedDuration = totalDuration.value > 0 ? totalDuration.value : (selectedProduct.value?.duration ?? undefined)
     const consulta = {
       date,
       productId: selectedProduct.value?.id,
