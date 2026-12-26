@@ -194,10 +194,11 @@ export interface PublicVenueInfo {
     canMessage: boolean
   }
   /**
-   * hz:dfe25992:D21: el negocio recibe reservas de MESA en línea. Lo decide el SERVIDOR (giro, sin servicios y con un tope); si no viene,
-   * no se ofrecen. `maxPartySize` son las personas de su mesa más grande; `null`, sin tope por mesa.
+   * hz:dfe25992:D21: el negocio recibe reservas de MESA en línea. Lo decide el SERVIDOR (giro, sin servicios y con un tope). `maxPartySize`
+   * son las personas de su mesa más grande; `null`, sin tope por mesa. `tableBooking: null` es un giro que recibe mesas y en línea no las
+   * ofrece; si no viene (otro giro o un SERVIDOR anterior), todo sigue como antes.
    */
-  tableBooking?: { maxPartySize: number | null }
+  tableBooking?: { maxPartySize: number | null } | null
 }
 
 export interface OperatingHours {

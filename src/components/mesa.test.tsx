@@ -8,7 +8,7 @@ import { createT } from '../i18n'
 import en from '../i18n/en.json'
 import es from '../i18n/es.json'
 import * as state from '../state/booking'
-import type { PublicReservationDetail, PublicSlot, PublicVenueInfo, WidgetProps } from '../types'
+import type { Product, PublicReservationDetail, PublicSlot, PublicVenueInfo, WidgetProps } from '../types'
 import { BookingFlow } from './BookingFlow'
 import { ManageBooking } from './ManageBooking'
 
@@ -47,6 +47,7 @@ const toca = async (nombre: string | RegExp) => {
   fireEvent.click(boton); await flush()
 }
 const DIA = '8 de octubre de 2026'
+const NO_RECIBE = 'Este negocio no recibe reservas en línea por ahora.'
 const pedidas = () => vi.mocked(api.getAvailability).mock.calls.map(([, p]) => [p.date, p.partySize])
 /** Lo que se lee, sin las hojas de estilo que van entre los componentes. */
 const enLaPantalla = () => {
@@ -412,6 +413,12 @@ describe('pegado en un recuadro del sitio del restaurante', () => {
     expect(api.getAvailability).not.toHaveBeenCalled()
   })
 
+  it.each(['appointments', 'unified'] as const)('%s: si no recibe reservas en línea, lo lee ahí mismo', async flowType => {
+    await montar({ tableBooking: null }, { flowType })
+    expect(screen.getByText(NO_RECIBE)).toBeTruthy()
+    expect(abrir).not.toHaveBeenCalled()
+  })
+
   it('en inglés, su página abre en inglés', async () => {
     await montar({}, { locale: 'en' }); await toca('October 8th, 2026')
     expect(abrir).toHaveBeenCalledExactlyOnceWith('https://book.avoqado.io/studio-a/appointments?dia=2026-10-08&personas=2&locale=en', '_blank')
@@ -456,5 +463,54 @@ describe('la liga con día y personas, a donde manda el recuadro', () => {
     expect(selector()!.value).toBe('2')
     expect(api.getAvailability).not.toHaveBeenCalled()
     expect(window.location.search).toBe('?dia=2026-10-08&personas=4')
+  })
+})
+
+// El SERVIDOR lo dice con `tableBooking: null`: su giro recibe mesas, pero en línea no las ofrece (sin mesas dadas de alta ni «Máximo por
+// horario»). `/appointments` enseñaba un calendario sin una sola hora, y «Ir a la siguiente disponible» daba vueltas para siempre.
+describe('el negocio no recibe reservas en línea', () => {
+  const cata: Product = { id: 'cata', name: 'Cata', price: 500, duration: 60, eventCapacity: null, type: 'APPOINTMENTS_SERVICE' }
+
+  it.each(['appointments', 'unified'] as const)('%s: lo dice y da el teléfono; sin calendario, resumen ni nada que elegir', async flowType => {
+    await montar({ tableBooking: null }, { flowType, showIdentity: true })
+    expect(screen.getByText(NO_RECIBE)).toBeTruthy()
+    expect(screen.getByRole('link', { name: '55 0000 0000' }).getAttribute('href')).toBe('tel:5500000000')
+    expect(screen.queryByRole('button', { name: DIA })).toBeNull()
+    expect(enLaPantalla()).not.toMatch(/Resumen|¿|servicio/i)
+  })
+
+  it('en inglés', async () => {
+    await montar({ tableBooking: null }, { flowType: 'appointments', locale: 'en' })
+    expect(screen.getByText("This business isn't taking online bookings right now.")).toBeTruthy()
+  })
+
+  it('con «elige a tu profesionista» prendido, tampoco cae en esa lista vacía', async () => {
+    await montar({ tableBooking: null, staffSelection: { enabled: true, staffByProductId: {} } }, { flowType: 'appointments' })
+    expect(screen.getByText(NO_RECIBE)).toBeTruthy()
+    expect(enLaPantalla()).not.toContain('profesionista')
+  })
+
+  it.each([
+    ['tiene un servicio', { tableBooking: null, products: [cata] }],
+    ['el SERVIDOR es anterior y no manda el dato', { tableBooking: undefined }],
+  ])('/appointments si %s: el calendario, como siempre', async (_, info) => {
+    await montar(info, { flowType: 'appointments' })
+    expect(screen.getByRole('button', { name: DIA })).toBeTruthy()
+    expect(enLaPantalla()).toContain('Resumen de la cita')
+    expect(enLaPantalla()).not.toContain(NO_RECIBE)
+  })
+
+  it('/appointments de uno que sólo da clases: no dice que no recibe reservas', async () => {
+    await montar({ tableBooking: null, products: [{ ...cata, type: 'CLASS' }] }, { flowType: 'appointments' })
+    expect(enLaPantalla()).not.toContain(NO_RECIBE)
+  })
+
+  it.each(['appointments', 'unified'] as const)('%s con internet lento: no lo dice hasta que llega la ficha', async flowType => {
+    let llega!: (info: PublicVenueInfo) => void
+    vi.mocked(api.getVenueInfo).mockReturnValueOnce(new Promise(r => { llega = r }))
+    await montar({}, { flowType })
+    expect(enLaPantalla()).not.toContain(NO_RECIBE)
+    llega({ ...restaurante, tableBooking: null }); await flush()
+    expect(enLaPantalla()).toContain(NO_RECIBE)
   })
 })

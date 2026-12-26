@@ -259,6 +259,7 @@
   "landing": {
     "title": "What would you like to book?",
     "subtitle": "Pick the type of booking",
+    "noBookings": "This business isn't taking online bookings right now.",
     "appointmentsTitle": "Appointments",
     "appointmentsSubtitle": "One-on-one services on flexible time slots",
     "classesTitle": "Classes",

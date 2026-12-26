@@ -12,8 +12,8 @@ export const dePersonas = (t: TFunction, llave: 'personas' | 'masDe' | 'mesaPara
 export const queReservo = (r: PublicReservationDetail, v: PublicVenueInfo, t: TFunction) =>
   r.product?.name ?? (v.tableBooking && !r.className ? dePersonas(t, 'mesaPara', r.partySize) : '')
 
-/** Un grupo que no cabe en la mesa más grande no se reserva (ni se cambia) en línea: lo acomoda el restaurante. */
-export function LlamaAlRestaurante({ texto, venueInfo, t }: { texto: string; venueInfo: PublicVenueInfo; t: TFunction }) {
+/** Lo que no se reserva en línea (un grupo más grande que toda mesa, o nada en este negocio): se dice, con cómo hablarle. */
+export function LlamaAlNegocio({ texto, venueInfo, t }: { texto: string; venueInfo: PublicVenueInfo; t: TFunction }) {
   return (
     <div role="status" style={{ padding: '32px 0', textAlign: 'center' }}>
       <p style={{ margin: '0 0 16px', fontSize: '15px', color: 'var(--avq-fg, #111827)' }}>{texto}</p>
@@ -56,7 +56,7 @@ export function PersonasDeLaMesa({ personas, maximo, onElegir, venueInfo, t }: {
         {Array.from({ length: maximo }, (_, i) => <option key={i + 1} value={i + 1}>{dePersonas(t, 'personas', i + 1)}</option>)}
         <option value={maximo + 1}>{dePersonas(t, 'masDe', maximo)}</option>
       </Select>
-      {personas > maximo && <LlamaAlRestaurante texto={t('mesa.llama', { n: maximo, negocio: venueInfo.name })} venueInfo={venueInfo} t={t} />}
+      {personas > maximo && <LlamaAlNegocio texto={t('mesa.llama', { n: maximo, negocio: venueInfo.name })} venueInfo={venueInfo} t={t} />}
     </div>
   )
 }

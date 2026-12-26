@@ -65,7 +65,7 @@ import { AppointmentSummarySidebar, duracionDeSesion } from './AppointmentSummar
 import { ServiceDetailView } from './ServiceDetailView'
 import { StaffSelector } from './StaffSelector'
 import { DateTimePickerSquare } from './DateTimePickerSquare'
-import { PersonasDeLaMesa, dePersonas } from './PersonasDeLaMesa'
+import { LlamaAlNegocio, PersonasDeLaMesa, dePersonas } from './PersonasDeLaMesa'
 import { PaymentStepHeader } from './PaymentStepHeader'
 import { PaymentChoiceInline, type InlineChoice } from './PaymentChoiceInline'
 import { CreditPacksModal } from './CreditPacksModal'
@@ -3028,6 +3028,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
   // En un recuadro cada servicio se va a su página: un resumen siempre vacío, con «Siguiente» en gris, sólo estorba.
   const soloSeElige = enRecuadro() && selectedProducts.value.length === 0
+  // hz:dfe25992:D21: el SERVIDOR dice que no recibe mesas en línea y no hay otra cosa que reservar (tampoco clases): ni calendario ni resumen.
+  const nadaQueReservar = flowType.value === 'appointments' && step.value < config.formStep && info.tableBooking === null && info.products.length === 0
+  const noRecibe = <LlamaAlNegocio texto={t('landing.noBookings')} venueInfo={info} t={t} />
   // Phase 10: route the tap into the intermediate detail view instead of jumping straight to seat/form. Detail's "Reservar" button
   // picks up from here.
   const abrirClase = (slot: PublicClassSessionSlot) => {
@@ -3227,6 +3230,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           <UnifiedLanding
             products={hayClasesProximas.value === false ? info.products.filter(p => p.type !== 'CLASS') : info.products}
             reservaMesa={!!info.tableBooking}
+            noRecibe={noRecibe}
             creditPacks={creditPacks.value}
             buyingPackId={buyingPackId}
             initialTab={landingInitialTab}
@@ -3455,7 +3459,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
           </div>
         )}
 
-        {!showLanding && flowType.value === 'appointments' && config.staffStep > 0 && step.value === config.staffStep && (
+        {nadaQueReservar && noRecibe}
+
+        {!showLanding && !nadaQueReservar && flowType.value === 'appointments' && config.staffStep > 0 && step.value === config.staffStep && (
           <StaffSelector
             staff={eligibleStaff}
             selectedStaffId={selectedStaffId.value}
@@ -3480,7 +3486,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         )}
 
         {/* /appointments — Square-style merged date+time picker with sidebar */}
-        {!showLanding && flowType.value === 'appointments' && (step.value === config.dateStep || step.value === config.timeStep) && !seatPickerActive && (
+        {!showLanding && !nadaQueReservar && flowType.value === 'appointments' && (step.value === config.dateStep || step.value === config.timeStep) && !seatPickerActive && (
           <div class="avq-appts-layout" style={mesa && enRecuadro() ? { display: 'block' } : undefined}>
             <div class="avq-appts-main">
               {mesa && (

@@ -259,6 +259,7 @@
   "landing": {
     "title": "¿Qué quieres reservar?",
     "subtitle": "Selecciona el tipo de reserva",
+    "noBookings": "Este negocio no recibe reservas en línea por ahora.",
     "appointmentsTitle": "Citas",
     "appointmentsSubtitle": "Servicios uno a uno con horario flexible",
     "classesTitle": "Clases",

@@ -2218,7 +2218,7 @@ describe('Portada: identidad del negocio, horario directo y «Clases | Citas»',
     expect(screen.getByText('Sesiones sólo para ti: eliges el servicio, el día y la hora')).toBeTruthy()
   })
 
-  // hz:dfe25992:D21: un restaurante que sólo reserva mesas no tiene servicios; su portada decía «No hay servicios disponibles» sin nada que tocar.
+  // hz:dfe25992:D21: un restaurante que sólo reserva mesas no tiene servicios; su portada decía «No hay servicios disponibles», sin nada que tocar.
   // Si las recibe en línea lo dice el SERVIDOR (`tableBooking`), no el giro.
   describe('sin servicios ni clases', () => {
     beforeEach(() => { state.creditPacksLoaded.value = false })
@@ -2227,19 +2227,19 @@ describe('Portada: identidad del negocio, horario directo y «Clases | Citas»',
     const paquete = { id: 'p1', name: 'Cuatro catas', price: 900, currency: 'MXN',
       items: [{ id: 'i1', quantity: 4, product: { id: 'cata', name: 'Cata', type: 'EVENT' } }] } as any
     const calendario = () => screen.queryByRole('button', { name: '8 de octubre de 2026' })
-    const sinServicios = () => screen.queryByText('No hay servicios disponibles')
+    const noRecibe = () => screen.queryByText('Este negocio no recibe reservas en línea por ahora.')
 
     it('recibe reservas de mesa: abre directo en el calendario', async () => {
       const { navegaciones } = montar(conMesas, { showIdentity: true }); await flush()
-      expect(sinServicios()).toBeNull()
+      expect(noRecibe()).toBeNull()
       expect(calendario()).toBeTruthy()
       expect(navegaciones).toEqual([{ flow: 'appointments', replace: true }])
     })
 
     it.each(['RESTAURANT', 'NIGHTCLUB', 'SALON', 'OTHER'])(
-      '%s sin reservas de mesa en línea: sigue diciendo que no hay servicios', async type => {
+      '%s sin reservas de mesa en línea: dice que no recibe reservas en línea', async type => {
         montar(vacio(type)); await flush()
-        expect(sinServicios()).toBeTruthy()
+        expect(noRecibe()).toBeTruthy()
         expect(calendario()).toBeNull()
       })
 
@@ -2262,23 +2262,28 @@ describe('Portada: identidad del negocio, horario directo y «Clases | Citas»',
       vi.mocked(api.getCreditPacks).mockResolvedValue([paquete])
       montar(conMesas); await flush()
       expect(screen.getByRole('tab', { name: 'Comprar paquetes' })).toBeTruthy()
-      expect(sinServicios()).toBeNull()
+      expect(noRecibe()).toBeNull()
       expect(screen.queryByText('Citas')).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: /Mesa/ })); await flush()
       expect(calendario()).toBeTruthy()
     })
 
-    it('estética con paquetes y sin servicios: «Reservar» sigue diciendo que no hay', async () => {
+    it.each([
+      ['estética', vacio('SALON')], ['restaurante que no recibe mesas en línea', { ...vacio('RESTAURANT'), tableBooking: null }],
+    ])('%s con paquetes y sin servicios: «Reservar» dice que no recibe y «Comprar paquetes» sigue sirviendo', async (_, info) => {
       vi.mocked(api.getCreditPacks).mockResolvedValue([paquete])
-      montar(vacio('SALON')); await flush()
-      expect(sinServicios()).toBeTruthy()
+      montar(info); await flush()
+      expect(noRecibe()).toBeTruthy()
       expect(screen.queryByRole('button', { name: /Mesa/ })).toBeNull()
+      fireEvent.click(screen.getByRole('tab', { name: 'Comprar paquetes' })); await flush()
+      expect(noRecibe()).toBeNull()
+      expect(screen.getByText('Cuatro catas')).toBeTruthy()
     })
 
-    it('mientras no llegan los paquetes (internet lento), el restaurante no lee «No hay servicios disponibles»', async () => {
+    it('mientras no llegan los paquetes (internet lento), el restaurante que recibe mesas no lee que no recibe reservas', async () => {
       vi.mocked(api.getCreditPacks).mockReturnValue(new Promise(() => {}))
       montar(conMesas); await flush()
-      expect(sinServicios()).toBeNull()
+      expect(noRecibe()).toBeNull()
       expect(screen.getByRole('button', { name: /Mesa/ })).toBeTruthy()
     })
   })

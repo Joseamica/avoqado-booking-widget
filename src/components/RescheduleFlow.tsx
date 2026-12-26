@@ -8,7 +8,7 @@ import { TimeSlotPicker } from './TimeSlotPicker'
 import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
-import { LlamaAlRestaurante, dePersonas, queReservo } from './PersonasDeLaMesa'
+import { LlamaAlNegocio, dePersonas, queReservo } from './PersonasDeLaMesa'
 import { newAttemptKey } from '../order/attempt'
 import { esRespuestaDudosa } from '../api/respuestaDudosa'
 
@@ -47,7 +47,7 @@ export function RescheduleFlow(props: RescheduleFlowProps) {
       <RescheduleContextBanner reservation={reservation} venueInfo={venueInfo} t={t} />
       {maximo && reservation.partySize > maximo ? (
         <>
-          <LlamaAlRestaurante texto={dePersonas(t, 'paraCambiar', maximo, venueInfo.name)} venueInfo={venueInfo} t={t} />
+          <LlamaAlNegocio texto={dePersonas(t, 'paraCambiar', maximo, venueInfo.name)} venueInfo={venueInfo} t={t} />
           <RescheduleFooter t={t} onCancel={props.onCancel} submitting={false} />
         </>
       ) : kind === 'class' ? <ClassRescheduleFlow {...props} /> : <AppointmentRescheduleFlow {...props} />}

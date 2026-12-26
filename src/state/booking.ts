@@ -328,7 +328,7 @@ export const visibleProducts = computed<Product[]>(() => {
 
 export const hasServiceStep = computed(() => pasaPorServicios(visibleProducts.value))
 /** hz:dfe25992:D21: aquí se reserva una MESA (lo dice la ficha del negocio); no hay servicio ni profesionista que elegir. */
-export const mesaEnLinea = computed(() => (flowType.value === 'appointments' ? venueInfo.value?.tableBooking : undefined))
+export const mesaEnLinea = computed(() => (flowType.value === 'appointments' && venueInfo.value?.tableBooking) || undefined)
 export const hasStaffStep = computed(
   () => flowType.value === 'appointments' && venueInfo.value?.staffSelection?.enabled === true && !mesaEnLinea.value,
 )

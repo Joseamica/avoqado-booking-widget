@@ -1,4 +1,4 @@
-import { h } from 'preact'
+import { h, type ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import type { Product, CreditPackPublic } from '../types'
 import type { TFunction } from '../i18n'
@@ -14,6 +14,8 @@ interface UnifiedLandingProps {
   products: Product[]
   /** Recibe reservas de mesa en línea (`tableBooking`): aunque no tenga servicios, «Reservar» lleva al calendario (hz:dfe25992:D21). */
   reservaMesa?: boolean
+  /** Lo que se lee en «Reservar» cuando no hay nada que reservar. */
+  noRecibe?: ComponentChildren
   /** Credit packs the venue offers (loaded async — empty array = none configured). */
   creditPacks: CreditPackPublic[]
   /** Customer picked the appointments path. Switches flowType + URL. */
@@ -52,6 +54,7 @@ export type Tab = 'book' | 'packs'
 export function UnifiedLanding({
   products,
   reservaMesa,
+  noRecibe,
   creditPacks,
   onPickAppointments,
   onPickClasses,
@@ -132,7 +135,7 @@ export function UnifiedLanding({
         </div>
       )}
 
-      {tab === 'book' ? (
+      {tab === 'book' ? (products.length === 0 && !reservaMesa ? noRecibe :
         <BookTab
           hasAppointments={hasAppointments}
           hasClasses={hasClasses}
@@ -200,10 +203,6 @@ function BookTab({
             </div>
             <ChevronIcon />
           </button>
-        )}
-
-        {!hasAppointments && !hasClasses && !soloMesa && (
-          <div style={emptyStateStyle()}>{t('service.noProducts')}</div>
         )}
       </div>
     </div>
@@ -410,9 +409,6 @@ function ctaTitleStyle(): h.JSX.CSSProperties {
 }
 function ctaSubtitleStyle(): h.JSX.CSSProperties {
   return { fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)', lineHeight: '1.35' }
-}
-function emptyStateStyle(): h.JSX.CSSProperties {
-  return { padding: '32px 16px', textAlign: 'center', color: 'var(--avq-muted-fg, #6b7280)', fontSize: '14px' }
 }
 
 // ─── inline icons ─────────────────────────────────────────────────────
