@@ -234,12 +234,12 @@ describe('el aviso del anticipo dice la verdad', () => {
     ['devolución en proceso', { ...PAGADO, refundStatus: 'PENDING' }, {}, 'La devolución de tu anticipo está en proceso.', 'Deposit refund in progress'],
     ['devolución rechazada', { ...PAGADO, refundStatus: 'FAILED' }, {}, 'No pudimos devolver tu anticipo; contacta al negocio', 'We could not refund your deposit; please contact the business'],
     ['en disputa', { ...PAGADO, depositStatus: 'DISPUTED' }, {}, 'Anticipo en disputa', 'Deposit disputed'],
-    ['retenido', { ...PAGADO, depositStatus: 'FORFEITED' }, {}, 'El negocio se quedó con tu anticipo de $300.', 'The business kept your MX$300 deposit.'],
+    ['retenido', { ...PAGADO, depositStatus: 'FORFEITED' }, {}, 'El negocio se quedó con tu anticipo.', 'The business kept your deposit.'],
     ['un estado que esta página no conoce', { ...PAGADO, depositStatus: 'NUEVO' }, {}, 'Aún no pudimos confirmar el estado del anticipo', 'We could not confirm the deposit status yet'],
     ['pagado y cancelada: ya no hay «resto»', { ...PAGADO, status: 'CANCELLED' }, {}, 'Pago recibido', 'Payment received'],
     ['pagado y no asistió', { ...PAGADO, status: 'NO_SHOW' }, {}, 'Pago recibido', 'Payment received'],
-    ['pagado, cancelada y sin decidir', { ...PAGADO, status: 'CANCELLED', depositPendingDecision: true }, {}, 'El negocio todavía no decide qué pasa con tus $300.', 'The business hasn’t decided yet what happens with your MX$300.'],
-    ['pagado, no asistió y sin decidir', { ...PAGADO, status: 'NO_SHOW', depositPendingDecision: true }, {}, 'El negocio todavía no decide qué pasa con tus $300.', 'The business hasn’t decided yet what happens with your MX$300.'],
+    ['pagado, cancelada y sin decidir', { ...PAGADO, status: 'CANCELLED', depositPendingDecision: true }, {}, 'El negocio todavía no decide qué pasa con tu anticipo.', 'The business hasn’t decided yet what happens with your deposit.'],
+    ['pagado, no asistió y sin decidir', { ...PAGADO, status: 'NO_SHOW', depositPendingDecision: true }, {}, 'El negocio todavía no decide qué pasa con tu anticipo.', 'The business hasn’t decided yet what happens with your deposit.'],
     ['pagado y terminada', { ...PAGADO, status: 'COMPLETED' }, {}, 'Pago recibido', 'Payment received'],
   ] as const)('%s', async (_caso, cambios, regreso, es, en) => {
     for (const [locale, texto] of [['es', es], ['en', en]] as const) {

@@ -358,7 +358,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const anticipo = delPersonal ? avisoDelAnticipo(reservation!, returnedPaid) : null
   // hz:0e9fdf20:D4: sin decidir qué pasa con su dinero, «Pago recibido» no le contesta nada: gana a cualquier otro aviso del pago.
   const noticeKey = reservation?.depositPendingDecision
-    ? 'deposit.undecided'
+    ? (delPersonal ? 'deposit.advanceUndecided' : 'deposit.undecided')
     : delPersonal
     ? (anticipo === 'deposit.advancePending' && paymentUnfinished ? 'deposit.advanceNotCompleted' : anticipo)
     : awaitingPayment

@@ -66,7 +66,7 @@ describe('financial source of truth and one bounded read round', () => {
   it.each([
     ['PAID', 'CANCELLED', 'Pago recibido'], ['PENDING', 'CONFIRMED', 'Aún no se confirma'],
     ['PENDING', 'PENDING', 'Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],
-    ['REFUNDED', 'CONFIRMED', 'Depósito reembolsado'], ['FORFEITED', 'CONFIRMED', 'El negocio se quedó con tu depósito de $500.'],
+    ['REFUNDED', 'CONFIRMED', 'Depósito reembolsado'], ['FORFEITED', 'CONFIRMED', 'El negocio se quedó con tu depósito.'],
     ['EXPIRED', 'CONFIRMED', 'El plazo del depósito expiró'], ['DISPUTED', 'CONFIRMED', 'Depósito en disputa'],
     ['CARD_HOLD', 'CONFIRMED', 'Retención de tarjeta'],
     ['NEW_STATUS', 'CONFIRMED', 'Aún no pudimos confirmar el estado del depósito'],
@@ -121,7 +121,7 @@ describe('financial source of truth and one bounded read round', () => {
   })
   it.each([
     ['REFUNDED', 'CANCELLED', 'Depósito reembolsado'], ['PAID', 'CONFIRMED', 'Pago recibido'], ['PAID', 'CANCELLED', 'Pago recibido'],
-    ['EXPIRED', 'CANCELLED', 'El plazo del depósito expiró'], ['FORFEITED', 'CANCELLED', 'El negocio se quedó con tu depósito de $500.'],
+    ['EXPIRED', 'CANCELLED', 'El plazo del depósito expiró'], ['FORFEITED', 'CANCELLED', 'El negocio se quedó con tu depósito.'],
     ['PENDING', 'CANCELLED', 'Aún no se confirma'],
   ])('D681 (Codex #6): volvió por «atrás» pero el depósito está %s y la reserva %s: manda el depósito, nunca «No se completó»', async (financial, administrative, notice) => {
     vi.mocked(api.getReservation).mockResolvedValue(detail(financial, administrative))
@@ -339,16 +339,17 @@ describe('D4 · qué puede perder de lo que ya pagó en línea', () => {
 })
 
 // hz:0e9fdf20:D4: pagó, ya no va a ir y el negocio no ha dicho qué hace con el dinero: «Pago recibido» no le contestaba nada.
+// Ni sin decidir ni ya decidido dice cuánto: el negocio pudo devolver una parte desde su propio Stripe y la cifra sería falsa.
 describe('D4 · el negocio todavía no decide qué pasa con su dinero', () => {
   // Con el anticipo que pidió el personal: `ManageBooking.anticipo.test.tsx`, «sin decidir».
   it.each(['CANCELLED', 'NO_SHOW'])('%s: lo dice, sin «Pago recibido»', async status => {
-    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', status), depositPendingDecision: true, depositForfeitHours: 2 })
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', status), depositAmount: 300, depositPendingDecision: true, depositForfeitHours: 2 })
     for (const [locale, texto] of [
-      ['es', 'El negocio todavía no decide qué pasa con tus $500.'], ['en', 'The business hasn’t decided yet what happens with your MX$500.'],
+      ['es', 'El negocio todavía no decide qué pasa con tu depósito.'], ['en', 'The business hasn’t decided yet what happens with your deposit.'],
     ] as const) {
       render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
       expect(screen.getByRole('status').textContent).toBe(texto)
-      expect(document.body.textContent).not.toMatch(/Pago recibido|Payment received|puede quedarse|may keep/)
+      expect(document.body.textContent).not.toMatch(/Pago recibido|Payment received|puede quedarse|may keep|\$/)
       cleanup()
     }
   })
@@ -357,10 +358,11 @@ describe('D4 · el negocio todavía no decide qué pasa con su dinero', () => {
     render(<ManageBooking {...props} />); await flush()
     expect(screen.getByRole('status').textContent).toBe('Pago recibido')
   })
-  it.each([['es', 'El negocio se quedó con tu depósito de $500.'], ['en', 'The business kept your MX$500 deposit.']] as const)('ya decidió quedárselo (%s)', async (locale, texto) => {
-    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('FORFEITED', 'CANCELLED'), depositPendingDecision: false })
+  it.each([['es', 'El negocio se quedó con tu depósito.'], ['en', 'The business kept your deposit.']] as const)('ya decidió quedárselo (%s)', async (locale, texto) => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('FORFEITED', 'CANCELLED'), depositAmount: 300, depositPendingDecision: false })
     render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
     expect(screen.getByRole('status').textContent).toBe(texto)
+    expect(document.body.textContent).not.toContain('$')
   })
 })
 
