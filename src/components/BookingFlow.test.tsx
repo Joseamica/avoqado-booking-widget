@@ -5433,11 +5433,11 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     expect(enviado(0).cobroPorServicio).toBe(true)
   })
 
-  // hz:8c06746c:D2 (codex r5 #2, r6 #1, r7 #2): el saldo de la cita viene filtrado por su servicio; el aviso de «ya llegó» no se lo cambia.
-  it('volvió de pagar y está en «Usar crédito»: lo que se pregunta por el paquete no le quita el botón, traiga lo que traiga', async () => {
+  // hz:8c06746c:D2 (codex r9 #2): a la cita le llega el saldo en cuanto se sabe, como antes: se le ofrece antes de que mande la reserva.
+  it('volvió de pagar y está por reservar una cita que acepta paquete o tarjeta: en cuanto llega su paquete se le pregunta con qué pagar', async () => {
     vi.mocked(api.getVenueInfo).mockImplementation(async slug => ({
-      ...venue, slug, name: 'Studio A', products: [{ ...venue.products[0], requireCreditForBooking: true }],
-    }))
+      ...venue, slug, name: 'Studio A', canCharge: true, products: [{ ...venue.products[0], upfrontPolicy: 'required' }],
+    }) as any)
     guardarSesion('studio-a', {
       token: 'tok-ana', customer: { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '5512345678' },
       contactos: [{ tipo: 'PHONE', valor: '+525512345678', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now(),
@@ -5445,26 +5445,16 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     state.bindCustomerSessionToVenue('studio-a')
     state.entroAqui('studio-a', leerSesion('studio-a')!)
     vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
-    const compra = (id: string, producto: string) => ({ id, creditPack: { name: id }, status: 'ACTIVE',
-      itemBalances: [{ id: `b-${id}`, productId: producto, product: { id: producto, name: producto, type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }] })
-    let atrasada!: (v: unknown) => void, filtrada!: (v: unknown) => void, general = 0
-    vi.mocked(api.getCustomerCredits).mockImplementation(((_: string, o: any) => (o.productIds
-      ? new Promise(r => { filtrada = r }) // la que salió al abrir el formulario, antes de que se acreditara
-      : o.productId ? Promise.resolve({ customer: null, purchases: [compra('nuevo', 'service-a')] })
-      : general++ ? Promise.resolve({ customer: null, purchases: [] }) : new Promise(r => { atrasada = r }))) as any)
+    let general = 0
+    const nuevo = { customer: null, purchases: [{ id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE',
+      itemBalances: [{ id: 'b-5', productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }] }] }
+    vi.mocked(api.getCustomerCredits).mockImplementation((async (_: string, o: any) => (o.productIds || ++general < 3 ? { customer: null, purchases: [] } : nuevo)) as any)
     try {
       state.paquetePagadoEn.value = { venue: 'studio-a', cliente: 'c1' }
-      await openAppointmentForm()
-      await reservar()
-      const boton = () => screen.queryByText('Usar crédito')
-      expect(boton()).toBeTruthy()
-      await act(async () => { filtrada({ customer: null, purchases: [] }) }); await flush()
-      expect(boton()).toBeTruthy() // codex r8 #2
-      await act(async () => { atrasada({ customer: null, purchases: [compra('yoga-1', 'otro'), compra('yoga-2', 'otro')] }) }); await flush()
-      expect(boton()).toBeTruthy()
-      await advance(1500 * 5); await flush()
-      expect(general).toBe(5)
-      expect(boton()).toBeTruthy()
+      await openAppointmentForm({ ...props(), flowType: 'appointments' })
+      expect(screen.queryByText('Pagar con créditos')).toBeNull()
+      await advance(3000); await flush()
+      expect(screen.getByText('Pagar con créditos')).toBeTruthy()
     } finally { state.paquetePagadoEn.value = null; state.clearCustomerSession('studio-a') }
   })
 

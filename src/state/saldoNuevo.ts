@@ -1,12 +1,11 @@
 import { signal } from '@preact/signals'
 import * as api from '../api/booking'
 import { leerSesion } from '../lib/sesionDeCliente'
-import { epocaDe, paquetePagadoDe, tokenParaMandar } from './booking'
+import { activeVenueSlug, customerCredits, epocaDe, paquetePagadoDe, tokenParaMandar } from './booking'
 
 /**
- * hz:8c06746c:D2 (founder, 26-dic: «A»): al volver de pagar un paquete, UN encargado por página pregunta si ya llegó y sólo avisa: sube este
- * número. Cada quien relee lo suyo (el horario, sus clases; la cita, su saldo filtrado por servicio). Antes cada horario preguntaba y escribía
- * el mismo dato, y una respuesta atrasada pisaba la de otro (codex r3 a r7).
+ * hz:8c06746c:D2 (founder, 26-dic: «A»): al volver de pagar un paquete, UN encargado por página pregunta si ya llegó. A la cita le deja el
+ * saldo en `customerCredits`, igual que antes; a los horarios de clases les avisa subiendo este número, y cada uno relee lo suyo.
  */
 export const saldoNuevo = signal(0)
 
@@ -26,10 +25,14 @@ export function pedirSaldoNuevo(venue: string): void {
   let antes = '[]' // sin compras todavía no hay nada que avisar
   const preguntar = async (quedan: number) => {
     try {
-      const ahora = JSON.stringify((await api.getCustomerCredits(venue, {}, token)).purchases)
+      const saldo = await api.getCustomerCredits(venue, {}, token)
       if (epocaDe(venue) !== epoca || !tokenParaMandar(venue, token)) return // salió o entró otra cuenta
-      if (ahora !== antes) saldoNuevo.value++
-      antes = ahora
+      const ahora = JSON.stringify(saldo.purchases)
+      if (ahora !== antes) {
+        antes = ahora
+        if (activeVenueSlug.value === venue) customerCredits.value = saldo // es de toda la página: sólo si manda este negocio
+        saldoNuevo.value++
+      }
     } catch (err: any) {
       // codex-r5 E6: con un 401 (o si la sesión de la página cambió) se acaba: no sigue ni pasa a otra sesión.
       if (err?.status === 401 || err?.data?.code === 'CUSTOMER_SESSION_CHANGED') return
