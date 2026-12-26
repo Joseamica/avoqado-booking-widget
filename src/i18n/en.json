@@ -136,10 +136,10 @@
     "unlimitedCancelFree": "Cancelling costs you nothing: your unlimited pass stays the same.",
     "unlimitedKept": "Your unlimited pass stays the same.",
     "changedTo": "Your reservation was moved to the class on {{date}} at {{time}}.",
-    "reservationChangedNow": "Your reservation changed: it is now {{className}} ({{date}}, {{time}}). Your request was not made: please review it.",
+    "reservationChangedNow": "Your reservation changed: it is now {{className}} ({{date}}, {{time}}). Check how it looks now.",
     "reservationChangedCancelled": "Your reservation changed: it is already cancelled.",
     "refundChanged": "What we refund if you cancel now has changed (the class started or a deadline passed). Review it and try again.",
-    "reservationChangedGeneric": "Your reservation changed. Your request was not made: please review it.",
+    "reservationChangedGeneric": "Your reservation changed. Check how it looks now.",
     "rescheduleUnknownOutcome": "We couldn't tell if the change went through; it may take a few seconds to show. Check your reservation before trying again.",
     "cancelRetrying": "We got no answer. Retrying the cancellation…",
     "cancelRetry": "Retry"

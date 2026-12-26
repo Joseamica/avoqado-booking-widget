@@ -63,6 +63,7 @@ describe('lo que ya no puede hacer en línea se lee en la página, no en el titl
     ['ya empezó', false, 'ALREADY_STARTED', false, { motivoCambio: 'ALREADY_STARTED' }, [], YA_NO],
     ['ya llegó', false, 'NOT_CANCELLABLE_STATUS', false, { status: 'CHECKED_IN' }, [], YA_NO],
     ['falta el anticipo y ya pasó el plazo: pagar no lo arregla', false, 'TOO_LATE', false, { motivoCambio: 'DEPOSIT_PENDING' }, [], YA_NO],
+    ['falta el anticipo y cancelar está apagado', false, 'NOT_ALLOWED', false, { motivoCambio: 'DEPOSIT_PENDING' }, [], 'Para cambiar o cancelar, contacta al negocio.'],
     ['cancelar apagado', false, 'NOT_ALLOWED', true, {}, ['Cambiar horario'], 'Para cancelar, contacta al negocio.'],
     ['cancelar apagado y ya no la puede cambiar', false, 'NOT_ALLOWED', false, {}, [], 'Para cambiar o cancelar, contacta al negocio.'],
     ['cambiar apagado', true, null, false, {}, ['Cancelar Reservación'], 'Para cambiarla, llama al negocio'],
@@ -87,7 +88,7 @@ describe('lo que ya no puede hacer en línea se lee en la página, no en el titl
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
     fireEvent.click(screen.getByRole('button', { name: createT('es')('manage.cancelConfirm') })); await flush()
     expect(screen.getByText(YA_NO)).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toBe('Tu reserva cambió. No se hizo lo que pediste: revísala.')
+    expect(screen.getByRole('alert').textContent).toBe('Tu reserva cambió. Revisa cómo quedó.')
   })
 
   it('con teléfono se puede llamar desde ahí; sin nada que explicar, no sale', async () => {
@@ -672,7 +673,7 @@ describe('liga de una reserva cambiada de clase', () => {
     render(<ManageBooking {...props} />); await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
-    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). No se hizo lo que pediste: revísala.')).toBeTruthy()
+    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa cómo quedó.')).toBeTruthy()
     expect(screen.getByText('NEW-C')).toBeTruthy()
     expect(api.getReservation).toHaveBeenCalledTimes(2)
     expect(api.cancelReservation).toHaveBeenCalledTimes(1)
@@ -694,7 +695,7 @@ describe('liga de una reserva cambiada de clase', () => {
     await advance(3_000); await flush()
     expect(api.cancelReservation).toHaveBeenCalledTimes(2)
     expect(vi.mocked(api.cancelReservation).mock.calls.map(c => c[3])).toEqual(['OWN-A', 'OWN-A'])
-    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). No se hizo lo que pediste: revísala.')).toBeTruthy()
+    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa cómo quedó.')).toBeTruthy()
     expect(screen.getByText('NEW-C')).toBeTruthy()
     expect(document.body.textContent).not.toContain('Reintentando')
     expect(document.body.textContent).not.toContain('No pudimos confirmar')

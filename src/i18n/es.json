@@ -136,10 +136,10 @@
     "unlimitedCancelFree": "Cancelar no te cuesta nada: tu Ilimitado queda igual.",
     "unlimitedKept": "Tu Ilimitado queda igual.",
     "changedTo": "Tu reserva se cambió a la clase del {{date}} a las {{time}}",
-    "reservationChangedNow": "Tu reserva cambió: ahora es {{className}} ({{date}}, {{time}}). No se hizo lo que pediste: revísala.",
+    "reservationChangedNow": "Tu reserva cambió: ahora es {{className}} ({{date}}, {{time}}). Revisa cómo quedó.",
     "reservationChangedCancelled": "Tu reserva cambió: ya está cancelada.",
     "refundChanged": "Cambió lo que te devolvemos si cancelas ahora (ya empezó la clase o pasó el plazo). Revisa y vuelve a intentarlo.",
-    "reservationChangedGeneric": "Tu reserva cambió. No se hizo lo que pediste: revísala.",
+    "reservationChangedGeneric": "Tu reserva cambió. Revisa cómo quedó.",
     "rescheduleUnknownOutcome": "No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.",
     "cancelRetrying": "No recibimos respuesta. Reintentando la cancelación…",
     "cancelRetry": "Reintentar"

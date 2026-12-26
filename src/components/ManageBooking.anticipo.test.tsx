@@ -270,6 +270,7 @@ describe('el aviso del anticipo dice la verdad', () => {
   it.each([
     ['clase, sin reservas en línea', CLASE, false, false],
     ['clase, con reservas en línea', CLASE, true, true],
+    ['clase que además debe el anticipo, sin reservas en línea', { ...CLASE, reschedule: { ...CLASE.reschedule, allowed: false, reason: 'DEPOSIT_PENDING' } }, false, false],
     ['cita, sin reservas en línea', { reschedule: { ...CLASE.reschedule, kind: 'appointment' as const } }, false, true],
   ])('«Cambiar horario» en una %s', async (_caso, cambios, enLinea, boton) => {
     const vencido = { cancellation: { ...cita().cancellation!, creditsUsed: 1, creditsLostToExpiry: 1 } }
