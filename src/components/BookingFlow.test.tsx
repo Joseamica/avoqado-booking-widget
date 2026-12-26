@@ -4266,26 +4266,19 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
 
   describe('invitada sin sesión: su POST no cambia y con error de red no se revisa', () => {
     it.each([
-      ['se confirma al momento y dio teléfono', { scheduling: { maxAdvanceDays: 30, minNoticeMin: 0, autoConfirm: true } }, enEstudio, '5512345678', 'aviso'],
-      ['la clase se paga en línea', { scheduling: { maxAdvanceDays: 30, minNoticeMin: 0, autoConfirm: true } }, enLinea, '5512345678', 'escribe'],
-      ['el estudio aprueba las reservas', { scheduling: { maxAdvanceDays: 30, minNoticeMin: 0, autoConfirm: false } }, enEstudio, '5512345678', 'escribe'],
-      ['no dio ni correo ni teléfono', {
-        scheduling: { maxAdvanceDays: 30, minNoticeMin: 0, autoConfirm: true },
-        publicBooking: { enabled: true, requireEmail: false, requirePhone: false },
-      }, enEstudio, '', 'escribe'],
-    ] as const)('%s', async (_caso, estudio, producto, telefono, cual) => {
+      ['se paga en el estudio', enEstudio],
+      ['se paga en línea', enLinea],
+    ])('la clase %s', async (_caso, producto) => {
       vi.mocked(api.createReservation).mockRejectedValueOnce(sinRed()).mockResolvedValueOnce(CONFIRMADA)
-      await aConfirmar(producto, estudio as Partial<PublicVenueInfo>)
-      datosDeInvitada(telefono)
+      await aConfirmar(producto)
+      datosDeInvitada()
       fireEvent.click(elBoton()); await flush()
       await revisar()
       // Sin cuenta, sin tope nuevo: sale sin token, como hoy.
       expect(vi.mocked(api.createReservation).mock.calls[0][2]).toBeUndefined()
       expect(api.getMisReservasDeClase).not.toHaveBeenCalled()
       expect(screen.getByText('No pudimos confirmar si tu reserva quedó')).toBeTruthy()
-      expect(screen.getByText(cual === 'aviso'
-        ? 'Si te llega la confirmación por correo o WhatsApp, tu lugar ya está apartado; si no te llega en unos minutos, intenta de nuevo.'
-        : 'Escríbele al estudio antes de intentar de nuevo, para no apartar dos lugares.')).toBeTruthy()
+      expect(screen.getByText('Toca «Intentar de nuevo»: si tu lugar ya quedó apartado, no se aparta otro.')).toBeTruthy()
       const chat = vi.fn()
       window.addEventListener('avoqado:open-chat', chat)
       try {

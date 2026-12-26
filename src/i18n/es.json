@@ -847,8 +847,7 @@
       "cambioDeCuenta": "No pudimos confirmar tu reserva",
       "cambioDeCuentaSub": "Revisa «Mi cuenta».",
       "invitada": "No pudimos confirmar si tu reserva quedó",
-      "invitadaAviso": "Si te llega la confirmación por correo o WhatsApp, tu lugar ya está apartado; si no te llega en unos minutos, intenta de nuevo.",
-      "invitadaEscribe": "Escríbele al estudio antes de intentar de nuevo, para no apartar dos lugares.",
+      "invitadaSub": "Toca «Intentar de nuevo»: si tu lugar ya quedó apartado, no se aparta otro.",
       "escribir": "Escribir al estudio"
     },
     "listo": {

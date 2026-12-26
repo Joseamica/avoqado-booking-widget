@@ -112,8 +112,6 @@ interface PedidoDeClase {
   leer: (() => Promise<ReservaPropia[]>) | null
   /** Las etiquetas de los lugares tal como se eligieron («3»). */
   lugares: string[]
-  /** Invitada: le llega un aviso de su reserva (se confirma al momento, sin pago en línea, y dio correo o teléfono). */
-  leLlegaAviso: boolean
   /** Task 14: cómo se pagó, fijado al tocar, para «¡Tu lugar está apartado!» (también tras «sí quedó», sin saldo del SERVIDOR). */
   comoSePago: ComoSePago
 }
@@ -2632,7 +2630,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
 
   /** Error de red o 5xx al confirmar una clase: la invitada no tiene cuenta que leer; con cuenta, se revisa si quedó. */
   async function trasUnResultadoIncierto(p: PedidoDeClase) {
-    if (!p.intento) return ponerRevision(p, p.leLlegaAviso ? 'invitada-aviso' : 'invitada-escribe')
+    if (!p.intento) return ponerRevision(p, 'invitada') // hz:0f02ba7c:D5: puede intentar sin miedo: su número la reconoce
     if (!sigueSiendoEl(p.intento)) return ponerRevision(p, 'cambio-de-cuenta')
     if (!p.leer) return ponerRevision(p, 'no-disponible')
     // Fix r1 #2: sin saber qué tenía antes en la clase (su lectura falló) y sin lugares que la distingan, cualquier reserva suya de esa
@@ -3075,7 +3073,6 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       intento,
       leer: intento && cuenta && pr && pr.identidad === cuenta.identidad ? pr.leer : null,
       lugares: p.lugares,
-      leLlegaAviso: venueInfo.value?.scheduling?.autoConfirm === true && p.pago !== 'tarjeta' && !!(datos.guestEmail || datos.guestPhone),
       comoSePago: {
         pagaCon: opcion ? (opcion.ilimitado ? 'ilimitado' : 'paquete') : p.pago,
         sesiones: Math.max(selectedSpotIds.value.length, 1),

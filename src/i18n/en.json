@@ -847,8 +847,7 @@
       "cambioDeCuenta": "We couldn't confirm your booking",
       "cambioDeCuentaSub": "Check “My account”.",
       "invitada": "We couldn't confirm whether your booking went through",
-      "invitadaAviso": "If you get the confirmation by email or WhatsApp, your spot is reserved; if it doesn't arrive in a few minutes, try again.",
-      "invitadaEscribe": "Message the studio before trying again, so you don't reserve two spots.",
+      "invitadaSub": "Tap “Try again”: if your spot is already reserved, you won’t get a second one.",
       "escribir": "Message the studio"
     },
     "listo": {

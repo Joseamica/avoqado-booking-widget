@@ -299,20 +299,17 @@ describe('RevisionDeLaReserva', () => {
     expect(screen.queryByRole('button', { name: /Intentar/ })).toBeNull()
   })
 
-  it.each([
-    ['invitada-aviso', 'Si te llega la confirmación por correo o WhatsApp, tu lugar ya está apartado; si no te llega en unos minutos, intenta de nuevo.'],
-    ['invitada-escribe', 'Escríbele al estudio antes de intentar de nuevo, para no apartar dos lugares.'],
-  ] as const)('invitada (%s): su texto, «Intentar de nuevo» y «Escribir al estudio» sólo si el negocio recibe mensajes', (estado, sub) => {
+  it('invitada: puede intentar sin apartar dos, y «Escribir al estudio» sólo si el negocio recibe mensajes', () => {
     const a = acciones()
-    const { unmount } = render(<RevisionDeLaReserva estado={estado} {...datos} puedeEscribir {...a} t={t} />)
+    const { unmount } = render(<RevisionDeLaReserva estado="invitada" {...datos} puedeEscribir {...a} t={t} />)
     expect(screen.getByText('No pudimos confirmar si tu reserva quedó')).toBeTruthy()
-    expect(screen.getByText(sub)).toBeTruthy()
+    expect(screen.getByText('Toca «Intentar de nuevo»: si tu lugar ya quedó apartado, no se aparta otro.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Escribir al estudio' }))
     expect(a.onEscribir).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Intentar de nuevo' }))
     expect(a.onIntentar).toHaveBeenCalledTimes(1)
     unmount()
-    render(<RevisionDeLaReserva estado={estado} {...datos} puedeEscribir={false} {...acciones()} t={t} />)
+    render(<RevisionDeLaReserva estado="invitada" {...datos} puedeEscribir={false} {...acciones()} t={t} />)
     expect(screen.queryByRole('button', { name: 'Escribir al estudio' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Intentar de nuevo' })).toBeTruthy()
   })
@@ -322,7 +319,7 @@ describe('RevisionDeLaReserva', () => {
     ['quedo-por-aprobar', 'Tu reserva quedó y espera la aprobación del estudio'],
   ] as const)('%s: «%s» y «Ver mi reserva»', (estado, titulo) => {
     const a = acciones()
-    render(<RevisionDeLaReserva estado={estado} {...datos} puedeEscribir {...a} t={t} />)
+    render(<RevisionDeLaReserva estado={estado} {...datos} precio={325} puedeEscribir {...a} t={t} />)
     expect(screen.getByRole('heading', { name: titulo })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Ver mi reserva' }))
     expect(a.onVerMiReserva).toHaveBeenCalledTimes(1)

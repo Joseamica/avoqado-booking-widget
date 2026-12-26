@@ -315,8 +315,7 @@ export type EstadoDeLaRevision =
   | 'sin-red'
   | 'no-disponible'
   | 'cambio-de-cuenta'
-  | 'invitada-aviso'
-  | 'invitada-escribe'
+  | 'invitada'
 
 interface RevisionProps {
   estado: EstadoDeLaRevision
@@ -349,9 +348,9 @@ export function RevisionDeLaReserva({
 }: RevisionProps) {
   const raiz = useSinChatEncima()
   const quedo = estado === 'quedo' || estado === 'quedo-falta-pagar' || estado === 'quedo-por-aprobar'
-  const invitada = estado === 'invitada-aviso' || estado === 'invitada-escribe'
+  const invitada = estado === 'invitada'
 
-  const textos: Record<EstadoDeLaRevision, { titulo: string; sub?: string; icono: 'reloj' | 'check' | 'alerta' | 'sinRed' | 'correo' }> = {
+  const textos: Record<EstadoDeLaRevision, { titulo: string; sub?: string; icono: 'reloj' | 'check' | 'alerta' | 'sinRed' }> = {
     'revisando': { titulo: t(`${R}.revisando`), sub: t(`${R}.revisandoSub`), icono: 'reloj' },
     'quedo': { titulo: t(`${R}.quedo`), icono: 'check' },
     'quedo-falta-pagar': { titulo: t(`${R}.quedoFaltaPagar`), icono: 'reloj' },
@@ -360,8 +359,7 @@ export function RevisionDeLaReserva({
     'sin-red': { titulo: t(`${R}.sinRed`), sub: t(`${R}.sinRedSub`), icono: 'sinRed' },
     'no-disponible': { titulo: t(`${R}.noDisponible`), sub: t(`${R}.noDisponibleSub`), icono: 'alerta' },
     'cambio-de-cuenta': { titulo: t(`${R}.cambioDeCuenta`), sub: t(`${R}.cambioDeCuentaSub`), icono: 'alerta' },
-    'invitada-aviso': { titulo: t(`${R}.invitada`), sub: t(`${R}.invitadaAviso`), icono: 'correo' },
-    'invitada-escribe': { titulo: t(`${R}.invitada`), sub: t(`${R}.invitadaEscribe`), icono: 'correo' },
+    'invitada': { titulo: t(`${R}.invitada`), sub: t(`${R}.invitadaSub`), icono: 'alerta' },
   }
   const x = textos[estado]
   const tono = quedo ? (estado === 'quedo' ? 'ok' : 'pendiente') : estado === 'no-quedo' ? 'no' : 'gris'
