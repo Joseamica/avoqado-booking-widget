@@ -2371,8 +2371,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           aPagarHoyEsperado: cobroCita?.aPagarHoy ?? 0,
           ...(cobroCita && !esMesa ? { aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita } : {}),
         } : {}),
-        // Una clase que se paga con tarjeta manda el precio que leyó en el botón; con los precios escondidos, nada.
-        ...(clase?.comoSePago.pagaCon === 'tarjeta' && clase.comoSePago.precio != null
+        // Una clase que se paga con tarjeta manda el precio que leyó en el botón (con los precios escondidos, nada); una que decía
+        // «Pagas en el estudio», 0: si ya se paga en línea, el 409 se lo enseña antes de ir a pagar.
+        ...(clase?.comoSePago.pagaCon === 'estudio' ? { aPagarHoyEsperado: 0 }
+          : clase?.comoSePago.pagaCon === 'tarjeta' && clase.comoSePago.precio != null
           ? { aPagarHoyEsperado: Math.round(clase.comoSePago.precio * 100) / 100 }
           : {}),
         // Compatibilidad r1 #1: esta página cobra por servicio aunque no haya podido cotizar; sin la marca, el SERVIDOR la tomaría

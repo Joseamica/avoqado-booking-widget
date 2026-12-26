@@ -3824,7 +3824,34 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(mandado(2).aPagarHoyEsperado).toBe(400)
     })
 
-    it('ahora se paga en el estudio: el aviso nombra «Confirmar reserva» y ya no manda importe', async () => {
+    it('decía «Pagas en el estudio» y ya se paga en línea: no va a Stripe, ve el importe y la frase, y paga al segundo toque', async () => {
+      await aConfirmar(enEstudio, CON_D4)
+      datosDeInvitada()
+      expect(texto()).toContain('Pagas en el estudio')
+      vi.mocked(api.createReservation).mockRejectedValueOnce(cambio())
+      vi.mocked(api.getVenueInfo).mockResolvedValue(estudio(enLinea))
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(mandado(0).aPagarHoyEsperado).toBe(0)
+      expect(window.location.hash).toBe('')
+      expect(screen.getByRole('alert').textContent).toBe('Cambió lo que se paga por esta clase. Revisa el resumen y vuelve a tocar «Pagar $325».')
+      expect(texto()).toContain('el negocio puede quedarse con los $325.')
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      vi.mocked(api.createReservation).mockResolvedValueOnce({ ...CONFIRMADA, status: 'PENDING', depositRequired: true, depositAmount: 325, checkoutUrl: '#pago' })
+      fireEvent.click(boton('Pagar $325')); await flush()
+      expect(mandado(1).aPagarHoyEsperado).toBe(325)
+      expect(window.location.hash).toBe('#pago')
+    })
+
+    it('se paga en el estudio de verdad: manda 0 y reserva al primer toque', async () => {
+      await aConfirmar(enEstudio)
+      datosDeInvitada()
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      expect(mandado(0).aPagarHoyEsperado).toBe(0)
+      expect(state.bookingResult.value?.confirmationCode).toBe('OK-1')
+    })
+
+    it('ahora se paga en el estudio: el aviso nombra «Confirmar reserva» y manda 0', async () => {
       await aConfirmar(enLinea, CON_D4)
       datosDeInvitada()
       vi.mocked(api.createReservation).mockRejectedValueOnce(cambio())
@@ -3832,7 +3859,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       fireEvent.click(boton('Pagar $325')); await flush()
       expect(screen.getByRole('alert').textContent).toContain('vuelve a tocar «Confirmar reserva».')
       fireEvent.click(boton('Confirmar reserva')); await flush()
-      expect(mandado(1)).not.toHaveProperty('aPagarHoyEsperado')
+      expect(mandado(1).aPagarHoyEsperado).toBe(0)
     })
 
     it('tres lugares de $110.10: manda 330.3, sin la cola de decimales que el SERVIDOR nunca aceptaría', async () => {
@@ -3844,7 +3871,6 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
 
     it.each([
       ['con su paquete', enLinea, {}, true],
-      ['se paga en el estudio', enEstudio, {}, false],
       ['clase sin costo', gratis, {}, false],
       ['con tarjeta y los precios escondidos', enLinea, { branding: { ...state.DEFAULT_BRANDING, showPrices: false } }, false],
     ] as const)('%s: no manda importe', async (_caso, producto, estudioCon, conSesion) => {
