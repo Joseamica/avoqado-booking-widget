@@ -162,7 +162,7 @@ describe('reservar una cita de cero', () => {
       vi.mocked(api.createReservation).mockRejectedValue(CAMBIO)
     })
     it('y se fue el internet: lo dice, y «Intentar de Nuevo» trae el catálogo y las horas de la duración nueva', async () => {
-      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockRejectedValueOnce(sinRed()).mockResolvedValue(base)
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockRejectedValueOnce(sinRed()).mockResolvedValue({ ...base, products: [{ ...base.products[0], duration: 90 }] })
       await alFormulario(); await reserva()
       expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
       expect(pagina()).not.toMatch(NO_HAY)
@@ -261,7 +261,7 @@ describe('reservar una cita de cero', () => {
       expect(state.step.value).toBe(0)
     })
     it('un aviso sin minutos no borra la duración que ya se sabía si el catálogo no llega', async () => {
-      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockResolvedValueOnce(base).mockRejectedValue(sinRed())
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockResolvedValueOnce(nuevo).mockRejectedValue(sinRed())
       await alFormulario(); await reserva()
       expect(duraciones().slice(-1)).toEqual([90])
       vi.mocked(api.createReservation).mockRejectedValue(cambio())
@@ -400,9 +400,105 @@ describe('reservar una cita de cero', () => {
       expect(pagina()).toMatch(/Corte10:00/)
       expect(pagina()).not.toMatch(/Tinte\d/) // decía 11:00: 10:00 + los 60 de antes
     })
+    // Ronda 5 de Codex.
+    it('eligió otra hora de la lista vieja y llega el aviso: lo que se manda dura lo que dice el resumen', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockResolvedValue(con(30))
+      await alFormularioSinApartado(); await atras(); await dia(9); await elige10()
+      await luego(() => tardio[0].no(cambio(30)))
+      expect(state.totalDuration.value).toBe(30)
+      const r = reserva(); await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }); await r
+      const pedido = vi.mocked(api.createReservation).mock.calls[0][1]
+      expect([pedido.duration, pedido.endsAt]).toEqual([30, '2026-10-08T16:30:00.000Z'])
+    })
+    it('cambió la página a otro negocio y llega el aviso del anterior: no le trae su catálogo', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(base); vi.mocked(api.getAvailability).mockResolvedValue(lista(LAS_10))
+      tardio = pendientes(vi.mocked(api.createHold))
+      const props: WidgetProps = { venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'appointments', hostElement: document.createElement('div') }
+      const { rerender } = render(<BookingFlow props={props} />); await flush(); await dia(8); await elige10()
+      const b = { ...base, slug: 'studio-b', products: [{ ...base.products[0], id: 'unas', name: 'Uñas', duration: 45 }] }
+      vi.mocked(api.getVenueInfo).mockReset().mockImplementation(async slug => (slug === 'studio-b' ? b : con(30)))
+      rerender(<BookingFlow props={{ ...props, venue: 'studio-b' }} />); await flush()
+      await luego(() => tardio[0].no(cambio(30)))
+      expect(state.venueInfo.value!.slug).toBe('studio-b')
+      expect(state.totalDuration.value).toBe(45)
+    })
+    it('quitó uno, eligió día y regresó a servicios mientras cargaba: una falla no se repite sola, y al volver ofrece «Intentar de Nuevo»', async () => {
+      await llevaDosYLeAvisan(45)
+      const catalogos = pendientes(vi.mocked(api.getVenueInfo))
+      await elegir('corte'); await dia(9); await luego(() => { state.step.value = 1 })
+      const pedidos = catalogos.length
+      for (let i = 0; i < catalogos.length && i < 8; i++) await luego(() => catalogos[i].no(sinRed()))
+      expect(catalogos).toHaveLength(pedidos)
+      expect(state.step.value).toBe(1)
+      await luego(() => { state.step.value = 3 })
+      expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
+      expect(pagina()).not.toMatch(NO_HAY)
+    })
+    const conGel = { ...dos(60), products: [{ ...dos(60).products[0], modifierGroups: [{ id: 'g', name: 'Extra', required: false, allowMultiple: true, modifiers: [{ id: 'gel', name: 'Gel', price: 0, durationMin: 20 }] }] }, tinte15] } as any
+    it('tiene la ficha abierta con un complemento palomeado y llega el aviso: no se lo despalomea', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(conGel).mockRejectedValue(sinRed())
+      tardio = pendientes(vi.mocked(api.createHold)); await alFormularioCon2(); await atras()
+      await luego(() => { state.step.value = 1 }); fireEvent.click(screen.getAllByRole('button', { name: /^Corte/ })[0]); await flush()
+      fireEvent.click(screen.getByLabelText(/Gel/)); await flush()
+      await luego(() => tardio[0].no(cambio(30)))
+      fireEvent.click(screen.getByRole('button', { name: 'Actualizar' })); await flush()
+      expect(state.totalDuration.value).toBe(50)
+    })
+    it('quitó el servicio y abrió su ficha: al añadirlo entra con la duración que llegó mientras tanto', async () => {
+      window.history.replaceState({}, '', '/pagina-del-negocio') // incrustado: la dirección no cambia con la ficha
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(dos(60))
+      tardio = pendientes(vi.mocked(api.createHold)); await alFormularioCon2(); await atras()
+      await luego(() => { state.step.value = 1; state.selectedProduct.value = null; state.selectedProducts.value = [] })
+      fireEvent.click(screen.getAllByRole('button', { name: /^Corte/ })[0]); await flush()
+      vi.mocked(api.getVenueInfo).mockResolvedValue(dos(30)); await luego(() => tardio[0].no(cambio(30)))
+      expect(pagina()).toContain('30 min')
+      fireEvent.click(screen.getByRole('button', { name: 'Añadir' })); await flush()
+      expect(state.selectedProducts.value.map(p => p.duration)).toEqual([30])
+      expect(state.totalDuration.value).toBe(30)
+    })
+    it('avisaron 30 del corte, siguió con el tinte y el catálogo de después trae 20: al volver al corte busca 20', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(dos(60)).mockRejectedValueOnce(sinRed()).mockResolvedValue(dos(20))
+      tardio = pendientes(vi.mocked(api.createHold)); await alFormularioCon2(); await atras(); await luego(() => tardio[0].no(cambio(30)))
+      expect(state.totalDuration.value).toBe(30)
+      await elegir('tinte'); await volver(); await elegir('corte')
+      expect(state.totalDuration.value).toBe(20)
+      expect(duraciones().slice(-1)).toEqual([20])
+    })
+    it('el servicio no tiene duración en el catálogo (el SERVIDOR usa la del negocio): sigue valiendo la del aviso', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue({ ...base, products: [{ ...base.products[0], duration: null }] } as any)
+      await alFormulario(); await reserva()
+      expect(state.totalDuration.value).toBe(90)
+      expect(duraciones().slice(-1)).toEqual([90])
+    })
+    // Dónde va ella cuando llega el aviso × qué pasa con el catálogo. En todos: una sola duración, nada se repite solo y no se le mueve lo que hizo.
+    const DONDE = {
+      calendario: async () => {}, 'otro día': async () => { await dia(9) }, 'otra hora': async () => { await dia(9); await elige10() },
+      servicios: async () => { await luego(() => { state.step.value = 1 }) }, 'servicios, agregó otro': async () => { await luego(() => { state.step.value = 1 }); await elegir('corte', 'tinte') },
+      'agregó otro y ya eligió día': async () => { await elegir('corte', 'tinte'); await dia(9) }, 'cambió de servicio': async () => { await elegir('tinte'); await dia(9) },
+      'cambió de servicio y ya eligió hora': async () => { await elegir('tinte'); await dia(9); await elige10() },
+    }
+    const ESPERADA: Record<string, number> = { 'servicios, agregó otro': 45, 'agregó otro y ya eligió día': 45, 'cambió de servicio': 15, 'cambió de servicio y ya eligió hora': 15 }
+    it.each(Object.keys(DONDE).flatMap(d => (['llega', 'falla'] as const).map(c => [d, c] as const)))('va en «%s» y el catálogo %s: una sola duración', async (donde, catalogo) => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(dos(60))
+      tardio = pendientes(vi.mocked(api.createHold)); await alFormularioCon2(); await atras(); await DONDE[donde as keyof typeof DONDE]()
+      const paso = state.step.value, hora = state.selectedSlot.value?.startsAt, lleva = state.selectedProducts.value.map(p => p.id)
+      const catalogos = pendientes(vi.mocked(api.getVenueInfo))
+      await luego(() => tardio[0].no(cambio(30)))
+      for (let i = 0; i < catalogos.length && i < 5; i++) await luego(() => (catalogo === 'llega' ? catalogos[i].ok(dos(30)) : catalogos[i].no(sinRed())))
+      const debe = ESPERADA[donde] ?? 30
+      expect(state.totalDuration.value).toBe(debe)
+      expect(state.selectedProducts.value.map(p => p.id)).toEqual(lleva)
+      expect(catalogos.length).toBeLessThanOrEqual(1)
+      if (donde.includes('hora')) { expect(state.step.value).toBe(paso); expect(state.selectedSlot.value?.startsAt).toBe(hora) }
+      if (donde.startsWith('servicios')) expect(state.step.value).toBe(paso)
+      await luego(() => { state.selectedSlot.value = null; state.step.value = 3 }); if (screen.queryByRole('alert')) { vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(dos(30)); await reintenta() }
+      await dia(9); await dia(8)
+      expect(duraciones().slice(-1)).toEqual([debe])
+      expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+      expect(pagina()).toContain(`${debe} min`)
+    })
     it('los complementos se suman una sola vez a la duración avisada', async () => {
-      const gel = { ...dos(60), products: [{ ...dos(60).products[0], modifierGroups: [{ id: 'g', name: 'Extra', required: false, modifiers: [{ id: 'gel', name: 'Gel', price: 0, durationMin: 20 }] }] }, tinte15] } as any
-      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(gel).mockRejectedValue(sinRed())
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(conGel).mockRejectedValue(sinRed())
       tardio = pendientes(vi.mocked(api.createHold)); await alFormularioCon2()
       await luego(() => { state.selectedModifiers.value = [{ productId: 'corte', modifierId: 'gel', quantity: 1 }] as any })
       await luego(() => tardio[0].no(cambio(30))); await dia(9)
@@ -477,7 +573,7 @@ describe('reservar una cita de cero', () => {
       const catalogo = await elApartadoLoDescubre(); await reserva()
       await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }); await flush()
       expect(api.createReservation).not.toHaveBeenCalled()
-      await catalogo.llega(base)
+      await catalogo.llega(nuevo)
       expect(new Set(duraciones().slice(1))).toEqual(new Set([90]))
       expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
     })

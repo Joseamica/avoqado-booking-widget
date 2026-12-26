@@ -278,8 +278,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
     branding.value = fresh.branding ?? DEFAULT_BRANDING
     const aviso = duracionAvisada.value
     if (!aviso) return
-    const suma = fresh.products.reduce((min, p) => min + (aviso.ids.includes(p.id) ? p.duration ?? 0 : 0), 0)
-    duracionAvisada.value = suma === aviso.minutos ? null : { ...aviso, conCatalogo: true }
+    // Se pidió después del aviso, así que es más nuevo. Sólo si no trae la duración de alguno (el SERVIDOR usa la del negocio) sigue el aviso.
+    const sinDuracion = fresh.products.some(p => aviso.ids.includes(p.id) && !p.duration)
+    duracionAvisada.value = sinDuracion ? { ...aviso, conCatalogo: true } : null
   }
   /** Empieza otra reserva, con el catálogo que estaba en espera si lo hay. */
   function empezarOtra(info: PublicVenueInfo, conservaCuenta = false) {
@@ -462,6 +463,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // of the list. mode='add' for products not yet picked, 'edit' for ones already
   // in selectedProducts (sidebar pencil click).
   const [detailViewProduct, setDetailViewProduct] = useState<{ product: Product; mode: 'add' | 'edit' } | null>(null)
+  // La ficha abierta dice y agrega lo que hoy trae el catálogo, no lo de cuando se abrió (hz:341cde6e:D1).
+  const enElCatalogo = (p: Product) => venueInfo.value?.products.find(f => f.id === p.id) ?? p
+  const fichaAbierta = detailViewProduct && enElCatalogo(detailViewProduct.product)
   // Form-submit fn lifted out of GuestInfoForm so the sidebar's "Reserva cita"
   // button can drive submission on the Square /appointments payment step.
   // Null when no form is currently mounted; set when GuestInfoForm registers
@@ -875,6 +879,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // Load venue info on mount
   useEffect(() => {
     if (!props.venue) return
+    ultimoAviso.current = ++turnoDeCita.current // un aviso de otro negocio ya no cuenta
     isLoading.value = true
     apiError.value = null
     api.getVenueInfo(props.venue)
@@ -1510,20 +1515,28 @@ export function BookingFlow({ props }: BookingFlowProps) {
     estrenarCatalogo(fresh)
     selectedProducts.value = selectedProducts.value.map(alDia)
     if (selectedProduct.value) selectedProduct.value = alDia(selectedProduct.value)
-    if (totalDuration.value !== duraba && flowType.value === 'appointments' && step.value < config.formStep) void fetchSlots() // en el formulario no: al regresar se piden
+    sigueLaDuracion(duraba)
+  }
+  /** Cambió lo que dura su cita: en el calendario se piden otra vez las horas; si ya eligió una, termina a la hora nueva (el SERVIDOR revisa si cabe). */
+  function sigueLaDuracion(duraba: number) {
+    const dura = totalDuration.value, slot = selectedSlot.value
+    if (dura === duraba || flowType.value !== 'appointments') return
+    if (step.value < config.formStep) return void fetchSlots()
+    if (!slot || !dura || reservationSubmittingRef.current || !selectedProducts.value.every(p => p.duration)) return
+    selectedSlot.value = { ...slot, endsAt: new Date(new Date(slot.startsAt).getTime() + dura * 60_000).toISOString() }
   }
 
   const elegidos = () => (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : []).map(p => p.id)
   const citaElegida = () => [flowType.value, ...elegidos()].join()
   /** El SERVIDOR contestó que la duración cambió. `cita`: la de ese pedido; si ya va en otra, sólo se trae el catálogo, callado; en «Clases», nada. */
   function laDuracionCambio(err: any, de: { cita: string; turno: number; esLaSuya: boolean; draft?: GuestFormData }): Promise<void> | undefined {
-    if (flowType.value !== de.cita.split(',')[0]) return
+    if (de.turno < ultimoAviso.current || flowType.value !== de.cita.split(',')[0]) return
     const minutos = err?.data?.details?.expectedBaseDurationMin
     // También si ya tocó «Atrás»: las horas a la vista son de la duración de antes.
     if (citaElegida() === de.cita && (de.esLaSuya || step.value === config.timeStep || step.value === config.dateStep)) return recoverAppointmentWindow(de.draft, minutos, de.turno)
     const duraba = totalDuration.value
     if (!anotaDuracion(minutos, de.turno, de.cita.split(',').slice(1))) return
-    if (totalDuration.value !== duraba && step.value < config.formStep) void fetchSlots()
+    sigueLaDuracion(duraba)
     return api.getVenueInfo(props.venue).then(fresh => { if (ultimoAviso.current === de.turno) ponerAlDia(fresh) })
       .catch(() => { /* si no llega, ya se sabe lo que dijo el SERVIDOR */ })
   }
@@ -1615,13 +1628,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
         if (selectedDate.value) await fetchSlots()
       } catch (err: any) {
         if (ultimoAviso.current !== turno) return
-        if (yaVaEnOtraCosa()) return repideHoras()
+        const seFue = yaVaEnOtraCosa()
+        if (seFue && !duracionIncierta.value) return repideHoras()
         if (minutos && horariosALaVista.current > inicio) return // ya salieron las horas de la duración nueva, y el resumen la dice
         olvidaLoPedido()
         setSlots([])
         setHorasFallaron(porQueFallaron(err, t))
         recuperarCita.current = continueRecovery
-        step.value = config.timeStep
+        if (!seFue) step.value = config.timeStep // si no, el aviso la espera en el calendario
       } finally {
         if (horariosEnCamino.current === null && ultimoAviso.current === turno) setSlotsLoading(false)
       }
@@ -3397,11 +3411,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
         {!showLanding && flowType.value === 'appointments' && step.value === config.serviceStep && hasServiceStep.value && detailViewProduct && (
           <div style={{ maxWidth: '720px', margin: '0 auto', padding: '0 4px' }}>
             <ServiceDetailView
-              product={detailViewProduct.product}
+              product={fichaAbierta!}
               mode={detailViewProduct.mode}
               onAdd={async selections => {
                 const applyAdd = () => {
-                  addSelectedProduct(detailViewProduct.product)
+                  addSelectedProduct(enElCatalogo(detailViewProduct.product))
                   setModifiersForProduct(detailViewProduct.product.id, selections)
                   setDetailViewProduct(null)
                 }
