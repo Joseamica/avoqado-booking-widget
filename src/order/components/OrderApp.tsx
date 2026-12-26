@@ -26,14 +26,12 @@ import { TrackingScreen, isLapsedFolio, lateWindowOpen, partialLine, partialOf }
 import { Notice, VerLaTienda } from './StoreStatusBanner'
 import { STORE_CSS, accentFor, loadStoreFonts } from './theme'
 import { VenueMark, logoOf } from './VenueMark'
-import { focusLost, tapTime } from './focus'
+import { dropEarly, focusLost } from './focus'
 
 /** Las pantallas a las que se llega «hacia adelante»: al cambiar a una de ellas la tienda sube a su inicio y se enfoca su titular. */
 const ARRIVALS: ReadonlySet<string> = new Set(['cart', 'details', 'otp', 'tracking', 'whatsapp'])
 /** Como los de `EntrarConCuenta` y `CambiarNumero`, que ocupan ese mismo lugar. */
 const tituloDePuerta = { margin: 0, fontSize: '18px', fontWeight: '700', textAlign: 'center' }
-/** Durante cuánto, tras cambiar la vista (la pantalla, o abrir o cerrar la ficha), la tienda ignora los toques: el segundo de un doble toque. */
-const TAP_GUARD_MS = 400
 
 /**
  * Raíz de la tienda. La marca sale de `/info` (no de reservas); `accentColor` es el respaldo del atributo `accent-color`.
@@ -232,11 +230,6 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   useLayoutEffect(() => { if (pregunta) changedAt.current = performance.now() }, [pregunta])
   const hora = horaNueva(store)
   useLayoutEffect(() => { if (hora) changedAt.current = performance.now() }, [hora])
-  const dropEarly = (e: Event) => {
-    if (tapTime(e) - changedAt.current >= TAP_GUARD_MS) return
-    e.preventDefault()
-    e.stopPropagation()
-  }
   const hasBrand = !!(name || logo)
   const hero = hasBrand && !puerta && (screen === 'menu' || screen === 'product') && !pid
   const compact = hasBrand && (puerta || screen === 'details' || screen === 'otp' || screen === 'entrar' || screen === 'cuenta' || screen === 'whatsapp')
@@ -249,7 +242,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   const hayCuenta = conSesion || info?.cuentaConBeneficios !== false
   const tz = info?.venue.timezone ?? 'America/Mexico_City'
   return (
-    <div ref={root} class="avq-o-root" style={{ ['--avq-accent' as any]: accent }} onClickCapture={dropEarly}>
+    <div ref={root} class="avq-o-root" style={{ ['--avq-accent' as any]: accent }} onClickCapture={e => dropEarly(e, changedAt.current)}>
       <style>{STORE_CSS}</style>
       {/* De quién es la tienda, arriba de todo; el seguimiento pinta su propia cabecera chica (TrackingScreen). */}
       {hero && (

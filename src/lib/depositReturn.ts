@@ -2,6 +2,16 @@ import type { PublicBookingResult, PublicReservationDetail } from '../types'
 
 const legacyKey = 'avq:pendingReservation'
 const reservationKey = (venue: string) => `${legacyKey}:${venue}`
+/** hz:0f02ba7c:D1: la marca (`ref`, no es secreta) del último pago hecho. En localStorage: una página que el navegador revive con «atrás»
+ *  trae su copia vieja de sessionStorage y no se entera de que ya se pagó (medido en Chromium). */
+const paidRefKey = (venue: string) => `avq:paidRef:${venue}`
+export function pagoHecho(venue: string, ref?: string | null, anotar = false) {
+  if (!ref) return false
+  try {
+    if (anotar) localStorage.setItem(paidRefKey(venue), ref)
+    return localStorage.getItem(paidRefKey(venue)) === ref
+  } catch { return false }
+}
 /** Cómo regresó de Stripe: por la liga de pago hecho (`success`) o por la de «atrás» (`cancelled`). */
 type PaymentOutcome = 'success' | 'cancelled'
 /** `ref`: la marca que viaja en las ligas de regreso de ESA reserva (D681). Si regresa con otra, la vuelta es de otra reserva. */
@@ -38,6 +48,7 @@ export function resolveDepositReturn(venue: string) {
   const url = new URL(window.location.href)
   const flag = url.searchParams.get('avq_payment')
   const returned = flag === 'success' || flag === 'cancelled'
+  if (flag === 'success') pagoHecho(venue, url.searchParams.get('avq_ref'), true)
   // Ownership is checked before either return flag can consume anything.
   let saved = readSaved(reservationKey(venue), venue) ?? readSaved(legacyKey, venue)
   // D681: el navegador guarda UNA reserva por negocio. Si regresa de Stripe con la marca de otra (abrió un segundo pago en la misma
@@ -46,6 +57,7 @@ export function resolveDepositReturn(venue: string) {
   if (saved) {
     // D683: se recuerda cómo regresó, para que recargar no cambie lo que se le dice.
     if (flag === 'success' || flag === 'cancelled') saved.outcome = flag
+    if (pagoHecho(venue, saved.ref)) saved.outcome = 'success'
     savePendingReservation(venue, saved)
     if (returned) {
       url.searchParams.delete('avq_payment')
