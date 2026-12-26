@@ -25,7 +25,7 @@ import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
 import { PedirParaLaSalida } from './PedirParaLaSalida'
-import { paquetePagadoAqui, paquetePagadoEnLaGeneral, recordarCompra } from '../lib/depositReturn'
+import { paquetePagadoAqui, paquetePagadoEnLaGeneral, recordarCompra, sinMarcaDePago } from '../lib/depositReturn'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -499,7 +499,7 @@ export function CustomerPortal({
   function handleLogout() {
     if (alSalir) alSalir()
     else clearCustomerSession(venueSlug)
-    paquetePagadoEn.value = null // hz:8c06746c:D2: era de quien sale, no de quien entre después
+    if (paquetePagadoEn.value?.venue === venueSlug) paquetePagadoEn.value = null // hz:8c06746c:D2: era de quien sale, no de quien entre después
     setEmail('')
     setPassword('')
     setError(null)
@@ -569,7 +569,7 @@ export function CustomerPortal({
         email: cust.email || undefined,
         phone: cust.phone || undefined,
         successUrl: enVentana ? paquetePagadoEnLaGeneral(venueSlug) : paquetePagadoAqui(),
-        cancelUrl: window.location.href,
+        cancelUrl: sinMarcaDePago(),
         // hz:79185340:D6: lo que vio en ESA tarjeta; si el paquete ya es otro, el SERVIDOR no cobra (409).
         shown: queVioAlPagar(pack),
       }, customerToken.value)

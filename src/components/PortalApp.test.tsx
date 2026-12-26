@@ -59,7 +59,7 @@ describe('PortalApp: vuelve de pagar un paquete', () => {
     const r = render(<PortalApp venue={venue} locale="es" theme="light" />); await flushAll(); return r
   }
   beforeEach(() => { sessionStorage.clear(); vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(mindform) })
-  afterEach(() => { document.querySelectorAll('avoqado-booking').forEach(e => e.remove()); window.history.replaceState({}, '', '/') })
+  afterEach(() => { window.history.replaceState({}, '', '/') })
 
   it('el aviso se queda hasta cerrarlo; la dirección queda limpia y lo que guardó el sitio, intacto', async () => {
     await vuelve('mindform')
@@ -80,17 +80,16 @@ describe('PortalApp: vuelve de pagar un paquete', () => {
     expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
   })
 
-  it.each([['compró en otro negocio', 'otro'], ['abrió una liga de regreso sin haber comprado', null]])('%s: no lo dice y deja la marca (codex r1 #2 y #4)', async (_c, compro) => {
-    await vuelve(compro)
+  it('abrió una liga de regreso sin haber comprado: no lo dice (codex r1 #2)', async () => {
+    await vuelve(null)
     expect(screen.queryByText(RECIBIDO)).toBeNull()
-    expect(window.location.search).toContain('avq_credits=success')
   })
 
-  it('con las reservas en la misma página lo dicen ellas, una sola vez (codex r1 #5)', async () => {
-    const reservas = document.createElement('avoqado-booking'); reservas.setAttribute('venue', 'mindform'); document.body.append(reservas)
-    await vuelve('mindform')
+  it('compró en otro negocio de la misma página: ésta lo lee y lo dice la del otro, cuando llegue (codex r1 #4, r2 #4)', async () => {
+    await vuelve('otro')
     expect(screen.queryByText(RECIBIDO)).toBeNull()
-    expect(window.location.search).toContain('avq_credits=success')
+    expect(paquetePagadoEn.value).toEqual({ venue: 'otro', cliente: 'c1' })
+    expect(window.location.search).toBe('?campaign=fall')
   })
 
   it('el sitio le pone el negocio después de montarla: sale cuando ya sabe cuál es', async () => {

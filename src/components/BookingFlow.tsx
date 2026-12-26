@@ -18,7 +18,7 @@ import {
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
-import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, pagoHecho, paquetePagadoAqui, paquetePagadoEnLaGeneral, recordarCompra, volvioDePagarPaquete } from '../lib/depositReturn'
+import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, olvidarCompra, pagoHecho, paquetePagadoAqui, paquetePagadoEnLaGeneral, recordarCompra, volvioDePagarPaquete } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora } from '../lib/fechas'
@@ -1080,36 +1080,41 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     if (!flag) return
 
     const pagado = volvioDePagarPaquete(props.venue, 'reservas')
-    if (flag === 'success' && !pagado) return // lo dice «Mi cuenta» de otro negocio en esta página (hz:8c06746c:D2)
+    if (pagado) {
+      // The contact stash was only needed to re-query the balance by contact;
+      // the balance is now session-bound, so just clear it.
+      try { sessionStorage.removeItem('avq:pendingCheckout') } catch { /* */ }
+      // Codex r6 #1: el aviso es siempre el neutro. «Ya están en tu cuenta» se decidía contando compras, y a quien ya tenía otras le
+      // salía antes de que llegara la nueva. El saldo se refresca solo, sin anunciarse.
+      // hz:8c06746c:D2: fijo arriba, no flotante: a los 4 s ya nada decía que la compra quedó.
+      paquetePagadoEn.value = pagado
+      return
+    }
+    if (flag === 'success') return // el sitio todavía no le pone su negocio: se lee cuando se lo ponga
 
     // Strip the param from the URL so the effect doesn't re-fire on hot reloads / nav.
     url.searchParams.delete('avq_credits')
     window.history.replaceState(window.history.state, '', url.toString())
-
-    if (flag === 'cancel') {
-      showToast(t('creditPacks.checkoutCancelled'), 'error')
-      try { sessionStorage.removeItem('avq:pendingCheckout') } catch { /* */ }
-      return
-    }
-
-    if (!pagado) return
-
-    // The contact stash was only needed to re-query the balance by contact;
-    // the balance is now session-bound, so just clear it.
+    if (flag !== 'cancel') return
+    olvidarCompra()
+    showToast(t('creditPacks.checkoutCancelled'), 'error')
     try { sessionStorage.removeItem('avq:pendingCheckout') } catch { /* */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.venue])
 
+  // El saldo nuevo, una vez por compra, la haya leído esta pieza o «Mi cuenta» (hz:8c06746c:D2, codex r2 #4).
+  const pagoVisto = useRef<object | null>(null)
+  const pagoDelPaquete = paquetePagadoEn.value
+  useEffect(() => {
+    if (!pagoDelPaquete || pagoDelPaquete.venue !== props.venue || pagoVisto.current === pagoDelPaquete) return
+    pagoVisto.current = pagoDelPaquete
     // Fase 0.B: the balance is account data — only a logged-in customer can
     // poll it. A guest purchase still succeeds server-side (bound by contact);
     // we just can't show the fresh balance without a session.
     // Codex r5 #5: y sólo si quien vuelve es quien compró (en otra pestaña pudo entrar otra persona mientras pagaba en Stripe). Si no,
     // un aviso neutro: el SERVIDOR acredita a quien pagó, no a la sesión de ahora.
-    const { compra } = pagado
     const pollToken = customerToken.value
-    const esQuienCompro = !!compra?.cliente && compra.venue === props.venue && compra.cliente === (leerSesion(props.venue)?.customer?.id ?? null)
-    // Codex r6 #1: el aviso es siempre el neutro. «Ya están en tu cuenta» se decidía contando compras, y a quien ya tenía otras le
-    // salía antes de que llegara la nueva. El saldo se refresca solo, sin anunciarse.
-    // hz:8c06746c:D2: fijo arriba, no flotante: a los 4 s ya nada decía que la compra quedó.
-    paquetePagadoEn.value = { venue: props.venue, en: 'reservas' }
+    const esQuienCompro = !!pagoDelPaquete.cliente && pagoDelPaquete.cliente === (leerSesion(props.venue)?.customer?.id ?? null)
     if (!pollToken || !esQuienCompro) return
     const vueltaRetorno = cambiosDeNegocio.current
     const epocaRetorno = epocaDe(props.venue)
@@ -1139,9 +1144,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       setTimeout(tick, 1500)
     }
     tick()
-    // Intentional: only run on mount with the URL flag.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [pagoDelPaquete, props.venue])
 
   // ----- Service-detail URL routing (Square-style deep link) ----------------
   // Hosted page can deep-link directly to a service's detail screen via

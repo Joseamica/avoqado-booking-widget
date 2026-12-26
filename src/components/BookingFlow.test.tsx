@@ -77,7 +77,7 @@ beforeEach(() => {
 })
 
 /** hz:8c06746c:D2: el aviso fijo de «Recibimos tu pago» lo enseñan las reservas de studio-a. */
-const PAGADO = { venue: 'studio-a', en: 'reservas' }
+const PAGADO = expect.objectContaining({ venue: 'studio-a' })
 
 /** La clienta se va a otra pestaña y vuelve a los 6 minutos: la página relee el catálogo. */
 async function dejarYVolver() {
@@ -3327,6 +3327,27 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     expect(within(fila(/Lagree.*11:00/)).getByText('Incluida en tu paquete')).toBeTruthy()
   })
 
+  it('hz:8c06746c:D2: «Mi cuenta» leyó el pago antes que estas reservas ⇒ el saldo también se pone al día, una sola vez (codex r2 #4)', async () => {
+    entrar('studio-a', SES_ANA)
+    state.paquetePagadoEn.value = { venue: 'studio-a', cliente: ANA.id }
+    vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo({ id: 'b5', restante: 5, original: 5, vence: '2026-12-11T18:00:00Z' }))
+    vi.mocked(api.getVenueInfo).mockResolvedValue(estudio)
+    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ ...VENTANA, slots: [s11, s13, s15] })
+    render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />)
+    await flush(); await flush()
+    expect(state.customerCredits.value?.purchases).toHaveLength(1)
+    state.paquetePagadoEn.value = null
+  })
+
+  it('hz:8c06746c:D2: el sitio le pone el negocio después de montarlas ⇒ el aviso sale cuando ya sabe cuál es (codex r2 #3)', async () => {
+    window.history.replaceState({}, '', '/studio-a/classes?avq_credits=success')
+    const { rerender } = render(<BookingFlow props={{ ...props(), venue: '', flowType: 'classes' }} />); await flush()
+    expect(state.paquetePagadoEn.value).toBeNull()
+    rerender(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush()
+    expect(state.paquetePagadoEn.value).toEqual(PAGADO)
+    state.paquetePagadoEn.value = null
+  })
+
   describe('fix r1: al volver a la pestaña', () => {
     let visible = true
     beforeEach(() => {
@@ -4027,7 +4048,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     respuestaPerdida({ spotIds: ['p3'] })
     await aConfirmar({ ...enEstudio, layoutConfig: DADO }, {}, ['3'])
     const confirmada = vi.fn()
-    state.paquetePagadoEn.value = { venue: 'studio-a', en: 'reservas' } // venía de pagar su paquete (hz:8c06746c:D2, codex r1 #7)
+    state.paquetePagadoEn.value = { venue: 'studio-a', cliente: null } // venía de pagar su paquete (hz:8c06746c:D2, codex r1 #7)
     anfitrion.addEventListener('avoqado:confirmed', confirmada)
     expect(screen.getByText('Lugar').nextElementSibling?.textContent).toBe('3')
     fireEvent.click(boton('Confirmar reserva')); await flush()

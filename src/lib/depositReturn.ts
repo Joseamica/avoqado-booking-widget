@@ -118,29 +118,39 @@ export function paquetePagadoAqui() {
   return url.toString()
 }
 
+/** A dónde vuelve quien canceló desde «Mi cuenta»: aquí, sin una marca de otro pago que siguiera en la dirección (hz:8c06746c:D2, codex r2 #1). */
+export function sinMarcaDePago() {
+  const url = new URL(window.location.href)
+  url.searchParams.delete('avq_credits')
+  return url.toString()
+}
+
 const COMPRA_DE = 'avq:compraDe'
 /** Qué negocio y qué clienta se fueron a pagar un paquete en esta pestaña. */
 export function recordarCompra(venue: string, cliente: string | null) {
   try { sessionStorage.setItem(COMPRA_DE, JSON.stringify({ venue, cliente })) } catch { /* */ }
 }
-export function compraRecordada(): { venue?: string; cliente?: string | null } | null {
+export function olvidarCompra() {
+  try { sessionStorage.removeItem(COMPRA_DE) } catch { /* */ }
+}
+function compraRecordada(): { venue?: string; cliente?: string | null } | null {
   try { return JSON.parse(sessionStorage.getItem(COMPRA_DE) ?? 'null') } catch { return null }
 }
 /**
- * hz:8c06746c:D2: «pagó un paquete» se lee UNA vez por página. Con reservas de ese negocio lo leen ellas (enseñan el aviso y refrescan el saldo);
- * «Mi cuenta» sola, sólo si de ella salió la compra. Quita la marca y dice qué compra fue; null = no le toca (la marca se queda para el otro).
+ * hz:8c06746c:D2: ¿volvió de pagar un paquete, y de qué negocio? Lo lee la primera pieza que abre, sea de quien sea: el negocio sale de la compra
+ * guardada, así que no importa el orden en que carguen. Sin compra guardada (compró con el botón en el sitio y volvió a la página general) es el de
+ * las reservas que lo leen; «Mi cuenta» siempre la guarda, y sin ella no lo dice.
  */
-export function volvioDePagarPaquete(venue: string, en: 'reservas' | 'portal') {
+export function volvioDePagarPaquete(venue: string, en: 'reservas' | 'portal'): { venue: string; cliente: string | null } | null {
   const url = new URL(window.location.href)
-  if (!venue || url.searchParams.get('avq_credits') !== 'success') return null
+  if (url.searchParams.get('avq_credits') !== 'success') return null
   const compra = compraRecordada()
-  const hay = (etiqueta: string, de?: string) => [...document.querySelectorAll(etiqueta)].some(e => e.getAttribute('venue') === de)
-  if (en === 'portal' ? compra?.venue !== venue || hay('avoqado-booking', venue)
-    : !!compra?.venue && compra.venue !== venue && hay('avoqado-portal', compra.venue)) return null
+  const de = compra?.venue || (en === 'reservas' ? venue : '')
+  if (!de) return null
   url.searchParams.delete('avq_credits')
   window.history.replaceState(window.history.state, '', url.toString())
-  try { sessionStorage.removeItem(COMPRA_DE) } catch { /* */ }
-  return { compra }
+  olvidarCompra()
+  return { venue: de, cliente: compra?.cliente ?? null }
 }
 
 /** D681: marca de una sola reserva para sus ligas de regreso de Stripe. No es secreta: sólo distingue una vuelta de otra. */

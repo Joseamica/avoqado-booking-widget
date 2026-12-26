@@ -8,16 +8,24 @@ import { Icono } from './Icono'
  * hz:8c06746c:D2: volvió de pagar un paquete. Se queda a la vista hasta que lo cierre o reserve: el flotante duraba 4 s y después nada decía
  * que la compra quedó. Sólo afirma lo que se sabe (se recibió el pago); el saldo lo registra el SERVIDOR con el aviso del banco.
  */
-export function AvisoDelPaquete({ venue, en, t }: { venue: string; en: 'reservas' | 'portal'; t: TFunction }) {
+/** El que se mantiene a la vista: con dos piezas de ese negocio en la página, sólo una mueve la pantalla. */
+let elDeLaVista: Element | null = null
+const seVe = (e: Element) => e.isConnected && e.checkVisibility?.() !== false
+
+export function AvisoDelPaquete({ venue, t }: { venue: string; t: TFunction }) {
   const caja = useRef<HTMLDivElement>(null)
-  const visible = paquetePagadoEn.value?.venue === venue && paquetePagadoEn.value.en === en
+  const visible = paquetePagadoEn.value?.venue === venue
   // Pegado más abajo en el sitio del negocio no se vería, y lo de arriba (otra pieza de Avoqado, fotos del sitio) lo empuja al cargar. En
   // cuanto ella toca o se mueve, la página es suya y ya no se mueve sola (codex r1 #8).
   useEffect(() => {
     const el = caja.current
     if (!visible || !el) return
     // Más abajo de lo que se ve, `nearest` lo dejaría en el borde de abajo, sin las reservas (igual que `verDesdeSuInicio`).
-    const ver = () => el.scrollIntoView?.({ block: el.getBoundingClientRect().top > window.innerHeight ? 'start' : 'nearest' })
+    const ver = () => {
+      if (!seVe(el) || (elDeLaVista && elDeLaVista !== el && seVe(elDeLaVista))) return
+      elDeLaVista = el
+      el.scrollIntoView?.({ block: el.getBoundingClientRect().top > window.innerHeight ? 'start' : 'nearest' })
+    }
     ver()
     const alCrecer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(ver)
     alCrecer?.observe(document.body)

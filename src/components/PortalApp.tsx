@@ -41,9 +41,9 @@ export function PortalApp({ venue, locale, theme, accentColor }: PortalAppProps)
       .finally(() => { isLoading.value = false })
   }, [venue, intento])
 
-  useEffect(() => { if (volvioDePagarPaquete(venue, 'portal')) paquetePagadoEn.value = { venue, en: 'portal' } }, [venue])
+  useEffect(() => { const pagado = volvioDePagarPaquete(venue, 'portal'); if (pagado) paquetePagadoEn.value = pagado }, [venue])
   // hz:8c06746c:D2: también mientras carga y junto al error: ya pagó.
-  const avisoDelPago = <div class="mx-auto max-w-lg px-4"><AvisoDelPaquete venue={venue} en="portal" t={t} /></div>
+  const avisoDelPago = <div class="mx-auto max-w-lg px-4"><AvisoDelPaquete venue={venue} t={t} /></div>
 
   const info = venueInfo.value
 
@@ -81,7 +81,7 @@ export function PortalApp({ venue, locale, theme, accentColor }: PortalAppProps)
   return (
     <div data-avq-theme={theme} style={rootStyle} class="avq-root">
       <div class="mx-auto max-w-lg px-4 py-6">
-        <AvisoDelPaquete venue={venue} en="portal" t={t} />
+        <AvisoDelPaquete venue={venue} t={t} />
         <CustomerPortal
           venueSlug={venue}
           timezone={info.timezone}

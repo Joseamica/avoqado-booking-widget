@@ -88,14 +88,14 @@ it.each([
   ['cancela el pago', '?avq_credits=cancel', 'estetica'], ['entra sin venir de pagar', '', 'estetica'], ['pagó en otro negocio de la misma página', '', 'otro'],
 ])('%s: sin aviso de pago recibido', async (_caso, busca, pagadoEn) => {
   window.history.replaceState({}, '', `/estetica${busca}`)
-  if (pagadoEn !== 'estetica') paquetePagadoEn.value = { venue: pagadoEn, en: 'reservas' }
+  if (pagadoEn !== 'estetica') paquetePagadoEn.value = { venue: pagadoEn, cliente: null }
   vi.mocked(api.getVenueInfo).mockResolvedValue(negocio)
   await abrir()
   expect(screen.queryByText(RECIBIDO)).toBeNull()
 })
 
 it('en la ventana del botón «Reservar» no sale otra vez el aviso de las reservas de abajo', async () => {
-  paquetePagadoEn.value = { venue: 'estetica', en: 'reservas' }
+  paquetePagadoEn.value = { venue: 'estetica', cliente: null }
   vi.mocked(api.getVenueInfo).mockResolvedValue(negocio)
   render(<App venue="estetica" locale="es" theme="light" mode="inline" flowType="appointments" enVentana hostElement={document.createElement('div')} />); await flush()
   expect(screen.queryByText(RECIBIDO)).toBeNull()
