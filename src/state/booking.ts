@@ -180,8 +180,8 @@ export const activeVenueSlug = signal<string | null>(null)
 export const customerToken = signal<string | null>(null)
 /**
  * D656: «Comprar» un paquete en vuelo, por negocio y para TODA la página: los dos toques de un botón, «Ir al pago» y «Mi cuenta» a la
- * vez, dos portales, «Mi cuenta» cerrada y reabierta. Una petición a la vez; se suelta al terminar, salga bien o mal.
- * ponytail: un candado por negocio; mientras responde una compra, otro «Comprar» del mismo negocio en la página no hace nada.
+ * vez, dos portales, «Mi cuenta» cerrada y reabierta. Un pago a la vez: se suelta si falla, al volver con «atrás» o a los 10 s de irse a pagar.
+ * ponytail: un candado por negocio; mientras hay un pago en camino, otro «Comprar» del mismo negocio en la página sólo avisa.
  */
 export const comprandoPaquete = new Set<string>()
 export const customerInfo = signal<CustomerInfo | null>(null)

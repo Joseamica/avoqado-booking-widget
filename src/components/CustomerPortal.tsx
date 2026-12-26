@@ -240,13 +240,16 @@ export function CustomerPortal({
   // volver» (arriba) suele ir ya en camino: se espera ésa, porque pedir otra igual hace fila en el navegador y tarda el doble. Sólo si se fue
   // girando y ya con respuesta: ni una compra que empieza mientras se relee ni una que sigue en camino recuperan el botón antes de tiempo.
   const [revivida, setRevivida] = useState(false)
-  // hz:0f02ba7c:D4: ya se va a pagar pero la página de pago tarda: el candado sigue hasta que abra, reviva o pasen 10 s (como en el horario).
-  const viaje = useRef<(() => void) | null>(null)
+  // hz:0f02ba7c:D4: el paquete que se fue a pagar. Si la página de pago tardó más de 10 s, «Comprar» ya había vuelto: al revivir se apaga otra vez.
+  const seFueAPagar = useRef<string | null>(null)
   useEffect(() => {
     const alRevivir = (e: PageTransitionEvent) => {
       if (!e.persisted) return
-      viaje.current?.()
-      if (!checkoutLoading || comprandoPaquete.has(venueSlug)) return
+      setFallaCompra(null)
+      const ido = checkoutLoading ?? seFueAPagar.current
+      if (!ido || comprandoPaquete.has(venueSlug)) return
+      seFueAPagar.current = null
+      setCheckoutLoading(ido)
       if (!cuentaDe(venueSlug, sup).peek().leyendo) void releer.current()
       setRevivida(true)
     }
@@ -553,7 +556,7 @@ export function CustomerPortal({
     comprandoPaquete.add(venueSlug)
     setFallaCompra(null)
     setCheckoutLoading(packId)
-    let seFueAPagar = false
+    let abriendoElPago = false
     try {
       // Fase 0.B: the portal is always a logged-in surface — bind the purchase
       // to the session customer (server metadata.customerId), not to the contact.
@@ -569,10 +572,14 @@ export function CustomerPortal({
       // D656: sólo si quien tocó sigue en «Mi cuenta» (otra sesión la vacía al instante; renovar no). Por ficha, no por token.
       if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) {
         window.location.href = result.checkoutUrl
-        seFueAPagar = true
-        const soltar = () => { clearTimeout(reloj); viaje.current = null; comprandoPaquete.delete(venueSlug) }
+        abriendoElPago = true
+        seFueAPagar.current = packId
+        // La página de pago puede tardar: el candado sigue hasta que abra, reviva (aunque ya no esté en «Mi cuenta») o pasen 10 s, como en el
+        // horario. `capture`: va antes que `alRevivir`, que lo necesita suelto.
+        const soltar = () => { clearTimeout(reloj); window.removeEventListener('pageshow', alVolver, true); comprandoPaquete.delete(venueSlug) }
+        const alVolver = (e: PageTransitionEvent) => { if (e.persisted) soltar() }
         const reloj = setTimeout(() => { soltar(); setCheckoutLoading(null) }, 10_000)
-        viaje.current = soltar
+        window.addEventListener('pageshow', alVolver, true)
         return
       }
       setCheckoutLoading(null)
@@ -582,7 +589,7 @@ export function CustomerPortal({
       if (err?.data?.code === 'KIOSK_PACK_CHANGED') void loadPacks()
       setCheckoutLoading(null)
     } finally {
-      if (!seFueAPagar) comprandoPaquete.delete(venueSlug)
+      if (!abriendoElPago) comprandoPaquete.delete(venueSlug)
     }
   }
 

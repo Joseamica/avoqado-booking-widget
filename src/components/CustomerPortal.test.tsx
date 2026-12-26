@@ -39,6 +39,7 @@ beforeEach(() => {
   state.customerInfo.value = null
   state.portalData.value = null
   cuentasNuevasParaPruebas()
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })) // hz:0f02ba7c:D4: termina la ida a pagar de la prueba anterior
   state.comprandoPaquete.clear() // D656: una compra que una prueba dejó colgada no frena a la siguiente
   state.portalLoading.value = false
   state.bookingAccess.value = null
@@ -1623,6 +1624,35 @@ describe('hz:0f02ba7c:D3 · «atrás» desde la página de pago: «Comprar» vue
       await flushAll()
       expect(api.createPackCheckout).toHaveBeenCalledTimes(2)
       expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('🔴 la página de pago tardó más de 10 s, pagó y volvió con «atrás»: no puede comprar otra vez antes de ver lo que ya compró (auditoría r2 #1)', async () => {
+      await compraConReloj()
+      await pasan(11_000)
+      expect(apagados()).toEqual([false, false])
+      let responder: (d: any) => void = () => {}
+      vi.mocked(api.getCustomerPortal).mockImplementationOnce(() => new Promise(ok => { responder = ok }))
+      await revive(true)
+      expect(apagados()).toEqual([true, true])
+      await act(async () => { responder(COMPRADO); await flushAll() })
+      expect(screen.getByText('Mega Pack ya pagado')).toBeTruthy()
+      expect(apagados()).toEqual([false, false])
+    })
+
+    it('🔴 salió de «Mi cuenta» antes de que abriera el pago y volvió con «atrás»: ya no hay ningún pago en camino, y el aviso se quita (auditoría r2 #2)', async () => {
+      const vista = await compraConReloj()
+      vista.unmount()
+      renderPortal()
+      await flushAll(); await pasan(50)
+      fireEvent.click(botones()[1])
+      await flushAll()
+      expect(screen.getByRole('alert').textContent).toContain('Ya estamos preparando un pago')
+      await revive(true)
+      expect(state.comprandoPaquete.has('testarudo')).toBe(false)
+      expect(screen.queryByRole('alert')).toBeNull()
+      fireEvent.click(botones()[1])
+      await flushAll()
+      expect(api.createPackCheckout).toHaveBeenCalledTimes(2)
     })
 
     it('revive con «atrás» y compra otra vez: el reloj de la primera no suelta la segunda', async () => {

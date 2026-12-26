@@ -1744,7 +1744,7 @@ describe('D656: el pago de un paquete se prepara una sola vez, y sólo para quie
 
   // hz:0f02ba7c:D4: el pago ya se preparó y su página tarda en abrir: cada toque preparaba OTRA página de pago.
   describe('hz:0f02ba7c:D4 · la página de pago del paquete tarda en abrir', () => {
-    const ocupado = () => state.comprandoPaquete.has('studio-a') // también lo lee «Mi cuenta», donde un toque así no avisa
+    const ocupado = () => state.comprandoPaquete.has('studio-a') // también lo lee «Mi cuenta»
     const toca = async () => { fireEvent.click(screen.getByRole('button', { name: 'Comprar' })); await flush() }
     beforeEach(async () => {
       await entra('tok-A', ANA)
