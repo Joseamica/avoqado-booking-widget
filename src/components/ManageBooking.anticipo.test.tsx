@@ -54,7 +54,7 @@ describe('pagar el anticipo', () => {
     expect(api.payRequestedDeposit).toHaveBeenCalledTimes(1)
     const [slug, secreto, body] = vi.mocked(api.payRequestedDeposit).mock.calls[0]
     expect([slug, secreto]).toEqual(['studio-a', 'local-a'])
-    const ida = new URL(body.successUrl).searchParams, atras = new URL(body.cancelUrl).searchParams
+    const ida = new URL(body.successUrl!).searchParams, atras = new URL(body.cancelUrl).searchParams
     expect([ida.get('avq_payment'), atras.get('avq_payment')]).toEqual(['success', 'cancelled'])
     expect([ida.get('manage'), atras.get('manage')]).toEqual(['local-a', 'local-a'])
     const ref = ida.get('avq_ref')
@@ -69,7 +69,16 @@ describe('pagar el anticipo', () => {
     await abrir()
     fireEvent.click(pagar()); await flush()
     const body = vi.mocked(api.payRequestedDeposit).mock.calls[0][2]
-    expect(body.successUrl + body.cancelUrl).not.toContain('local-a')
+    expect(body.successUrl! + body.cancelUrl).not.toContain('local-a')
+  })
+
+  it('hz:0f02ba7c:D11 · desde la ventana del botón «Reservar»: al pagar no manda dirección (el SERVIDOR la regresa a su cita)', async () => {
+    vi.mocked(api.payRequestedDeposit).mockResolvedValue({ checkoutUrl: '#pago' })
+    await abrir(cita(), { enVentana: true })
+    fireEvent.click(pagar()); await flush()
+    const body = vi.mocked(api.payRequestedDeposit).mock.calls[0][2]
+    expect(body.successUrl).toBeUndefined()
+    expect(new URL(body.cancelUrl).searchParams.get('avq_payment')).toBe('cancelled')
   })
 
   it('con el almacenamiento del navegador bloqueado también va a pagar', async () => {

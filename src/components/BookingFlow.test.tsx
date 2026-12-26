@@ -1221,7 +1221,7 @@ describe('BookingFlow deposit return through mounted components', () => {
       if (sessionStorage.length) { await abrir(cancelUrl); expect(screen.getByRole('status').textContent).toContain('No se completó el pago') }
       fireEvent.click(screen.getByRole('button', { name: 'Pagar anticipo · $500' })); await flush()
       expect(api.payRequestedDeposit).toHaveBeenCalledTimes(2)
-      await abrir(successUrl)
+      await abrir(successUrl!)
       expect(screen.getByText('cita-a')).toBeTruthy()
       expect(screen.getByRole('status').textContent).toBe('Estamos confirmando tu pago…')
     })
@@ -1230,10 +1230,10 @@ describe('BookingFlow deposit return through mounted components', () => {
       const p = await miCuenta()
       const deA = await abrirYPagar(p, 'cita-a')
       const deB = await abrirYPagar(p, 'cita-b')
-      await abrir(deA.successUrl)
+      await abrir(deA.successUrl!)
       expect(api.getReservation).not.toHaveBeenCalled()
       expect(screen.getByText(/No pudimos recuperar esta reserva/)).toBeTruthy()
-      await abrir(deB.successUrl)
+      await abrir(deB.successUrl!)
       expect(screen.getByText('cita-b')).toBeTruthy()
     })
 
@@ -1403,11 +1403,11 @@ const entra = (token: string, customer: typeof ANA) => act(async () => {
   state.entroAqui('studio-a', leerSesion('studio-a')!)
 })
 /** Abre la pestaña de paquetes y devuelve su «Comprar», sin tocarlo. */
-async function abrirPaquetes() {
+async function abrirPaquetes(extra: Partial<WidgetProps> = {}) {
   vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true })
   vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE] as any)
   window.history.replaceState({}, '', '/studio-a')
-  render(<BookingFlow props={{ ...props(), flowType: 'unified' }} />); await flush()
+  render(<BookingFlow props={{ ...props(), flowType: 'unified', ...extra }} />); await flush()
   fireEvent.click(screen.getByRole('tab', { name: 'Comprar paquetes' })); await flush()
   return screen.getByRole('button', { name: 'Comprar' })
 }
@@ -6118,5 +6118,31 @@ describe('hz:be63b0ba:D2 · la reserva ya hecha se queda a la vista', () => {
       llega(cat([{ ...A, price: 999 }], STAFF(['service-a']))); await dejarYVolver()
       expect(state.step.value).toBe(state.getStepConfig(false, true).dateStep)
     })
+  })
+})
+
+// hz:0f02ba7c:D11: `<avoqado-book-button>` abre las reservas en una ventana, que al volver de pagar está cerrada.
+describe('hz:0f02ba7c:D11 · quien paga desde la ventana del botón «Reservar» vuelve a la página general', () => {
+  afterEach(() => { cleanup(); borrarSesion('studio-a'); state.clearCustomerSession('studio-a') })
+  const alSitio = (url: string) => expect(new URL(url).origin).toBe(window.location.origin)
+
+  it('reserva: no manda a dónde volver al pagar (la pone el SERVIDOR, con su reserva); «‹ Regresar» vuelve al sitio, donde está «Pagar»', async () => {
+    await openAppointmentForm({ ...props(), enVentana: true })
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush()
+    const body = vi.mocked(api.createReservation).mock.calls[0][1]
+    expect(body.successUrl).toBeUndefined()
+    alSitio(body.cancelUrl!)
+    expect(new URL(body.cancelUrl!).searchParams.get('avq_payment')).toBe('cancelled')
+  })
+
+  it('paquete: al pagar, la página general con su aviso; al cancelar, el sitio', async () => {
+    await entra('tok-A', ANA)
+    vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+    fireEvent.click(await abrirPaquetes({ enVentana: true })); await flush()
+    const data = vi.mocked(api.createPackCheckout).mock.calls[0][2]
+    expect(data.successUrl).toBe('https://book.avoqado.io/studio-a?avq_credits=success')
+    alSitio(data.cancelUrl)
   })
 })

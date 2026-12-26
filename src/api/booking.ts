@@ -257,7 +257,7 @@ export function cancelReservation(
 export function payRequestedDeposit(
   slug: string,
   cancelSecret: string,
-  body: { successUrl: string; cancelUrl: string },
+  body: { successUrl?: string; cancelUrl: string },
   signal?: AbortSignal,
 ): Promise<{ checkoutUrl?: string; paid?: true }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/deposit/checkout`, { method: 'POST', body: JSON.stringify(body), signal })

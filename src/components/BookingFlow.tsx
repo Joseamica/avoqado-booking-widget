@@ -18,7 +18,7 @@ import {
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
-import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, pagoHecho } from '../lib/depositReturn'
+import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, pagoHecho, paquetePagadoEnLaGeneral } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora } from '../lib/fechas'
@@ -1901,6 +1901,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           venueSlug={props.venue}
           timezone={info.timezone}
           venuePhone={info.phone}
+          enVentana={props.enVentana}
           t={t}
           onBack={() => {
             showPortal.value = false
@@ -1944,6 +1945,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           t={t}
           onBack={() => closeManage(info)}
           alAbrir={verDesdeSuInicio}
+          enVentana={props.enVentana}
           depositReturn={!!recovery.saved && recovery.saved.cancelSecret === manageSecret.value}
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
           returnIsForAnother={!!recovery.saved && recovery.saved.cancelSecret !== manageSecret.value}
@@ -2234,7 +2236,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
       if (url.searchParams.get('packs') === '1') url.searchParams.delete('packs') // sólo el recordatorio; un ?packs= del sitio se queda (codex r4 #1)
       url.searchParams.set('avq_credits', 'success')
-      const successUrl = url.toString()
+      const successUrl = props.enVentana ? paquetePagadoEnLaGeneral(venue) : url.toString()
 
       // Fase 0.B / D655: la compra se liga a la clienta de la sesión (metadata.customerId del SERVIDOR), sin teléfono ni correo.
       // hz:cc60a312:D1 (Codex código r6 #1): desde la confirmación de una clase, el SERVIDOR coteja la hora ACTUAL de esa clase.
@@ -2412,7 +2414,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       // hz:0f02ba7c:D5: sale del número que viaja, porque a quien vuelve a tocar tras perder la respuesta el SERVIDOR le contesta la página de
       // pago de su primer envío, que regresa con la marca de ése. Sólo el final: el número completo no va en una dirección.
       const returnRef = clase ? newReturnRef() : (slotHoldToken.value ?? numeroSinApartado.current!.id).slice(-10)
-      const successUrl = depositCheckoutUrl('success', returnRef)
+      // hz:0f02ba7c:D11: sin ella, el SERVIDOR pone la de la página general con esta reserva abierta.
+      const successUrl = props.enVentana ? undefined : depositCheckoutUrl('success', returnRef)
       const cancelUrl = depositCheckoutUrl('cancelled', returnRef)
       // Multi-service appointments: send the full ordered productIds[] when
       // the customer picked more than one service. The server sums durations

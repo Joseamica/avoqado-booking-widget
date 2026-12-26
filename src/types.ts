@@ -532,6 +532,9 @@ export interface WidgetProps {
    *  nombre, dirección y «Escríbenos») y es dueña de su liga: «Clases | Citas» le pide cambiarla con `avoqado:navigate`.
    *  Pegado en el sitio de otro negocio (sin el atributo) no se pinta la identidad ni se toca la URL de ese sitio. */
   showIdentity?: boolean
+  /** hz:0f02ba7c:D11: vive en la ventana de `<avoqado-book-button>`, que al volver de pagar está cerrada: quien pagó vuelve a la página
+   *  general de reservas, que le dice cómo quedó. «‹ Regresar» sigue volviendo al sitio: ahí se guarda su «Pagar». */
+  enVentana?: boolean
   hostElement: HTMLElement
 }
 
