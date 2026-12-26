@@ -383,6 +383,11 @@ describe('acentoLegible (reservas): el mismo tono, oscurecido hasta 4.5:1 con te
   })
   it('en oscuro, «Reservar» de una marca muy oscura va con la letra normal: aclarada salía gris y parecía apagada', () => {
     for (const oscura of ['#000000', '#111827', '#1e3a8a', '#3b2a4a']) expect(letraDeMarca(oscura)).toBe('var(--avq-fg)')
-    for (const seLee of ['#ea580c', '#2563eb', '#cda2a2']) expect(letraDeMarca(seLee)).toBe(acentoLegible(seLee, true))
+    for (const seLee of ['#ea580c', '#cda2a2']) expect(letraDeMarca(seLee)).toBe(seLee) // tal cual: a la letra no le toca el tope de los botones
+    for (const casi of ['#2563eb', '#6366f1', '#dc2626']) {
+      expect(ratio(letraDeMarca(casi), '#0f172a'), casi).toBeGreaterThanOrEqual(4.5)
+      expect(ratio(letraDeMarca(casi), '#0f172a'), casi).toBeLessThan(5) // lo justo: sigue siendo su color
+    }
+    expect(letraDeMarca('rgb(1, 2, 3)')).toBe('rgb(1, 2, 3)')
   })
 })

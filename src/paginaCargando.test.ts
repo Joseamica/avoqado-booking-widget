@@ -22,8 +22,8 @@ afterEach(() => {
 })
 
 describe.each([
-  ['la página del negocio', hospedada, '/mindform/classes?clase=c1'],
-  ['el recuadro', pegada, '/embed?venue=mindform'],
+  ['la página del negocio', hospedada, '/estudio-prueba/classes?clase=c1'],
+  ['el recuadro', pegada, '/embed?venue=estudio-prueba'],
 ])('%s, mientras baja widget.js', (_, pagina, ruta) => {
   it('dice «Cargando», dentro del widget: al pintarse, él mismo lo tapa', async () => {
     await abre(pagina, ruta)

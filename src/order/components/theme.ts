@@ -38,6 +38,10 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
+/** Un `#rgb` o `#rrggbb` ya validado, en sus tres números, y de regreso. */
+const aRgb = (color: string) => (color.length === 4 ? color.slice(1).replace(/./g, '$&$&') : color.slice(1)).match(/../g)!.map(v => parseInt(v, 16))
+const aHex = (rgb: number[]) => '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('')
+
 /**
  * Reservas (book.avoqado.io): el MISMO tono de la marca, oscurecido lo justo para que el texto blanco encima dé 4.5:1. A diferencia de
  * `accentFor` (que cae a negro), aquí se conserva el tono: el rosa de Mindform (#cda2a2, 2.3:1 con blanco) sale rosa más oscuro, no
@@ -50,10 +54,8 @@ export function acentoLegible(color: string, oscuro?: boolean): string
 export function acentoLegible(color: string | null | undefined, oscuro?: boolean): string | undefined
 export function acentoLegible(color: string | null | undefined, oscuro = false): string | undefined {
   if (!color || !HEX.test(color)) return color ?? undefined
-  let h = color.slice(1)
-  if (h.length === 3) h = h.replace(/./g, '$&$&')
-  let rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16))
-  const hex = () => '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('')
+  let rgb = aRgb(color)
+  const hex = () => aHex(rgb)
   const conBlanco = () => 1.05 / (luminance(hex()) + 0.05)
   for (let i = 0; i < 60 && conBlanco() < 4.5; i++) rgb = rgb.map(v => v * 0.96)
   if (!oscuro) return hex()
@@ -63,10 +65,18 @@ export function acentoLegible(color: string | null | undefined, oscuro = false):
 }
 
 /**
- * En oscuro, el color de «Mi cuenta», «Reservar» de cada clase y «HOY» (hz:dfe25992:D19): la marca si se lee sobre el fondo; si es muy
- * oscura (negro, azul marino), la letra normal. Aclarada salía gris y «Reservar» parecía un botón apagado.
+ * En oscuro, el color de «Mi cuenta», «Reservar» de cada clase y «HOY» (hz:dfe25992:D19): la marca tal cual si da 4.5:1 sobre el fondo, y
+ * si no, aclarada lo justo. No lleva el tope de `acentoLegible`, que es para el texto blanco de los botones y bajaba el naranja y el rosa.
+ * Una marca muy oscura (negro, azul marino) va con la letra normal: aclarada salía gris y «Reservar» parecía un botón apagado.
  */
-export const letraDeMarca = (color: string) => HEX.test(color) && luminance(color) < 0.1 ? 'var(--avq-fg)' : acentoLegible(color, true)
+export function letraDeMarca(color: string): string {
+  if (!HEX.test(color)) return color
+  if (luminance(color) < 0.1) return 'var(--avq-fg)'
+  const minima = 4.5 * (luminance('#0f172a') + 0.05) - 0.05 // --avq-bg en oscuro (shared-styles.ts)
+  let rgb = aRgb(color)
+  while (luminance(aHex(rgb)) < minima) rgb = rgb.map(v => v + (255 - v) * 0.03)
+  return aHex(rgb)
+}
 
 /**
  * Color del botón principal y de los acentos. Es el color de la marca (o del atributo `accent-color`) sólo si es `#rgb` o
