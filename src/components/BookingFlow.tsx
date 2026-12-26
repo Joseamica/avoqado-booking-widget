@@ -1104,7 +1104,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   }, [props.venue])
 
   // hz:8c06746c:D2: el saldo nuevo lo pregunta uno por página, la haya leído quien la haya leído; aquí se relee lo de este horario.
-  useEffect(() => { pedirSaldoNuevo(props.venue) }, [paquetePagadoDe(props.venue), props.venue])
+  useEffect(() => {
+    const vuelta = cambiosDeNegocio.current
+    pedirSaldoNuevo(props.venue, () => montado.current && cambiosDeNegocio.current === vuelta)
+  }, [paquetePagadoDe(props.venue), props.venue])
   useEffect(() => { if (saldoNuevo.value) refrescarMisClases.current(true) }, [saldoNuevo.value])
 
   // ----- Service-detail URL routing (Square-style deep link) ----------------

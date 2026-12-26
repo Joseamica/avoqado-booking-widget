@@ -11,8 +11,11 @@ export const saldoNuevo = signal(0)
 
 let pedidoDe: object | null = null
 
-/** Empieza a preguntar por el paquete que se acaba de pagar en `venue`; llamarla otra vez con el mismo pago no hace nada. */
-export function pedirSaldoNuevo(venue: string): void {
+/**
+ * Empieza a preguntar por el paquete que se acaba de pagar en `venue`; llamarla otra vez con el mismo pago no hace nada. `sigue`: las reservas
+ * que preguntaron siguen puestas. Si el sitio las cambió por otras, a la cita de ésas no se le toca el saldo que ya leyó (codex r11 #1).
+ */
+export function pedirSaldoNuevo(venue: string, sigue: () => boolean): void {
   const pago = paquetePagadoDe(venue)
   if (!pago || pago === pedidoDe) return
   pedidoDe = pago
@@ -28,7 +31,7 @@ export function pedirSaldoNuevo(venue: string): void {
       const saldo = await api.getCustomerCredits(venue, {}, token)
       if (epocaDe(venue) !== epoca || !tokenParaMandar(venue, token)) return // salió o entró otra cuenta
       if (saldo.purchases.length > antes || quedan <= 1) {
-        if (activeVenueSlug.value === venue) customerCredits.value = saldo // es de toda la página: sólo si manda este negocio
+        if (sigue() && activeVenueSlug.value === venue) customerCredits.value = saldo // es de toda la página: sólo si manda este negocio
         saldoNuevo.value++
         return
       }
