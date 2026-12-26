@@ -434,7 +434,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   }
 
   const isCancelled = reservation.status === 'CANCELLED'
-  const quedo = !isCancelled && movida === reservation.startsAt
+  const quedo = ['PENDING', 'CONFIRMED'].includes(reservation.status) && movida === reservation.startsAt
   const startDate = new Date(reservation.startsAt)
   const endDate = new Date(reservation.endsAt)
   const dateLocale = locale === 'en' ? 'en-US' : 'es-MX'
