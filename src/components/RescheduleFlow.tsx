@@ -275,7 +275,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
 // APPOINTMENT reschedule (pick new slot → hold 10 min → confirm)
 // ============================================================================
 
-function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onCancel }: RescheduleFlowProps) {
+function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onDudosa, onCancel }: RescheduleFlowProps) {
   const [step, setStep] = useState<'date' | 'time' | 'confirm'>('date')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<PublicSlot[]>([])
@@ -356,6 +356,8 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
     try {
       onSuccess(await api.rescheduleAppointment(venueSlug, cancelSecret, { startsAt: selectedSlot.startsAt, holdId: holdId ?? undefined }))
     } catch (err: any) {
+      // Como la clase: no se sabe si el cambio quedó; la gestión relee la reserva y lo dice. El apartado se suelta solo al cerrarse esto.
+      if (esRespuestaDudosa(err)) return onDudosa()
       // Hold expired or slot taken → release + send back to pick again.
       if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
       setHoldId(null)
