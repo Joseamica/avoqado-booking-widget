@@ -1639,6 +1639,18 @@ describe('hz:0f02ba7c:D3 · «atrás» desde la página de pago: «Comprar» vue
       expect(apagados()).toEqual([false, false])
     })
 
+    it('🔴 volvió sin pagar, se fue otra vez con «adelante», pagó y volvió: también espera a ver lo que compró (auditoría r3 #1)', async () => {
+      await compraConReloj()
+      await revive(true)
+      expect(apagados()).toEqual([false, false])
+      let responder: (d: any) => void = () => {}
+      vi.mocked(api.getCustomerPortal).mockImplementationOnce(() => new Promise(ok => { responder = ok }))
+      await revive(true)
+      expect(apagados()).toEqual([true, true])
+      await act(async () => { responder(COMPRADO); await flushAll() })
+      expect(apagados()).toEqual([false, false])
+    })
+
     it('🔴 salió de «Mi cuenta» antes de que abriera el pago y volvió con «atrás»: ya no hay ningún pago en camino, y el aviso se quita (auditoría r2 #2)', async () => {
       const vista = await compraConReloj()
       vista.unmount()
