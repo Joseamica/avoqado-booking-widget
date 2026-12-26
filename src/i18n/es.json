@@ -240,7 +240,7 @@
     "holdReleaseFailed": "No pudimos liberar el horario reservado. Reintenta antes de continuar.",
     "appointmentWindowChanged": "La duración cambió. Revisa los servicios y elige un horario nuevo.",
     "appointmentBusyRetry": "Había mucho movimiento y tu cita no se guardó. Vuelve a tocar «{{boton}}».",
-    "appointmentAmountChanged": "Cambió lo que se paga por esta cita. Revisa el resumen y vuelve a tocar «{{boton}}».",
+    "appointmentAmountChanged": "Cambió lo que se paga por esta {{reserva}}. Revisa el resumen y vuelve a tocar «{{boton}}».",
     "generic": "Algo salió mal. Por favor intenta de nuevo.",
     "muchoMovimiento": "Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.",
     "reservationQueryFailed": "No pudimos consultar la reserva",

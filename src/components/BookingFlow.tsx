@@ -53,7 +53,7 @@ import { EntrarModal, contextoDeLaClase } from './EntrarModal'
 import { idiomaDe } from './ListaDelHorario'
 import { Icono } from './ui/Icono'
 import { ClassDetailView, cubreDe, fechaDeLaClase, horaDeLaClase } from './ClassDetailView'
-import { ConfirmarReserva, RevisionDeLaReserva, cuandoCorto, type EstadoDeLaRevision, type PagoDeLaReserva } from './ConfirmarReserva'
+import { botonDeLaClase, ConfirmarReserva, RevisionDeLaReserva, cuandoCorto, type EstadoDeLaRevision, type PagoDeLaReserva } from './ConfirmarReserva'
 import { TuPaqueteFranja } from './TuPaqueteFranja'
 import { cuentaDelEstudio, useMisClases, type ParaRevisarSiQuedo, type VentanaDelHorario } from './useMisClases'
 import { UnifiedLanding } from './UnifiedLanding'
@@ -1326,13 +1326,15 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   // and warn the customer if anything material changed. Threshold = 5 min,
   // same as Square's stale-tab heuristic.
   const lastHiddenAtRef = useRef<number | null>(null)
-  const releerNegocio = useRef<() => unknown>(() => {})
+  const releerNegocio = useRef<(porElPrecio?: boolean) => unknown>(() => {})
   useEffect(() => {
     if (typeof document === 'undefined') return
 
     // Un aviso rojo a la vista (por qué no quedó su reserva) no se tapa con «el catálogo se actualizó».
     const avisa: typeof showToast = (text, type) => { if (toastMessage.value?.type !== 'error') showToast(text, type) }
-    async function refreshStaleVenue() {
+    // `porElPrecio` (hz:0e9fdf20:D4): el SERVIDOR acaba de rechazar su clase porque cambió lo que paga. Se estrena aunque se esté mandando
+    // (no se apartó nada) y sin «El catálogo se actualizó»: el aviso lo pone quien lo pidió.
+    async function refreshStaleVenue(porElPrecio = false) {
       try {
         const fresh = await api.getVenueInfo(props.venue)
         const prev = venueInfo.value
@@ -1348,12 +1350,13 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         const staffCapabilityChanged =
           prev.appointmentWindowSemantics !== fresh.appointmentWindowSemantics ||
           JSON.stringify(prev.staffSelection) !== JSON.stringify(fresh.staffSelection)
-        if (!productsChanged && !hoursChanged && !staffCapabilityChanged) {
+        if (!porElPrecio && !productsChanged && !hoursChanged && !staffCapabilityChanged) {
           catalogoEnEspera.current = null
           return
         }
         // hz:be63b0ba:D2: ya reservó, se está mandando o revisando, o está en «Gestionar»: no se le mueve la pantalla.
-        const reservaHecha = () => !!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current
+        const reservaHecha = () => !porElPrecio
+          && (!!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current)
         if (!reservaHecha() && slotHoldToken.value && !(await releaseHoldBefore(refreshStaleVenue))) return
         if (reservaHecha()) {
           catalogoEnEspera.current = fresh
@@ -1392,7 +1395,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
               return
             }
           }
-          avisa(
+          if (!porElPrecio) avisa(
             props.locale === 'en' ? 'The catalog was updated.' : 'El catálogo se actualizó.',
             'success',
           )
@@ -2368,6 +2371,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           aPagarHoyEsperado: cobroCita?.aPagarHoy ?? 0,
           ...(cobroCita && !esMesa ? { aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita } : {}),
         } : {}),
+        // Una clase que se paga con tarjeta manda el precio que leyó en el botón; con los precios escondidos, nada.
+        ...(clase?.comoSePago.pagaCon === 'tarjeta' && clase.comoSePago.precio != null
+          ? { aPagarHoyEsperado: Math.round(clase.comoSePago.precio * 100) / 100 }
+          : {}),
         // Compatibilidad r1 #1: esta página cobra por servicio aunque no haya podido cotizar; sin la marca, el SERVIDOR la tomaría
         // por la página publicada y le aplicaría la regla vieja (sólo el primer servicio).
         ...(!clase ? { cobroPorServicio: true as const } : {}),
@@ -2429,6 +2436,14 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     } catch (err: any) {
       if (cambioLaCita(err)) {
         await recoverAppointmentWindow(data, err?.data?.details?.expectedBaseDurationMin)
+      } else if (clase && err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED') {
+        // hz:0e9fdf20:D4: no se apartó nada. Ve el precio nuevo en el botón y en la frase, y sólo paga si lo vuelve a tocar.
+        await releerNegocio.current(true)
+        const producto = selectedProduct.value
+        if (producto && selectedSlot.value === slot) {
+          const p = planDeLaClase(slot as PublicClassSessionSlot, producto)
+          setSubmissionError(t('errors.appointmentAmountChanged', { reserva: reservaDe(t, ['CLASS']), boton: botonDeLaClase(t, p.pago, p.precio) }))
+        }
       } else if (err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED' || err?.data?.code === 'APPOINTMENT_BUSY_RETRY') {
         // hz:cf6cbc51:D1 y D2: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga (se vuelve a cotizar lo que
         // está elegido ahora) o hubo mucho movimiento: se dice en el idioma de la página (el aviso que se queda, D687) y la clienta
@@ -2440,7 +2455,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         if (err.data.code === 'APPOINTMENT_AMOUNT_CHANGED') {
           setCobroPorVer(true)
           setRecotizar(n => n + 1)
-          setSubmissionError(t('errors.appointmentAmountChanged', { boton }))
+          setSubmissionError(t('errors.appointmentAmountChanged', { reserva: reservaDe(t, ['APPOINTMENTS_SERVICE']), boton }))
         } else setSubmissionError(t('errors.appointmentBusyRetry', { boton }))
         expireAfterError = holdHasExpired()
       } else if (err?.data?.code === 'CUSTOMER_APPROVAL_PENDING' || err?.data?.code === 'CUSTOMER_APPROVAL_REJECTED') {

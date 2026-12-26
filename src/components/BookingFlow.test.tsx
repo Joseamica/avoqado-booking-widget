@@ -3767,6 +3767,96 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     })
   })
 
+  // hz:0e9fdf20:D4 (auditoría de pantallas #6): el dueño sube el precio con la página abierta; Stripe pedía otro importe que el que leyó.
+  describe('el precio de la clase cambió con la página abierta', () => {
+    const CON_D4 = { cancellationPolicy: {
+      allowCustomerCancel: true, minHoursBeforeStart: 2, creditRefundMode: 'TIME_BASED', creditFreeRefundHoursBefore: 24, creditLateRefundPercent: 0,
+      forfeitDeposit: true,
+    } } satisfies Partial<PublicVenueInfo>
+    const estudio = (...products: Record<string, unknown>[]) => ({ ...venue, ...CON_D4, canCharge: true, products }) as any
+    const cambio = () => ({ status: 409, data: { code: 'APPOINTMENT_AMOUNT_CHANGED', message: 'x', details: { cobro: { aPagarHoy: 1 } } } })
+    const mandado = (n: number) => JSON.parse(JSON.stringify(vi.mocked(api.createReservation).mock.calls[n][1]))
+
+    it.each([
+      ['es', 'Reservar', 'Pagar $325', 'Reservando…', 'Pagar $400', 'Cambió lo que se paga por esta clase. Revisa el resumen y vuelve a tocar «Pagar $400».',
+        'Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $400.'],
+      ['en', 'Book', 'Pay MX$325', 'Booking…', 'Pay MX$400', 'The amount for this class changed. Review the summary and tap “Pay MX$400” again.',
+        'If you cancel less than 2 h before or don’t show up, the business may keep your MX$400.'],
+    ] as const)('%s: ve el precio nuevo en el botón y en la frase, y no paga hasta volver a tocar', async (locale, reservarla, antes, espera, ahora, avisa, frase) => {
+      vi.mocked(api.getVenueInfo).mockResolvedValue(estudio(enLinea))
+      vi.mocked(api.getClassSessionsRange).mockResolvedValue({ ...VENTANA, slots: [s15()] } as any)
+      render(<BookingFlow props={{ ...props(), locale, flowType: 'classes' }} />); await flush(); await flush()
+      fireEvent.click(boton(/Lagree/)); await flush()
+      fireEvent.click(boton(reservarla)); await flush(); await flush()
+      const [nombre, telefono] = locale === 'es' ? [/Nombre/, /Teléfono/] : [/Name/, /Phone/]
+      fireEvent.input(screen.getByLabelText(nombre), { target: { value: 'Ana Invitada' } })
+      fireEvent.input(screen.getByLabelText(telefono), { target: { value: '5512345678' } })
+      vi.mocked(api.createReservation).mockRejectedValueOnce(cambio())
+      let llega!: (v: unknown) => void
+      vi.mocked(api.getVenueInfo).mockReturnValueOnce(new Promise(r => { llega = r }) as any)
+      vi.mocked(api.cotizarCita).mockClear()
+      fireEvent.click(boton(antes)); await flush()
+      expect(mandado(0).aPagarHoyEsperado).toBe(325)
+      expect(mandado(0)).not.toHaveProperty('aPagarEnLaCitaEsperado')
+      expect(boton(espera).disabled).toBe(true) // mientras relee no se puede volver a tocar con el precio viejo
+      // Además el estudio agregó otro tipo de clase: los pasos se recorren y ella se queda donde estaba.
+      llega(estudio({ ...enLinea, price: 400 }, { ...enLinea, id: 'class-b', name: 'Yoga' })); await flush()
+      expect(screen.getByRole('alert').textContent).toBe(avisa)
+      expect(texto()).toContain(frase)
+      expect(texto()).not.toContain('325')
+      expect(state.toastMessage.value).toBeNull()
+      expect(api.cotizarCita).not.toHaveBeenCalled() // eso es de las citas
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      fireEvent.click(boton(ahora)); await flush()
+      expect(api.createReservation).toHaveBeenCalledTimes(2)
+      expect(mandado(1)).toMatchObject({ classSessionId: 's-15', partySize: 1, aPagarHoyEsperado: 400 })
+    })
+
+    it('la relectura falla: el siguiente toque vuelve a mandar el precio que ve, y con la siguiente lectura ya sale el nuevo', async () => {
+      await aConfirmar(enLinea, CON_D4)
+      datosDeInvitada()
+      vi.mocked(api.createReservation).mockRejectedValueOnce(cambio()).mockRejectedValueOnce(cambio())
+      vi.mocked(api.getVenueInfo).mockRejectedValueOnce(sinRed()).mockResolvedValue(estudio({ ...enLinea, price: 400 }))
+      fireEvent.click(boton('Pagar $325')); await flush()
+      fireEvent.click(boton('Pagar $325')); await flush()
+      expect([mandado(0).aPagarHoyEsperado, mandado(1).aPagarHoyEsperado]).toEqual([325, 325])
+      fireEvent.click(boton('Pagar $400')); await flush()
+      expect(mandado(2).aPagarHoyEsperado).toBe(400)
+    })
+
+    it('ahora se paga en el estudio: el aviso nombra «Confirmar reserva» y ya no manda importe', async () => {
+      await aConfirmar(enLinea, CON_D4)
+      datosDeInvitada()
+      vi.mocked(api.createReservation).mockRejectedValueOnce(cambio())
+      vi.mocked(api.getVenueInfo).mockResolvedValue(estudio(enEstudio))
+      fireEvent.click(boton('Pagar $325')); await flush()
+      expect(screen.getByRole('alert').textContent).toContain('vuelve a tocar «Confirmar reserva».')
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(mandado(1)).not.toHaveProperty('aPagarHoyEsperado')
+    })
+
+    it('tres lugares de $110.10: manda 330.3, sin la cola de decimales que el SERVIDOR nunca aceptaría', async () => {
+      await aConfirmar({ ...enLinea, price: 110.1, layoutConfig: DADO }, {}, ['1', '2', '3'])
+      datosDeInvitada()
+      fireEvent.click(boton('Pagar $330.30')); await flush()
+      expect(mandado(0)).toMatchObject({ partySize: 3, aPagarHoyEsperado: 330.3 })
+    })
+
+    it.each([
+      ['con su paquete', enLinea, {}, true],
+      ['se paga en el estudio', enEstudio, {}, false],
+      ['clase sin costo', gratis, {}, false],
+      ['con tarjeta y los precios escondidos', enLinea, { branding: { ...state.DEFAULT_BRANDING, showPrices: false } }, false],
+    ] as const)('%s: no manda importe', async (_caso, producto, estudioCon, conSesion) => {
+      if (conSesion) entrar()
+      await aConfirmar(producto, estudioCon as Partial<PublicVenueInfo>)
+      if (!conSesion) datosDeInvitada()
+      fireEvent.click(elBoton()); await flush()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      expect(mandado(0)).not.toHaveProperty('aPagarHoyEsperado')
+    })
+  })
+
   describe('invitada sin sesión: su POST no cambia y con error de red no se revisa', () => {
     it.each([
       ['se confirma al momento y dio teléfono', { scheduling: { maxAdvanceDays: 30, minNoticeMin: 0, autoConfirm: true } }, enEstudio, '5512345678', 'aviso'],

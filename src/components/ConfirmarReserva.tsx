@@ -100,6 +100,12 @@ interface ConfirmarReservaProps {
   children?: ComponentChildren
 }
 
+const enPesos = (t: TFunction, monto: number) => formatoDePrecio(monto, 'MXN', t('cuenta.intl').startsWith('en') ? 'en' : 'es')
+
+/** El nombre del botón que reserva la clase: lo usan el botón y el aviso que pide volver a tocarlo. */
+export const botonDeLaClase = (t: TFunction, pago: ConfirmarReservaProps['pago'], precio: number | null) =>
+  pago !== 'tarjeta' ? t(`${K}.confirmar`) : precio != null ? t(`${K}.pagar`, { precio: enPesos(t, precio) }) : t(`${K}.pagarSinPrecio`)
+
 /**
  * «Confirma tu reserva» (diseño 27-nov, `pasos-con-aire-v7.html`, paso 4): el resumen en renglones con aire, la forma de pago (por
  * default el paquete que vence primero) y el total. Nada se reserva hasta el botón: «Confirmar reserva», o «Pagar $325» cuando la
@@ -116,7 +122,7 @@ export function ConfirmarReserva({
   const idNota = useId()
   const idGrupo = useId()
   const n = Math.max(lugares.length, 1)
-  const plata = (monto: number) => formatoDePrecio(monto, 'MXN', t('cuenta.intl').startsWith('en') ? 'en' : 'es')
+  const plata = (monto: number) => enPesos(t, monto)
 
   const opcion = opciones.find(o => o.balanceId === elegida) ?? null
   // Sin paquete hay a lo más una forma (la de la clase): con tarjeta en línea, o en el estudio.
@@ -154,11 +160,7 @@ export function ConfirmarReserva({
   const enElEstudio = pago === 'estudio' ? precio : null
   // Cargando o sin poder leer su paquete: ni forma de pago, ni totales, ni botón que reserve.
   const espera = cargando || sinSaldo
-  const etiqueta = enviando
-    ? t(`${K}.enviando`)
-    : pago === 'tarjeta' && !sinSaldo
-      ? (precio != null ? t(`${K}.pagar`, { precio: plata(precio) }) : t(`${K}.pagarSinPrecio`))
-      : t(`${K}.confirmar`)
+  const etiqueta = enviando ? t(`${K}.enviando`) : botonDeLaClase(t, sinSaldo ? 'paquete' : pago, precio)
 
   // hz:79185340:D6: lo que la clienta no ve en ningún otro lado: reservar esta clase puede fijar o adelantar la fecha de su paquete.
   const lineaVence = opcion ? lineaDeVencimiento(t, opcion, startsAt, timeZone) : null

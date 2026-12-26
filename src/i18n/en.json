@@ -240,7 +240,7 @@
     "holdReleaseFailed": "We couldn't release the held time. Retry before continuing.",
     "appointmentWindowChanged": "The duration changed. Review your services and pick a new time.",
     "appointmentBusyRetry": "It got busy and your appointment was not saved. Tap “{{boton}}” again.",
-    "appointmentAmountChanged": "The amount for this appointment changed. Review the summary and tap “{{boton}}” again.",
+    "appointmentAmountChanged": "The amount for this {{reserva}} changed. Review the summary and tap “{{boton}}” again.",
     "generic": "Something went wrong. Please try again.",
     "muchoMovimiento": "It's very busy right now. Wait a minute and try again.",
     "reservationQueryFailed": "We could not check the reservation",
