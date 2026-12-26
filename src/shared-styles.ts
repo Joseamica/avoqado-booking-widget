@@ -3,6 +3,8 @@ import { fijarIdioma } from './i18n'
 
 /** Shared CSS for all Avoqado widget custom elements. */
 export const SHARED_CSS = `
+  /* No se pinta: le dice a lib/temaDelFondo de qué color es la hoja del navegador detrás de un sitio sin fondo (hz:dfe25992:D19). */
+  :host { column-rule-color: Canvas; }
   :host { display: block; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   .avq-root { box-sizing: border-box; }
   *, *::before, *::after { box-sizing: inherit; }
@@ -299,9 +301,22 @@ export function createShadowContainer(host: HTMLElement): { shadow: ShadowRoot; 
   return { shadow, container }
 }
 
+/**
+ * El nombre del negocio (`venue`). Si el sitio que lo pega está guardado en utf-8 y no lo dice, el navegador lee «dermÃ©dica» en vez de
+ * «dermédica»: se regresa a como era. Un nombre bien leído no cambia (hz:dfe25992:D24).
+ */
+export function venueDe(el: HTMLElement): string {
+  const venue = el.getAttribute('venue') ?? ''
+  try {
+    return decodeURIComponent(escape(venue))
+  } catch {
+    return venue
+  }
+}
+
 /** Read common attributes from a custom element. */
 export function readCommonAttrs(el: HTMLElement) {
-  const venue = el.getAttribute('venue') ?? ''
+  const venue = venueDe(el)
   // Fase 0.B: the customer session is per venue. Bind it BEFORE the first
   // render so any mount effect that reads `customerToken` sees THIS venue's
   // token (and never another venue's). Idempotent.
@@ -315,8 +330,8 @@ export function readCommonAttrs(el: HTMLElement) {
     // ship a light visual language on book.avoqado.io; honoring the OS dark
     // preference produced unreadable text (white-on-white) on first paint
     // when the host page hadn't yet wired a `theme` override. Embeds that
-    // explicitly want dark or system-following can still set theme="dark"
-    // or theme="auto" via the attribute.
+    // explicitly want dark can still set theme="dark"; theme="auto" follows
+    // the background it is pasted on, not the OS (lib/temaDelFondo).
     theme: (el.getAttribute('theme') ?? 'light') as 'light' | 'dark' | 'auto',
     accentColor: el.getAttribute('accent-color') ?? undefined,
   }

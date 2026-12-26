@@ -77,6 +77,7 @@ import {
   reconcileAppointmentSelection,
   pasaPorServicios,
 } from '../lib/appointmentStaff'
+import { abrirSuPagina, enRecuadro } from '../lib/recuadro'
 
 interface BookingFlowProps {
   props: WidgetProps
@@ -452,6 +453,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // of the list. mode='add' for products not yet picked, 'edit' for ones already
   // in selectedProducts (sidebar pencil click).
   const [detailViewProduct, setDetailViewProduct] = useState<{ product: Product; mode: 'add' | 'edit' } | null>(null)
+  // hz:a71fa74a:D12: la liga de una clase, a donde manda el recuadro. Sólo en la página propia: en el sitio de otro, `?clase=` es suyo.
+  const [claseDeLaLiga, setClaseDeLaLiga] = useState(() =>
+    props.showIdentity ? new URLSearchParams(window.location.search).get('clase') : null)
   // Form-submit fn lifted out of GuestInfoForm so the sidebar's "Reserva cita"
   // button can drive submission on the Square /appointments payment step.
   // Null when no form is currently mounted; set when GuestInfoForm registers
@@ -735,6 +739,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (!host) return
     const onShowAccount = () => {
       if (reservationSubmittingRef.current || expiryTransition.value) return
+      if (abrirSuPagina(props.venue, '#cuenta', props.locale)) return
       showPortal.value = true
     }
     // Founder 28-nov: «Paquetes» de la barra también desde «Mi cuenta»; la cuenta tapaba la lista y el botón parecía muerto.
@@ -879,8 +884,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
               // Brand fields — bridged out so the hosted page shell
               // (book.avoqado.io/<slug>) can paint its own topnav (Mi Cuenta
               // CTA, active tab underline) in the venue's brand color and
-              // surface the wide/small logos. Internal widget chrome already
-              // reads these off venueInfo via the accentOverride below.
+              // surface the wide/small logos. Internal widget chrome gets its
+              // accent from the root (App.tsx).
               primaryColor: info.primaryColor ?? null,
               logo: info.logo ?? null,
               logoFull: info.logoFull ?? null,
@@ -1092,8 +1097,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
       const productId = decodeURIComponent(detailMatch[1])
       const product = info.products.find(p => p.id === productId && p.type !== 'CLASS')
-      if (!product) {
-        // Stale or invalid product id — drop the deep link and show the list.
+      if (!product || !hasServiceStep.value) {
+        // Stale or invalid product id — drop the deep link and show the list. Si es el único servicio no hay ficha: ya está en su día.
         window.history.replaceState({}, '', base + window.location.search + window.location.hash)
         setDetailViewProduct(null)
         return
@@ -2029,6 +2034,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // Con sesión va directo al pago (el SERVIDOR liga la compra a la sesión, D655); sin sesión, primero «Entra a tu cuenta».
   // La sesión se mira por NEGOCIO (en una página con dos negocios la «activa» puede ser la del otro; codex r1 #4, r2 #5).
   function handleBuyPack(pack: CreditPackPublic, paraLaClase: string | null = null) {
+    if (abrirSuPagina(props.venue, '#packs', props.locale)) return
     claseDeLaCompra.current = paraLaClase
     const token = tokenParaMandar(props.venue)
     if (!token) return pedirCuentaPara(pack)
@@ -2756,18 +2762,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
     await submitReservation(data)
   }
 
-  // Apply the venue's resolved brand accent as --avq-accent unless the host
-  // element supplied an explicit `accent-color` attribute (which already set it
-  // on .avq-root). Prefer the resolved reservation branding accent (which the
-  // server already resolves as accentColor ?? primaryColor) so this inner
-  // override stays consistent with the .avq-root token set in App.tsx — using
-  // raw primaryColor here would shadow a venue's custom branding.accentColor
-  // for the whole booking subtree. Loses to an explicit embedder override.
-  const venueAccent = branding.value.accentColor ?? info.primaryColor
-  const accentOverride = !props.accentColor && venueAccent
-    ? { ['--avq-accent' as any]: venueAccent }
-    : undefined
-
   // Diseño 27-nov (portada): la identidad del negocio (sólo en la página propia) y «Clases | Citas» van arriba de la ENTRADA
   // de cada flujo: el horario de clases, o el primer paso de citas (servicio, profesional, o día y hora si hay un servicio).
   const puedeEscribir = info.chat?.canMessage !== false // como el botón flotante: sin el dato (SERVIDOR viejo), se enseña
@@ -2980,6 +2974,17 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const nombre = slot.productName || selectedProduct.value?.name || ''
     return contextoDeLaClase(nombre, slot.startsAt, info.timezone, idiomaDe(t))
   }
+  // En un recuadro cada servicio se va a su página: un resumen siempre vacío, con «Siguiente» en gris, sólo estorba.
+  const soloSeElige = enRecuadro() && selectedProducts.value.length === 0
+  // Phase 10: route the tap into the intermediate detail view instead of jumping straight to seat/form. Detail's "Reservar" button
+  // picks up from here.
+  const abrirClase = (slot: PublicClassSessionSlot) => {
+    selectedProduct.value = info.products.find(p => p.id === slot.productId) ?? null
+    selectedSlot.value = slot
+    selectedSpotIds.value = []
+    otroLugarEnLaClase.value = null
+    setClassDetailActive(true)
+  }
   const tipos = contarTipos(info)
   // El interruptor sólo existe si hay las dos cosas (y clases agendadas, diseño 18-nov). Quien pega el widget con un
   // `flow-type` fijo ya eligió: ahí no se ofrece el otro lado.
@@ -2997,7 +3002,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   )
 
   return (
-    <div style={accentOverride} onClickCapture={() => { ultimoTocado = inicioDeLaPantalla }}>
+    <div onClickCapture={() => { ultimoTocado = inicioDeLaPantalla }}>
       {/* Venue header — suppressed when the host page already shows the brand
           (e.g. book.avoqado.io's topnav). External embeds keep it. */}
       {!props.hideVenueHeader && (
@@ -3035,13 +3040,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
           disabled={reservationSubmittingRef.current || Boolean(expiryTransition.value)}
           onClick={() => {
             if (reservationSubmittingRef.current || expiryTransition.value) return
+            if (abrirSuPagina(props.venue, '#cuenta', props.locale)) return
             showPortal.value = true
           }}
           style={{
             display: 'inline-flex', alignItems: 'center', gap: '4px',
             background: 'none', border: 'none', cursor: 'pointer',
             fontSize: '13px', fontWeight: '500',
-            color: 'var(--avq-accent, #6366f1)',
+            color: 'var(--avq-accent-letra, var(--avq-accent, #6366f1))',
             padding: 0,
           }}
         >
@@ -3234,15 +3240,17 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 // portada nueva el horario ES la entrada (ya no hay pestaña de paquetes a la cual volver): se abre la lista.
                 onBuyPack={creditPacks.value.length > 0 ? () => setShowCreditPacksModal(true) : undefined}
                 onSelect={(slot: PublicClassSessionSlot) => {
-                  // Phase 10: route the tap into the intermediate detail view
-                  // instead of jumping straight to seat/form. Detail's "Reservar"
-                  // button picks up from here.
-                  const product = info.products.find(p => p.id === slot.productId) ?? null
-                  selectedProduct.value = product
-                  selectedSlot.value = slot
-                  selectedSpotIds.value = []
-                  otroLugarEnLaClase.value = null
-                  setClassDetailActive(true)
+                  if (slot.classSessionId && abrirSuPagina(props.venue, `/classes?clase=${encodeURIComponent(slot.classSessionId)}`, props.locale)) return
+                  abrirClase(slot)
+                }}
+                claseDeLaLiga={claseDeLaLiga}
+                onClaseDeLaLiga={slot => {
+                  setClaseDeLaLiga(null)
+                  const url = new URL(window.location.href)
+                  url.searchParams.delete('clase') // una vez: ni al recargar ni al volver de Stripe
+                  window.history.replaceState(window.history.state, '', url.toString())
+                  if (slot) abrirClase(slot)
+                  else showToast(t('reservaClases.conflicto.noDisponible'), 'error')
                 }}
                 // Con clases, el horario es la portada: no hay a dónde «volver» (y si hay citas, está «Clases | Citas»).
                 // Sólo un negocio sin clases (una liga /classes vieja) sale a lo que sí tiene.
@@ -3303,6 +3311,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
               product={detailViewProduct.product}
               mode={detailViewProduct.mode}
               onAdd={async selections => {
+                // Quien pegó en su sitio la liga de UN servicio llega directo aquí, sin tocarlo en la lista.
+                if (abrirSuPagina(props.venue, `/appointments/services/${encodeURIComponent(detailViewProduct.product.id)}`, props.locale)) return
                 const applyAdd = () => {
                   addSelectedProduct(detailViewProduct.product)
                   setModifiersForProduct(detailViewProduct.product.id, selections)
@@ -3335,12 +3345,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
         {/* /appointments service step — list branch (2-col with sidebar). */}
         {!showLanding && flowType.value === 'appointments' && step.value === config.serviceStep && hasServiceStep.value && !detailViewProduct && (
-          <div class="avq-appts-layout">
+          <div class="avq-appts-layout" style={soloSeElige ? { display: 'block' } : undefined}>
             <div class="avq-appts-main">
               <ServiceSelector
                 products={visibleProducts.value}
                 selectedProductIds={selectedProducts.value.map(p => p.id)}
                 onOpenDetail={(product) => {
+                  if (abrirSuPagina(props.venue, `/appointments/services/${encodeURIComponent(product.id)}`, props.locale)) return
                   const isAdded = selectedProducts.value.some(p => p.id === product.id)
                   setDetailViewProduct({ product, mode: isAdded ? 'edit' : 'add' })
                 }}
@@ -3351,7 +3362,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   The banner survives in the no-credits-buy-prompt sub-state
                   (further down) where context demands it inline. */}
             </div>
-            <aside class="avq-appts-sidebar">
+            {!soloSeElige && <aside class="avq-appts-sidebar">
               <AppointmentSummarySidebar
                 timezone={info.timezone}
                 products={selectedProducts.value}
@@ -3372,7 +3383,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 nextDisabled={selectedProducts.value.length === 0}
                 t={t}
               />
-            </aside>
+            </aside>}
             <style>{`
               .avq-appts-layout { display: grid; grid-template-columns: 1fr; gap: 24px; }
               .avq-appts-main { min-width: 0; }

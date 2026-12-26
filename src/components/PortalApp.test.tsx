@@ -24,8 +24,8 @@ describe('PortalApp: el negocio no se pudo leer', () => {
   it('429 ⇒ «Hay mucha gente entrando…» con Reintentar (no gira para siempre); al reintentar, abre', async () => {
     vi.mocked(api.getVenueInfo)
       .mockRejectedValueOnce(Object.assign(new Error('Too many requests'), { status: 429, data: {} }))
-      .mockResolvedValueOnce({ slug: 'mindform', name: 'Mindform', timezone: 'America/Mexico_City' } as any)
-    render(<PortalApp venue="mindform" locale="es" theme="light" />)
+      .mockResolvedValueOnce({ slug: 'negocio-a', name: 'Negocio A', timezone: 'America/Mexico_City' } as any)
+    render(<PortalApp venue="negocio-a" locale="es" theme="light" hostElement={document.body} />)
     await flushAll()
     expect(screen.getByText(MUCHA_GENTE)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Intentar de Nuevo' }))
@@ -36,12 +36,12 @@ describe('PortalApp: el negocio no se pudo leer', () => {
 
   it('sin red ⇒ «Sin conexión…»; otro error ⇒ el genérico. Los dos con Reintentar', async () => {
     vi.mocked(api.getVenueInfo).mockRejectedValueOnce(new TypeError('Failed to fetch'))
-    render(<PortalApp venue="mindform" locale="es" theme="light" />)
+    render(<PortalApp venue="negocio-a" locale="es" theme="light" hostElement={document.body} />)
     await flushAll()
     expect(screen.getByText('Sin conexión. Revisa tu internet y vuelve a intentar.')).toBeTruthy()
     cleanup()
     vi.mocked(api.getVenueInfo).mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500, data: {} }))
-    render(<PortalApp venue="mindform" locale="es" theme="light" />)
+    render(<PortalApp venue="negocio-a" locale="es" theme="light" hostElement={document.body} />)
     await flushAll()
     expect(screen.getByText('Algo salió mal. Por favor intenta de nuevo.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()

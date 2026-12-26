@@ -62,6 +62,8 @@ export interface OrderStore {
   /** De dónde llegó la clienta: el QR del DASHBOARD trae `?canal=qr`; la liga copiada no. Va en cada pedido. */
   channel: 'QR' | 'LINK'
   notice: Signal<string | null>
+  /** hz:dfe25992:D26: lo que tocó en el sitio del negocio (`?abrir=`): un producto o un paquete. La carta lo abre UNA vez, al llegar, y lo borra. */
+  abrir: string | null
   load(): Promise<void>
   refreshInfo(): Promise<void>
   /**
@@ -87,6 +89,7 @@ export function createOrderStore(
   slug: string,
   opts: {
     locale: 'es' | 'en'; trackingToken?: string | null; host?: EventTarget; paymentReturn?: PaymentReturn; channel?: 'QR' | 'LINK'
+    abrir?: string | null
     salida?: Pick<SalidaDeLaTienda, 'codigo' | 'verTienda' | 'verSalida'> | null
   },
 ): OrderStore {
@@ -98,7 +101,7 @@ export function createOrderStore(
   const cart = signal<Cart>(loadCart(ambito))
   // W1 (codex-r7 H1): crear la tienda ABRE la página de ese negocio (también si abre directo en el seguimiento), nunca al primer uso.
   abrirPagina(slug, 'pedidos', () => loadSession(slug))
-  const screen = signal<Screen>(trackingToken.value ? 'tracking' : 'menu')
+  const screen = signal<Screen>(trackingToken.value ? 'tracking' : opts.abrir === 'cuenta' ? 'cuenta' : 'menu')
   let timer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
   const infoVieja = signal(false)
@@ -244,6 +247,7 @@ export function createOrderStore(
     paymentReturn: opts.paymentReturn ?? null,
     channel: opts.channel ?? 'LINK',
     notice: signal<string | null>(null),
+    abrir: opts.abrir ?? null,
     go: s => {
       screen.value = s
     },
