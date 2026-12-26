@@ -546,6 +546,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const duracionALaVista = catalogoViejo.value ? 0 : totalDuration.value // mientras no se sepa, el resumen no dice ninguna
   const turnoDeCatalogo = useRef(0)
   const catalogoEnCamino = useRef<number | null>(null) // turno del que se está trayendo
+  const negocioVivo = useRef('') // el que se ve ahora: lo que quedó a medias en otro, o en una página ya cerrada, no toca nada aquí
+  // El horario de la cita que se mandó y no se supo si quedó: su apartado es lo que hace que el reintento sea la misma cita y no otra.
+  const enDuda = useRef<typeof selectedSlot.value>(null)
+  const noSabeSiQuedo = () => !!enDuda.current && enDuda.current === selectedSlot.value
   const soltando = useRef<{ token: string; fin: Promise<boolean> } | null>(null)
 
   // Step config — hoisted ABOVE every useEffect so closures that reference
@@ -881,6 +885,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // Load venue info on mount
   useEffect(() => {
     if (!props.venue) return
+    negocioVivo.current = props.venue
     catalogoViejo.value = false
     isLoading.value = true
     apiError.value = null
@@ -980,7 +985,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage ?? t('errors.generic'))
       })
       .finally(() => { isLoading.value = false })
-    return () => { turnoDeCatalogo.current++ } // un aviso de este negocio ya no cuenta en el siguiente, ni con la página cerrada
+    return () => { turnoDeCatalogo.current++; negocioVivo.current = '' } // un aviso de este negocio ya no cuenta en el siguiente, ni con la página cerrada
   }, [props.venue])
 
   // Notify the hosted page (book.avoqado.io) whenever auth state changes so it
@@ -1276,7 +1281,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         if (cambioLaCita(err)) {
           if (turno !== turnoDeCatalogo.current) return
           catalogoYaNoVale()
-          return enSuCita() && !reservationSubmittingRef.current ? renovarCatalogo() : undefined
+          return enSuCita() && !reservationSubmittingRef.current && !noSabeSiQuedo() ? renovarCatalogo() : undefined
         }
         // El primer intento de soltarlo pudo llegar antes que el apartado. El que ya va en su reserva no se toca.
         if (apartadoEnCurso.current !== este) return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
@@ -1375,7 +1380,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           return
         }
         // hz:be63b0ba:D2: ya reservó, se está mandando o revisando, o está en «Gestionar»: no se le mueve la pantalla.
-        const reservaHecha = () => !!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current
+        const reservaHecha = () => !!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current || noSabeSiQuedo()
         if (!reservaHecha() && slotHoldToken.value && !(await releaseHoldBefore(refreshStaleVenue))) return
         if (turno !== turnoDeCatalogo.current) return // el aviso llegó mientras se soltaba
         if (reservaHecha()) {
@@ -1515,7 +1520,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     turnoDeCatalogo.current++
     catalogoViejo.value = true
     catalogoEnEspera.current = null
-    if (enSuCita() && step.value >= pasosDeHoy().dateStep) showToast(t('errors.appointmentWindowChanged'), 'error')
+    if (enSuCita() && !noSabeSiQuedo() && step.value >= pasosDeHoy().dateStep) showToast(t('errors.appointmentWindowChanged'), 'error')
   }
 
   /** Trae el catálogo y, con él, las horas. La hora elegida se quita desde ya: era de la duración de antes. Si no llega, el calendario lo
@@ -1548,7 +1553,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
       if (turno !== turnoDeCatalogo.current || !enSuCita()) return
       const antes = pasosDeHoy()
       const enElCalendario = step.value >= antes.dateStep, enPersonal = step.value === antes.staffStep
-      const reconciled = reconcileAppointmentSelection(selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : [], selectedModifiers.value, fresh)
+      // Con la duración de hoy: de ésa ya se avisó, y el aviso general («algo cambió») sólo sale si cambió algo más.
+      const elegidos = (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : [])
+        .map(p => ({ ...p, duration: (fresh.products.find(f => f.id === p.id) ?? p).duration }))
+      const reconciled = reconcileAppointmentSelection(elegidos, selectedModifiers.value, fresh)
       estrenarCatalogo(fresh)
       selectedProducts.value = reconciled.products
       selectedProduct.value = reconciled.products[0] ?? null
@@ -1624,6 +1632,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
     try {
       const { slots: lista } = await api.getAvailability(props.venue, consulta)
       if (yaNoToca()) return
+      // hz:341cde6e:D1: ninguna libre, pero una puede ser la suya, que no se pudo soltar: se suelta y se pregunta otra vez antes de decir «no hay».
+      if (!callado && flow === 'appointments' && porSoltar.current.size > 0 && !lista.some(s => s.available)) {
+        await Promise.race([soltarPendientes(), new Promise(listo => setTimeout(listo, ESPERA_DEL_APARTADO_MS))])
+        if (yaNoToca()) return
+        if (porSoltar.current.size > 0) throw new Error('sigue apartada')
+        horariosEnCamino.current = null
+        return fetchSlots()
+      }
       horariosALaVista.current = turno
       setSlots(lista)
       setHorasFallaron(null)
@@ -2315,6 +2331,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       const enCurso = apartadoEnCurso.current
       if (!clase && enCurso) {
         await Promise.race([enCurso.fin, tope])
+        if (negocioVivo.current !== props.venue) return
         const sinRespuesta = apartadoEnCurso.current === enCurso
         apartadoEnCurso.current = null // si llega después con otro número, se suelta
         if (selectedSlot.value?.startsAt !== slot.startsAt) return // el apartado contestó que ese horario ya no está: ya se le dijo
@@ -2325,7 +2342,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         await Promise.race([soltarPendientes(), tope])
       }
       // hz:341cde6e:D1: el aviso llegó mientras se esperaba el apartado: con esta duración ya no se manda.
-      if (!clase && turno !== turnoDeCatalogo.current) {
+      if (!clase && turno !== turnoDeCatalogo.current && !noSabeSiQuedo()) {
         void renovarCatalogo(data)
         return
       }
@@ -2458,6 +2475,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         productName: selectedProduct.value?.name,
       })
     } catch (err: any) {
+      enDuda.current = !clase && esResultadoIncierto(err) ? slot : null
       if (cambioLaCita(err)) {
         // Otro aviso pudo llegar mientras ésta contestaba; si cambió de negocio, ya no es de esta página.
         if (turno === turnoDeCatalogo.current) catalogoYaNoVale()
