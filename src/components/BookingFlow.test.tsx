@@ -4039,6 +4039,9 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
 
   it.each([
     ['PENDING con el depósito pendiente', 'Tu lugar quedó apartado, pero falta pagar', { status: 'PENDING' as const, depositStatus: 'PENDING' }],
+    // hz:0f02ba7c:D5: RECEPCIÓN la confirmó o ya registró su llegada, y su pago en línea sigue pendiente.
+    ['CONFIRMED con el depósito pendiente', 'Tu lugar quedó apartado, pero falta pagar', { status: 'CONFIRMED' as const, depositStatus: 'PENDING' }],
+    ['CHECKED_IN con el depósito pendiente', 'Tu lugar quedó apartado, pero falta pagar', { status: 'CHECKED_IN' as const, depositStatus: 'PENDING' }],
     ['PENDING sin depósito', 'Tu reserva quedó y espera la aprobación del estudio', { status: 'PENDING' as const, depositStatus: null }],
   ])('la encontrada está %s ⇒ «%s» y «Ver mi reserva» lleva a «Gestionar»', async (_caso, titulo, extra) => {
     entrar()
@@ -4070,6 +4073,22 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(b).toBe(a)
       expect(marcas()).toEqual([a!.slice(-10), a!.slice(-10)])
       expect(vi.mocked(api.createReservation).mock.calls[0][1].holdId).toBeUndefined()
+    })
+
+    it('con cuenta: la revisión encontró su lugar; «Reservar otro lugar para alguien» en la misma clase estrena número', async () => {
+      entrar()
+      respuestaPerdida()
+      await aConfirmar(enEstudio)
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      await advance(2000); await flush()
+      expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+      fireEvent.click(boton('Reservar otra clase')); await flush(); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /Lagree.*15:00/ })); await flush()
+      fireEvent.click(boton('Reservar otro lugar para alguien')); await flush(); await flush()
+      vi.mocked(api.createReservation).mockResolvedValueOnce(CONFIRMADA)
+      fireEvent.click(boton('Confirmar reserva')); await flush()
+      expect(numeros()).toHaveLength(2)
+      expect(numeros()[1]).not.toBe(numeros()[0])
     })
 
     it('con cuenta: si ya quedó y falta pagar, «Pagar» manda el MISMO pedido con su número y abre su página de pago', async () => {

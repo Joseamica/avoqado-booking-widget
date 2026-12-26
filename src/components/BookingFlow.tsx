@@ -301,6 +301,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   function closeManage(info: PublicVenueInfo | null, quitarLiga = true) {
     clearPendingReservation(props.venue)
     mandadaAPagar.current = null
+    numeroSinApartado.current = null
     recovery.saved = null
     recovery.returned = false
     manageOwnerRef.current = null
@@ -2662,7 +2663,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       x === 'PENDING' || x === 'CONFIRMED' || x === 'CHECKED_IN'
     const status = vivo(detalle?.status) ? detalle!.status : r.reserva.status
     const deposito = detalle && vivo(detalle.status) ? detalle.depositStatus : r.reserva.depositStatus
-    const estado: EstadoDeLaRevision = status !== 'PENDING' ? 'quedo' : deposito === 'PENDING' ? 'quedo-falta-pagar' : 'quedo-por-aprobar'
+    // Primero su pago: RECEPCIÓN pudo confirmarla o registrar su llegada, y todavía le falta pagar (hz:0f02ba7c:D5).
+    const estado: EstadoDeLaRevision = deposito === 'PENDING' ? 'quedo-falta-pagar' : status !== 'PENDING' ? 'quedo' : 'quedo-por-aprobar'
+    if (estado !== 'quedo-falta-pagar') numeroSinApartado.current = null // ya se sabe que quedó: la siguiente es otra
     ponerRevision(p, estado, r.reserva)
     setNotaDeClase('')
     // Como una reserva que respondió: la página se entera (salvo la que falta pagar, que es como irse a Stripe).
@@ -2913,6 +2916,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   /** «Reservar» (o «Reservar otro lugar para alguien», con el `classSessionId` de ESA clase): al mapa o al formulario. */
   const seguirDesdeElDetalle = (otroLugar: string | null) => {
     otroLugarEnLaClase.value = otroLugar
+    if (otroLugar) numeroSinApartado.current = null // hz:0f02ba7c:D5: con el número del primero recibiría el primero
     setClassDetailActive(false)
     const ahora = getStepConfig(hasServiceStep.value, hasStaffStep.value) // si entró a su cuenta, los pasos pudieron recorrerse mientras
     if (selectedProduct.value?.layoutConfig) {
