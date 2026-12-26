@@ -5,7 +5,7 @@ import { BookingFlow } from './components/BookingFlow'
 import { Toast } from './components/ui/Toast'
 import { VenueChatModal, abreWhatsApp } from './components/VenueChatModal'
 import { getVenueInfo } from './api/booking'
-import { branding, flowType } from './state/booking'
+import { branding, flowType, venueInfo } from './state/booking'
 import { loadBrandingFont } from './lib/brandingFont'
 import { acentoLegible, letraDeMarca } from './order/components/theme'
 import { useTema } from './lib/temaDelFondo'
@@ -40,7 +40,9 @@ export default function App(props: WidgetProps) {
   // block BookingFlow — that component also fetches venue info on its own.
   // El teléfono va con su negocio: si la página cambia el atributo `venue`, el del anterior no se usa ni un toque (codex r2 #7).
   const [telefonoDe, setTelefonoDe] = useState<{ venue: string; phone: string | null } | null>(null)
-  const venuePhone = telefonoDe?.venue === props.venue ? telefonoDe.phone : null
+  // La ficha que ya leyó la reserva manda: es la que se vuelve a leer al regresar a la pestaña, y la que enseña el teléfono en la página.
+  const fichaDeLaReserva = venueInfo.value?.slug === props.venue ? venueInfo.value : null
+  const venuePhone = fichaDeLaReserva ? fichaDeLaReserva.phone : telefonoDe?.venue === props.venue ? telefonoDe.phone : null
   // Whether a "message us" affordance can actually reach the venue (server-
   // resolved: RELAY, or WA_ME_FALLBACK with a phone). Defaults to true so we
   // fail-open when the fetch errors or an older server omits `chat` — the FAB

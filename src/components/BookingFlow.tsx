@@ -269,6 +269,12 @@ function formatHoursLabel(
   return tx.closed
 }
 
+/**
+ * Los formularios puestos en la página cuya reserva no ha empezado, con su negocio. La reserva (`state/booking`) es una sola para todos: el
+ * primero que carga la empieza, y los que ya estaban puestos no se la borran a la clienta cuando acaban de cargar.
+ */
+const sinEmpezar = new Map<HTMLElement, string>()
+
 export function BookingFlow({ props }: BookingFlowProps) {
   const t = createT(props.locale)
   const recoveryRef = useRef<(ReturnType<typeof resolveDepositReturn> & { venue: string }) | null>(null)
@@ -884,13 +890,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (!props.venue) return
     isLoading.value = true
     apiError.value = null
+    sinEmpezar.set(props.hostElement, props.venue)
     api.getVenueInfo(props.venue)
       .then(info => {
         estrenarCatalogo(info)
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
-        if (step.value !== MANAGE_STEP) resetBooking(info, true)
+        if (step.value !== MANAGE_STEP && sinEmpezar.has(props.hostElement)) resetBooking(info, true)
+        for (const [formulario, negocio] of sinEmpezar) if (negocio === props.venue) sinEmpezar.delete(formulario)
         // Notify the hosted page (book.avoqado.io) so it can populate the
         // appointments drawer with venue contact info. Plain hosts that don't
         // listen ignore it harmlessly.
@@ -980,6 +988,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage ?? t('errors.generic'))
       })
       .finally(() => { isLoading.value = false })
+    return () => { sinEmpezar.delete(props.hostElement) }
   }, [props.venue])
 
   // Notify the hosted page (book.avoqado.io) whenever auth state changes so it
