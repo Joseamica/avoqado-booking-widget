@@ -86,8 +86,10 @@ describe('PortalApp: vuelve de pagar un paquete', () => {
     expect(window.location.search).toBe('?campaign=fall')
   })
 
-  it('la página general trae la ñ sin decodificar y la dirección de regreso, decodificada: es el mismo negocio (codex r4 #1)', async () => {
-    await vuelve('estudio-caña', 'estudio-ca%C3%B1a')
+  it('la página general trae la ñ sin decodificar y la dirección de regreso, decodificada: es el mismo negocio, y sigue siéndolo si el sitio lo corrige (codex r4 #1, r5 #1)', async () => {
+    const { rerender } = await vuelve('estudio-caña', 'estudio-ca%C3%B1a')
+    expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
+    rerender(<PortalApp venue="estudio-caña" locale="es" theme="light" />); await flushAll()
     expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
     expect(paquetePagadoEn.value?.cliente).toBe('c1')
   })

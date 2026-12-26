@@ -5,6 +5,7 @@ import {
   type SesionDeCliente, type Superficie,
 } from '../lib/sesionDeCliente'
 import { loadSession } from '../order/session'
+import { mismoNegocio } from '../lib/depositReturn'
 import { pasaPorServicios } from '../lib/appointmentStaff'
 import type { PublicVenueInfo, Product, PublicSlot, PublicBookingResult, CreditPackPublic, CustomerCreditBalance, CustomerPortalData, FlowType, ModifierSelection, ReservationBranding } from '../types'
 
@@ -79,6 +80,8 @@ export const apiError = signal<string | null>(null)
 export const toastMessage = signal<{ text: string; type: 'success' | 'error' } | null>(null)
 /** hz:8c06746c:D2: volvió de pagar un paquete de ese negocio. Lo dice cada pieza de ese negocio que haya en la página (`AvisoDelPaquete`) hasta que lo cierre o reserve. */
 export const paquetePagadoEn = signal<{ venue: string; cliente: string | null } | null>(null)
+/** El pago de arriba, si es de este negocio. */
+export const paquetePagadoDe = (venue: string) => (paquetePagadoEn.value && mismoNegocio(paquetePagadoEn.value.venue, venue) ? paquetePagadoEn.value : null)
 
 // Manage booking state
 export const manageSecret = signal<string | null>(null)

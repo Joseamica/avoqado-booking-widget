@@ -3380,6 +3380,16 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
       expect(state.customerCredits.value?.purchases).toHaveLength(1)
     })
 
+    it('una respuesta que salió antes que el saldo de su cita no se lo cambia por el paquete viejo (codex r5 #2)', async () => {
+      render(horarioDe()); await flush(); await flush()
+      let llega = (_: unknown) => {}
+      vi.mocked(api.getCustomerCredits).mockReturnValueOnce(new Promise(r => { llega = r }) as any)
+      await paga()
+      const deSuCita = LAGREE_5(); state.customerCredits.value = deSuCita // sólo el paquete que sirve para esa cita
+      await act(async () => { llega(saldo({ id: 'viejo', restante: 1, original: 4, vence: '2026-10-11T18:00:00Z' })) }); await flush()
+      expect(state.customerCredits.value).toBe(deSuCita)
+    })
+
     it('con la sesión de otro negocio activa no lo pide; lo pide cuando regresa la de éste (codex r3 #4)', async () => {
       render(horarioDe()); await flush(); await flush()
       await act(async () => { state.bindCustomerSessionToVenue('studio-b') }); await flush()

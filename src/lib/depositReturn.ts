@@ -137,8 +137,8 @@ export function olvidarCompra() {
 function compraRecordada(): { venue?: string; cliente?: string | null } | null {
   try { return JSON.parse(sessionStorage.getItem(COMPRA_DE) ?? 'null') } catch { return null }
 }
-/** `book.avoqado.io/estudio-ca%C3%B1a` le pasa su negocio al widget sin decodificar; el sitio, con la ñ (codex r4 #1). */
-const mismoNegocio = (a: string, b: string) => { try { return decodeURIComponent(a) === decodeURIComponent(b) } catch { return a === b } }
+/** `book.avoqado.io/estudio-ca%C3%B1a` le pasa su negocio al widget sin decodificar; el sitio, con la ñ (hz:8c06746c:D2, codex r4 #1). */
+export const mismoNegocio = (a: string, b: string) => { try { return decodeURIComponent(a) === decodeURIComponent(b) } catch { return a === b } }
 /**
  * hz:8c06746c:D2: ¿volvió de pagar un paquete, y de qué negocio? Lo dice la dirección (`avq_de`), así que lo puede leer la primera pieza que
  * abra, sea de quien sea y aunque el navegador no haya guardado nada. Sin `avq_de` (la dirección que pone el SERVIDOR) es el de las reservas
@@ -154,7 +154,7 @@ export function volvioDePagarPaquete(venue: string, en: 'reservas' | 'portal'): 
   url.searchParams.delete('avq_de')
   window.history.replaceState(window.history.state, '', url.toString())
   olvidarCompra()
-  return { venue: mismoNegocio(de, venue) ? venue : de, cliente: compra?.venue && mismoNegocio(compra.venue, de) ? compra.cliente ?? null : null }
+  return { venue: de, cliente: compra?.venue && mismoNegocio(compra.venue, de) ? compra.cliente ?? null : null }
 }
 
 /** D681: marca de una sola reserva para sus ligas de regreso de Stripe. No es secreta: sólo distingue una vuelta de otra. */

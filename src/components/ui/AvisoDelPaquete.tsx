@@ -1,7 +1,7 @@
 import { h } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
 import type { TFunction } from '../../i18n'
-import { paquetePagadoEn } from '../../state/booking'
+import { paquetePagadoDe, paquetePagadoEn } from '../../state/booking'
 import { Icono } from './Icono'
 
 /**
@@ -14,7 +14,7 @@ const seVe = (e: Element) => e.isConnected && e.getClientRects().length > 0
 
 export function AvisoDelPaquete({ venue, t }: { venue: string; t: TFunction }) {
   const caja = useRef<HTMLDivElement>(null)
-  const visible = paquetePagadoEn.value?.venue === venue
+  const visible = !!paquetePagadoDe(venue)
   // Pegado más abajo en el sitio del negocio no se vería, y lo de arriba (otra pieza de Avoqado, fotos del sitio) lo empuja al cargar. En
   // cuanto ella toca o se mueve, la página es suya y ya no se mueve sola (codex r1 #8).
   useEffect(() => {

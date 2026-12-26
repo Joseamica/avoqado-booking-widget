@@ -11,7 +11,7 @@ import { textoDeCubre } from './ClassDetailView'
 import { CambiarNumero, comoSeLee } from './CambiarNumero'
 import * as api from '../api/booking'
 import {
-  customerToken, setCustomerSession, clearCustomerSession, venueInfo, entroAqui, lectorDe, comprandoPaquete, paquetePagadoEn,
+  customerToken, setCustomerSession, clearCustomerSession, venueInfo, entroAqui, lectorDe, comprandoPaquete, paquetePagadoDe, paquetePagadoEn,
 } from '../state/booking'
 import { cuentaDe, leerCuenta } from '../state/miCuenta'
 import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
@@ -499,7 +499,7 @@ export function CustomerPortal({
   function handleLogout() {
     if (alSalir) alSalir()
     else clearCustomerSession(venueSlug)
-    if (paquetePagadoEn.value?.venue === venueSlug) paquetePagadoEn.value = null // hz:8c06746c:D2: era de quien sale, no de quien entre después
+    if (paquetePagadoDe(venueSlug)) paquetePagadoEn.value = null // hz:8c06746c:D2: era de quien sale, no de quien entre después
     setEmail('')
     setPassword('')
     setError(null)

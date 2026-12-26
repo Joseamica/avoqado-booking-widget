@@ -8,7 +8,7 @@ import * as api from '../api/booking'
 import {
   step, venueInfo, selectedProduct, selectedDate, selectedSlot,
   selectedSpotIds, bookingResult, isLoading, apiError, manageSecret,
-  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast, toastMessage, paquetePagadoEn,
+  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast, toastMessage, paquetePagadoDe, paquetePagadoEn,
   creditPacks, customerCredits, selectedCreditBalance, creditPacksLoading, creditPacksLoaded,
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, activeVenueSlug, hayClasesProximas,
@@ -1106,9 +1106,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   // la mitad, el que se abra después lo retoma (codex r4 #2 y #3). Se apunta al empezar: si la sesión de este negocio llega después, se pide
   // entonces (hz:8c06746c:D2, codex r2 #4, r3 #4).
   const saldoPedidoDe = useRef<object | null>(null)
-  const pagoDelPaquete = paquetePagadoEn.value
+  const pagoDelPaquete = paquetePagadoDe(props.venue)
   useEffect(() => {
-    if (!pagoDelPaquete || pagoDelPaquete.venue !== props.venue || activeVenueSlug.value !== props.venue || saldoPedidoDe.current === pagoDelPaquete) return
+    if (!pagoDelPaquete || activeVenueSlug.value !== props.venue || saldoPedidoDe.current === pagoDelPaquete) return
     // Fase 0.B: the balance is account data — only a logged-in customer can
     // poll it. A guest purchase still succeeds server-side (bound by contact);
     // we just can't show the fresh balance without a session.
@@ -1127,6 +1127,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const baselineCount = (customerCredits.value?.purchases?.length ?? 0)
     const tick = async () => {
       attempts++
+      const alPedir = customerCredits.value
       try {
         const fresh = await api.getCustomerCredits(props.venue, {}, pollToken)
         // No publica un saldo en un widget retirado, en otro negocio ni si la sesión cambió aquí o en otra pestaña (r5 #5, r6 #1).
@@ -1134,8 +1135,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           || !tokenParaMandar(props.venue, pollToken)) return
         const newCount = fresh.purchases.length
         if (newCount > baselineCount || attempts >= maxAttempts) {
-          // El saldo es uno para toda la página: una respuesta vieja no pisa la de otro horario que ya trae el paquete (codex r3 #1).
-          if (newCount >= (customerCredits.value?.purchases?.length ?? 0)) customerCredits.value = fresh
+          // El saldo es uno para toda la página: si otro horario (o su cita) lo cambió mientras ésta venía, sólo entra si trae más (codex r3 #1, r5 #2).
+          const enPantalla = customerCredits.value?.purchases?.length ?? 0
+          if (newCount > enPantalla || (newCount === enPantalla && customerCredits.value === alPedir)) customerCredits.value = fresh
           refrescarMisClases.current()
           return
         }
@@ -1700,7 +1702,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   // Dispatch custom events on host element
   function dispatchEvent(name: string, detail: Record<string, unknown>) {
     // hz:8c06746c:D2: ya usó su compra (respondió o «sí quedó»): ahora manda la confirmación de su reserva.
-    if (name === 'avoqado:confirmed' && paquetePagadoEn.value?.venue === props.venue) paquetePagadoEn.value = null
+    if (name === 'avoqado:confirmed' && paquetePagadoDe(props.venue)) paquetePagadoEn.value = null
     props.hostElement.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }))
   }
 
