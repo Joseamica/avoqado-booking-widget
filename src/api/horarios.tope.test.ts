@@ -1,13 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { getAvailability, getClassSessionsRange, getRescheduleAvailability, getVenueInfo } from './booking'
+import { cancelHold, getAvailability, getClassSessionsRange, getRescheduleAvailability, getVenueInfo } from './booking'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
-// hz:dfe25992:D32: con el servidor colgado, «Cargando horarios…» giraba para siempre. Son lecturas: cortarlas y repetirlas no duplica nada.
+// hz:dfe25992:D32: con el servidor colgado, «Cargando horarios…» giraba para siempre. Son lecturas (y soltar): cortarlas y repetirlas no duplica nada.
 it.each([
   ['reservar de cero', () => getAvailability('m', { date: '2026-10-08' })],
   ['cambiar horario', () => getRescheduleAvailability('m', 'sec', { date: '2026-10-08' })],
   ['los datos del negocio', () => getVenueInfo('m')],
+  ['soltar una hora apartada', () => cancelHold('m', 'c1')], // hz:341cde6e:D1; soltarla dos veces es lo mismo
   ['horario de clases', () => getClassSessionsRange('m', { dateFrom: '2026-10-08' })],
 ])('%s: sin respuesta en 20 s se corta', async (_, pide) => {
   vi.useFakeTimers()

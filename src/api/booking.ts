@@ -214,7 +214,7 @@ export function createHold(
 /** Releases a hold the customer no longer needs (e.g. went back to pick a
  *  different slot). Idempotent — missing hold returns 204. */
 export function cancelHold(slug: string, holdId: string): Promise<void> {
-  return request(`${BASE}/venues/${slug}/reservations/hold/${holdId}`, { method: 'DELETE' })
+  return request(`${BASE}/venues/${slug}/reservations/hold/${holdId}`, { method: 'DELETE', signal: conTope() }) // hz:341cde6e:D1: sin tope, «Reservando...» no acababa
 }
 
 /** Absolute/configured endpoint for the unload-time keepalive cleanup. */

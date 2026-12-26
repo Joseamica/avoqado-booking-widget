@@ -1250,6 +1250,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
         contesto()
         const pudoQuedar = !err?.status || err.status >= 500
         if (apartadoEnCurso.current !== este) {
+          // hz:341cde6e:D1: tocó «Atrás» antes de este aviso. Si sigue con la misma cita, las horas a la vista son de la duración de antes.
+          if (cambioLaCita(err) && flowType.value === 'appointments' && elegidos().join() === pedido.productIds.join()) {
+            const nueva = err?.data?.details?.expectedBaseDurationMin
+            if (step.value === config.timeStep || step.value === config.dateStep) return recoverAppointmentWindow(undefined, nueva)
+            anotaDuracion(nueva)
+            return
+          }
           // El primer intento de soltarlo pudo llegar antes que el apartado. El que ya va en su reserva no se toca.
           return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
         }
@@ -1483,8 +1490,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (catalogoEnEspera.current && !isLoading.value && step.value < config.formStep) void releerNegocio.current()
   }, [isLoading.value, step.value])
 
+  const elegidos = () => (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : []).map(p => p.id)
+  /** hz:341cde6e:D1: la duración que acaba de decir el SERVIDOR vale desde ya para estos servicios, aunque el catálogo tarde o no llegue. */
+  function anotaDuracion(minutos?: number) {
+    baseDurationOverrideRef.current = Number.isInteger(minutos) && minutos! > 0 ? { productKey: elegidos().join(), duration: minutos! } : null
+  }
+
   async function recoverAppointmentWindow(draft?: GuestFormData, expectedBaseDurationMin?: number): Promise<void> {
     if (draft) setGuestDraft(draft)
+    anotaDuracion(expectedBaseDurationMin)
     // La recuperación es de ESTA cita: si mientras tanto eligió otro servicio o se fue a «Clases», ya no le toca nada.
     const elegido = () => [flowType.value, selectedProduct.value?.id, ...selectedProducts.value.map(p => p.id)].join()
     const era = elegido()
@@ -1514,10 +1528,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
         selectedProducts.value = reconciled.products
         selectedProduct.value = reconciled.products[0] ?? null
         selectedModifiers.value = reconciled.modifiers
-        baseDurationOverrideRef.current =
-          reconciled.products.length === previousProducts.length && reconciled.products.every((p, i) => p.id === previousProducts[i].id) && Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
-            ? { productKey: reconciled.products.map(product => product.id).join(','), duration: expectedBaseDurationMin! }
-            : null
 
         const freshEligibleStaff = intersectEligibleStaff(
           fresh.staffSelection?.staffByProductId ?? {},
@@ -1558,7 +1568,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
         if (horariosEnCamino.current === null) setSlotsLoading(false)
       }
     }
-    if (!(await releaseHoldBefore(continueRecovery))) return
+    if (!(await releaseHoldBefore(continueRecovery))) {
+      recuperarCita.current = continueRecovery // si en vez de «Intentar de Nuevo» toca «Atrás», se repite esto
+      return
+    }
     await continueRecovery()
   }
 
@@ -2035,7 +2048,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           setSeatPickerActive(true)
           step.value = config.timeStep
         } else {
-          void fetchSlots() // Refresh capacity data when going back to time picker
+          void (recuperarCita.current ?? fetchSlots)() // Refresh capacity data when going back to time picker
           step.value = config.timeStep
         }
       }

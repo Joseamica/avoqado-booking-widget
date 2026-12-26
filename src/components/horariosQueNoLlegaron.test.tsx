@@ -173,6 +173,46 @@ describe('reservar una cita de cero', () => {
       expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
       expect(screen.queryByRole('alert')).toBeNull()
     })
+    // hz:341cde6e:D1: la duración que dijo el SERVIDOR no se pierde aunque ella salga del formulario antes de que la página se ponga al día.
+    const atras = async () => { fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush() }
+    const nuevo = { ...base, products: [{ ...base.products[0], duration: 90 }] }
+    it('no se pudo soltar su hora y toca «Atrás»: al elegir otro día busca con la duración nueva', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockResolvedValue(nuevo)
+      vi.mocked(api.cancelHold).mockReset().mockRejectedValueOnce(sinRed()).mockResolvedValue(undefined)
+      await alFormulario(); await reserva()
+      expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()
+      await atras(); await dia(9)
+      expect(duraciones()[0]).toBe(60)
+      expect(new Set(duraciones().slice(1))).toEqual(new Set([90]))
+      expect(state.selectedProduct.value!.duration).toBe(90) // y el resumen también dice la nueva
+      expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+    })
+    it.each(['al regresar', 'ya en otro día'] as const)('tocó «Atrás» antes de saber que cambió (%s): las horas a la vista son las de la duración nueva', async cuando => {
+      let falla!: (e: Error) => void
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockResolvedValue(nuevo)
+      vi.mocked(api.createHold).mockReset().mockImplementation(() => new Promise((_, no) => { falla = no }))
+      await alFormulario()
+      vi.mocked(api.getAvailability).mockImplementation(async (_, c) => c.duration === 90 ? lista(LAS_10) : lista())
+      await atras(); if (cuando === 'ya en otro día') await dia(9)
+      await act(async () => falla(CAMBIO)); await flush()
+      expect(duraciones().slice(-1)).toEqual([90])
+      expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+      expect(pagina()).not.toMatch(/No hay disponibilidad hasta|siguiente disponible/)
+      expect(state.selectedProduct.value!.duration).toBe(90)
+    })
+    it('tocó «Atrás», ya eligió otro servicio y llega el aviso del anterior: no se le mueve nada', async () => {
+      let falla!: (e: Error) => void
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(base)
+      vi.mocked(api.createHold).mockReset().mockImplementation(() => new Promise((_, no) => { falla = no }))
+      await alFormulario(); await atras()
+      const tinte = { ...base.products[0], id: 'tinte', name: 'Tinte', duration: 30 }
+      await act(async () => { state.selectedProduct.value = tinte; state.selectedProducts.value = [tinte] }); await flush()
+      const antes = vi.mocked(api.getAvailability).mock.calls.length
+      await act(async () => falla(CAMBIO)); await flush()
+      expect(api.getVenueInfo).toHaveBeenCalledTimes(1)
+      expect(new Set(duraciones().slice(antes))).not.toContain(90)
+      expect(state.selectedProduct.value!.id).toBe('tinte')
+    })
     it('quitaron su servicio: al reintentar no busca horas de algo que ya no existe', async () => {
       vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockRejectedValueOnce(sinRed())
         .mockResolvedValue({ ...base, products: [{ ...base.products[0], id: 'tinte', name: 'Tinte', duration: 45 }] })
