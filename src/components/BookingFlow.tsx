@@ -418,6 +418,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const intentoDeEntrar = useRef(0)
   const alEntrarSigue = useRef<(() => void) | null>(null)
   // Fix r1: el sondeo al volver de Stripe y el regreso a la pestaña también ponen al día la franja, «Incluida» y las marcas.
+  /** El saldo de la cita se pide en tres lugares y todos escriben `customerCredits`: manda la última petición (hz:8c06746c:D2, codex r8 #2). */
+  const turnoDelSaldoDeLaCita = useRef(0)
   const refrescarMisClases = useRef<(cargando?: boolean) => void>(() => {})
   const [buyingPackId, setBuyingPackId] = useState<string | null>(null)
   // El paquete que espera a que la clienta entre a su cuenta (sin sesión, «Comprar» abre «Entra a tu cuenta»), y su número de intento.
@@ -1197,7 +1199,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const product = selectedProduct.value
     if (!token || !product) return // Fase 0.B: balance is session-bound
     if (showCreditSelector || showPaymentSelector) return // ya está eligiendo con qué pagar, con el saldo que se pidió al enviar
-    let vigente = true
+    const turno = ++turnoDelSaldoDeLaCita.current
     const seats = Math.max(selectedSpotIds.value.length, 1)
     // Multi-service: pass every selected productId so the server returns
     // balances for any of them. PaymentChoiceInline then verifies coverage
@@ -1208,9 +1210,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     // hz:58b8415a:D2: con el horario, el SERVIDOR dice por saldo si sirve; se vuelve a pedir al cambiar horario o lugares.
     const startsAt = productIds.length > 1 ? undefined : selectedSlot.value?.startsAt // varios servicios: como antes (Codex r3 #1)
     api.getCustomerCredits(props.venue, { seats, productIds, startsAt }, token)
-      .then(credits => { if (vigente) customerCredits.value = credits })
+      .then(credits => { if (turno === turnoDelSaldoDeLaCita.current) customerCredits.value = credits })
       .catch(() => { /* silent — picker just won't render */ })
-    return () => { vigente = false } // la de antes no pisa a la nueva
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step.value, customerToken.value, selectedProduct.value?.id, selectedProducts.value.length, flowType.value, props.venue, selectedSlot.value?.startsAt, selectedSpotIds.value.length, saldoNuevo.value])
 
@@ -1494,8 +1495,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           const productIds = selectedProducts.value.length > 0
             ? selectedProducts.value.map(p => p.id)
             : [product.id]
+          const turno = ++turnoDelSaldoDeLaCita.current
           api.getCustomerCredits(props.venue, { seats, productIds } /* el horario se acaba de borrar arriba */, token)
-            .then(c => { customerCredits.value = c })
+            .then(c => { if (turno === turnoDelSaldoDeLaCita.current) customerCredits.value = c })
             .catch(() => { /* silent — picker just won't update */ })
         }
       } catch {
@@ -2741,6 +2743,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const gratis = selectedProduct.value?.price != null && Number(selectedProduct.value.price) === 0
     const algunoExigePaquete = requiresCredit || selectedProducts.value.some(p => p.requireCreditForBooking === true)
     if (productId && sessionToken && (!gratis || algunoExigePaquete)) {
+      turnoDelSaldoDeLaCita.current++ // lo que venga de antes ya no entra
       try {
         const credits = await api.getCustomerCredits(
           props.venue,

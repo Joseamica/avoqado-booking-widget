@@ -23,7 +23,7 @@ export function pedirSaldoNuevo(venue: string): void {
   if (!token || !pago.cliente || pago.cliente !== leerSesion(venue)?.customer?.id) return
   pedidoDe = pago
   const epoca = epocaDe(venue)
-  let antes: string | null = null
+  let antes = '[]' // sin compras todavía no hay nada que avisar
   const preguntar = async (quedan: number) => {
     try {
       const ahora = JSON.stringify((await api.getCustomerCredits(venue, {}, token)).purchases)

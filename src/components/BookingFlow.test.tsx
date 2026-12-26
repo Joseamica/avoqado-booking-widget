@@ -4729,6 +4729,26 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     expect(vi.mocked(api.createReservation).mock.calls[0][1].creditItemBalanceId).toBe('b5')
   })
 
+  it('hz:8c06746c:D2: su paquete llegó pero su lectura falla ⇒ «Reintentar», nunca «Pagar» con el saldo vacío de antes (codex r8 #1)', async () => {
+    entrar()
+    const lee = vi.mocked(api.getCustomerCredits)
+    lee.mockResolvedValue({ customer: null, purchases: [] } as any)
+    await aConfirmar(enLinea)
+    const antes = lee.mock.calls.length
+    const paga = () => (screen.queryAllByRole('button', { name: /^Pagar / }) as HTMLButtonElement[]).some(b => !b.disabled)
+    expect(paga()).toBe(true)
+    await act(async () => { state.paquetePagadoEn.value = { venue: 'studio-a', cliente: ANA.id } }); await flush()
+    expect(lee.mock.calls.length - antes).toBe(1) // sin compras no hay nada que releer
+    lee.mockResolvedValueOnce(saldo(B5)).mockRejectedValueOnce(sinRed()).mockResolvedValue(saldo(B5))
+    await advance(1500); await flush()
+    expect(paga()).toBe(false)
+    await advance(1500 * 5); await flush()
+    expect(paga()).toBe(false)
+    fireEvent.click(boton('Reintentar')); await flush()
+    expect(boton('Confirmar reserva').disabled).toBe(false)
+    state.paquetePagadoEn.value = null
+  })
+
   it('hz:8c06746c:D2: su paquete llega cuando ya está por pagar la clase ⇒ el botón espera la relectura y ya no ofrece cobrarla (codex r7 #1)', async () => {
     entrar()
     vi.mocked(api.getCustomerCredits).mockResolvedValue({ customer: null, purchases: [] } as any)
@@ -5427,9 +5447,10 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {}))
     const compra = (id: string, producto: string) => ({ id, creditPack: { name: id }, status: 'ACTIVE',
       itemBalances: [{ id: `b-${id}`, productId: producto, product: { id: producto, name: producto, type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }] })
-    let atrasada!: (v: unknown) => void, general = 0
-    vi.mocked(api.getCustomerCredits).mockImplementation(((_: string, o: any) => (o.productId || o.productIds
-      ? Promise.resolve({ customer: null, purchases: [compra('nuevo', 'service-a')] })
+    let atrasada!: (v: unknown) => void, filtrada!: (v: unknown) => void, general = 0
+    vi.mocked(api.getCustomerCredits).mockImplementation(((_: string, o: any) => (o.productIds
+      ? new Promise(r => { filtrada = r }) // la que salió al abrir el formulario, antes de que se acreditara
+      : o.productId ? Promise.resolve({ customer: null, purchases: [compra('nuevo', 'service-a')] })
       : general++ ? Promise.resolve({ customer: null, purchases: [] }) : new Promise(r => { atrasada = r }))) as any)
     try {
       state.paquetePagadoEn.value = { venue: 'studio-a', cliente: 'c1' }
@@ -5437,6 +5458,8 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
       await reservar()
       const boton = () => screen.queryByText('Usar crédito')
       expect(boton()).toBeTruthy()
+      await act(async () => { filtrada({ customer: null, purchases: [] }) }); await flush()
+      expect(boton()).toBeTruthy() // codex r8 #2
       await act(async () => { atrasada({ customer: null, purchases: [compra('yoga-1', 'otro'), compra('yoga-2', 'otro')] }) }); await flush()
       expect(boton()).toBeTruthy()
       await advance(1500 * 5); await flush()

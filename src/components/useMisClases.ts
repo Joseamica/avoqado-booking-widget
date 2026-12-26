@@ -212,6 +212,8 @@ export function useMisClases(
   const turnoReservas = useRef(0)
   /** Este widget ya leyó lo de la clienta (estuvo en el horario): sólo entonces `refrescar` vuelve a leer. */
   const yaLeyo = useRef(false)
+  /** Llegó un paquete y todavía no se lee: si la lectura falla, lo de antes ya no vale (diría que no tiene y ofrecería cobrar la clase). */
+  const faltaElNuevo = useRef(false)
   const slugVivo = useRef(slug)
   slugVivo.current = slug
 
@@ -274,7 +276,11 @@ export function useMisClases(
     if (saldo) {
       setCreditos({ ...pedida, datos: saldo })
       setFalloSaldo(null)
-    } else if (fallo) setFalloSaldo({ ...pedida, datos: true })
+      faltaElNuevo.current = false
+    } else if (fallo) {
+      if (faltaElNuevo.current) setCreditos(null)
+      setFalloSaldo({ ...pedida, datos: true })
+    }
     setSaldoIntentado({ ...pedida, datos: true })
   }
   const leerReservas = (c: CuentaDelEstudio, ventana: VentanaDelHorario) =>
@@ -311,7 +317,10 @@ export function useMisClases(
     if (!yaLeyo.current) return
     const c = cuentaDelEstudio(slugVivo.current)
     if (!c) return
-    if (cargando) setSaldoIntentado(null)
+    if (cargando) {
+      faltaElNuevo.current = true
+      setSaldoIntentado(null)
+    }
     void leerSaldo(c)
     const v = ventanaViva.current
     if (v) void leerReservas(c, v)
