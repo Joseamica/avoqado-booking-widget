@@ -4,7 +4,7 @@ import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError, requestOrderingOtp } from '../api'
 import { pendingAttempt } from '../attempt'
-import { checkoutOf, errorText, phoneToVerify, send, verifyPhone } from '../checkout'
+import { checkoutOf, errorText, phoneToVerify, recotizarAlEntrar, send, verifyPhone } from '../checkout'
 import { OtpInput } from '../../components/ui/OtpInput'
 import { CheckoutStatus } from './CheckoutStatus'
 import { Notice } from './StoreStatusBanner'
@@ -101,7 +101,7 @@ export function OtpScreen() {
   }, [phone])
 
   const verify = async (value: string) => {
-    const body = pendingAttempt(store.slug)?.body ?? c.lastBody.value
+    const body = pendingAttempt(store.ambito)?.body ?? c.lastBody.value
     if (verifying || !phone || !body) return
     setVerifying(true)
     setError(null)
@@ -118,9 +118,12 @@ export function OtpScreen() {
     }
     // Ese código ya se usó: si un 401 regresa aquí, toca uno nuevo sin esperar.
     c.otpSentAt.delete(phone)
+    // hz:a5bfc2b4:D1: con su sesión, primero se ve qué cubre su paquete («Verificando…» no se suelta antes).
+    const sigue = vigente && await recotizarAlEntrar(store)
     setVerifying(false)
     // codex-r8 H3: la sesión de la página cambió mientras se verificaba (salió, entró otra): no se manda nada.
     if (!vigente) return setCode('')
+    if (!sigue) return
     // Verificado y aun así el pedido pide código (sesión que no se guardó, 401 otra vez): se dice, no se queda callado.
     const r = await send(store, body)
     if (r.kind === 'needsOtp') setError({ text: t('otp.notUsable'), offline: false })

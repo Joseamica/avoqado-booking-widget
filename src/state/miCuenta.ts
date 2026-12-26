@@ -52,13 +52,19 @@ alCambiarLaPagina((slug, afecta, misma) => {
 export const fallaDe = (err: any): 'sinRed' | 'muchaGente' | 'generico' =>
   !err?.status ? 'sinRed' : err.status === 429 ? 'muchaGente' : 'generico'
 
-export async function leerCuenta(slug: string, s: Superficie, token: string): Promise<CustomerPortalData | null> {
+/**
+ * `sola` (hz:be9ff982:D1): la relectura automática. Va callada (ni «Actualizando…» ni quitar el aviso de la falla anterior antes de saber
+ * algo nuevo), y sólo pinta si al llegar `sola()` dice que todavía sirve.
+ */
+export async function leerCuenta(slug: string, s: Superficie, token: string, sola?: () => boolean): Promise<CustomerPortalData | null> {
+  // Nunca le quita el turno a otra: si luego se descarta, nadie apagaría su «Actualizando…».
+  if (sola && cuentaDe(slug, s).peek().leyendo) return null
   const k = llave(slug, s)
   const n = turnoNuevo(k)
   const epoca = epocaDe(slug, s)
-  const vigente = () => turnos.get(k) === n && epocaDe(slug, s) === epoca
+  const vigente = () => turnos.get(k) === n && epocaDe(slug, s) === epoca && (!sola || sola())
   const c = cuentaDe(slug, s)
-  c.value = { ...c.value, leyendo: true, falla: null }
+  if (!sola) c.value = { ...c.value, leyendo: true, falla: null }
   try {
     const leida = await api.getCustomerPortal(slug, token, s)
     if (!vigente()) return null

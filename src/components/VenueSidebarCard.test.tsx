@@ -36,3 +36,19 @@ describe('hz:3a184f5b:D3: el paquete «más barato» del recuadro', () => {
     expect(texto).toContain('Paquete ochenta')
   })
 })
+
+describe('hz:dfe25992:D14: los textos de la tarjeta', () => {
+  const tarjeta = (idioma: 'es' | 'en') =>
+    render(<VenueSidebarCard info={{ ...info, type: 'FITNESS_STUDIO', address: 'Av. Prueba 1, Centro', phone: '5500000000' }} creditPacks={[]} onBuyPack={vi.fn()}
+      customerInfo={null} t={createT(idioma)} />).container.textContent
+
+  it('en inglés, sus etiquetas van en inglés', () => {
+    expect(tarjeta('en')).toMatch(/Location.*Phone/)
+    expect(tarjeta('en')).not.toMatch(/Ubicación|Teléfono/)
+  })
+
+  it('no enseña el valor interno del giro ni la zona horaria (el aviso de D11 la dice a quien le hace falta)', () => {
+    expect(tarjeta('es')).toMatch(/Ubicación.*Teléfono/)
+    expect(tarjeta('es')).not.toMatch(/FITNESS_STUDIO|Mexico City|Zona horaria/)
+  })
+})

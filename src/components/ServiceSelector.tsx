@@ -438,7 +438,7 @@ function ServiceRow({
               letterSpacing: '0.2px',
             }}
           >
-            Añadido
+            {t('summary.added')}
           </span>
         )}
       </div>

@@ -9,6 +9,12 @@ export const ymdEn = (ms: number, timeZone: string): string =>
     day: "2-digit",
   }).format(new Date(ms));
 
+/** ¿El reloj del aparato marca otra hora que el del negocio en ese momento? Compara la hora, no el nombre (Monterrey y México dan la misma). */
+export function marcaOtraHora(timeZone: string, cuando: string | number = Date.now()): boolean {
+  const d = new Date(cuando);
+  return d.toLocaleString("en-US", { timeZone }) !== d.toLocaleString("en-US");
+}
+
 const mayuscula = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
 /** «Hoy», «Mañana» o «Sábado, 28 de noviembre» (sólo la primera letra en mayúscula; año sólo si no es el actual). */

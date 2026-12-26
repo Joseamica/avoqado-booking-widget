@@ -14,7 +14,8 @@
   "common": {
     "offline": "No connection. Check your internet and try again.",
     "retry": "Retry",
-    "close": "Close"
+    "close": "Close",
+    "loading": "Loading…"
   },
   "status": {
     "OPEN": "Open",
@@ -30,7 +31,7 @@
     "range": "{{open}} to {{close}}"
   },
   "store": {
-    "alLlegar": { "offlineTitle": "No one is at the register right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the register. Valid until {{until}}.", "chip": "Pay on arrival" },
+    "alLlegar": { "offlineTitle": "No one is at the counter right now", "closedTitle": "Closed: we open {{when}}", "text": "You can order now and pay when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "textConTarjeta": "You can order now and pay by card or when you arrive. Your order is prepared when you get to the counter. Valid until {{until}}.", "textSinPago": "You can order now. Your order is prepared when you get to the counter. Valid until {{until}}.", "chip": "Pay on arrival" },
     "disabled": "This business is not taking online orders right now.",
     "notFound": "We could not find this business.",
     "loadFailed": "We could not load the store.",
@@ -62,6 +63,7 @@
     "counterNoticeTitle": "Pay at the counter so they prepare it",
     "cardOrCounterNoticeTitle": "Pay online by card or at the counter so they prepare it",
     "counterNoticeText": "After ordering you have 30 min to come and pay.",
+    "counterNoticeTextConTarjeta": "After ordering you have 30 min to come and pay. By card, you pay now and it's prepared when you arrive.",
     "cardOrCounterNoticeText": "By card, you're charged when the business opens your order. At the counter, you have 30 min to come and pay.",
     "noDeviceChip": "Not taking orders right now",
     "noDeviceTitle": "Order directly at the counter",
@@ -151,6 +153,17 @@
       "PACK_NOT_FOR_LATER": "An order with a pack is not saved for later: place it now and pay at the counter.",
       "checkOptions": "Check the options for this product."
     },
+    "withPack": {
+      "all": "With your pack · {{n}} left",
+      "allOne": "With your pack · 1 left",
+      "part": "{{u}} with your pack · {{n}} left",
+      "partOne": "{{u}} with your pack · 1 left",
+      "gone": "Your pack no longer covers this item.",
+      "aside": "Pay for it separately",
+      "asideAria": "Pay for it separately: {{name}}",
+      "use": "Use my pack",
+      "useAria": "Use my pack: {{name}}"
+    },
     "benefits": {
       "premioAsk": "You have {{premio}}! Use it?",
       "premioYes": "Yes",
@@ -201,6 +214,8 @@
     "back": "Back to your order",
     "helper": "They'll hand over your order by your name.",
     "phoneHelp": "We'll send a code here to confirm your order.",
+    "phoneSuyo": "Your order goes with your WhatsApp, {{phone}}.",
+    "phoneSePide": "When you order, we'll ask you to confirm your WhatsApp.",
     "summary": "{{n}} items, for pickup",
     "summaryOne": "1 item, for pickup",
     "taxIncluded": "VAT included",
@@ -209,6 +224,9 @@
     "payCard": "Pay now by card",
     "payPickup": "Pay at pickup",
     "payCounter": "Pay at the counter",
+    "payCardAlLlegar": "Pay now by card · prepared when you arrive",
+    "payCounterAlLlegar": "Pay at the counter when you arrive",
+    "cardAlLlegarNote": "Your card is charged now and your order is prepared when you get to the counter. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
     "payCardNote": "You pay now by card.",
     "helperNadie": "With your name they find you at the counter and hand you your order.",
     "note": "Note for the business (optional)",
@@ -216,6 +234,7 @@
     "privacyNadie": "By ordering you accept the privacy notice of {{venue}}.",
     "confirmNadie": "Order",
     "payAtCounter": "You pay at the counter: card or cash.",
+    "nothingToPay": "You don't have to pay anything",
     "cardNeedsAccount": "To pay online, sign in to your account.",
     "payLocked": "Your order is still on its way: retry or start over.",
     "payLockedSesion": "Your order is still on its way: sign in again or start over.",
@@ -225,7 +244,7 @@
     "startOver": "Start over",
     "startOverRepeats": "If your order already arrived, starting over may repeat it.",
     "cardNadieNote": "Your card is charged when {{negocio}} opens your order; if nobody opens it in time, you aren't charged. If you don't pick it up or change your mind, it isn't refunded automatically: {{negocio}} decides.",
-    "premiosTitulo": "Do you have rewards at {{venue}}?",
+    "premiosTitulo": "Do you have rewards or a pack at {{venue}}?",
     "premiosTexto": "Sign in to use them on this order.",
     "premiosEntrar": "Sign in"
   },
@@ -242,7 +261,7 @@
     "sesionCambio": "Your session changed while your order was being sent. If it arrived, you’ll see it in “My account” when you sign in."
   },
   "checkout": {
-    "alLlegar": { "submit": "Order and pay on arrival", "estimado": "Estimated total {{total}} · your coupon and points are applied when you pay at the register", "estimadoSinBeneficios": "Estimated total {{total}} · you pay when you arrive at the register", "cambio": "How you can order has changed. Review your order and confirm again.", "actualizando": "Updating…" },
+    "alLlegar": { "submit": "Order and pay on arrival", "estimado": "Estimated total {{total}} · your coupon and points are applied when you pay at the counter", "estimadoSinBeneficios": "Estimated total {{total}} · you pay when you arrive at the counter", "cambio": "How you can order has changed. Review your order and confirm again.", "enEspera": "You already have several orders waiting or with an unfinished payment at this business. Pick them up or finish them before ordering again, or order directly at the counter.", "actualizando": "Updating…" },
     "pending": "Your previous order was not confirmed because of the connection. Retry to find out if it went through.",
     "pendingSesion": "Your session ended before your previous order was confirmed. You're signed in now: retry to finish it.",
     "priceChanged": "The price changed: the new total is {{total}}. Do you confirm?",
@@ -251,6 +270,8 @@
     "packChanged": "The pack in your order changed",
     "packChangedTotal": "The total is {{total}}. Confirm?",
     "packChangedReview": "The pack changed; review your order.",
+    "packCovers": "Your pack covers part of your order. It's now {{total}}.",
+    "packCoversAll": "Your pack covers your order. You don't have to pay anything.",
     "tooManyPending": "You already have 3 orders waiting for a reply at this business.",
     "rateLimited": "Too many attempts. Wait a minute.",
     "noStorage": "Your browser does not let this page save data. Open it in another browser or outside private mode to order.",
@@ -260,6 +281,7 @@
     "cardNotAccepted": "This business no longer takes cards online. Choose to pay at pickup.",
     "cardNotAcceptedOnly": "This business no longer takes cards online.",
     "cardAmountOutOfRange": "This total can't be paid by card online (minimum $10, maximum $50,000).",
+    "cardAmountCovered": "Add something else or remove the extra.",
     "cardProviderUnavailable": "We couldn't open the payment. Try again.",
     "cardNadieUnavailable": "Paying online isn't available right now. You can pay at the counter.",
     "cardNadieBusy": "There are many online payments right now. You can pay at the counter or try again in a few minutes.",
@@ -267,11 +289,12 @@
     "cardNadieAmount": "This amount can't be paid by card online. Pay at the counter.",
     "tooManyUnpaid": "There are many orders waiting for payment. Order directly at the counter.",
     "zeroTotal": "Your order has no cost: ask for it directly at the counter.",
-    "needsPhone": "This business changed how it takes orders. Enter your WhatsApp to order.",
+    "needsPhone": "This business changed how it takes orders: it now asks for your WhatsApp. Check your details and order again.",
     "premioUsed": "Your {{premio}} was already used on another order",
     "premioUsedGeneric": "Your reward was already used on another order",
     "pointsGone": "You no longer have enough points",
     "couponGone": "Your coupon is no longer available",
+    "packShort": "Your pack no longer covers this order",
     "newTotal": "The new total is {{total}}. Confirm?",
     "backToOrder": "Back to my order",
     "orderWithout": "Order without rewards · {{total}}",
@@ -330,10 +353,13 @@
     "restaurant": "Business",
     "loading": "Loading your order…",
     "updateFailed": "We could not update your order; retrying…",
+    "noPaguesOtraVez": "If you already paid, don't pay again: this page updates by itself.",
     "inProgress": "You have an order in progress",
     "view": "View",
     "orderMore": "Order something else",
     "notCompleted": "The payment was not completed. You were not charged.",
+    "totalChanged": "While you were paying, the total changed to {{total}}. Order again if you still want it.",
+    "totalChangedUnknown": "While you were paying, your order total changed. Order again to see the new one.",
     "abandoning": "Cancelling the payment…",
     "paymentFailed": "We could not charge your card.",
     "backToMenu": "Back to the menu",
@@ -381,6 +407,7 @@
       "head": {
         "pay": "Go pay at the counter",
         "paid": "Paid! They are preparing it",
+        "espera": "Paid · ready {{cuando}}",
         "ready": "Ready for pickup!",
         "completed": "Picked up",
         "expired": "Your order was cancelled",
@@ -420,6 +447,7 @@
       "paidTodayOn": "Paid on {{date}} at {{time}}",
       "paidToday": "Paid today",
       "live": "Live · {{time}}",
+      "leido": "Last checked at {{time}}",
       "offline": "No connection: we're showing you the last thing we knew; it updates by itself when you're back online.",
       "tab": "Ready! · {{venue}}",
       "reminderTitle": "Your order number {{folio}}",
@@ -454,7 +482,8 @@
   "guardado": {
     "title": "Your order {{folio}}",
     "state": "Not being prepared yet",
-    "sub": "Pay at the register when you arrive: that's when it gets prepared.",
+    "sub": "Pay at the counter when you arrive: that's when it gets prepared.",
+    "subSinPago": "Tell the counter your order number when you arrive: that's when it gets prepared.",
     "valeHasta": "Valid until {{when}}",
     "abrimos": "We open {{when}}",
     "total": "Estimated total {{total}}",
@@ -462,6 +491,66 @@
     "cancelConfirm": "Cancel your order? Nothing has been charged.",
     "vencido": "This order expired: it wasn't prepared and nothing was charged.",
     "cancelado": "Order cancelled. Nothing was charged.",
+    "enDuda": "Checking whether it was cancelled.",
+    "enDudaSub": "This updates by itself once you're back online.",
     "reminder": "Your order {{folio}} · prepared when you arrive"
+  },
+  "alLlegar": {
+    "quien": "{{negocio}} at {{telefono}}",
+    "espera": {
+      "AL_LLEGAR": {
+        "titulo": "Paid · prepared when you arrive",
+        "detalle": "Show your order number at the counter. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
+        "linea": "Paid · prepared when you arrive"
+      },
+      "PASO_LA_HORA": {
+        "titulo": "Paid",
+        "detalle": "It was valid until {{hasta}}. If you haven't picked it up yet, check with {{quien}} using your order number.",
+        "linea": "Paid · check with the business"
+      },
+      "CONFIRMANDO": {
+        "titulo": "Confirming your payment…",
+        "detalle": "This screen updates by itself.",
+        "linea": "Confirming your payment…"
+      },
+      "VENCIDO": {
+        "titulo": "Your order expired before you picked it up",
+        "detalle": "Ask {{quien}} for your refund with your order number.",
+        "linea": "Your order expired before you picked it up. Ask {{quien}} for your refund with your order number."
+      },
+      "SIN_HORA": {
+        "titulo": "Paid · not being prepared yet",
+        "detalle": "Show this screen when you pick it up.",
+        "linea": "Not being prepared yet"
+      }
+    }
+  },
+  "salida": {
+    "para": "For when your class ends {{cuando}} · {{clase}}",
+    "paga": "Pay at the bar when you arrive, before your class.",
+    "sinPago": "Tell the bar your order number when you arrive",
+    "apuntado": "Set for when your class ends {{cuando}}",
+    "cambio": "Your class time changed: it now ends {{cuando}}. Confirm your order for that time.",
+    "quedan": "Only {{n}} spots left for when your class ends. Remove something and try again.",
+    "quedaUno": "Only 1 spot left for when your class ends. Remove something and try again.",
+    "llena": "The bar is already full for when your class ends. You can order there directly.",
+    "yaPediste": "You already ordered for after this class.",
+    "verMiPedido": "View my order",
+    "noDisponible": "You can no longer order for after this class.",
+    "lejos": "You can't order for after this class yet. Come back starting 2 days before it.",
+    "verTienda": "Go to the store",
+    "otraVez": "To order again, find your class and tap “Order”.",
+    "fallo": "We couldn't check your class",
+    "noEsDeEstaCuenta": "That booking isn't on this account",
+    "entraConLaOtra": "If you booked with another one, sign in with it.",
+    "otraCuenta": "Sign in with another account",
+    "reentrar": "You signed in with a password: to order something for after class, sign in again with a code.",
+    "entrar": "To order something for after class. No password: we'll send you a code.",
+    "espera": {
+      "listo": "It'll be ready {{cuando}}",
+      "CLASE_CANCELADA": "Your class was cancelled. If you'd rather have your money back, ask at the bar.",
+      "BARRA_CERRADA": "Your class ends after the bar closes. Ask at the bar to have it made earlier or to get your money back.",
+      "otro": "Show this screen when you pick it up."
+    }
   }
 }
