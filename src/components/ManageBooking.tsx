@@ -28,6 +28,8 @@ interface ManageBookingProps {
   paymentCancelled?: boolean
   /** hz:0e9fdf20:D1: la vuelta del pago es de OTRA cita; ésta se abrió después, desde «Mi cuenta». */
   returnIsForAnother?: boolean
+  /** hz:0f02ba7c:D7: la página de pago de ESTA reserva en línea, si esta pestaña la guardó al reservar. */
+  ligaDePago?: string
   /**
    * Task 14: al volver de Stripe, una reserva de CLASE ya `CONFIRMED` y con el depósito `PAID` enseña «¡Tu lugar está apartado!»
    * (lo que pinta esta función) en vez de «Gestionar». Pendiente, fallida, vencida o reembolsada: «Gestionar» como hoy, con su espera
@@ -66,7 +68,10 @@ const statusConfig: Record<string, { bg: string; text: string }> = {
   NO_SHOW: { bg: '#ffedd5', text: '#9a3412' },
 }
 
-export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es', venueInfo, t, onBack, depositReturn = false, paymentUnfinished = false, paymentCancelled = false, returnIsForAnother = false, confirmacionDeClase, confirmacionYaVista = false, onConfirmacionVista }: ManageBookingProps) {
+/** Reservada en línea, sin pagar y con su lugar apartado todavía. */
+const esperaSuPago = (r: PublicReservationDetail | null) => r?.status === 'PENDING' && r.depositStatus === 'PENDING'
+
+export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es', venueInfo, t, onBack, depositReturn = false, paymentUnfinished = false, paymentCancelled = false, returnIsForAnother = false, ligaDePago, confirmacionDeClase, confirmacionYaVista = false, onConfirmacionVista }: ManageBookingProps) {
   const [reservation, setReservation] = useState<PublicReservationDetail | null>(null)
   // Se lee al abrir (no después): marcarla vista mientras se ve no la quita de la pantalla; al volver de «Mi cuenta», «Gestionar».
   const yaVista = useRef(confirmacionYaVista)
@@ -193,7 +198,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setAbriendoPago(false)
   }
 
-  async function pagarAnticipo(confirmationCode: string) {
+  async function pagar(confirmationCode: string) {
     if (pagoRef.current) return
     const source = sourceRef.current
     const tope = new AbortController()
@@ -207,13 +212,16 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     const ref = confirmationCode
     const reloj = setTimeout(() => tope.abort(), 20_000)
     try {
-      const pago = await api.payRequestedDeposit(source.venueSlug, source.cancelSecret, {
-        successUrl: depositCheckoutUrl('success', ref, source.cancelSecret),
-        cancelUrl: depositCheckoutUrl('cancelled', ref, source.cancelSecret),
-      }, tope.signal)
+      // hz:0f02ba7c:D7: la reserva en línea va a la misma liga con que nació, y sólo si al releerla sigue esperando su pago.
+      const pago = !delPersonal
+        ? { checkoutUrl: esperaSuPago(await api.getReservation(source.venueSlug, source.cancelSecret, tope.signal)) ? ligaDePago : undefined }
+        : await api.payRequestedDeposit(source.venueSlug, source.cancelSecret, {
+          successUrl: depositCheckoutUrl('success', ref, source.cancelSecret),
+          cancelUrl: depositCheckoutUrl('cancelled', ref, source.cancelSecret),
+        }, tope.signal)
       if (source !== sourceRef.current) return
       if (pago.checkoutUrl) {
-        savePendingReservation(source.venueSlug, { cancelSecret: source.cancelSecret, confirmationCode, ref, anticipo: true })
+        if (delPersonal) savePendingReservation(source.venueSlug, { cancelSecret: source.cancelSecret, confirmationCode, ref, anticipo: true })
         window.location.href = pago.checkoutUrl
         // Sigue apagado hasta que el navegador salga; si no salió, vuelve a servir (el SERVIDOR entrega la misma liga).
         setTimeout(() => { if (pagoRef.current === tope) soltarPago() }, 10_000)
@@ -352,7 +360,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   useEffect(() => { if (conConfirmacion) onConfirmacionVista?.() }, [conConfirmacion])
 
   const returnedPaid = depositReturn && !paymentUnfinished && !returnIsForAnother
-  const awaitingPayment = reservation?.status === 'PENDING' && reservation.depositStatus === 'PENDING' && !returnedPaid
+  const awaitingPayment = esperaSuPago(reservation) && !returnedPaid
 
   const anticipo = delPersonal ? avisoDelAnticipo(reservation!, returnedPaid) : null
   const noticeKey = delPersonal
@@ -419,8 +427,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   // Mientras no sabemos cómo quedó la cancelación no se enseñan el estado y el saldo de antes, que podrían ya no valer.
   // r17 #1: mientras se cancela (también el primer intento) no se sabe cómo quedó: ni estado ni saldo de antes.
   const revisando = cancelling || reintentando || sinConfirmar
-  const puedePagar = delPersonal && !!reservation.depositPayable?.ok && noticeKey !== 'deposit.advanceConfirming'
-    && !isCancelled && !revisando && !showCancel && !showReschedule
+  const porPagar = (delPersonal ? !!reservation.depositPayable?.ok && noticeKey !== 'deposit.advanceConfirming' : awaitingPayment && !!ligaDePago)
+    && !isCancelled && !revisando
+  const puedePagar = porPagar && !showCancel && !showReschedule
   const esClase = reservation.reschedule?.kind === 'class'
   const politica = reservation.depositForfeitHours
   // hz:0e9fdf20:D1: por qué no la puede cambiar aquí (null: como siempre, con el botón). El SERVIDOR no da el horario de clases con las
@@ -438,8 +447,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       {!revisando && financialNotice}
       {puedePagar && (
         <div style={{ marginBottom: '16px' }}>
-          <Button fullWidth disabled={abriendoPago} onClick={() => pagarAnticipo(reservation.confirmationCode)}>
-            {abriendoPago ? t('deposit.opening') : t('deposit.payAdvance', { monto: precio(reservation.depositAmount ?? 0, 'MXN', locale) })}
+          <Button fullWidth disabled={abriendoPago} onClick={() => pagar(reservation.confirmationCode)}>
+            {abriendoPago ? t('deposit.opening')
+              : delPersonal ? t('deposit.payAdvance', { monto: precio(reservation.depositAmount ?? 0, 'MXN', locale) })
+              : t('payment.payNow', { amount: precio(reservation.depositAmount ?? 0, 'MXN', locale) })}
           </Button>
           {politica !== undefined && (
             <p style={{ margin: '8px 0 0', textAlign: 'center', fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>
@@ -732,7 +743,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
             {t('manage.checkAgain')}
           </Button>
         )}
-        <Button variant="outline" fullWidth onClick={onBack}>
+        <Button variant="outline" fullWidth disabled={abriendoPago} onClick={onBack}>
           {t(venueInfo.publicBooking.enabled ? 'manage.backToBooking' : 'actions.goBack')}
         </Button>
       </div>

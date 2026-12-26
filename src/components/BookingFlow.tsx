@@ -331,6 +331,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     if (recovery.saved) {
       showPortal.value = false
       openManage(recovery.saved.cancelSecret)
+      // hz:0f02ba7c:D7: desde «Tu Reservación» también se va a pagar: si revive con «atrás», se entera de si ya pagó (como la de abajo).
+      const { liga } = recovery.saved
+      if (liga) mandadaAPagar.current = { ...recovery.saved, liga, pedido: '', enPantalla: '', abierta: true }
     }
   }, [props.venue])
 
@@ -1939,6 +1942,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
           returnIsForAnother={!!recovery.saved && recovery.saved.cancelSecret !== manageSecret.value}
           paymentCancelled={recovery.saved?.outcome === 'cancelled' && recovery.saved?.cancelSecret === manageSecret.value}
+          ligaDePago={recovery.saved?.cancelSecret === manageSecret.value ? recovery.saved?.liga : undefined}
           // Task 14: de vuelta de Stripe, la clase ya CONFIRMED y pagada enseña «¡Tu lugar está apartado!» con lo GUARDADO (clase,
           // coach y lugares del GET); si sigue pendiente, falló o venció, «Gestionar» como hoy. Fix r1 #1: sólo para la reserva de ESA
           // vuelta (otra abierta desde «Mi cuenta» abre «Gestionar») y una sola vez (al regresar de «Mi cuenta», «Gestionar»).
@@ -2484,7 +2488,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       // and minted a Stripe Checkout session. Hand off to Stripe; the webhook will
       // flip the reservation to CONFIRMED on payment success.
       if (result.checkoutUrl) {
-        savePendingReservation(props.venue, { ...result, ref: returnRef })
+        savePendingReservation(props.venue, { ...result, ref: returnRef, liga: result.checkoutUrl })
         mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ref: returnRef, pedido, enPantalla, liga: result.checkoutUrl }
         pagarLaMandada(result.checkoutUrl)
         seFueAPagar = true

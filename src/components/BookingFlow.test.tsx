@@ -492,7 +492,7 @@ describe('BookingFlow booking repair', () => {
         expect((confirmed.mock.calls[0][0] as CustomEvent).detail.confirmationCode).toBe('R1-RESULT')
       } else {
         expect(window.location.hash).toBe('#r1-checkout')
-        expect(JSON.parse(sessionStorage.getItem('avq:pendingReservation:studio-a')!)).toEqual({ venue: 'studio-a', cancelSecret: 'r1-result', confirmationCode: 'R1-RESULT', ref: expect.any(String) })
+        expect(JSON.parse(sessionStorage.getItem('avq:pendingReservation:studio-a')!)).toEqual({ venue: 'studio-a', cancelSecret: 'r1-result', confirmationCode: 'R1-RESULT', ref: expect.any(String), liga: expect.any(String) })
         expect(confirmed).not.toHaveBeenCalled()
       }
     }
@@ -1367,7 +1367,7 @@ describe('BookingFlow deposit return through mounted components', () => {
       expect(url.href).not.toContain('url-secret')
     }
     if (blockedWrite) expect(sessionStorage.getItem('avq:pendingReservation:studio-a')).toBeNull()
-    else expect(JSON.parse(sessionStorage.getItem('avq:pendingReservation:studio-a')!)).toEqual({ venue: 'studio-a', cancelSecret: 'new-a', confirmationCode: 'NEW-A', ref })
+    else expect(JSON.parse(sessionStorage.getItem('avq:pendingReservation:studio-a')!)).toEqual({ venue: 'studio-a', cancelSecret: 'new-a', confirmationCode: 'NEW-A', ref, liga: '#provider' })
     expect(sessionStorage.getItem('avq:pendingReservation')).toBeNull()
   })
 })
@@ -2278,8 +2278,8 @@ describe('hz:0e9fdf20:D1: el negocio no recibe reservas en línea', () => {
 // D683 (Mindform, 22-nov): reservó «Clase Lagree» $325, fue a Stripe y regresó sin pagar. «Tu Reservación» decía «Estamos
 // confirmando el depósito · Pendiente», como si hubiera pagado. D681 (sólo texto, 22-nov): el SERVIDOR no cambia nada y el lugar lo
 // suelta el aviso de Stripe cuando vence la liga. Al volver por «atrás»: «No se completó el pago. Si no lo terminas, tu lugar se
-// libera solo cuando venza el enlace de pago». Sin volver por la liga de pago hecho, nunca «Estamos confirmando». Sin «Pagar ahora»:
-// quien quiera pagar vuelve a reservar o usa la liga de su correo.
+// libera solo cuando venza el enlace de pago». Sin volver por la liga de pago hecho, nunca «Estamos confirmando». Para pagar,
+// «Pagar $X con tarjeta» abre la misma página de pago si esta pestaña la guardó al reservar (hz:0f02ba7c:D7).
 describe('D683: volvió de Stripe sin pagar', () => {
   const permitido = { allowed: true, minHoursBeforeStart: 2, creditsUsed: 0, creditsRefundable: 0, refundPercent: 0, policyLabel: '' }
   const sinPagar = { ...detail, status: 'PENDING', depositStatus: 'PENDING', cancellation: permitido }
@@ -2294,17 +2294,17 @@ describe('D683: volvió de Stripe sin pagar', () => {
   }
   const aviso = () => screen.getByRole('status').textContent ?? ''
 
-  it('🔴 D681: al volver por «atrás» de Stripe dice que no se completó y que se libera solo; sin «Pagar ahora»; consulta como en main', async () => {
+  it('🔴 D681: al volver por «atrás» de Stripe dice que no se completó y que se libera solo; consulta como en main', async () => {
     await volver('/studio-a/classes?avq_payment=cancelled&payment=cancelled&reservationId=r1')
     expect(aviso()).toBe(NO_SE_COMPLETO)
     expect(screen.queryByText(/Estamos confirmando/)).toBeNull()
-    expect(screen.queryByText('Pagar ahora')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Pagar/ })).toBeNull() // guardada por la página de antes, sin su liga: como hoy
     expect(screen.getByRole('button', { name: 'Cancelar Reservación' })).toBeTruthy()
     await advance(40000); expect(api.getReservation).toHaveBeenCalledTimes(12)
     expect(api.getReservation).toHaveBeenCalledWith('studio-a', 'stored-a', expect.any(AbortSignal))
   })
 
-  it('la marca de regreso se guarda con la reserva y se quita de la dirección al reconocerla; la liga de pago no se guarda', async () => {
+  it('la marca de regreso se guarda con la reserva y se quita de la dirección al reconocerla; sólo se guarda lo que se nombra', async () => {
     savePendingReservation('studio-a', { cancelSecret: 'c1', confirmationCode: 'C1', ref: 'r-c1', checkoutUrl: 'https://checkout.stripe.com/x' } as any)
     expect(JSON.parse(sessionStorage.getItem('avq:pendingReservation:studio-a')!)).toEqual({ venue: 'studio-a', cancelSecret: 'c1', confirmationCode: 'C1', ref: 'r-c1' })
     window.history.replaceState({}, '', '/studio-a/classes?avq_payment=cancelled&avq_ref=r-c1')
@@ -2403,13 +2403,21 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
     expect(screen.getByText('Tu Reservación')).toBeTruthy()
     expect(api.getReservation).toHaveBeenCalledWith('studio-a', 'new-a', expect.any(AbortSignal))
     expect(nombre()).toBeNull()
-    expect(boton(/^(Reserva cita|Pagar )/)).toBeNull()
+    expect(boton('Reserva cita')).toBeNull()
   }
+  const pagar = () => boton('Pagar $500 con tarjeta')
 
   it.each(['cita', 'clase'])('🔴 %s: abre «Tu Reservación», que espera su pago; el formulario ya no está para mandar otra', async flujo => {
     await seFueAPagar(flujo); await revive()
     abrioSuReserva()
     expect(screen.getByRole('status').textContent).toMatch(/^Esperando tu pago/)
+    // hz:0f02ba7c:D7: y desde ahí la paga, en la misma página de pago: ni otra reserva ni otra liga.
+    window.history.replaceState({}, '', '#aqui')
+    fireEvent.click(pagar()!); await flush()
+    expect(window.location.hash).toBe('#provider')
+    expect(api.createReservation).toHaveBeenCalledTimes(1)
+    await revive(); abrioSuReserva()
+    expect((pagar() as HTMLButtonElement).disabled).toBe(false)
     // Desde ahí puede empezar otra, limpia; revivir otra vez no le regresa la anterior.
     fireEvent.click(boton('Hacer una Nueva Reservación')!); await flush()
     expect(state.selectedSlot.value).toBeNull()
@@ -2433,12 +2441,45 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
     expect(screen.getByRole('status').textContent).toContain('Estamos confirmando el depósito')
   })
 
+  // hz:0f02ba7c:D7: «‹ Regresar» de la página de pago carga ésta de nuevo: la liga sale de lo guardado en la pestaña.
+  describe('hz:0f02ba7c:D7 · regresó cargando la página de nuevo', () => {
+    async function regresaCargando() {
+      await seFueAPagar(); cleanup(); resetSignals()
+      window.history.replaceState({}, '', `/studio-a/appointments?avq_payment=cancelled&avq_ref=${JSON.parse(sessionStorage.getItem(GUARDADA)!).ref}`)
+      render(<BookingFlow props={props()} />); await flush()
+      abrioSuReserva()
+    }
+    it('🔴 la puede pagar, y otra recarga no se lo quita', async () => {
+      await regresaCargando()
+      expect(screen.getByRole('status').textContent).toMatch(/^No se completó el pago/)
+      cleanup(); resetSignals(); render(<BookingFlow props={props()} />); await flush()
+      fireEvent.click(pagar()!); await flush()
+      expect(window.location.hash).toBe('#provider')
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+    })
+    it('la pagó y tocó «atrás» hasta aquí antes de que el banco avise: no le ofrece pagarla otra vez', async () => {
+      await regresaCargando()
+      fireEvent.click(pagar()!); await flush()
+      pagoEnOtraCarga(); await revive()
+      expect(screen.getByRole('status').textContent).toContain('Estamos confirmando el depósito')
+      await advance(40_000)
+      expect(pagar()).toBeNull()
+    })
+    it('desde ahí empieza otra y sale a otra liga del sitio: al revivir sigue en la nueva', async () => {
+      await regresaCargando()
+      fireEvent.click(boton('Hacer una Nueva Reservación')!); await flush()
+      await revive()
+      expect(screen.queryByText('Tu Reservación')).toBeNull()
+    })
+  })
+
   it('con el almacenamiento bloqueado también: la página se acuerda de la suya', async () => {
     const bloqueo = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('blocked') })
     try {
       await seFueAPagar(); await revive()
       expect(sessionStorage.getItem(GUARDADA)).toBeNull()
       abrioSuReserva()
+      expect(pagar()).toBeTruthy()
     } finally { bloqueo.mockRestore() }
   })
 
