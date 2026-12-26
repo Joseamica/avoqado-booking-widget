@@ -3,7 +3,7 @@ import type { PublicBookingResult, PublicVenueInfo, Product } from '../types'
 import type { TFunction } from '../i18n'
 import { selectedModifiers } from '../state/booking'
 import { precio } from '../lib/precio'
-import { lineaDePolitica } from '../lib/politica'
+import { lineaDePolitica, limiteEnLinea } from '../lib/politica'
 import { downloadIcs } from './Confirmation'
 
 function formatPriceMXN(amount: number): string {
@@ -92,9 +92,12 @@ export function AppointmentConfirmation({
   // hz:dfe25992:D36: la regla real del negocio; sin política del SERVIDOR (viejo) no hay tarjeta. `estudio` = sólo hasta cuándo se cancela en
   // línea: si pagó con paquete, esta respuesta no dice si es un Ilimitado ni cuánto regresa de cada uno; eso lo enseña «Cancelar». De
   // «Reprogramar» no se dice nada: tiene su propio interruptor en el SERVIDOR y no llega aquí.
-  const politica = lineaDePolitica(t, venueInfo.cancellationPolicy, {
+  const regla = venueInfo.cancellationPolicy
+  const politica = lineaDePolitica(t, regla, {
     startsAt: booking.startsAt, timeZone: venueInfo.timezone, pagaCon: 'estudio', sesiones: 1, locale, ahora: Date.now(),
   })
+  // «Gestionar» apaga esos dos botones pasado el plazo, sin decir por qué: aquí no se ofrecen. Sin política (SERVIDOR viejo), como siempre.
+  const aTiempo = !regla || Date.now() < limiteEnLinea(regla, booking.startsAt)
 
   const tx = locale === 'en'
     ? {
@@ -274,8 +277,8 @@ export function AppointmentConfirmation({
           </button>
 
           <div style={{ display: 'flex', gap: '8px' }}>
-            <ActionButton icon={<ClockIcon />} label={tx.reschedule} onClick={onReschedule} />
-            <ActionButton icon={<XCircleIcon />} label={tx.cancel} onClick={onCancel} />
+            {aTiempo && <ActionButton icon={<ClockIcon />} label={tx.reschedule} onClick={onReschedule} />}
+            {aTiempo && regla?.allowCustomerCancel !== false && <ActionButton icon={<XCircleIcon />} label={tx.cancel} onClick={onCancel} />}
             <ActionButton icon={<RepeatIcon />} label={tx.bookAgain} onClick={onBookAgain} />
           </div>
         </div>

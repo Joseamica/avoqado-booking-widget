@@ -540,6 +540,18 @@ describe('la confirmación dice la política de cancelación de ESE negocio', ()
     expect(document.querySelector('a[href="#"]')).toBeNull()
   })
 
+  // Los dos botones abren «Gestionar», donde salen apagados y sin decir por qué: mejor no ofrecerlos. El plazo es el mismo para los dos.
+  it.each([
+    ['a tiempo', politica(), EN_3_DIAS, ['Reprogramar', 'Cancelar', 'Reservar de nuevo']],
+    ['pasado el plazo', politica(), EN_3_HORAS, ['Reservar de nuevo']],
+    ['cancelar en línea apagado', politica({ allowCustomerCancel: false }), EN_3_DIAS, ['Reprogramar', 'Reservar de nuevo']],
+    ['apagado y pasado el plazo', politica({ allowCustomerCancel: false }), EN_3_HORAS, ['Reservar de nuevo']],
+    ['SERVIDOR sin política (viejo)', undefined, EN_3_HORAS, ['Reprogramar', 'Cancelar', 'Reservar de nuevo']],
+  ])('los botones dicen lo mismo que la regla: %s', (_caso, p, startsAt, botones) => {
+    pinta(p, startsAt)
+    expect(screen.getAllByRole('button').map(b => b.textContent).filter(x => x !== 'Añadir al calendario')).toEqual(botones)
+  })
+
   it.each([['no la manda (viejo)', undefined], ['la manda incompleta', null]])('si el SERVIDOR %s, no sale la tarjeta: no se inventa', (_caso, p) => {
     expect(pinta(p)).toBeNull()
     expect(texto()).toContain('Gracias por tu reserva')
