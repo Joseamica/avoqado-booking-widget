@@ -2,7 +2,7 @@ import type { TFunction } from '../i18n'
 import { Button } from './ui/Button'
 
 /** hz:dfe25992:D32: por qué no llegaron los horarios. Lo que contestó el SERVIDOR; sin respuesta, que revise su internet. */
-export const porQueFallaron = (err: any, t: TFunction): string => err?.data?.message ?? t('errors.sinHorarios')
+export const porQueFallaron = (err: any, t: TFunction): string => err?.data?.message || t('errors.sinHorarios')
 
 /** La lista de horas no llegó: no es «no hay horarios». */
 export function HorasFallaron({ texto, onRetry, t }: { texto: string; onRetry: () => void; t: TFunction }) {

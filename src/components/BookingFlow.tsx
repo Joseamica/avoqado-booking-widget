@@ -328,7 +328,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const [slotsLoading, setSlotsLoading] = useState(false)
   /** hz:dfe25992:D32: por qué no llegó la lista de horas del día elegido; nunca se enseña como «no hay disponibilidad». */
   const [horasFallaron, setHorasFallaron] = useState<string | null>(null)
-  const horasAlDia = useRef(false) // la lista que se tiene es la que contestó el SERVIDOR para lo elegido
   const [seatPickerActive, setSeatPickerActive] = useState(false)
   // Phase 10: intermediate "class detail" step in the /classes flow.
   // When true, ClassDetailView is rendered above the seat/form step. Going
@@ -428,6 +427,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const porSoltar = useRef(new Set<string>())
   const sinContestar = useRef(new Map<string, Promise<unknown>>())
   const turnoDeHorarios = useRef(0)
+  const horariosPedidos = useRef(0) // turno de la última consulta con «Cargando…»: la de lo que está elegido
+  const horariosALaVista = useRef(0) // turno de la lista que se está enseñando
   // hz:a71fa74a:D7 (auditoría r2 #1): el número de la reserva que sale sin apartado (mesa, evento, apartado rechazado). El SERVIDOR lo guarda
   // en la reserva y, si vuelve a tocar tras perder la respuesta, le contesta la misma.
   const numeroSinApartado = useRef<{ pedido: string; id: string } | null>(null)
@@ -1482,6 +1483,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   async function recoverAppointmentWindow(draft?: GuestFormData, expectedBaseDurationMin?: number): Promise<void> {
     if (draft) setGuestDraft(draft)
+    const conLaDuracionNueva = (products: Product[]) =>
+      Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
+        ? { productKey: products.map(product => product.id).join(','), duration: expectedBaseDurationMin! }
+        : null
     const continueRecovery = async () => {
       selectedSlot.value = null
       selectedSpotIds.value = []
@@ -1503,8 +1508,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         selectedProduct.value = reconciled.products[0] ?? null
         selectedModifiers.value = reconciled.modifiers
         baseDurationOverrideRef.current =
-          reconciled.products.length === previousProducts.length && reconciled.products.every((p, i) => p.id === previousProducts[i].id) && Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
-            ? { productKey: reconciled.products.map(product => product.id).join(','), duration: expectedBaseDurationMin! }
+          reconciled.products.length === previousProducts.length && reconciled.products.every((p, i) => p.id === previousProducts[i].id)
+            ? conLaDuracionNueva(reconciled.products)
             : null
 
         const freshEligibleStaff = intersectEligibleStaff(
@@ -1537,6 +1542,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         if (selectedDate.value) await fetchSlots()
       } catch (err: any) {
         showToast(err?.data?.message ?? t('errors.generic'), 'error')
+        // hz:dfe25992:D32: sin el catálogo nuevo no se pidieron las horas: se dice, y «Intentar de Nuevo» las pide con la duración que dio el SERVIDOR.
+        baseDurationOverrideRef.current = conLaDuracionNueva(selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : []))
+        setHorasFallaron(porQueFallaron(err, t))
         step.value = config.timeStep
       }
     }
@@ -1544,16 +1552,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
     await continueRecovery()
   }
 
-  // Fetch available slots for a date. `callado`: refresca la lista que ya está a la vista, sin «cargando» ni vaciarla si falla.
+  // Fetch available slots for a date. `callado`: refresca sin «Cargando…», no releva a la consulta en curso (alargaría la espera) y, si
+  // falla, no toca nada: ni las horas ni el aviso que ya estaban.
   async function fetchSlots(callado = false) {
     const date = selectedDate.value
     const info = venueInfo.value
     if (!date || !info) return
-    const turno = ++turnoDeHorarios.current // una lista pedida antes no pisa a la de después
+    const turno = ++turnoDeHorarios.current
+    const yaNoToca = () => turno < horariosPedidos.current || turno < horariosALaVista.current // una lista pedida antes no pisa a la de después
     if (!callado) {
+      horariosPedidos.current = turno
       setSlotsLoading(true)
       setHorasFallaron(null)
-      horasAlDia.current = false
     }
     // Map UI flow type → server type filter. 'unified' sends no filter, so
     // server returns the full result as before. The mapping is intentionally
@@ -1591,18 +1601,16 @@ export function BookingFlow({ props }: BookingFlowProps) {
         ...(usesBaseWindow ? { windowSemantics: 'base' as const } : {}),
         type: typeFilter,
       })
-      if (turno !== turnoDeHorarios.current) return
+      if (yaNoToca()) return
+      horariosALaVista.current = turno
       setSlots(res.slots)
       setHorasFallaron(null)
-      horasAlDia.current = true
     } catch (err: any) {
-      // Un refresco callado no borra la lista buena; si relevó a una consulta que venía en camino, no hay lista y sí se dice.
-      if (turno !== turnoDeHorarios.current || (callado && horasAlDia.current)) return
+      if (callado || yaNoToca()) return
       setSlots([])
       setHorasFallaron(porQueFallaron(err, t))
-    } finally {
-      if (turno === turnoDeHorarios.current) setSlotsLoading(false)
     }
+    setSlotsLoading(false)
   }
 
   // Load availability when date changes. Antes de pintar: si no, un cuadro decía «No hay disponibilidad» sin haber preguntado (hz:dfe25992:D32).

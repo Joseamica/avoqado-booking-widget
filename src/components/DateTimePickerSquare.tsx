@@ -360,6 +360,7 @@ function NoAvailabilityBlock({
 
   return (
     <div>
+      {!nextLabel && <p style={{ margin: 0, fontSize: '14px', color: 'var(--avq-fg, #111827)' }}>{t('time.noSlots')}</p>}
       {nextLabel && (
         <p style={{
           margin: '0 0 16px', fontSize: '14px',

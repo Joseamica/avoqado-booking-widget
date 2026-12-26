@@ -222,7 +222,7 @@ export function ClassSessionList({
   if (error && slots.length === 0) {
     return (
       <div class="avq-animate-in" style={{ padding: '48px 0', textAlign: 'center' }}>
-        <p style={{ fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)', marginBottom: '12px' }}>{error}</p>
+        <p role="alert" style={{ fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)', marginBottom: '12px' }}>{error}</p>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '20px' }}>
           <button
             type="button"

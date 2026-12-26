@@ -104,13 +104,70 @@ describe('reservar una cita de cero', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(api.getAvailability).toHaveBeenCalledTimes(3)
   })
-  it('el refresco callado que falla cuando la lista venía en camino lo dice: ni «no hay» ni «Cargando…» para siempre', async () => {
+  it('el refresco callado no alarga la espera ni tapa la lista que venía en camino', async () => {
     await regresaConApartado()
-    vi.mocked(api.getAvailability).mockImplementationOnce(() => new Promise(() => {})).mockRejectedValue(sinRed())
+    let llega!: (v: any) => void
+    vi.mocked(api.getAvailability).mockImplementationOnce(() => new Promise(ok => { llega = ok })).mockImplementation(() => new Promise(() => {})) // la callada nunca contesta
     fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush()
     expect(api.getAvailability).toHaveBeenCalledTimes(3)
+    await act(async () => llega(lista(LAS_10))); await flush()
+    expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+    expect(pagina()).not.toContain('Cargando horarios')
+  })
+  it('el refresco callado que llega primero gana: ni la falla ni la lista vieja de la otra lo pisan', async () => {
+    await regresaConApartado()
+    let falla!: (e: Error) => void
+    vi.mocked(api.getAvailability).mockImplementationOnce(() => new Promise((_, no) => { falla = no })).mockResolvedValue(lista(LAS_10))
+    fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush()
+    expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+    await act(async () => falla(sinRed())); await flush()
+    expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+  it('el refresco callado que falla no tapa la razón que dio el SERVIDOR', async () => {
+    await regresaConApartado()
+    vi.mocked(api.getAvailability).mockRejectedValueOnce(contesto(403, 'Este negocio no tiene reservas en línea.', 'PLAN_REQUIRED')).mockRejectedValue(sinRed())
+    fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush()
+    expect(api.getAvailability).toHaveBeenCalledTimes(3)
+    expect(screen.getByRole('alert').textContent).toContain('Este negocio no tiene reservas en línea.')
+  })
+  it('una razón vacía del SERVIDOR también es una falla', async () => {
+    vi.mocked(api.getAvailability).mockRejectedValue(contesto(503, ''))
+    await abre(); await dia(8)
     expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
     expect(pagina()).not.toMatch(NO_HAY)
+  })
+  it('el último día que se puede reservar, lleno, dice que no hay (no se queda en blanco)', async () => {
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, scheduling: { maxAdvanceDays: 2 } } as any)
+    vi.mocked(api.getAvailability).mockResolvedValue(lista())
+    await abre(); await dia(8)
+    expect(pagina()).toContain('No hay horarios disponibles para esta fecha')
+  })
+  it('cambió la duración al reservar y se fue el internet: no dice que no hay, y al reintentar pide la duración nueva', async () => {
+    vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce({ ...venue, appointmentWindowSemantics: 'base' } as any).mockRejectedValue(sinRed())
+    vi.mocked(api.createHold).mockResolvedValue({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 } as any)
+    vi.mocked(api.getAvailability).mockResolvedValue(lista(LAS_10))
+    vi.mocked(api.createReservation).mockRejectedValue(Object.assign(new Error('x'), { status: 409, data: { code: 'APPOINTMENT_WINDOW_CHANGED', message: 'x', details: { expectedBaseDurationMin: 90 } } }))
+    await abre(); await dia(8)
+    fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush(); await flush()
+    expect(pagina()).toContain(NO_LLEGO)
+    expect(pagina()).not.toMatch(NO_HAY)
+    await reintenta()
+    expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+    expect(vi.mocked(api.getAvailability).mock.lastCall![1].duration).toBe(90)
+  })
+  it('el refresco callado que falla no corta la consulta que venía en camino: sus horas salen', async () => {
+    await regresaConApartado()
+    let llega!: (v: any) => void
+    vi.mocked(api.getAvailability).mockImplementationOnce(() => new Promise(ok => { llega = ok })).mockRejectedValue(sinRed())
+    fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush()
+    expect(api.getAvailability).toHaveBeenCalledTimes(3)
+    expect(pagina()).not.toMatch(NO_HAY)
+    await act(async () => llega(lista(LAS_10))); await flush()
+    expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
   })
 })
 
