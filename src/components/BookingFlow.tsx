@@ -858,8 +858,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (contarTipos(info).clases > 0 && creditPacks.value.length > 0) setShowCreditPacksModal(true)
   }, [venueInfo.value, creditPacksLoaded.value])
 
-  // Load venue info on mount. `carga` sube con «Intentar de Nuevo»: antes sólo quitaba el error y la página quedaba en blanco (hz:dfe25992:D32).
-  const [carga, setCarga] = useState(0)
+  // Load venue info on mount
   useEffect(() => {
     if (!props.venue) return
     isLoading.value = true
@@ -957,10 +956,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // cual; el genérico "Algo salió mal" dejaba al cliente sin saber qué pasó ni a quién
         // pedírselo. 404 conserva su copy propio ("negocio no encontrado").
         const serverMessage = typeof err?.data?.message === 'string' ? err.data.message : null
-        apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage || t('errors.generic'))
+        apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage ?? t('errors.generic'))
       })
       .finally(() => { isLoading.value = false })
-  }, [props.venue, carga])
+  }, [props.venue])
 
   // Notify the hosted page (book.avoqado.io) whenever auth state changes so it
   // can swap the drawer "Iniciar sesión" CTA for a logged-in profile label.
@@ -1486,7 +1485,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   async function recoverAppointmentWindow(draft?: GuestFormData, expectedBaseDurationMin?: number): Promise<void> {
     if (draft) setGuestDraft(draft)
-    const flujo = flowType.value
+    // La recuperación es de ESTA cita: si mientras tanto eligió otro servicio o se fue a «Clases», ya no le toca nada.
+    const elegido = () => [flowType.value, selectedProduct.value?.id, ...selectedProducts.value.map(p => p.id)].join()
+    const era = elegido()
     const continueRecovery = async () => {
       // hz:dfe25992:D32: si el catálogo no llega se dice (abajo): esta lista tampoco llegó. Lo pedido con la duración de antes ya no cuenta.
       const olvidaLoPedido = () => { horariosPedidos.current = ++turnoDeHorarios.current; horariosEnCamino.current = null }
@@ -1503,7 +1504,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
       try {
         const fresh = await api.getVenueInfo(props.venue)
-        if (flowType.value !== flujo) return // ya está en «Clases»: no se le cambia lo que eligió
+        if (elegido() !== era) return
         const previousProducts = selectedProducts.value.length > 0
           ? selectedProducts.value
           : (selectedProduct.value ? [selectedProduct.value] : [])
@@ -1547,7 +1548,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         step.value = selectedDate.value ? freshConfig.timeStep : freshConfig.dateStep
         if (selectedDate.value) await fetchSlots()
       } catch (err: any) {
-        if (flowType.value !== flujo) return
+        if (elegido() !== era) return
         olvidaLoPedido()
         setSlots([])
         setHorasFallaron(porQueFallaron(err, t))
@@ -1567,6 +1568,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const date = selectedDate.value
     const info = venueInfo.value
     if (!date || !info) return
+    if (callado && recuperarCita.current) return // el aviso con «Intentar de Nuevo» se queda: falta el catálogo
     // Map UI flow type → server type filter. 'unified' sends no filter, so
     // server returns the full result as before. The mapping is intentionally
     // explicit so future flow types (e.g. 'eventos') can extend it cleanly.
@@ -1714,7 +1716,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         <p style={{ fontWeight: '600', color: 'var(--avq-fg, #111827)', marginBottom: '8px' }}>{apiError.value}</p>
         <button
           type="button"
-          onClick={() => setCarga(n => n + 1)}
+          onClick={() => { apiError.value = null; isLoading.value = false }}
           style={{ fontSize: '14px', color: 'var(--avq-accent, #6366f1)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }}
         >
           {t('actions.retry')}

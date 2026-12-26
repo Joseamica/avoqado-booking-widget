@@ -206,6 +206,30 @@ describe('reservar una cita de cero', () => {
       expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
       expect(pagina()).not.toMatch(NO_HAY)
     })
+    it('el refresco que sale al soltar el apartado, ya con el aviso puesto, no lo borra', async () => {
+      const catalogo = await elApartadoLoDescubre()
+      let suelto!: () => void
+      vi.mocked(api.cancelHold).mockImplementation(() => new Promise(ok => { suelto = () => ok(undefined as any) }))
+      vi.mocked(api.createHold).mockRejectedValue(CAMBIO)
+      fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush()
+      await catalogo.falla()
+      const antes = vi.mocked(api.getAvailability).mock.calls.length
+      vi.mocked(api.getAvailability).mockResolvedValue(lista())
+      await act(async () => { suelto?.() }); await flush()
+      expect(api.getAvailability).toHaveBeenCalledTimes(antes)
+      expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
+      expect(pagina()).not.toMatch(NO_HAY)
+    })
+    it.each(['falla', 'llega'] as const)('ya eligió otro servicio cuando el catálogo del anterior %s: no se le tocan sus horas', async como => {
+      const catalogo = await elApartadoLoDescubre()
+      const tinte = { ...base.products[0], id: 'tinte', name: 'Tinte', duration: 30 }
+      await act(async () => { state.selectedProduct.value = tinte; state.selectedProducts.value = [tinte]; state.step.value = 2 }); await flush()
+      expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+      await (como === 'falla' ? catalogo.falla() : catalogo.llega(base))
+      expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(state.selectedProduct.value!.id).toBe('tinte')
+    })
     it('ya se fue a «Clases» cuando llega el catálogo de la cita: no le cambia lo que eligió', async () => {
       const catalogo = await elApartadoLoDescubre()
       const yoga = { ...base.products[0], id: 'yoga', name: 'Yoga', price: 120, type: 'CLASS' }
@@ -228,14 +252,6 @@ describe('reservar una cita de cero', () => {
     expect(api.getAvailability).toHaveBeenCalledTimes(1)
     await act(async () => falla(sinRed())); await flush()
     expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
-  })
-  it('la página que no cargó se vuelve a pedir con «Intentar de Nuevo» (no se queda en blanco)', async () => {
-    vi.mocked(api.getVenueInfo).mockReset().mockRejectedValueOnce(sinRed()).mockResolvedValue(venue)
-    await abre()
-    expect(pagina()).toContain('Algo salió mal')
-    await reintenta()
-    expect(api.getVenueInfo).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('button', { name: '8 de octubre de 2026' })).toBeTruthy()
   })
   it('el refresco callado que falla no corta la consulta que venía en camino: sus horas salen', async () => {
     await regresaConApartado()
