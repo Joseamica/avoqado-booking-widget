@@ -3481,7 +3481,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
         {/* /appointments — Square-style merged date+time picker with sidebar */}
         {!showLanding && flowType.value === 'appointments' && (step.value === config.dateStep || step.value === config.timeStep) && !seatPickerActive && (
-          <div class="avq-appts-layout" style={sinResumen ? { display: 'block' } : undefined}>
+          <div class="avq-appts-layout" style={mesa && enRecuadro() ? { display: 'block' } : undefined}>
             <div class="avq-appts-main">
               {mesa && (
                 <PersonasDeLaMesa
