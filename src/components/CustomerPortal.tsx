@@ -568,7 +568,7 @@ export function CustomerPortal({
       const result = await api.createPackCheckout(venueSlug, packId, {
         email: cust.email || undefined,
         phone: cust.phone || undefined,
-        successUrl: enVentana ? paquetePagadoEnLaGeneral(venueSlug) : paquetePagadoAqui(),
+        successUrl: enVentana ? paquetePagadoEnLaGeneral(venueSlug) : paquetePagadoAqui(venueSlug),
         cancelUrl: sinMarcaDePago(),
         // hz:79185340:D6: lo que vio en ESA tarjeta; si el paquete ya es otro, el SERVIDOR no cobra (409).
         shown: queVioAlPagar(pack),

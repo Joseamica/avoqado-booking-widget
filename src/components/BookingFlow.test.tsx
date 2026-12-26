@@ -281,17 +281,18 @@ describe('BookingFlow booking repair', () => {
     else expect(body).not.toHaveProperty('guestPhone')
   })
 
-  it.each(['reserva una cita', 'la reserva falla'])('hz:8c06746c:D2: volvió de pagar un paquete y %s', async caso => {
-    window.history.replaceState({}, '', '/studio-a/appointments?avq_credits=success')
+  it.each(['reserva una cita', 'la reserva falla', 'reserva aquí, pero el paquete es de otro negocio'])('hz:8c06746c:D2: volvió de pagar un paquete y %s', async caso => {
+    const deOtro = caso.includes('otro negocio'), pagado = deOtro ? expect.objectContaining({ venue: 'studio-b' }) : PAGADO // codex r3 #8
+    window.history.replaceState({}, '', `/studio-a/appointments?avq_credits=success${deOtro ? '&avq_de=studio-b' : ''}`)
     if (caso === 'la reserva falla') vi.mocked(api.createReservation).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 500, data: { message: 'x' } }))
     else vi.mocked(api.createReservation).mockResolvedValueOnce({ confirmationCode: 'OK-1', cancelSecret: 'sec-ok', startsAt: detail.startsAt, endsAt: detail.endsAt, status: 'CONFIRMED', depositRequired: false, depositAmount: null } as any)
     await openAppointmentForm()
-    expect(state.paquetePagadoEn.value).toEqual(PAGADO) // elegir día y hora no lo quita
+    expect(state.paquetePagadoEn.value).toEqual(pagado) // elegir día y hora no lo quita
     fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
     fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush()
     expect(api.createReservation).toHaveBeenCalled()
-    expect(state.paquetePagadoEn.value).toEqual(caso === 'reserva una cita' ? null : PAGADO)
+    expect(state.paquetePagadoEn.value).toEqual(caso === 'reserva una cita' ? null : pagado)
     state.paquetePagadoEn.value = null
   })
 
@@ -3327,7 +3328,7 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     expect(within(fila(/Lagree.*11:00/)).getByText('Incluida en tu paquete')).toBeTruthy()
   })
 
-  it('hz:8c06746c:D2: «Mi cuenta» leyó el pago antes que estas reservas ⇒ el saldo también se pone al día, una sola vez (codex r2 #4)', async () => {
+  it('hz:8c06746c:D2: «Mi cuenta» leyó el pago antes que estas reservas ⇒ el saldo también se pone al día (codex r2 #4)', async () => {
     entrar('studio-a', SES_ANA)
     state.paquetePagadoEn.value = { venue: 'studio-a', cliente: ANA.id }
     vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo({ id: 'b5', restante: 5, original: 5, vence: '2026-12-11T18:00:00Z' }))
@@ -3338,6 +3339,29 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     expect(state.customerCredits.value?.purchases).toHaveLength(1)
     state.paquetePagadoEn.value = null
   })
+
+  it.each([['con la sesión de este negocio', true], ['con la de otro negocio de la página, que luego regresa', false]])(
+    'hz:8c06746c:D2: dos reservas del mismo negocio piden el saldo nuevo UNA vez, %s (codex r3 #1 y #4)', async (_, suya) => {
+      entrar('studio-a', SES_ANA)
+      vi.mocked(api.getVenueInfo).mockResolvedValue(estudio)
+      vi.mocked(api.getClassSessionsRange).mockResolvedValue({ ...VENTANA, slots: [s11, s13, s15] })
+      vi.mocked(api.getCustomerCredits).mockReturnValue(new Promise(() => {}))
+      const dos = <><BookingFlow props={{ ...props(), flowType: 'classes' }} /><BookingFlow props={{ ...props(), flowType: 'classes' }} /></>
+      const pedidos = () => vi.mocked(api.getCustomerCredits).mock.calls.length
+      render(dos); await flush(); await flush()
+      if (!suya) { await act(async () => { state.bindCustomerSessionToVenue('studio-b') }); await flush() }
+      const antes = pedidos()
+      await act(async () => { state.paquetePagadoEn.value = { venue: 'studio-a', cliente: ANA.id } }); await flush()
+      expect(pedidos() - antes).toBe(suya ? 1 : 0)
+      if (!suya) {
+        // Al regresar su sesión, las reservas piden lo de siempre; de más, sólo el saldo de la compra.
+        const alRegresar = async () => { const n = pedidos(); await act(async () => { state.bindCustomerSessionToVenue('studio-a') }); await flush(); return pedidos() - n }
+        const conCompra = await alRegresar()
+        await act(async () => { state.bindCustomerSessionToVenue('studio-b') }); await flush()
+        expect(conCompra - await alRegresar()).toBe(1)
+      }
+      state.paquetePagadoEn.value = null
+    })
 
   it('hz:8c06746c:D2: el sitio le pone el negocio después de montarlas ⇒ el aviso sale cuando ya sabe cuál es (codex r2 #3)', async () => {
     window.history.replaceState({}, '', '/studio-a/classes?avq_credits=success')
@@ -6182,7 +6206,7 @@ describe('hz:0f02ba7c:D11 · quien paga desde la ventana del botón «Reservar»
     vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
     fireEvent.click(await abrirPaquetes({ enVentana: true })); await flush()
     const data = vi.mocked(api.createPackCheckout).mock.calls[0][2]
-    expect(data.successUrl).toBe('https://book.avoqado.io/studio-a?avq_credits=success')
+    expect(data.successUrl).toBe('https://book.avoqado.io/studio-a?avq_credits=success&avq_de=studio-a')
     alSitio(data.cancelUrl)
   })
 })

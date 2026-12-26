@@ -264,7 +264,7 @@ describe('hz:cf6cbc51:D5 · «Mi cuenta» con un paquete que sirve para varias c
 
 // hz:0f02ba7c:D11: «Mi cuenta» dentro de la ventana de `<avoqado-book-button>`: al volver de pagar esa ventana está cerrada.
 it.each([
-  [true, 'https://book.avoqado.io/testarudo?avq_credits=success'], [false, `${window.location.href}?avq_credits=success`],
+  [true, 'https://book.avoqado.io/testarudo?avq_credits=success&avq_de=testarudo'], [false, `${window.location.href}?avq_credits=success&avq_de=testarudo`],
 ])('comprar desde «Mi cuenta» (en la ventana del botón: %s) dice a dónde volver', async (enVentana, successUrl) => {
   vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([]))
   vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE_ILIMITADO] as any)
@@ -284,7 +284,7 @@ it('compra en «Mi cuenta» con la liga del recordatorio: al volver no se reabre
   render(<CustomerPortal venueSlug="testarudo" timezone="America/Mexico_City" t={createT('es')} onBack={() => {}} onManageBooking={() => {}} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Comprar' }))
   const { successUrl, cancelUrl } = vi.mocked(api.createPackCheckout).mock.calls[0][2] as any
-  expect(new URL(successUrl).search + new URL(successUrl).hash).toBe('?campaign=fall&avq_credits=success')
+  expect(new URL(successUrl).search + new URL(successUrl).hash).toBe('?campaign=fall&avq_credits=success&avq_de=testarudo')
   expect(new URL(cancelUrl).search + new URL(cancelUrl).hash).toBe('?packs=1&campaign=fall#packs') // si no paga, a donde estaba, sin una marca vieja (codex r2 #1)
   await waitFor(() => expect(JSON.parse(sessionStorage.getItem('avq:compraDe')!)).toMatchObject({ venue: 'testarudo' }))
   state.paquetePagadoEn.value = { venue: 'testarudo', cliente: null }

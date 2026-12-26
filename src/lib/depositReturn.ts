@@ -106,15 +106,16 @@ export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string, 
 }
 
 /** hz:0f02ba7c:D11: a dónde vuelve quien pagó un paquete desde la ventana del botón: la página general, que enseña su aviso. */
-export const paquetePagadoEnLaGeneral = (venue: string) => `https://book.avoqado.io/${encodeURIComponent(venue)}?avq_credits=success`
+export const paquetePagadoEnLaGeneral = (venue: string) => `https://book.avoqado.io/${encodeURIComponent(venue)}?avq_credits=success&avq_de=${encodeURIComponent(venue)}`
 
 /** A dónde vuelve quien pagó un paquete en esta misma página (la lista o «Mi cuenta»), con la marca que enseña su aviso. */
-export function paquetePagadoAqui() {
+export function paquetePagadoAqui(venue: string) {
   const url = new URL(window.location.href)
   // La lista o el recordatorio (?packs=1) se reabrirían encima del aviso de pago recibido (codex r1 #4, r3 #4).
   if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
   if (url.searchParams.get('packs') === '1') url.searchParams.delete('packs') // sólo el recordatorio; un ?packs= del sitio se queda (codex r4 #1)
   url.searchParams.set('avq_credits', 'success')
+  url.searchParams.set('avq_de', venue)
   return url.toString()
 }
 
@@ -137,20 +138,21 @@ function compraRecordada(): { venue?: string; cliente?: string | null } | null {
   try { return JSON.parse(sessionStorage.getItem(COMPRA_DE) ?? 'null') } catch { return null }
 }
 /**
- * hz:8c06746c:D2: ¿volvió de pagar un paquete, y de qué negocio? Lo lee la primera pieza que abre, sea de quien sea: el negocio sale de la compra
- * guardada, así que no importa el orden en que carguen. Sin compra guardada (compró con el botón en el sitio y volvió a la página general) es el de
- * las reservas que lo leen; «Mi cuenta» siempre la guarda, y sin ella no lo dice.
+ * hz:8c06746c:D2: ¿volvió de pagar un paquete, y de qué negocio? Lo dice la dirección (`avq_de`), así que lo puede leer la primera pieza que
+ * abra, sea de quien sea y aunque el navegador no haya guardado nada. Sin `avq_de` (la dirección que pone el SERVIDOR) es el de las reservas
+ * que la leen. La compra guardada sólo sirve para saber si quien vuelve es quien compró.
  */
 export function volvioDePagarPaquete(venue: string, en: 'reservas' | 'portal'): { venue: string; cliente: string | null } | null {
   const url = new URL(window.location.href)
   if (url.searchParams.get('avq_credits') !== 'success') return null
-  const compra = compraRecordada()
-  const de = compra?.venue || (en === 'reservas' ? venue : '')
+  const de = url.searchParams.get('avq_de') || (en === 'reservas' ? venue : '')
   if (!de) return null
+  const compra = compraRecordada()
   url.searchParams.delete('avq_credits')
+  url.searchParams.delete('avq_de')
   window.history.replaceState(window.history.state, '', url.toString())
   olvidarCompra()
-  return { venue: de, cliente: compra?.cliente ?? null }
+  return { venue: de, cliente: compra?.venue === de ? compra.cliente ?? null : null }
 }
 
 /** D681: marca de una sola reserva para sus ligas de regreso de Stripe. No es secreta: sólo distingue una vuelta de otra. */

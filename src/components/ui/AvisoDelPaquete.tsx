@@ -10,7 +10,7 @@ import { Icono } from './Icono'
  */
 /** El que se mantiene a la vista: con dos piezas de ese negocio en la página, sólo una mueve la pantalla. */
 let elDeLaVista: Element | null = null
-const seVe = (e: Element) => e.isConnected && e.checkVisibility?.() !== false
+const seVe = (e: Element) => e.isConnected && e.getClientRects().length > 0
 
 export function AvisoDelPaquete({ venue, t }: { venue: string; t: TFunction }) {
   const caja = useRef<HTMLDivElement>(null)

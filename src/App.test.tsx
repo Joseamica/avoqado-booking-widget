@@ -105,12 +105,14 @@ it('lo de arriba crece al cargar y empuja el aviso: se vuelve a ver; si ella ya 
   let crece = () => {}
   vi.stubGlobal('ResizeObserver', class { vivo = true; constructor(f: () => void) { crece = () => { if (this.vivo) f() } } observe() {} disconnect() { this.vivo = false } })
   const ver = vi.fn(); const antes = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = ver
+  const medidas = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as any) // jsdom no mide
   try {
     window.history.replaceState({}, '', '/estetica?avq_credits=success')
     vi.mocked(api.getVenueInfo).mockResolvedValue(negocio)
     await abrir()
     const alSalir = ver.mock.calls.length; expect(alSalir).toBeGreaterThan(0)
     crece(); expect(ver).toHaveBeenCalledTimes(alSalir + 1)
-    fireEvent.wheel(window); crece(); expect(ver).toHaveBeenCalledTimes(alSalir + 1)
-  } finally { Element.prototype.scrollIntoView = antes }
+    medidas.mockReturnValue([] as any); crece(); expect(ver).toHaveBeenCalledTimes(alSalir + 1) // el sitio la escondió (codex r3 #7)
+    medidas.mockReturnValue([{}] as any); fireEvent.wheel(window); crece(); expect(ver).toHaveBeenCalledTimes(alSalir + 1)
+  } finally { medidas.mockRestore(); Element.prototype.scrollIntoView = antes }
 })

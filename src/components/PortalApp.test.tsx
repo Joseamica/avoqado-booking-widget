@@ -53,9 +53,9 @@ describe('PortalApp: el negocio no se pudo leer', () => {
 describe('PortalApp: vuelve de pagar un paquete', () => {
   const RECIBIDO = /Recibimos tu pago/
   const mindform = { slug: 'mindform', name: 'Mindform', timezone: 'America/Mexico_City' } as any
-  const vuelve = async (compro: string | null, venue = 'mindform') => {
-    if (compro) sessionStorage.setItem('avq:compraDe', JSON.stringify({ venue: compro, cliente: 'c1' }))
-    window.history.replaceState({ delSitio: 1 }, '', '/cuenta?campaign=fall&avq_credits=success#abajo')
+  const vuelve = async (compro: string | null, venue = 'mindform', guardada = true) => {
+    if (compro && guardada) sessionStorage.setItem('avq:compraDe', JSON.stringify({ venue: compro, cliente: 'c1' }))
+    window.history.replaceState({ delSitio: 1 }, '', `/cuenta?campaign=fall&avq_credits=success${compro ? `&avq_de=${compro}` : ''}#abajo`)
     const r = render(<PortalApp venue={venue} locale="es" theme="light" />); await flushAll(); return r
   }
   beforeEach(() => { sessionStorage.clear(); vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(mindform) })
@@ -80,7 +80,13 @@ describe('PortalApp: vuelve de pagar un paquete', () => {
     expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
   })
 
-  it('abrió una liga de regreso sin haber comprado: no lo dice (codex r1 #2)', async () => {
+  it('el navegador no dejó guardar la compra: sale igual, el negocio viene en la dirección (codex r3 #2)', async () => {
+    await vuelve('mindform', 'mindform', false)
+    expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
+    expect(window.location.search).toBe('?campaign=fall')
+  })
+
+  it('una dirección sin negocio: «Mi cuenta» no la da por suya (codex r1 #2)', async () => {
     await vuelve(null)
     expect(screen.queryByText(RECIBIDO)).toBeNull()
   })

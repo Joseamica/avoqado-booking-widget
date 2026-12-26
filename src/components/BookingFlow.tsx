@@ -11,7 +11,7 @@ import {
   hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast, toastMessage, paquetePagadoEn,
   creditPacks, customerCredits, selectedCreditBalance, creditPacksLoading, creditPacksLoaded,
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
-  bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
+  bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, activeVenueSlug, hayClasesProximas,
   flowType, visibleProducts,
   selectedProducts, selectedStaffId, totalDuration, totalPrice, modifiersTotal, selectedModifiers,
   addSelectedProduct, removeSelectedProduct, setModifiersForProduct,
@@ -262,6 +262,9 @@ function formatHoursLabel(
 
   return tx.closed
 }
+
+/** La última compra de paquete cuyo saldo ya se está pidiendo en esta página (hz:8c06746c:D2). */
+let saldoPedidoDe: object | null = null
 
 export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const t = createT(props.locale)
@@ -1102,12 +1105,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.venue])
 
-  // El saldo nuevo, una vez por compra, la haya leído esta pieza o «Mi cuenta» (hz:8c06746c:D2, codex r2 #4).
-  const pagoVisto = useRef<object | null>(null)
+  // El saldo nuevo, una vez por compra en toda la página (el saldo es uno para todas las piezas), la haya leído quien la haya leído. Se
+  // apunta al empezar: si la sesión de este negocio llega después, se pide entonces (hz:8c06746c:D2, codex r2 #4, r3 #1 y #4).
   const pagoDelPaquete = paquetePagadoEn.value
   useEffect(() => {
-    if (!pagoDelPaquete || pagoDelPaquete.venue !== props.venue || pagoVisto.current === pagoDelPaquete) return
-    pagoVisto.current = pagoDelPaquete
+    if (!pagoDelPaquete || pagoDelPaquete.venue !== props.venue || activeVenueSlug.value !== props.venue || saldoPedidoDe === pagoDelPaquete) return
     // Fase 0.B: the balance is account data — only a logged-in customer can
     // poll it. A guest purchase still succeeds server-side (bound by contact);
     // we just can't show the fresh balance without a session.
@@ -1116,6 +1118,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const pollToken = customerToken.value
     const esQuienCompro = !!pagoDelPaquete.cliente && pagoDelPaquete.cliente === (leerSesion(props.venue)?.customer?.id ?? null)
     if (!pollToken || !esQuienCompro) return
+    saldoPedidoDe = pagoDelPaquete
     const vueltaRetorno = cambiosDeNegocio.current
     const epocaRetorno = epocaDe(props.venue)
 
@@ -1145,7 +1148,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     }
     tick()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagoDelPaquete, props.venue])
+  }, [pagoDelPaquete, props.venue, customerToken.value])
 
   // ----- Service-detail URL routing (Square-style deep link) ----------------
   // Hosted page can deep-link directly to a service's detail screen via
@@ -1697,7 +1700,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   // Dispatch custom events on host element
   function dispatchEvent(name: string, detail: Record<string, unknown>) {
     // hz:8c06746c:D2: ya usó su compra (respondió o «sí quedó»): ahora manda la confirmación de su reserva.
-    if (name === 'avoqado:confirmed') paquetePagadoEn.value = null
+    if (name === 'avoqado:confirmed' && paquetePagadoEn.value?.venue === props.venue) paquetePagadoEn.value = null
     props.hostElement.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }))
   }
 
@@ -2239,7 +2242,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       // Al cancelar se regresa a donde estaba (con su #packs, codex r3 #2). Al pagar no (`paquetePagadoAqui`).
       url.searchParams.set('avq_credits', 'cancel')
       const cancelUrl = url.toString()
-      const successUrl = props.enVentana ? paquetePagadoEnLaGeneral(venue) : paquetePagadoAqui()
+      const successUrl = props.enVentana ? paquetePagadoEnLaGeneral(venue) : paquetePagadoAqui(venue)
 
       // Fase 0.B / D655: la compra se liga a la clienta de la sesión (metadata.customerId del SERVIDOR), sin teléfono ni correo.
       // hz:cc60a312:D1 (Codex código r6 #1): desde la confirmación de una clase, el SERVIDOR coteja la hora ACTUAL de esa clase.
