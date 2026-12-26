@@ -106,7 +106,9 @@
   "manage": {
     "title": "Your Reservation",
     "cancelButton": "Cancel Reservation",
-    "cancelDisabledTooltip": "You can only cancel until {{hours}}h before the start.",
+    "tooLateOnline": "You can no longer change or cancel online. If you need to, contact the business.",
+    "askToCancel": "To cancel, contact the business.",
+    "askToChangeOrCancel": "To change or cancel, contact the business.",
     "cancelTitle": "Cancel Reservation",
     "cancelDescription": "Are you sure you want to cancel this reservation? This action cannot be undone.",
     "cancelReasonLabel": "Reason (optional)",
@@ -129,7 +131,6 @@
     "expiredAskStudioPhone": "To move it, contact the studio at {{phone}}.",
     "refundedSuccess": "We refunded {{count}} credit(s) to your account.",
     "rescheduleButton": "Change time",
-    "rescheduleDisabledTooltip": "You can only change time up to {{hours}}h before the start.",
     "rescheduleCallVenue": "To change it, call the business",
     "checkAgain": "Check again",
     "unlimitedCancelFree": "Cancelling costs you nothing: your unlimited pass stays the same.",

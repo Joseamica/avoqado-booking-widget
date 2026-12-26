@@ -40,17 +40,49 @@ describe('reservation language matches the widget', () => {
     expect(screen.getByText(date)).toBeTruthy()
     expect(screen.getByText(time)).toBeTruthy()
   })
+})
+
+// hz:dfe25992:D37: salían apagados y la razón iba en el `title`: en un teléfono no se ve.
+describe('lo que ya no puede hacer en línea se lee en la página, no en el title de un botón gris', () => {
+  type Motivo = NonNullable<PublicReservationDetail['cancellation']>['reason']
+  const abre = async (cancela: boolean, reason: Motivo, cambia: boolean, o: { locale?: 'es' | 'en'; phone?: string; status?: string; motivoCambio?: string } = {}) => {
+    const locale = o.locale ?? 'es', r = detail('PAID', o.status)
+    r.cancellation = { ...r.cancellation!, allowed: cancela, reason }
+    r.reschedule = { allowed: cambia, kind: 'appointment', minHoursBeforeStart: 2, productId: 'p', ...(o.motivoCambio && { reason: o.motivoCambio }) }
+    vi.mocked(api.getReservation).mockResolvedValue(r)
+    const { container } = render(<ManageBooking {...props} venueInfo={{ ...venue, phone: o.phone ?? null }} locale={locale} t={createT(locale)} />); await flush()
+    return container
+  }
+  const botones = () => (screen.getAllByRole('button') as HTMLButtonElement[])
+    .filter(b => /Cambiar horario|Cancelar|Change time|Cancel/.test(b.textContent!)).map(b => b.textContent + (b.disabled ? ' (gris)' : ''))
+  const YA_NO = 'Ya no se puede cambiar ni cancelar en línea. Si lo necesitas, contacta al negocio.'
 
   it.each([
-    ['es', 'Cancelar Reservación', 'Solo puedes cancelar hasta 2h antes del inicio.'],
-    ['en', 'Cancel Reservation', 'You can only cancel until 2h before the start.'],
-  ] as const)('explains a disabled cancellation in %s', async (locale, button, explanation) => {
-    const reservation = detail()
-    reservation.cancellation!.allowed = false
-    vi.mocked(api.getReservation).mockResolvedValue(reservation)
-    render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
-    expect(screen.getByRole('button', { name: button }).getAttribute('title')).toBe(explanation)
-    expect(api.cancelReservation).not.toHaveBeenCalled()
+    ['a tiempo', true, null, true, {}, ['Cambiar horario', 'Cancelar Reservación'], null],
+    ['pasó el plazo', false, 'TOO_LATE', false, {}, [], YA_NO],
+    ['ya empezó', false, 'ALREADY_STARTED', false, { motivoCambio: 'ALREADY_STARTED' }, [], YA_NO],
+    ['ya llegó', false, 'NOT_CANCELLABLE_STATUS', false, { status: 'CHECKED_IN' }, [], YA_NO],
+    ['cancelar apagado', false, 'NOT_ALLOWED', true, {}, ['Cambiar horario'], 'Para cancelar, contacta al negocio.'],
+    ['cancelar apagado y ya no la puede cambiar', false, 'NOT_ALLOWED', false, {}, [], 'Para cambiar o cancelar, contacta al negocio.'],
+    ['cambiar apagado', true, null, false, {}, ['Cancelar Reservación'], 'Para cambiarla, llama al negocio'],
+    ['pasó el plazo, en inglés', false, 'TOO_LATE', false, { locale: 'en' }, [], 'You can no longer change or cancel online. If you need to, contact the business.'],
+    ['cancelar apagado, en inglés', false, 'NOT_ALLOWED', true, { locale: 'en' }, ['Change time'], 'To cancel, contact the business.'],
+    ['los dos apagados, en inglés', false, 'NOT_ALLOWED', false, { locale: 'en' }, [], 'To change or cancel, contact the business.'],
+    // Recién movida o un SERVIDOR sin razón: no se sabe por qué, así que no se inventa.
+    ['sin razón', false, null, false, {}, ['Cambiar horario (gris)', 'Cancelar Reservación (gris)'], null],
+  ] as const)('%s', async (_caso, cancela, reason, cambia, o, quedan, frase) => {
+    const c = await abre(cancela, reason, cambia, o)
+    expect(botones()).toEqual(quedan)
+    if (frase) expect(screen.getAllByText(frase)).toHaveLength(1)
+    expect(c.textContent!.match(/contacta al negocio|llama al negocio|contact the business|call the business/g)?.length ?? 0).toBe(frase ? 1 : 0)
+    expect(c.querySelector('button[title]')).toBeNull()
+  })
+
+  it('con teléfono se puede llamar desde ahí; sin nada que explicar, no sale', async () => {
+    await abre(false, 'TOO_LATE', false, { phone: '+52 55 1234 5678' })
+    expect(screen.getByRole('link', { name: '+52 55 1234 5678' }).getAttribute('href')).toBe('tel:+525512345678')
+    cleanup(); await abre(true, null, true, { phone: '+52 55 1234 5678' })
+    expect(screen.queryByRole('link')).toBeNull()
   })
 })
 

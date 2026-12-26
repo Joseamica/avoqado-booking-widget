@@ -106,7 +106,9 @@
   "manage": {
     "title": "Tu Reservación",
     "cancelButton": "Cancelar Reservación",
-    "cancelDisabledTooltip": "Solo puedes cancelar hasta {{hours}}h antes del inicio.",
+    "tooLateOnline": "Ya no se puede cambiar ni cancelar en línea. Si lo necesitas, contacta al negocio.",
+    "askToCancel": "Para cancelar, contacta al negocio.",
+    "askToChangeOrCancel": "Para cambiar o cancelar, contacta al negocio.",
     "cancelTitle": "Cancelar Reservación",
     "cancelDescription": "¿Estás seguro de que deseas cancelar esta reservación? Esta acción no se puede deshacer.",
     "cancelReasonLabel": "Motivo (opcional)",
@@ -129,7 +131,6 @@
     "expiredAskStudioPhone": "Para cambiarla, escríbele al estudio al {{phone}}.",
     "refundedSuccess": "Te devolvimos {{count}} crédito(s) a tu cuenta.",
     "rescheduleButton": "Cambiar horario",
-    "rescheduleDisabledTooltip": "Solo puedes cambiar el horario hasta {{hours}}h antes del inicio.",
     "rescheduleCallVenue": "Para cambiarla, llama al negocio",
     "checkAgain": "Consultar de nuevo",
     "unlimitedCancelFree": "Cancelar no te cuesta nada: tu Ilimitado queda igual.",

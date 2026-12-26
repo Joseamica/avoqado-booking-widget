@@ -427,6 +427,15 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   // reservas en línea apagadas: todos los días saldrían vacíos.
   const sinCambioPor = (delPersonal && !reservation.reschedule?.allowed ? reservation.reschedule?.reason : null)
     ?? (esClase && venueInfo.publicBooking.enabled === false ? 'ONLINE_OFF' : null)
+  // hz:dfe25992:D37: lo que ya no puede hacer en línea se dice con palabras en lugar del botón gris. El SERVIDOR manda por qué no se cancela;
+  // sin esa razón (recién movida, por releer) los dos siguen grises y no se inventa. «Falta tu anticipo» lo dice el aviso del pago.
+  const cancela = reservation.cancellation?.allowed
+  const noCancelaPor = cancela === false ? reservation.cancellation?.reason : null
+  const noCambia = (sinCambioPor ?? reservation.reschedule?.reason) !== 'DEPOSIT_PENDING'
+    && (!!sinCambioPor || (reservation.reschedule?.allowed === false && !!(cancela || noCancelaPor)))
+  const porQueNo = !noCancelaPor ? (noCambia ? 'manage.rescheduleCallVenue' : null)
+    : !noCambia ? 'manage.askToCancel'
+    : noCancelaPor === 'NOT_ALLOWED' ? 'manage.askToChangeOrCancel' : 'manage.tooLateOnline'
   const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
 
   return (
@@ -685,28 +694,26 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         )}
         {!revisando && !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !showCancel && !showReschedule && (
           <>
-            {/* Reschedule — primary outline. Disabled when out of window. */}
-            {sinCambioPor && sinCambioPor !== 'DEPOSIT_PENDING' && (
-              <p style={{ margin: 0, textAlign: 'center', fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>{t('manage.rescheduleCallVenue')}</p>
+            {porQueNo && (
+              <p style={{ margin: 0, textAlign: 'center', fontSize: '14px', lineHeight: 1.5, color: 'var(--avq-fg, #111827)' }}>
+                <span>{t(porQueNo)}</span>
+                {venueInfo.phone && (
+                  <a href={`tel:${venueInfo.phone.replace(/[^\d+]/g, '')}`} style={{ display: 'block', padding: '8px 0', fontWeight: '600', color: 'inherit' }}>{venueInfo.phone}</a>
+                )}
+              </p>
             )}
-            {reservation.reschedule && !sinCambioPor && (
+            {reservation.reschedule && !sinCambioPor && !noCambia && (
               <Button
                 variant="outline"
                 fullWidth
                 // r11 #1: la clienta eligió otra cosa: el aviso de la cancelación sin respuesta ya no aplica
                 onClick={() => { stopReads(); setQuerying(false); setCambio(null); setShowReschedule(true) }}
                 disabled={!reservation.reschedule.allowed || abriendoPago}
-                title={!reservation.reschedule.allowed && reservation.reschedule.minHoursBeforeStart != null
-                  ? t('manage.rescheduleDisabledTooltip', {
-                      defaultValue: 'Solo puedes cambiar el horario hasta {{hours}}h antes del inicio.',
-                      hours: reservation.reschedule.minHoursBeforeStart,
-                    })
-                  : undefined}
               >
                 {t('manage.rescheduleButton', { defaultValue: 'Cambiar horario' })}
               </Button>
             )}
-            {reservation.cancellation && (
+            {reservation.cancellation && !noCancelaPor && (
               <Button
                 variant="destructive"
                 fullWidth
@@ -715,12 +722,6 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                   setShowCancel(true)
                 }}
                 disabled={!reservation.cancellation.allowed || abriendoPago}
-                title={!reservation.cancellation.allowed && reservation.cancellation.minHoursBeforeStart != null
-                  ? t('manage.cancelDisabledTooltip', {
-                      defaultValue: 'Solo puedes cancelar hasta {{hours}}h antes del inicio.',
-                      hours: reservation.cancellation.minHoursBeforeStart,
-                    })
-                  : undefined}
               >
                 {t('manage.cancelButton')}
               </Button>
