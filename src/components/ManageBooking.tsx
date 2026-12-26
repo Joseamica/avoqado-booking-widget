@@ -136,6 +136,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         ])
         if (!current()) return
         setReservation(fresh)
+        if (!initial) setCambio(null) // el aviso era de la lectura anterior (hz:dfe25992:D31)
         setLoading(false)
         if (fresh.depositStatus === 'PENDING' && attempts < 12) {
           next = setTimeout(read, 2500)

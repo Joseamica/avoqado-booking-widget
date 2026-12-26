@@ -21,7 +21,7 @@ interface RescheduleFlowProps {
   onSuccess: (r: Pick<PublicReservationDetail, 'confirmationCode' | 'status' | 'startsAt' | 'endsAt'>) => void
   /** hz:ea4f509b:D2: la reserva ya había cambiado (409 RESERVATION_CHANGED, no se tocó nada): la gestión avisa y relee la vigente. */
   onChanged: (err: unknown) => void
-  /** Dirección A (7-dic): tras el reenvío corto sigue sin saberse si el cambio quedó: la gestión relee la reserva y lo dice. */
+  /** Sin respuesta no se sabe si el cambio quedó: la gestión relee la reserva y lo dice. */
   onDudosa: () => void
   onCancel: () => void
 }
@@ -287,6 +287,8 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   const [holding, setHolding] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // hz:dfe25992:D31: desde que se manda la confirmación, la hora apartada es del SERVIDOR hasta que diga que no: ni el contador ni cerrar esto la sueltan.
+  const confirmando = useRef(false)
 
   // Fetch offered slots (excludes this reservation server-side) when date changes.
   useEffect(() => {
@@ -306,7 +308,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
     const tick = () => {
       const secs = Math.max(0, Math.round((holdExpiresAt - Date.now()) / 1000))
       setRemainingSec(secs)
-      if (secs <= 0) {
+      if (secs <= 0 && !confirmando.current) {
         if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
         setHoldId(null)
         setHoldExpiresAt(null)
@@ -323,7 +325,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   // Release any active hold on unmount.
   useEffect(() => {
     return () => {
-      if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
+      if (holdId && !confirmando.current) api.cancelHold(venueSlug, holdId).catch(() => {})
     }
   }, [holdId])
 
@@ -351,13 +353,15 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
 
   async function confirm() {
     if (!selectedSlot) return
+    confirmando.current = true
     setSubmitting(true)
     setError(null)
     try {
       onSuccess(await api.rescheduleAppointment(venueSlug, cancelSecret, { startsAt: selectedSlot.startsAt, holdId: holdId ?? undefined }))
     } catch (err: any) {
-      // Como la clase: no se sabe si el cambio quedó; la gestión relee la reserva y lo dice. El apartado se suelta solo al cerrarse esto.
+      // Como la clase: no se sabe si el cambio quedó; la gestión relee la reserva y lo dice. El apartado no se toca: vence solo.
       if (esRespuestaDudosa(err)) return onDudosa()
+      confirmando.current = false
       // Hold expired or slot taken → release + send back to pick again.
       if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
       setHoldId(null)

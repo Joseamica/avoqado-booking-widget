@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   confirmarCambioDeNumero, createPackCheckout, getCreditPacks, getCustomerPortal, getMisReservasDeClase, guardarTarjeta, listarMisPedidos, listarMisTarjetas,
-  pedirCambioDeNumero,
+  pedirCambioDeNumero, rescheduleAppointment,
 } from './booking'
 import { bindCustomerSessionToVenue, customerToken, tokenParaMandar } from '../state/booking'
 import { abrirPagina, borrarSesion, documentoNuevoParaPruebas, guardarSesion, leerSesion, paginaDe } from '../lib/sesionDeCliente'
@@ -188,4 +188,18 @@ describe('hz:3a184f5b:D3: los precios de los paquetes llegan como número', () =
     expect(packs[0].items[0].product.price).toBe(150.5)
     expect(packs.reduce((min, p) => (p.price < min.price ? p : min), packs[0]).id).toBe('b')
   })
+})
+
+// hz:dfe25992:D31 (Codex r2 #1 y #2): el tope de 15 s de la clase sirve porque allá el SERVIDOR deja de guardar a los 10 s; en citas no.
+it('confirmar el cambio de una cita espera lo que tarde el SERVIDOR: si contesta a los 20 s que sí quedó, se sabe', async () => {
+  vi.useFakeTimers()
+  const quedo = { confirmationCode: 'OWN-A', status: 'CONFIRMED', startsAt: '2026-10-09T22:00:00Z', endsAt: '2026-10-09T23:00:00Z' }
+  vi.stubGlobal('fetch', vi.fn((_u: string, init: RequestInit) => new Promise((res, rej) => {
+    init.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+    setTimeout(() => res({ ok: true, status: 200, headers: new Headers(), json: async () => quedo }), 20_000)
+  })))
+  const fin = vi.fn()
+  rescheduleAppointment('m', 'liga', { startsAt: quedo.startsAt, holdId: 'h1' }).then(fin, fin)
+  await vi.advanceTimersByTimeAsync(20_500)
+  expect(fin.mock.calls).toEqual([[quedo]])
 })

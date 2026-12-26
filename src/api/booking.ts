@@ -296,7 +296,8 @@ export function createRescheduleHold(
   })
 }
 
-/** Confirm an appointment reschedule to `startsAt` (consuming the hold). */
+/** Confirm an appointment reschedule to `startsAt` (consuming the hold). Sin tope a propósito (hz:dfe25992:D31): los 15 s de la clase sirven
+ *  porque allá el SERVIDOR deja de guardar a los 10 s; en citas no, y diríamos «no supimos» de un cambio que sigue en curso. */
 export function rescheduleAppointment(
   slug: string,
   cancelSecret: string,
@@ -305,7 +306,6 @@ export function rescheduleAppointment(
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule`, {
     method: 'POST',
     body: JSON.stringify(body),
-    signal: conTope(15_000), // como la clase
   })
 }
 
