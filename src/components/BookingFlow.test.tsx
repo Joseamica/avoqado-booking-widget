@@ -3372,22 +3372,19 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
       expect(incluidas()).toBe(true)
     })
 
-    it('una respuesta vieja que llega al final no quita el paquete que ya se ve (codex r3 #1)', async () => {
-      render(horarioDe()); await flush(); await flush()
-      await paga()
-      state.customerCredits.value = LAGREE_5() // lo trajo otro horario
-      await advance(1500 * 5); await flush() // éste agota sus intentos con el saldo viejo
-      expect(state.customerCredits.value?.purchases).toHaveLength(1)
-    })
-
-    it('una respuesta que salió antes que el saldo de su cita no se lo cambia por el paquete viejo (codex r5 #2)', async () => {
+    it('una respuesta que salió antes que el saldo de su cita no se lo cambia, traiga las compras que traiga; se vuelve a pedir (codex r3 #1, r5 #2, r6 #1)', async () => {
+      const viejo = (id: string) => saldo({ id, restante: 1, original: 4, vence: '2026-10-11T18:00:00Z' }).purchases[0]
       render(horarioDe()); await flush(); await flush()
       let llega = (_: unknown) => {}
       vi.mocked(api.getCustomerCredits).mockReturnValueOnce(new Promise(r => { llega = r }) as any)
       await paga()
       const deSuCita = LAGREE_5(); state.customerCredits.value = deSuCita // sólo el paquete que sirve para esa cita
-      await act(async () => { llega(saldo({ id: 'viejo', restante: 1, original: 4, vence: '2026-10-11T18:00:00Z' })) }); await flush()
+      await act(async () => { llega({ customer: null, purchases: [viejo('v1'), viejo('v2')] }) }); await flush()
       expect(state.customerCredits.value).toBe(deSuCita)
+      const todo = { ...deSuCita, purchases: [viejo('v1'), viejo('v2'), ...deSuCita.purchases] }
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(todo)
+      await advance(1500); await flush()
+      expect(state.customerCredits.value).toBe(todo)
     })
 
     it('con la sesión de otro negocio activa no lo pide; lo pide cuando regresa la de éste (codex r3 #4)', async () => {

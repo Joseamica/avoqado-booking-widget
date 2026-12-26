@@ -1134,10 +1134,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         if (!montado.current || cambiosDeNegocio.current !== vueltaRetorno || epocaDe(props.venue) !== epocaRetorno
           || !tokenParaMandar(props.venue, pollToken)) return
         const newCount = fresh.purchases.length
-        if (newCount > baselineCount || attempts >= maxAttempts) {
-          // El saldo es uno para toda la página: si otro horario (o su cita) lo cambió mientras ésta venía, sólo entra si trae más (codex r3 #1, r5 #2).
-          const enPantalla = customerCredits.value?.purchases?.length ?? 0
-          if (newCount > enPantalla || (newCount === enPantalla && customerCredits.value === alPedir)) customerCredits.value = fresh
+        // El saldo es uno para toda la página: si otro horario (o su cita) lo cambió mientras ésta venía, puede ser más vieja que lo que ya se
+        // ve. No entra: se vuelve a pedir (codex r3 #1, r5 #2, r6 #1).
+        const alDia = customerCredits.value === alPedir
+        if ((alDia && newCount > baselineCount) || attempts >= maxAttempts) {
+          if (alDia) customerCredits.value = fresh
           refrescarMisClases.current()
           return
         }
