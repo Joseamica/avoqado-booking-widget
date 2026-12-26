@@ -305,6 +305,7 @@ export function rescheduleAppointment(
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule`, {
     method: 'POST',
     body: JSON.stringify(body),
+    signal: conTope(15_000), // como la clase
   })
 }
 
