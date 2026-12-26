@@ -86,8 +86,6 @@ interface BookingFlowProps {
 }
 
 const MANAGE_STEP = 99
-/** Hasta cuántas personas se reservan en línea. El SERVIDOR no recibe más de 100 en una reserva. */
-const maximoDeLaMesa = (mesa: PublicVenueInfo['tableBooking']) => Math.min(mesa?.maxPartySize || 20, 100)
 /** hz:a71fa74a:D9: el widget de la página que se tocó al último (las señales del flujo son de todos los que haya). */
 let ultimoTocado: object | null = null
 /** hz:a71fa74a:D4: lo más que «Reserva cita» espera al apartado que sigue en camino; pasado eso, la reserva sale sin él (es opcional). */
@@ -556,17 +554,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // after the function returns, so they need the binding initialized by then.
   const config = getStepConfig(hasServiceStep.value, hasStaffStep.value)
 
-  // hz:dfe25992:D21: se reserva una MESA y para cuántos. `personas` = `maximoPorMesa + 1` es «Más de N personas» (`elegidas` = Infinity): ésa no se
-  // reserva en línea.
+  // hz:dfe25992:D21: se reserva una MESA y para cuántos. Lo que ella eligió (o el número con que abrió) ya no cambia aunque cambie la mesa mayor: si
+  // no caben, aquí se le dice a quién llamar, y al guardar lo revisa el SERVIDOR. «Más de N personas» es Infinity.
   const mesa = mesaEnLinea.value
-  const maximoPorMesa = maximoDeLaMesa(mesa)
+  const maximoPorMesa = Math.min(mesa?.maxPartySize || 20, 100) // el SERVIDOR no recibe más de 100 en una reserva
   const [elegidas, setElegidas] = useState<number | null>(null)
-  const personas = Math.min(elegidas ?? Math.min(2, maximoPorMesa), maximoPorMesa + 1)
-  const cuantasSon = useRef(personas)
-  cuantasSon.current = elegidas ?? personas
+  const deFabrica = useRef<number | null>(null)
+  if (mesa) deFabrica.current ??= Math.min(2, maximoPorMesa)
+  const personas = elegidas ?? deFabrica.current ?? 2
+  const noCaben = !!mesa && personas > maximoPorMesa
   const [horasFallaron, setHorasFallaron] = useState<string | null>(null)
   /** Junto al calendario: en el recuadro no hay lugar (y sigue en otra pestaña), y un grupo que no cabe no reserva aquí. */
-  const sinResumen = !!mesa && (enRecuadro() || personas > maximoPorMesa)
+  const sinResumen = !!mesa && (enRecuadro() || noCaben)
 
   /**
    * Fase 1 — ¿este cliente está frenado por la APROBACIÓN del negocio?
@@ -1371,12 +1370,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const staffCapabilityChanged =
           prev.appointmentWindowSemantics !== fresh.appointmentWindowSemantics ||
           JSON.stringify(prev.staffSelection) !== JSON.stringify(fresh.staffSelection)
-        // hz:dfe25992:D21: dejó de recibir mesas en línea, o su grupo ya no cabe (o ahora sí). Otra mesa mayor no la mueve de donde va, y «Cambiar
-        // horario» también usa la de ahora.
-        const cabe = (v: PublicVenueInfo) => cuantasSon.current <= maximoDeLaMesa(v.tableBooking)
-        const mesasChanged = !prev.tableBooking !== !fresh.tableBooking || cabe(prev) !== cabe(fresh)
-        if (prev.tableBooking && fresh.tableBooking && (!mesasChanged || step.value === MANAGE_STEP) && prev.tableBooking.maxPartySize !== fresh.tableBooking.maxPartySize) {
-          setElegidas(cuantasSon.current)
+        // hz:dfe25992:D21: empezó o dejó de recibir mesas en línea (`null` no es lo mismo que no venir). Si sólo cambió su mesa mayor, se estrena
+        // ahí mismo sin moverla de donde va: también en «Gracias por tu reserva» y «Gestionar», que la usan para «Cambiar horario».
+        const mesasChanged = (prev.tableBooking && true) !== (fresh.tableBooking && true)
+        if ((!mesasChanged || step.value === MANAGE_STEP) && prev.tableBooking?.maxPartySize !== fresh.tableBooking?.maxPartySize) {
           venueInfo.value = { ...prev, tableBooking: fresh.tableBooking }
         }
         if (!productsChanged && !hoursChanged && !staffCapabilityChanged && !mesasChanged) {
@@ -1587,7 +1584,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const info = venueInfo.value
     if (!date || !info) return
     const turno = ++turnoDeHorarios.current // una lista pedida antes no pisa a la de después
-    if (mesa && personas > maximoPorMesa) {
+    if (noCaben) {
       setSlots([])
       setSlotsLoading(false)
       return
@@ -1652,7 +1649,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // Load availability when date changes
   useEffect(() => {
     void fetchSlots()
-  }, [selectedDate.value, selectedProduct.value?.id, selectedProducts.value.map(product => product.id).join(','), selectedStaffId.value, personas])
+  }, [selectedDate.value, selectedProduct.value?.id, selectedProducts.value.map(product => product.id).join(','), selectedStaffId.value, personas, noCaben])
 
   // hz:dfe25992:D21: `?dia=2026-12-29&personas=4`, a donde manda el recuadro: abre ya en esas horas. Una vez, y sólo en la página propia (como
   // `?clase=`). Va después de pedir las horas, para que salga una sola consulta.
@@ -1660,7 +1657,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const info = venueInfo.value
     const url = new URL(window.location.href)
     if (!props.showIdentity || !info || !mesa || !(url.searchParams.has('dia') || url.searchParams.has('personas'))) return
-    const liga = z.object({ dia: z.string().date(), personas: z.coerce.number().int().min(1).max(maximoPorMesa) })
+    const liga = z.object({ dia: z.string().date(), personas: z.coerce.number().int().min(1).max(100) })
       .safeParse(Object.fromEntries(url.searchParams)).data
     url.searchParams.delete('dia')
     url.searchParams.delete('personas')
@@ -3505,7 +3502,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             <div class="avq-appts-main">
               {mesa && (
                 <PersonasDeLaMesa
-                  personas={personas}
+                  personas={Math.min(personas, maximoPorMesa + 1)}
                   maximo={maximoPorMesa}
                   onElegir={n => {
                     setElegidas(n > maximoPorMesa ? Infinity : n)
@@ -3517,7 +3514,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   t={t}
                 />
               )}
-              {!(mesa && personas > maximoPorMesa) && <DateTimePickerSquare
+              {!noCaben && <DateTimePickerSquare
                 selectedDate={selectedDate.value}
                 onSelectDate={async (date) => {
                   if (mesa && abrirSuPagina(props.venue, `/appointments?dia=${date}&personas=${personas}`, props.locale)) return

@@ -1,7 +1,7 @@
 // hz:dfe25992:D21 — reservar MESA. Si la ficha del negocio trae `tableBooking` (lo decide el SERVIDOR), la página pregunta primero cuántas
 // personas son, enseña sólo las horas donde cabe ese grupo y dice «mesa» de principio a fin. Las citas y las clases no cambian.
 import { h } from 'preact'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 import * as api from '../api/booking'
 import { createT } from '../i18n'
@@ -299,17 +299,49 @@ describe('reservar la mesa', () => {
     expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ partySize: 4, startsAt: '2026-10-08T16:00:00Z' })
   })
 
-  it('… y si eran 6 y ya no caben, sí la regresa a elegir', async () => {
+  it('… y si eran 6 y ya no caben: se lo dice al reservar, sin cambiarle el número, y a quién llamar', async () => {
     await hastaTusDatos({}, 6); await llena()
     await regresaCon({ tableBooking: { maxPartySize: 4 } })
-    expect(state.toastMessage.value?.text).toBe('El horario cambió. Vuelve a elegir tu día.')
-    expect(enLaPantalla()).toContain('Más de 4 personas')
+    expect(screen.getByText('Mesa para 6 personas')).toBeTruthy()
+    vi.mocked(api.createReservation).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 409, data: { code: 'SIN_MESA', message: 'Ya no está' } }))
+    await toca('Reservar mesa')
+    expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ partySize: 6 })
+    expect(selector()!.selectedOptions[0].text).toBe('Más de 4 personas')
+    expect(enLaPantalla()).toContain('Para grupos de más de 4')
   })
 
-  it('no había tocado cuántas son: el número que ya leyó no cambia solo porque cambió la mesa mayor', async () => {
-    await montar({ tableBooking: { maxPartySize: 1 } }); await toca(DIA); await toca('10:00')
+  it('dos formularios del mismo restaurante: el que eligió 6 dice 6 y manda 6 aunque el otro se haya enterado antes de que ya no caben', async () => {
+    await montar()
+    const otro = within(render(<BookingFlow props={{ venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'unified', hostElement: document.createElement('div') }} />, { container: document.body.appendChild(document.createElement('div')) }).container as HTMLElement); await flush()
+    const segundo = async (nombre: string) => { fireEvent.click(otro.getByRole('button', { name: nombre })); await flush() }
+    fireEvent.change(otro.getByRole('combobox'), { target: { value: '6' } }); await flush(); await segundo(DIA); await segundo('10:00')
+    const [nombre, telefono] = ['text', 'tel'].map(tipo => otro.getAllByRole('textbox').find(e => (e as HTMLInputElement).type === tipo)!)
+    fireEvent.input(nombre, { target: { value: 'Ana' } }); fireEvent.input(telefono, { target: { value: '5512345678' } })
+    await regresaCon({ tableBooking: { maxPartySize: 4 } })
+    expect(screen.queryByText('Mesa para 5 personas')).toBeNull()
+    expect(screen.getByText('Mesa para 6 personas')).toBeTruthy()
+    await segundo('Reservar mesa')
+    expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ partySize: 6 })
+  })
+
+  it.each([['1 persona', 1, 6], ['2 personas', 6, 1]])('no había tocado cuántas son: el «%s» que ya leyó no cambia solo porque cambió la mesa mayor', async (lee, antes, ahora) => {
+    await montar({ tableBooking: { maxPartySize: antes } }); await toca(DIA); await toca('10:00')
+    await regresaCon({ tableBooking: { maxPartySize: ahora } })
+    expect(screen.getByText(`Mesa para ${lee}`)).toBeTruthy()
+  })
+
+  it('el DUEÑO vuelve a poner su mesa de 6 mientras ella lee que no caben: salen las horas de su día para 6', async () => {
+    await montar(); await elige(6); await toca(DIA); await regresaCon({ tableBooking: { maxPartySize: 4 } })
+    expect(screen.queryByRole('button', { name: '10:00' })).toBeNull()
     await regresaCon({ tableBooking: { maxPartySize: 6 } })
-    expect(screen.getByText('Mesa para 1 persona')).toBeTruthy()
+    expect(selector()!.value).toBe('6')
+    expect(pedidas()).toEqual([['2026-10-08', 6], ['2026-10-08', 6]])
+    expect(screen.getByRole('button', { name: '10:00' })).toBeTruthy()
+  })
+
+  it('una tienda sin servicios corrige su giro a restaurante y todavía no recibe mesas: se entera', async () => {
+    await montar({ tableBooking: undefined }); await regresaCon({ tableBooking: null })
+    expect(enLaPantalla()).toContain(NO_RECIBE)
   })
 
   it('«Más de 6 personas» no se vuelve «7 personas» cuando el DUEÑO pone una mesa de 8', async () => {
@@ -327,6 +359,23 @@ describe('reservar la mesa', () => {
     expect(screen.getByText('Tu Reservación')).toBeTruthy()
     await toca(/Cambiar horario|Reprogramar/)
     expect(enLaPantalla().includes('Para cambiar')).toBe(llama)
+  })
+
+  it('reservó para 6 y sigue en «Gracias por tu reserva» cuando el DUEÑO quita su mesa de 6: «Cambiar horario» ya le dice que llame', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...reserva, partySize: 6 })
+    await hastaTusDatos({}, 6); await llena(); await toca('Reservar mesa')
+    await regresaCon({ tableBooking: { maxPartySize: 4 } })
+    expect(screen.getByText('Mesa para 6 personas')).toBeTruthy()
+    await toca('Reprogramar'); await toca(/Cambiar horario|Reprogramar/)
+    expect(enLaPantalla()).toContain('Para cambiar')
+  })
+
+  it('en «Tu Reservación» para 6 de un restaurante que no recibía mesas en línea y empieza a recibir hasta 4: también', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...reserva, partySize: 6 })
+    window.history.replaceState({}, '', '/sitio?manage=local-a'); await montar({ tableBooking: null })
+    await regresaCon({ tableBooking: { maxPartySize: 4 } })
+    await toca(/Cambiar horario|Reprogramar/)
+    expect(enLaPantalla()).toContain('Para cambiar')
   })
 
   it('dos formularios del mismo restaurante en una página: los dos confirman las personas de la reserva que se hizo', async () => {
@@ -565,7 +614,7 @@ describe('la liga con día y personas, a donde manda el recuadro', () => {
   })
 
   it.each([
-    '?dia=ayer&personas=-3', '?dia=2026-10-08&personas=-3', '?dia=2026-10-08&personas=7', '?dia=2026-10-08&personas=2.5', '?dia=2026-10-08&personas=',
+    '?dia=ayer&personas=-3', '?dia=2026-10-08&personas=-3', '?dia=2026-10-08&personas=101', '?dia=2026-10-08&personas=2.5', '?dia=2026-10-08&personas=',
     '?dia=2026-10-08', '?personas=4', '?dia=2026-02-30&personas=4', '?dia=2026-10-05&personas=4', '?dia=2027-06-01&personas=4', '?dia=&personas=',
   ])('mal escrita (%s): abre normal y limpia la barra', async liga => {
     await enSuPagina(liga)
@@ -573,6 +622,15 @@ describe('la liga con día y personas, a donde manda el recuadro', () => {
     expect(selector()!.value).toBe('2')
     expect(screen.getByRole('button', { name: DIA })).toBeTruthy()
     expect(window.location.search).toBe('')
+  })
+
+  it('eligió 7 en el recuadro y el DUEÑO quitó esa mesa antes de que tocara el día: conserva su grupo y dice a quién llamar; con 4, las horas de ese día', async () => {
+    await enSuPagina('?dia=2026-11-12&personas=7')
+    expect(selector()!.selectedOptions[0].text).toBe('Más de 6 personas')
+    expect(enLaPantalla()).toContain('Para grupos de más de 6')
+    expect(pedidas()).toEqual([])
+    await elige(4)
+    expect(pedidas()).toEqual([['2026-11-12', 4]])
   })
 
   it('en el sitio de otro, esos parámetros son suyos', async () => {
