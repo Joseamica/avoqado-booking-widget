@@ -327,8 +327,10 @@ export const visibleProducts = computed<Product[]>(() => {
 })
 
 export const hasServiceStep = computed(() => pasaPorServicios(visibleProducts.value))
+/** hz:dfe25992:D21: aquí se reserva una MESA (lo dice la ficha del negocio); no hay servicio ni profesionista que elegir. */
+export const mesaEnLinea = computed(() => (flowType.value === 'appointments' ? venueInfo.value?.tableBooking : undefined))
 export const hasStaffStep = computed(
-  () => flowType.value === 'appointments' && venueInfo.value?.staffSelection?.enabled === true,
+  () => flowType.value === 'appointments' && venueInfo.value?.staffSelection?.enabled === true && !mesaEnLinea.value,
 )
 
 /** Combined duration of all selected products PLUS picked modifier duration deltas,
@@ -513,7 +515,7 @@ export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false)
     : flowType.value === 'classes'
       ? all.filter(p => p.type === 'CLASS')
       : all.filter(p => p.type !== 'CLASS')
-  const staffSelectionEnabled = flowType.value === 'appointments' && venueData.staffSelection?.enabled === true
+  const staffSelectionEnabled = flowType.value === 'appointments' && venueData.staffSelection?.enabled === true && !venueData.tableBooking
   const config = getStepConfig(pasaPorServicios(visible), staffSelectionEnabled)
   selectedSlot.value = null
   selectedSpotIds.value = []

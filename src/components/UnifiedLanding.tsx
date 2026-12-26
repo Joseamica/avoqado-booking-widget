@@ -12,7 +12,7 @@ import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, bordeDePaquete } 
 interface UnifiedLandingProps {
   /** Product list from venueInfo — used to decide which CTAs to surface. */
   products: Product[]
-  /** Su giro reserva mesas: aunque no tenga servicios, «Reservar» lleva al calendario (hz:dfe25992:D21). */
+  /** Recibe reservas de mesa en línea (`tableBooking`): aunque no tenga servicios, «Reservar» lleva al calendario (hz:dfe25992:D21). */
   reservaMesa?: boolean
   /** Credit packs the venue offers (loaded async — empty array = none configured). */
   creditPacks: CreditPackPublic[]

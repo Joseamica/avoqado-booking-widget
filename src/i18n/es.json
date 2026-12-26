@@ -442,6 +442,29 @@
     "categoryAll": "Todas",
     "noResults": "No encontramos servicios que coincidan"
   },
+  "mesa": {
+    "titulo": "Reserva una mesa",
+    "cuantas": "¿Para cuántas personas?",
+    "personas": "{{n}} personas",
+    "personas_one": "1 persona",
+    "masDe": "Más de {{n}} personas",
+    "masDe_one": "Más de 1 persona",
+    "llama": "Para grupos de más de {{n}}, llama al restaurante",
+    "mesaPara": "Mesa para {{n}} personas",
+    "mesaPara_one": "Mesa para 1 persona",
+    "sinMesa": "No hay mesa para {{n}} personas ese día. Prueba otro día o menos personas.",
+    "sinMesa_one": "No hay mesa para 1 persona ese día. Prueba otro día.",
+    "summary": {
+      "title": "Resumen de la reserva",
+      "reserveAppointment": "Reservar mesa"
+    },
+    "errors": {
+      "appointmentBusyRetry": "Había mucho movimiento y tu reserva no se guardó. Vuelve a tocar «{{boton}}»."
+    },
+    "staffSelection": {
+      "catalogChanged": "El horario del restaurante cambió. Vuelve a elegir tu día."
+    }
+  },
   "bookingAccess": {
     "blockedPlan": "Este negocio no tiene reservaciones en línea disponibles por el momento.",
     "blockedPublicBookingOff": "Las reservaciones en línea están desactivadas. Contacta al negocio para reservar.",

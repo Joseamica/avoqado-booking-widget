@@ -8,6 +8,7 @@ import { TimeSlotPicker } from './TimeSlotPicker'
 import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
+import { queReservo } from './PersonasDeLaMesa'
 import { newAttemptKey } from '../order/attempt'
 import { esRespuestaDudosa } from '../api/respuestaDudosa'
 
@@ -83,7 +84,7 @@ function RescheduleContextBanner({
       <div style={{ color: 'var(--avq-muted-fg, #6b7280)', fontSize: '12px' }}>
         {t('reschedule.context', {
           defaultValue: '{{product}} · {{date}} {{time}}',
-          product: reservation.product?.name ?? '',
+          product: queReservo(reservation, venueInfo, t),
           date: oldDate,
           time: oldTime,
         })}

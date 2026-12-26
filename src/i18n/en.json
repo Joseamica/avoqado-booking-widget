@@ -442,6 +442,29 @@
     "categoryAll": "All",
     "noResults": "No services match your search"
   },
+  "mesa": {
+    "titulo": "Book a table",
+    "cuantas": "How many people?",
+    "personas": "{{n}} people",
+    "personas_one": "1 person",
+    "masDe": "More than {{n}} people",
+    "masDe_one": "More than 1 person",
+    "llama": "For groups of more than {{n}}, call the restaurant",
+    "mesaPara": "Table for {{n}}",
+    "mesaPara_one": "Table for 1",
+    "sinMesa": "No table for {{n}} that day. Try another day or fewer people.",
+    "sinMesa_one": "No table for 1 that day. Try another day.",
+    "summary": {
+      "title": "Reservation summary",
+      "reserveAppointment": "Book table"
+    },
+    "errors": {
+      "appointmentBusyRetry": "It got busy and your reservation was not saved. Tap “{{boton}}” again."
+    },
+    "staffSelection": {
+      "catalogChanged": "The restaurant's hours changed. Pick your day again."
+    }
+  },
   "bookingAccess": {
     "blockedPlan": "Online booking is not available at this business right now.",
     "blockedPublicBookingOff": "Online booking is turned off. Contact the business to book.",

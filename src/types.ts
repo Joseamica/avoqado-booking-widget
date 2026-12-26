@@ -193,6 +193,11 @@ export interface PublicVenueInfo {
     mode: 'RELAY' | 'WA_ME_FALLBACK' | 'DISABLED'
     canMessage: boolean
   }
+  /**
+   * hz:dfe25992:D21: el negocio recibe reservas de MESA en línea. Lo decide el SERVIDOR (giro, sin servicios y con un tope); si no viene,
+   * no se ofrecen. `maxPartySize` son las personas de su mesa más grande; `null`, sin tope por mesa.
+   */
+  tableBooking?: { maxPartySize: number | null }
 }
 
 export interface OperatingHours {
