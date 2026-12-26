@@ -330,6 +330,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     setReturnNoticeClosed(false)
     if (recovery.saved) {
       showPortal.value = false
+      if (recovery.returned) ultimoTocado = inicioDeLaPantalla // hz:0f02ba7c:D7: viene de pagar aquí; el sitio donde está pegado carga desde arriba
       openManage(recovery.saved.cancelSecret)
       // hz:0f02ba7c:D7: desde «Tu Reservación» también se va a pagar: si revive con «atrás», se entera de si ya pagó (como la de abajo).
       const { liga, outcome } = recovery.saved
@@ -366,6 +367,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       const saved = guardada?.cancelSecret === suya.cancelSecret ? guardada : suya
       Object.assign(recoveryRef.current!, { saved, paymentUnfinished: saved.outcome !== 'success' })
       if (suya.abierta && (showPortal.value || manageSecret.value !== suya.cancelSecret)) return // ya la vio y pasó a otra pantalla
+      if (suya.abierta) ultimoTocado = null // hz:0f02ba7c:D7: ya la había visto; viene del menú del sitio, por ejemplo, y la página no se mueve sola
       suya.abierta = true
       showPortal.value = false
       setNotaDeClase('')
@@ -636,7 +638,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     showPaymentSelector, showCreditSelector, showNoCreditsBuyPrompt, !!revision,
   ].join()
   const verDesdeSuInicio = () => {
-    if (ultimoTocado === inicioDeLaPantalla) inicioDeLaPantalla.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+    const inicio = ultimoTocado === inicioDeLaPantalla ? inicioDeLaPantalla.current : null
+    // Si quedó más abajo de lo que se ve, `nearest` lo dejaría en el borde de abajo.
+    inicio?.scrollIntoView?.({ block: inicio.getBoundingClientRect().top > window.innerHeight ? 'start' : 'nearest', behavior: 'instant' })
   }
   useLayoutEffect(verDesdeSuInicio, [pantalla])
   // hz:0f02ba7c:D6: con respuesta rápida, el segundo toque de un doble toque caía en un botón de la confirmación y la clienta la perdía de vista.

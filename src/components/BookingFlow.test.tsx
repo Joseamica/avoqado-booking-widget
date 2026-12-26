@@ -2474,6 +2474,26 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
       await revive()
       expect(screen.getByText('¡Tu lugar está apartado!')).toBeTruthy()
     })
+    // Auditoría r2 #1 y #2, medidas en Chromium con las reservas pegadas 1,500 px abajo.
+    async function vista(f: (lleva: ReturnType<typeof vi.fn>) => Promise<void>) {
+      const antes = Element.prototype.scrollIntoView, lleva = vi.fn()
+      const abajo = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 5000 } as DOMRect)
+      Element.prototype.scrollIntoView = lleva
+      try { await f(lleva) } finally { Element.prototype.scrollIntoView = antes; abajo.mockRestore() }
+    }
+    it('pegada más abajo en el sitio del negocio: «‹ Regresar» lo carga desde arriba, y la página baja hasta «Tu Reservación»; otra recarga no', () => vista(async lleva => {
+      await regresaCargando()
+      expect(lleva).toHaveBeenLastCalledWith({ block: 'start', behavior: 'instant' })
+      cleanup(); resetSignals(); lleva.mockClear(); render(<BookingFlow props={props()} />); await flush()
+      abrioSuReserva()
+      expect(lleva).not.toHaveBeenCalled()
+    }))
+    it('ya la había visto, fue a otra página del sitio y volvió con «atrás»: la página no se mueve sola', () => vista(async lleva => {
+      await seFueAPagar(); await revive(); abrioSuReserva()
+      expect(lleva).toHaveBeenCalled(); lleva.mockClear()
+      await revive(); abrioSuReserva()
+      expect(lleva).not.toHaveBeenCalled()
+    }))
     it('desde ahí empieza otra y sale a otra liga del sitio: al revivir sigue en la nueva', async () => {
       await regresaCargando()
       fireEvent.click(boton('Hacer una Nueva Reservación')!); await flush()
