@@ -4837,7 +4837,8 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
     await openAppointmentForm()
     await llenar(); await reservar()
     expect(api.createReservation).toHaveBeenCalledTimes(1)
-    expect(enviado(0)).not.toHaveProperty('aPagarHoyEsperado')
+    expect(enviado(0).aPagarHoyEsperado).toBe(0) // hz:0e9fdf20:D4: el «—» que vio; con algo que pagar hoy, el SERVIDOR contesta 409
+    expect(enviado(0)).not.toHaveProperty('aPagarEnLaCitaEsperado')
     // Compatibilidad r1 #1: aun sin cotización, la página nueva dice que cobra por servicio; el SERVIDOR no la confunde con la
     // página publicada (que no manda importes) y no le aplica la regla vieja del primer servicio.
     expect(enviado(0).cobroPorServicio).toBe(true)
@@ -5176,6 +5177,56 @@ describe('D1 · el cobro de la cita lo calcula el SERVIDOR', () => {
       await openAppointmentForm()
       expect(fila('A pagar hoy')).toContain(`$${cotizado.aPagarHoy}`)
       expect(document.body.textContent).not.toContain('puede quedarse')
+    })
+
+    // Auditoría de pantallas #1: con la cotización caída, una cita con depósito llegaba a pagar sin leer cuánto ni qué puede perder.
+    describe('sin cotización', () => {
+      const CAMBIO = { status: 409, data: { code: 'APPOINTMENT_AMOUNT_CHANGED', message: 'x' } }
+
+      it('y sí había depósito: 409, ve el importe y la frase, y el segundo toque reserva', async () => {
+        negocio(CON_D4)
+        vi.mocked(api.cotizarCita).mockRejectedValueOnce(new Error('sin red')).mockResolvedValue(cobro(300, 200))
+        vi.mocked(api.createReservation).mockRejectedValueOnce(CAMBIO)
+        await openAppointmentForm()
+        await llenar(); await reservar()
+        expect(enviado(0).aPagarHoyEsperado).toBe(0) // lo que vio: «—»
+        expect(enviado(0)).not.toHaveProperty('aPagarEnLaCitaEsperado')
+        expect(screen.getByRole('alert').textContent).toContain('Revisa el resumen y vuelve a tocar «Reserva cita».')
+        expect(fila('A pagar hoy')).toContain('$300')
+        expect(costado()).toContain(pierde('$300'))
+        expect(api.createReservation).toHaveBeenCalledTimes(1)
+        await reservar()
+        expect(enviado(1)).toMatchObject({ aPagarHoyEsperado: 300, aPagarEnLaCitaEsperado: 200 })
+      })
+
+      it('y tras el 409 vuelve a fallar: ningún toque reserva a ciegas y el botón sigue vivo hasta que llega el importe', async () => {
+        negocio(CON_D4)
+        vi.mocked(api.cotizarCita).mockRejectedValueOnce(new Error('sin red')).mockRejectedValueOnce(new Error('sin red'))
+          .mockRejectedValueOnce(new Error('sin red')).mockResolvedValue(cobro(300, 200))
+        vi.mocked(api.createReservation).mockRejectedValueOnce(CAMBIO)
+        await openAppointmentForm()
+        await llenar(); await reservar(); await reservar()
+        expect(api.createReservation).toHaveBeenCalledTimes(1)
+        expect((screen.getByRole('button', { name: 'Reserva cita' }) as HTMLButtonElement).disabled).toBe(false)
+        await reservar()
+        expect(api.createReservation).toHaveBeenCalledTimes(1)
+        expect(costado()).toContain(pierde('$300'))
+        await reservar()
+        expect(enviado(1).aPagarHoyEsperado).toBe(300)
+      })
+
+      it('pagando con sus créditos no manda importes', async () => {
+        negocio(CON_D4)
+        anaConCreditos([{ id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE', itemBalances: [
+          { id: 'b-5', productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 },
+        ] }])
+        await openAppointmentForm()
+        fireEvent.click(screen.getByRole('button', { name: /Pagar con créditos/ })); await flush()
+        await reservar()
+        expect(enviado(0).creditItemBalanceId).toBe('b-5')
+        expect(enviado(0)).not.toHaveProperty('aPagarHoyEsperado')
+        state.clearCustomerSession('studio-a')
+      })
     })
 
     // Un restaurante con depósito fijo y sin servicios: antes no se cotizaba y el cliente llegaba a pagar sin haber visto cuánto.

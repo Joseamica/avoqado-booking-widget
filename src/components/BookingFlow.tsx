@@ -490,7 +490,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   useEffect(() => { setInlinePayment(prev => (prev?.kind === 'credits' ? null : prev)) }, [creditSeats, slotStartsAt])
   // hz:cf6cbc51:D1 (dirección A): «A pagar hoy / en la cita» los calcula el SERVIDOR con lo mismo que cobra; aquí sólo se enseña.
   // Se vuelve a pedir cuando cambian los servicios, los extras o las personas. Mientras llega, el resumen dice «—» y «Reservar
-  // cita» espera; si no llega (sin red), se puede reservar igual y la confirmación enseña lo que guardó el SERVIDOR.
+  // cita» espera; si no llega (sin red), quien hoy no paga nada reserva igual, y a quien paga en línea el 409 se lo enseña primero.
   const [cobroCita, setCobroCita] = useState<CobroDeLaCita | null>(null)
   const [cargandoCobro, setCargandoCobro] = useState(false)
   // Sube cuando el SERVIDOR dice que el importe cambió: se vuelve a cotizar la selección de AHORA (no se cree el 409, que pudo
@@ -2362,12 +2362,12 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         creditItemBalanceIds: creditBalanceIds,
         modifierSelections: selectedModifiers.value.length > 0 ? selectedModifiers.value : undefined,
         // hz:cf6cbc51:D1: el «A pagar hoy» que vio; si el SERVIDOR ya calcula otro, no guarda y contesta 409.
-        // Una mesa no espera la cotización (hz:0e9fdf20:D4): sin ella manda 0, el «—» que vio; si sí había depósito, el 409 se lo enseña
-        // antes de pagar. No manda lo de la cita: su resumen no lo enseña.
-        ...(esMesa ? { aPagarHoyEsperado: cobroCita?.aPagarHoy ?? 0 }
-          : !clase && cobroCita && !creditBalanceId && !creditBalanceIds?.length
-          ? { aPagarHoyEsperado: cobroCita.aPagarHoy, aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita }
-          : {}),
+        // Sin cotización manda 0, el «—» que vio (hz:0e9fdf20:D4): si sí había que pagar hoy, el 409 se lo enseña antes de pagar.
+        // Una mesa no manda lo de la cita: su resumen no lo enseña.
+        ...(!slot.classSessionId && !creditBalanceId && !creditBalanceIds?.length ? {
+          aPagarHoyEsperado: cobroCita?.aPagarHoy ?? 0,
+          ...(cobroCita && !esMesa ? { aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita } : {}),
+        } : {}),
         // Compatibilidad r1 #1: esta página cobra por servicio aunque no haya podido cotizar; sin la marca, el SERVIDOR la tomaría
         // por la página publicada y le aplicaría la regla vieja (sólo el primer servicio).
         ...(!clase ? { cobroPorServicio: true as const } : {}),
