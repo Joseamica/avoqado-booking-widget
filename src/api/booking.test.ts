@@ -6,6 +6,7 @@ import {
 import { bindCustomerSessionToVenue, customerToken, tokenParaMandar } from '../state/booking'
 import { abrirPagina, borrarSesion, documentoNuevoParaPruebas, guardarSesion, leerSesion, paginaDe } from '../lib/sesionDeCliente'
 import { loadSession } from '../order/session'
+import { rescheduleAppointment, rescheduleReservation } from './booking'
 
 const PHONE = '+525512345678'
 const unica = { token: 'tok-A', customer: { id: 'c1', firstName: 'Ana', lastName: null, email: null, phone: PHONE },
@@ -52,6 +53,25 @@ describe('transporte autenticado de reservas y portal (codex-r7 H3)', () => {
     const fin = vi.fn()
     createPackCheckout('m', 'pack1', { phone: PHONE, successUrl: 'x', cancelUrl: 'y' }).then(fin, fin)
     await vi.advanceTimersByTimeAsync(19_000)
+    expect(fin).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(fin).toHaveBeenCalled()
+  })
+})
+
+// hz:ea4f509b:D2 (clase) y hz:dfe25992:D21 (cita y mesa): si el SERVIDOR no contesta, la gestión relee la reserva y lo dice; nunca gira para siempre.
+describe('cambiar el horario no espera más de 15 s', () => {
+  it.each([
+    ['de una clase', () => rescheduleReservation('m', 'sec', { classSessionId: 'cs-a' })],
+    ['de una cita o una mesa', () => rescheduleAppointment('m', 'sec', { startsAt: '2026-10-08T18:00:00Z', holdId: 'h1' })],
+  ])('%s: la petición se corta y falla como sin red', async (_, cambiar) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn((_u: string, init: RequestInit) => new Promise((_, rej) => {
+      init.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+    })))
+    const fin = vi.fn()
+    cambiar().then(fin, fin)
+    await vi.advanceTimersByTimeAsync(14_000)
     expect(fin).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1_500)
     expect(fin).toHaveBeenCalled()

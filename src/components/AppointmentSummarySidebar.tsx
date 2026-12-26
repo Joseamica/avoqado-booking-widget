@@ -21,6 +21,8 @@ function formatDuration(min: number): string {
 }
 
 interface AppointmentSummarySidebarProps {
+  /** hz:dfe25992:D21: «Mesa para 4 personas». Una mesa no lleva servicios, precio ni duración. */
+  mesa?: string
   products: Product[]
   totalPrice: number | null
   totalDuration: number
@@ -78,6 +80,7 @@ export function duracionDeSesion(slot: { startsAt?: string; endsAt?: string } | 
 }
 
 export function AppointmentSummarySidebar({
+  mesa,
   products,
   totalPrice,
   totalDuration,
@@ -174,7 +177,12 @@ export function AppointmentSummarySidebar({
         background: 'var(--avq-bg, #ffffff)',
         overflow: 'hidden',
       }}>
-        {isEmpty ? (
+        {mesa ? (
+          <div style={{ padding: '16px 18px' }}>
+            <div style={{ fontSize: '15px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>{mesa}</div>
+            {scheduleLabel && <div style={{ marginTop: '2px', fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>{scheduleLabel}</div>}
+          </div>
+        ) : isEmpty ? (
           <div style={{ padding: '20px 18px', fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)' }}>
             {t('summary.empty')}
           </div>

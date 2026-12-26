@@ -8,6 +8,7 @@ import { TimeSlotPicker } from './TimeSlotPicker'
 import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
+import { LlamaAlNegocio, dePersonas, queReservo } from './PersonasDeLaMesa'
 import { newAttemptKey } from '../order/attempt'
 import { esRespuestaDudosa } from '../api/respuestaDudosa'
 
@@ -17,10 +18,11 @@ interface RescheduleFlowProps {
   reservation: PublicReservationDetail
   venueInfo: PublicVenueInfo
   t: TFunction
-  onSuccess: () => void
+  /** hz:dfe25992:D31: con lo que contestó el SERVIDOR (cómo quedó la reserva), para enseñarla sin esperar a consultarla. */
+  onSuccess: (r: Pick<PublicReservationDetail, 'confirmationCode' | 'status' | 'startsAt' | 'endsAt'>) => void
   /** hz:ea4f509b:D2: la reserva ya había cambiado (409 RESERVATION_CHANGED, no se tocó nada): la gestión avisa y relee la vigente. */
   onChanged: (err: unknown) => void
-  /** Dirección A (7-dic): tras el reenvío corto sigue sin saberse si el cambio quedó: la gestión relee la reserva y lo dice. */
+  /** Sin respuesta no se sabe si el cambio quedó: la gestión relee la reserva y lo dice. */
   onDudosa: () => void
   onCancel: () => void
 }
@@ -37,14 +39,33 @@ interface RescheduleFlowProps {
  * classSessionId.
  */
 export function RescheduleFlow(props: RescheduleFlowProps) {
-  const kind = props.reservation.reschedule?.kind ?? ((props.reservation as any).classSessionId ? 'class' : 'appointment')
+  const { reservation, venueInfo, t } = props
+  const kind = reservation.reschedule?.kind ?? ((reservation as any).classSessionId ? 'class' : 'appointment')
+  // hz:dfe25992:D21: a un grupo más grande que la mesa mayor lo acomoda el restaurante; aquí ninguna hora le serviría. Donde se reservan mesas
+  // en línea, lo que no es una clase es de mesa, también si trae servicio: el POS obliga a RECEPCIÓN a elegir uno.
+  const maximo = kind === 'class' ? null : venueInfo.tableBooking?.maxPartySize
   return (
     <div class="avq-animate-in">
-      <RescheduleContextBanner reservation={props.reservation} venueInfo={props.venueInfo} t={props.t} />
-      {kind === 'class' ? <ClassRescheduleFlow {...props} /> : <AppointmentRescheduleFlow {...props} />}
+      <RescheduleContextBanner reservation={reservation} venueInfo={venueInfo} t={t} />
+      {maximo && reservation.partySize > maximo ? (
+        <>
+          <LlamaAlNegocio texto={dePersonas(t, 'paraCambiar', maximo, venueInfo.name)} venueInfo={venueInfo} t={t} />
+          <RescheduleFooter t={t} onCancel={props.onCancel} submitting={false} />
+        </>
+      ) : kind === 'class' ? <ClassRescheduleFlow {...props} /> : <AppointmentRescheduleFlow {...props} />}
     </div>
   )
 }
+
+/**
+ * Sólo un 409 es que la hora ya no está: lo que dijo el SERVIDOR (en una cita puede ser otra cosa: «Contacta al negocio»), menos en una MESA,
+ * donde ese mensaje puede traer el folio de otra persona. Lo demás (se cayó la red, un 400), como la clase.
+ */
+const porQueNo = (err: any, esMesa: boolean, t: TFunction): string =>
+  err.status === 409
+    ? (!esMesa && err.data?.code !== 'SIN_MESA' && err.data?.message)
+      || t('reschedule.slotTakenError', { defaultValue: 'Este horario ya no está disponible. Elige otro.' })
+    : err.data?.message ?? t('errors.generic')
 
 /** Shared "what you're moving" banner shown above either flow. */
 function RescheduleContextBanner({
@@ -83,7 +104,7 @@ function RescheduleContextBanner({
       <div style={{ color: 'var(--avq-muted-fg, #6b7280)', fontSize: '12px' }}>
         {t('reschedule.context', {
           defaultValue: '{{product}} · {{date}} {{time}}',
-          product: reservation.product?.name ?? '',
+          product: queReservo(reservation, venueInfo, t),
           date: oldDate,
           time: oldTime,
         })}
@@ -93,8 +114,12 @@ function RescheduleContextBanner({
 }
 
 function ErrorBanner({ message }: { message: string }) {
+  // hz:dfe25992:D21: sale arriba de las horas y en el celular quedaba fuera de lo que se ve: el toque parecía no hacer nada.
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => ref.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' }), [message])
   return (
     <div
+      ref={ref}
       role="alert"
       style={{
         marginBottom: '12px',
@@ -171,8 +196,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     }
     try {
       // r13: un solo envío, con plazo. Si la clienta lo repite tras perder la respuesta, la misma llave contesta la nueva que ya se hizo.
-      await api.rescheduleReservation(venueSlug, cancelSecret, cuerpo)
-      onSuccess()
+      onSuccess(await api.rescheduleReservation(venueSlug, cancelSecret, cuerpo))
     } catch (err: any) {
       // No se sabe (sin respuesta, plazo vencido, 5xx o 429): sale de «Aplicando cambio…» y la gestión relee la reserva y lo dice.
       if (esRespuestaDudosa(err)) return onDudosa()
@@ -275,7 +299,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
 // APPOINTMENT reschedule (pick new slot → hold 10 min → confirm)
 // ============================================================================
 
-function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onCancel }: RescheduleFlowProps) {
+function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onDudosa, onCancel }: RescheduleFlowProps) {
   const [step, setStep] = useState<'date' | 'time' | 'confirm'>('date')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<PublicSlot[]>([])
@@ -287,6 +311,15 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   const [holding, setHolding] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const esMesa = !!venueInfo.tableBooking
+  const [lectura, setLectura] = useState(0)
+  /** A las horas del día elegido, pedidas otra vez aunque sea el mismo: la lista que tenía pudo quedar vieja (hz:dfe25992:D21). */
+  function verHoras() {
+    setLectura(n => n + 1)
+    setStep('time')
+  }
+  // hz:dfe25992:D31: desde que se manda la confirmación, la hora apartada es del SERVIDOR hasta que diga que no: ni el contador ni cerrar esto la sueltan.
+  const confirmando = useRef(false)
 
   // Fetch offered slots (excludes this reservation server-side) when date changes.
   useEffect(() => {
@@ -298,7 +331,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
       .then(res => setSlots(res.slots))
       .catch(() => setSlots([]))
       .finally(() => setSlotsLoading(false))
-  }, [selectedDate])
+  }, [selectedDate, lectura])
 
   // Hold countdown. When it hits zero, release + bounce back to date picking.
   useEffect(() => {
@@ -306,7 +339,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
     const tick = () => {
       const secs = Math.max(0, Math.round((holdExpiresAt - Date.now()) / 1000))
       setRemainingSec(secs)
-      if (secs <= 0) {
+      if (secs <= 0 && !confirmando.current) {
         if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
         setHoldId(null)
         setHoldExpiresAt(null)
@@ -323,7 +356,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   // Release any active hold on unmount.
   useEffect(() => {
     return () => {
-      if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
+      if (holdId && !confirmando.current) api.cancelHold(venueSlug, holdId).catch(() => {})
     }
   }, [holdId])
 
@@ -342,8 +375,9 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
       setHoldExpiresAt(new Date(hold.expiresAt).getTime())
       setStep('confirm')
     } catch (err: any) {
-      setError(err.data?.message ?? t('reschedule.slotTakenError', { defaultValue: 'Ese horario ya no está disponible, elige otro.' }))
+      setError(porQueNo(err, esMesa, t))
       setSelectedSlot(null)
+      if (err.status === 409) verHoras()
     } finally {
       setHolding(false)
     }
@@ -351,19 +385,23 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
 
   async function confirm() {
     if (!selectedSlot) return
+    confirmando.current = true
     setSubmitting(true)
     setError(null)
     try {
-      await api.rescheduleAppointment(venueSlug, cancelSecret, { startsAt: selectedSlot.startsAt, holdId: holdId ?? undefined })
-      onSuccess()
+      onSuccess(await api.rescheduleAppointment(venueSlug, cancelSecret, { startsAt: selectedSlot.startsAt, holdId: holdId ?? undefined }))
     } catch (err: any) {
+      // Como la clase: no se sabe si el cambio quedó; la gestión relee la reserva y lo dice. El apartado no se toca: vence solo.
+      if (esRespuestaDudosa(err)) return onDudosa()
+      confirmando.current = false
       // Hold expired or slot taken → release + send back to pick again.
       if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
       setHoldId(null)
       setHoldExpiresAt(null)
       setSelectedSlot(null)
-      setStep('date')
-      setError(err.data?.message ?? t('reschedule.slotTakenError', { defaultValue: 'Ese horario ya no está disponible, elige otro.' }))
+      if (err.status === 409) verHoras()
+      else setStep('date')
+      setError(porQueNo(err, esMesa, t))
     } finally {
       setSubmitting(false)
     }
@@ -398,7 +436,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
           selectedDate={selectedDate}
           onSelect={d => {
             setSelectedDate(d)
-            setStep('time')
+            verHoras()
           }}
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}
           timezone={venueInfo.timezone}

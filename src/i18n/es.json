@@ -134,6 +134,7 @@
     "unlimitedCancelFree": "Cancelar no te cuesta nada: tu Ilimitado queda igual.",
     "unlimitedKept": "Tu Ilimitado queda igual.",
     "changedTo": "Tu reserva se cambió a la clase del {{date}} a las {{time}}",
+    "movedTo": "Listo: tu reserva quedó para el {{date}} a las {{time}}",
     "reservationChangedNow": "Tu reserva cambió: ahora es {{className}} ({{date}}, {{time}}). Revisa y vuelve a intentarlo.",
     "reservationChangedCancelled": "Tu reserva cambió: ya está cancelada.",
     "refundChanged": "Cambió lo que te devolvemos si cancelas ahora (ya empezó la clase o pasó el plazo). Revisa y vuelve a intentarlo.",
@@ -154,7 +155,7 @@
     "pickAnother": "Elegir otro horario",
     "holdCountdown": "Horario reservado por {{time}}",
     "holdExpired": "Se agotó el tiempo para confirmar. Elige el horario de nuevo.",
-    "slotTakenError": "Ese horario ya no está disponible, elige otro.",
+    "slotTakenError": "Este horario ya no está disponible. Elige otro.",
     "applying": "Aplicando cambio…",
     "success": "¡Listo! Tu reserva quedó en el nuevo horario.",
     "mapChanged": "Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo."
@@ -259,6 +260,7 @@
   "landing": {
     "title": "¿Qué quieres reservar?",
     "subtitle": "Selecciona el tipo de reserva",
+    "noBookings": "Este negocio no recibe reservas en línea por ahora.",
     "appointmentsTitle": "Citas",
     "appointmentsSubtitle": "Servicios uno a uno con horario flexible",
     "classesTitle": "Clases",
@@ -441,6 +443,31 @@
     "placeholder": "Buscar servicio",
     "categoryAll": "Todas",
     "noResults": "No encontramos servicios que coincidan"
+  },
+  "mesa": {
+    "titulo": "Reserva una mesa",
+    "cuantas": "¿Para cuántas personas?",
+    "personas": "{{n}} personas",
+    "personas_one": "1 persona",
+    "masDe": "Más de {{n}} personas",
+    "masDe_one": "Más de 1 persona",
+    "llama": "Para grupos de más de {{n}}, llama a {{negocio}}",
+    "paraCambiar": "Para cambiar una reserva de más de {{n}} personas, llama a {{negocio}}",
+    "paraCambiar_one": "Para cambiar una reserva de más de 1 persona, llama a {{negocio}}",
+    "mesaPara": "Mesa para {{n}} personas",
+    "mesaPara_one": "Mesa para 1 persona",
+    "sinMesa": "No hay mesa para {{n}} personas ese día. Prueba otro día o menos personas.",
+    "sinMesa_one": "No hay mesa para 1 persona ese día. Prueba otro día.",
+    "summary": {
+      "title": "Resumen de la reserva",
+      "reserveAppointment": "Reservar mesa"
+    },
+    "errors": {
+      "appointmentBusyRetry": "Había mucho movimiento y tu reserva no se guardó. Vuelve a tocar «{{boton}}»."
+    },
+    "staffSelection": {
+      "catalogChanged": "El horario cambió. Vuelve a elegir tu día."
+    }
   },
   "bookingAccess": {
     "blockedPlan": "Este negocio no tiene reservaciones en línea disponibles por el momento.",

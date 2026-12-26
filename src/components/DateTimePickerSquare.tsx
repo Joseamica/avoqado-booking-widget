@@ -1,4 +1,5 @@
 import { h } from 'preact'
+import type { ComponentChildren } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek,
@@ -29,6 +30,8 @@ interface DateTimePickerSquareProps {
   /** When the venue exposes a real waitlist endpoint, route this somewhere
    *  meaningful. For now it's a stub — clicking shows a toast. */
   onJoinWaitlist?: () => void
+  /** hz:dfe25992:D21: lo que se dice cuando ese día no trae horas, en lugar de «No hay disponibilidad hasta…» (una mesa depende del grupo). */
+  sinHoras?: ComponentChildren
   locale: 'en' | 'es'
   t: TFunction
 }
@@ -51,6 +54,7 @@ export function DateTimePickerSquare({
   operatingHours,
   maxAdvanceDays = 30,
   onJoinWaitlist,
+  sinHoras,
   locale,
   t,
 }: DateTimePickerSquareProps) {
@@ -58,7 +62,7 @@ export function DateTimePickerSquare({
   const today = new Date(venueNow.getFullYear(), venueNow.getMonth(), venueNow.getDate())
   const maxDate = addDays(today, maxAdvanceDays)
 
-  const [viewMonth, setViewMonth] = useState(() => startOfMonth(today))
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(selectedDate ? new Date(`${selectedDate}T00:00:00`) : today))
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
 
   const monthStart = startOfMonth(viewMonth)
@@ -310,7 +314,7 @@ export function DateTimePickerSquare({
               <Spinner size={20} />
               <span style={{ fontSize: '13px' }}>{t('time.loading')}</span>
             </div>
-          ) : !hasAnySlot ? (
+          ) : !hasAnySlot && sinHoras ? sinHoras : !hasAnySlot ? (
             <NoAvailabilityBlock
               nextAvailableDay={nextAvailableDay}
               onPickNext={(d) => onSelectDate(format(d, 'yyyy-MM-dd'))}

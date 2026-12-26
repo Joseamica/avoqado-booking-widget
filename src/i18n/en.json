@@ -134,6 +134,7 @@
     "unlimitedCancelFree": "Cancelling costs you nothing: your unlimited pass stays the same.",
     "unlimitedKept": "Your unlimited pass stays the same.",
     "changedTo": "Your reservation was moved to the class on {{date}} at {{time}}.",
+    "movedTo": "Done: your reservation is now on {{date}} at {{time}}.",
     "reservationChangedNow": "Your reservation changed: it is now {{className}} ({{date}}, {{time}}). Review it and try again.",
     "reservationChangedCancelled": "Your reservation changed: it is already cancelled.",
     "refundChanged": "What we refund if you cancel now has changed (the class started or a deadline passed). Review it and try again.",
@@ -259,6 +260,7 @@
   "landing": {
     "title": "What would you like to book?",
     "subtitle": "Pick the type of booking",
+    "noBookings": "This business isn't taking online bookings right now.",
     "appointmentsTitle": "Appointments",
     "appointmentsSubtitle": "One-on-one services on flexible time slots",
     "classesTitle": "Classes",
@@ -441,6 +443,31 @@
     "placeholder": "Search service",
     "categoryAll": "All",
     "noResults": "No services match your search"
+  },
+  "mesa": {
+    "titulo": "Book a table",
+    "cuantas": "How many people?",
+    "personas": "{{n}} people",
+    "personas_one": "1 person",
+    "masDe": "More than {{n}} people",
+    "masDe_one": "More than 1 person",
+    "llama": "For groups of more than {{n}}, call {{negocio}}",
+    "paraCambiar": "To change a reservation for more than {{n}} people, call {{negocio}}",
+    "paraCambiar_one": "To change a reservation for more than 1 person, call {{negocio}}",
+    "mesaPara": "Table for {{n}}",
+    "mesaPara_one": "Table for 1",
+    "sinMesa": "No table for {{n}} that day. Try another day or fewer people.",
+    "sinMesa_one": "No table for 1 that day. Try another day.",
+    "summary": {
+      "title": "Reservation summary",
+      "reserveAppointment": "Book table"
+    },
+    "errors": {
+      "appointmentBusyRetry": "It got busy and your reservation was not saved. Tap “{{boton}}” again."
+    },
+    "staffSelection": {
+      "catalogChanged": "The hours changed. Pick your day again."
+    }
   },
   "bookingAccess": {
     "blockedPlan": "Online booking is not available at this business right now.",

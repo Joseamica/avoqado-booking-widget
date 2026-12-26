@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hook
 import type { TFunction } from '../i18n'
 import * as api from '../api/booking'
 import { DEFAULT_DIAL, phoneE164 } from '../data/countries'
-import { epocaDelNegocio, esDeAvoqado, guardarSesion, leerSesion, type FichaNueva, type SesionEmitida } from '../lib/sesionDeCliente'
+import { epocaDelNegocio, guardarSesion, leerSesion, type FichaNueva, type SesionEmitida } from '../lib/sesionDeCliente'
 import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 import { CountryPhoneInput } from './ui/CountryPhoneInput'
@@ -48,6 +48,8 @@ const ESPERA_S = 30
 const EN_APP = /Instagram|FBAN|FBAV|FB_IAB|FBIOS/i
 // D655: el cliente web «Avoqado Consumer Web» del proyecto «avoqado» (avoqado-d0a24); sus orígenes permitidos traen book.avoqado.io y
 // pedidos.avoqado.io (13-nov). Es público, no secreto. Va aquí y no en el ambiente: Cloudflare y GitHub compilan cada quien (hz:0ce0cab8:D5).
+// Sólo en ésos sirve: en el recuadro (cdn.avoqado.io) Google contestaba «Acceso bloqueado» (hz:dfe25992:D20).
+const SITIOS_CON_GOOGLE = ['book.avoqado.io', 'pedidos.avoqado.io']
 const ID_DE_GOOGLE = '219752736783-5b44tjebar2d766nij3l5r3vj2rmqjib.apps.googleusercontent.com'
 
 const titulo = { fontSize: '18px', fontWeight: '700', color: 'var(--avq-fg, #111827)', margin: '0 0 6px' }
@@ -111,8 +113,7 @@ export function EntrarConCuenta({ slug, negocio, t, onEntro, alCambiarAtras, sin
     else encabezado.current?.focus({ preventScroll: true })
   }, [paso])
 
-  // Fuera de avoqado.io Google no reconoce el origen (su cliente web sólo autoriza book. y pedidos.): ahí no se ofrece.
-  const google = !esDeAvoqado() ? null : EN_APP.test(navigator.userAgent) ? 'enApp' : 'boton'
+  const google = !SITIOS_CON_GOOGLE.includes(location.hostname) ? null : EN_APP.test(navigator.userAgent) ? 'enApp' : 'boton'
 
   const destino = () => (canal === 'phone' ? { phone: phoneE164(dial, numero) } : { email: correo.trim() })
   // Como se lee en México: «55 4442 2262»; de otro país, con su lada.

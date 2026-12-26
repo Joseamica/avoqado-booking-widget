@@ -8,8 +8,9 @@ interface PaymentStepHeaderProps {
    *  customer back to the time-slot picker with a "slot expired" toast. */
   onExpired?: () => void
   /** Subject of the hold — "cita" by default. Task 13: a class ('class') has no countdown at all — the SERVIDOR holds nothing
-   *  for a class, so "Clase reservada durante 9:56" promised a hold that did not exist (only the title is shown). */
-  kind?: 'appointment' | 'class'
+   *  for a class, so "Clase reservada durante 9:56" promised a hold that did not exist (only the title is shown). Una mesa ('table')
+   *  tampoco se aparta (hz:dfe25992:D21): sin reloj. */
+  kind?: 'appointment' | 'class' | 'table'
   /** hz:dfe25992:D3: el «A pagar hoy» del resumen; sin él, todavía no se sabe. */
   aPagarHoy?: number
   /** La cotización sigue en camino. */
@@ -33,10 +34,10 @@ interface PaymentStepHeaderProps {
 export function PaymentStepHeader({ locale, onExpired, kind = 'appointment', aPagarHoy, cotizando = false }: PaymentStepHeaderProps) {
   const [secondsLeft, setSecondsLeft] = useState<number>(0)
 
-  const conReloj = kind !== 'class'
+  const conReloj = kind === 'appointment'
 
   useLayoutEffect(() => {
-    // Task 13: una clase no se aparta (el SERVIDOR no guarda nada al llegar aquí): sin reloj, sin apartado visual y sin vencer.
+    // Task 13: una clase (o una mesa) no se aparta (el SERVIDOR no guarda nada al llegar aquí): sin reloj, sin apartado visual y sin vencer.
     if (!conReloj) return
     let expiresAt = slotHoldExpiresAt.value
     // Visual-only fallback: 10-minute countdown from form-step entry. Real hold
@@ -70,7 +71,9 @@ export function PaymentStepHeader({ locale, onExpired, kind = 'appointment', aPa
     ? '\u00a0'
     : (ultimo.current ?? 0) > 0
       ? (locale === 'en' ? 'Checkout' : 'Proceso de pago')
-      : (locale === 'en' ? 'Confirm your appointment' : 'Confirma tu cita')
+      : kind === 'table'
+        ? (locale === 'en' ? 'Confirm your reservation' : 'Confirma tu reserva')
+        : (locale === 'en' ? 'Confirm your appointment' : 'Confirma tu cita')
   const holdText = locale === 'en' ? `You have ${mm}:${ss} min to confirm` : `Tienes ${mm}:${ss} min para confirmar`
 
   return (

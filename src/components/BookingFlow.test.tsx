@@ -2218,6 +2218,76 @@ describe('Portada: identidad del negocio, horario directo y «Clases | Citas»',
     expect(screen.getByText('Sesiones sólo para ti: eliges el servicio, el día y la hora')).toBeTruthy()
   })
 
+  // hz:dfe25992:D21: un restaurante que sólo reserva mesas no tiene servicios; su portada decía «No hay servicios disponibles», sin nada que tocar.
+  // Si las recibe en línea lo dice el SERVIDOR (`tableBooking`), no el giro.
+  describe('sin servicios ni clases', () => {
+    beforeEach(() => { state.creditPacksLoaded.value = false })
+    const vacio = (type: string): PublicVenueInfo => ({ ...venue, type, products: [], canCharge: true })
+    const conMesas: PublicVenueInfo = { ...vacio('RESTAURANT'), tableBooking: { maxPartySize: 6 } }
+    const paquete = { id: 'p1', name: 'Cuatro catas', price: 900, currency: 'MXN',
+      items: [{ id: 'i1', quantity: 4, product: { id: 'cata', name: 'Cata', type: 'EVENT' } }] } as any
+    const calendario = () => screen.queryByRole('button', { name: '8 de octubre de 2026' })
+    const noRecibe = () => screen.queryByText('Este negocio no recibe reservas en línea por ahora.')
+
+    it('recibe reservas de mesa: abre directo en el calendario', async () => {
+      const { navegaciones } = montar(conMesas, { showIdentity: true }); await flush()
+      expect(noRecibe()).toBeNull()
+      expect(calendario()).toBeTruthy()
+      expect(navegaciones).toEqual([{ flow: 'appointments', replace: true }])
+    })
+
+    it.each(['RESTAURANT', 'NIGHTCLUB', 'SALON', 'OTHER'])(
+      '%s sin reservas de mesa en línea: dice que no recibe reservas en línea', async type => {
+        montar(vacio(type)); await flush()
+        expect(noRecibe()).toBeTruthy()
+        expect(calendario()).toBeNull()
+      })
+
+    it('pegado en el sitio del restaurante: reserva hasta el final con sus personas y sin servicio', async () => {
+      const { navegaciones } = montar(conMesas); await flush()
+      expect(navegaciones).toEqual([])
+      fireEvent.change(screen.getByLabelText('¿Para cuántas personas?'), { target: { value: '4' } }); await flush()
+      fireEvent.click(calendario()!); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+      fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5500001234' } })
+      fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Reservar mesa' })); await flush()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      const pedido = vi.mocked(api.createReservation).mock.calls[0][1]
+      expect(pedido).toMatchObject({ partySize: 4, startsAt: detail.startsAt })
+      expect(pedido.productId).toBeUndefined()
+    })
+
+    it('restaurante con paquetes: siguen las dos pestañas y «Reservar» lleva al calendario', async () => {
+      vi.mocked(api.getCreditPacks).mockResolvedValue([paquete])
+      montar(conMesas); await flush()
+      expect(screen.getByRole('tab', { name: 'Comprar paquetes' })).toBeTruthy()
+      expect(noRecibe()).toBeNull()
+      expect(screen.queryByText('Citas')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: /Mesa/ })); await flush()
+      expect(calendario()).toBeTruthy()
+    })
+
+    it.each([
+      ['estética', vacio('SALON')], ['restaurante que no recibe mesas en línea', { ...vacio('RESTAURANT'), tableBooking: null }],
+    ])('%s con paquetes y sin servicios: «Reservar» dice que no recibe y «Comprar paquetes» sigue sirviendo', async (_, info) => {
+      vi.mocked(api.getCreditPacks).mockResolvedValue([paquete])
+      montar(info); await flush()
+      expect(noRecibe()).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /Mesa/ })).toBeNull()
+      fireEvent.click(screen.getByRole('tab', { name: 'Comprar paquetes' })); await flush()
+      expect(noRecibe()).toBeNull()
+      expect(screen.getByText('Cuatro catas')).toBeTruthy()
+    })
+
+    it('mientras no llegan los paquetes (internet lento), el restaurante que recibe mesas no lee que no recibe reservas', async () => {
+      vi.mocked(api.getCreditPacks).mockReturnValue(new Promise(() => {}))
+      montar(conMesas); await flush()
+      expect(noRecibe()).toBeNull()
+      expect(screen.getByRole('button', { name: /Mesa/ })).toBeTruthy()
+    })
+  })
+
   it('incrustado en otro sitio: tocar «Citas» no cambia la URL del sitio; cambia el flujo por dentro con su servicio elegido', async () => {
     window.history.replaceState({}, '', '/pagina-del-estudio')
     const push = vi.spyOn(window.history, 'pushState')
@@ -5058,6 +5128,15 @@ describe('hz:dfe25992:D11 · siempre la hora del negocio, sin preguntar', () => 
     await tocar(/Lagree.*16:00/); await tocar('Reservar')
     expect(costado()).toContain('16:00')
     expect(document.body.textContent).not.toContain('15:00')
+  })
+
+  it('citas: al elegir un día de otro mes el calendario se queda en ese mes, también al regresar con «Atrás» (hz:dfe25992:D21)', async () => {
+    render(<BookingFlow props={props()} />); await flush()
+    await tocar('Next month'); await tocar('5 de noviembre de 2026')
+    const elegido = () => screen.getByRole('button', { name: '5 de noviembre de 2026' }).getAttribute('aria-pressed')
+    expect(elegido()).toBe('true')
+    await tocar(/10:00/); await tocar('Atrás')
+    expect(elegido()).toBe('true')
   })
 
   it('«hoy» en el calendario es el del negocio', async () => {

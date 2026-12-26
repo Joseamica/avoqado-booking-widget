@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="/favicon.ico">
   <style>
     :root {
-      color-scheme: light dark;
+      color-scheme: light;
       --bg: #f7f7f8;
       --bg-elev: #ffffff;
       --fg: #0f0f10;
@@ -18,16 +18,6 @@
       --border: rgba(15, 15, 16, 0.08);
       --shadow: 0 1px 2px rgba(15,15,16,.04), 0 8px 32px rgba(15,15,16,.06);
       --max: 560px;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0f0f10;
-        --bg-elev: #161618;
-        --fg: #f4f4f5;
-        --fg-muted: #9ca3af;
-        --border: rgba(255, 255, 255, 0.08);
-        --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 32px rgba(0,0,0,.4);
-      }
     }
     html, body {
       margin: 0;
@@ -125,6 +115,24 @@
       .loading::before { animation: none; }
     }
   </style>
+  <style id="oscuro" media="(prefers-color-scheme: dark)">
+    :root {
+      color-scheme: dark;
+      --bg: #0f0f10;
+      --bg-elev: #161618;
+      --fg: #f4f4f5;
+      --fg-muted: #9ca3af;
+      --border: rgba(255, 255, 255, 0.08);
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 32px rgba(0,0,0,.4);
+    }
+  </style>
+  <script>
+    // hz:dfe25992:D19: el fondo sigue a `theme`, igual que la letra del widget (sin `theme`, claro); sólo con «auto», al aparato.
+    (function () {
+      var tema = new URLSearchParams(window.location.search).get('theme')
+      if (tema !== 'auto') document.getElementById('oscuro').setAttribute('media', tema === 'dark' ? 'all' : 'not all')
+    })()
+  </script>
 </head>
 <body>
   <div class="shell">
@@ -162,12 +170,11 @@
       if (!el.getAttribute('mode')) el.setAttribute('mode', 'inline')
 
       var mount = document.getElementById('mount')
-      // Replace loading state when widget loads
-      el.addEventListener('avoqado:ready', function () { mount.innerHTML = ''; mount.appendChild(el) }, { once: true })
-      // Append immediately too — widget may not dispatch ready event in older builds
-      mount.appendChild(el)
+      // «Cargando» va dentro del widget: se ve mientras baja widget.js y, al pintarse, su shadow root lo tapa solo.
       var loading = mount.querySelector('.loading')
-      if (loading) setTimeout(function () { if (loading.parentNode === mount) loading.remove() }, 600)
+      if (params.get('locale') === 'en') loading.textContent = 'Loading…'
+      el.appendChild(loading)
+      mount.appendChild(el)
 
       // Auto-resize for parent iframe
       function postHeight() {
