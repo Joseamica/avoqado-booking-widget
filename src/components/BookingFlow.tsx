@@ -86,6 +86,8 @@ interface BookingFlowProps {
 }
 
 const MANAGE_STEP = 99
+/** Hasta cuántas personas se reservan en línea. El SERVIDOR no recibe más de 100 en una reserva. */
+const maximoDeLaMesa = (mesa: PublicVenueInfo['tableBooking']) => Math.min(mesa?.maxPartySize || 20, 100)
 /** hz:a71fa74a:D9: el widget de la página que se tocó al último (las señales del flujo son de todos los que haya). */
 let ultimoTocado: object | null = null
 /** hz:a71fa74a:D4: lo más que «Reserva cita» espera al apartado que sigue en camino; pasado eso, la reserva sale sin él (es opcional). */
@@ -554,11 +556,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // after the function returns, so they need the binding initialized by then.
   const config = getStepConfig(hasServiceStep.value, hasStaffStep.value)
 
-  // hz:dfe25992:D21: se reserva una MESA y para cuántos. `personas` = `maximoPorMesa + 1` es «Más de N personas»: ésa no se reserva en línea.
+  // hz:dfe25992:D21: se reserva una MESA y para cuántos. `personas` = `maximoPorMesa + 1` es «Más de N personas» (`elegidas` = Infinity): ésa no se
+  // reserva en línea.
   const mesa = mesaEnLinea.value
-  const maximoPorMesa = Math.min(mesa?.maxPartySize || 20, 100) // el SERVIDOR no recibe más de 100 en una reserva
+  const maximoPorMesa = maximoDeLaMesa(mesa)
   const [elegidas, setElegidas] = useState<number | null>(null)
   const personas = Math.min(elegidas ?? Math.min(2, maximoPorMesa), maximoPorMesa + 1)
+  const cuantasSon = useRef(personas)
+  cuantasSon.current = elegidas ?? personas
   const [horasFallaron, setHorasFallaron] = useState<string | null>(null)
   /** Junto al calendario: en el recuadro no hay lugar (y sigue en otra pestaña), y un grupo que no cabe no reserva aquí. */
   const sinResumen = !!mesa && (enRecuadro() || personas > maximoPorMesa)
@@ -1366,8 +1371,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const staffCapabilityChanged =
           prev.appointmentWindowSemantics !== fresh.appointmentWindowSemantics ||
           JSON.stringify(prev.staffSelection) !== JSON.stringify(fresh.staffSelection)
-        // hz:dfe25992:D21: dejó de recibir mesas en línea, o ya no tiene una tan grande
-        const mesasChanged = JSON.stringify(prev.tableBooking) !== JSON.stringify(fresh.tableBooking)
+        // hz:dfe25992:D21: dejó de recibir mesas en línea, o su grupo ya no cabe (o ahora sí). Otra mesa mayor no la mueve de donde va, y «Cambiar
+        // horario» también usa la de ahora.
+        const cabe = (v: PublicVenueInfo) => cuantasSon.current <= maximoDeLaMesa(v.tableBooking)
+        const mesasChanged = !prev.tableBooking !== !fresh.tableBooking || cabe(prev) !== cabe(fresh)
+        if (prev.tableBooking && fresh.tableBooking && (!mesasChanged || step.value === MANAGE_STEP) && prev.tableBooking.maxPartySize !== fresh.tableBooking.maxPartySize) {
+          setElegidas(cuantasSon.current)
+          venueInfo.value = { ...prev, tableBooking: fresh.tableBooking }
+        }
         if (!productsChanged && !hoursChanged && !staffCapabilityChanged && !mesasChanged) {
           catalogoEnEspera.current = null
           return
@@ -2462,7 +2473,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           startsAt: result.startsAt || s.startsAt, endsAt: result.endsAt || s.endsAt,
         })
       }
-      bookingResult.value = result
+      bookingResult.value = mesa ? { ...result, partySize: data.partySize } : result
       step.value = config.confirmStep
       setShowCreditSelector(false)
       setPendingFormData(null)
@@ -3497,7 +3508,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   personas={personas}
                   maximo={maximoPorMesa}
                   onElegir={n => {
-                    setElegidas(n)
+                    setElegidas(n > maximoPorMesa ? Infinity : n)
                     selectedSlot.value = null
                     setSlots([]) // las horas de otro grupo no se quedan a la vista
                     if (selectedDate.value) setSlotsLoading(true)
@@ -4210,7 +4221,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             selectedProducts={selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : [])}
             // El SERVIDOR descuenta un crédito por servicio y persona. Si pagaron todos, quedan los complementos. Si no cuadra (pagaron sólo uno, o el otro
             // es gratis) aquí no se sabe y no se dice nada, como antes: lo tiene que mandar el SERVIDOR (hz:58b8415a:D1).
-            mesa={mesa && dePersonas(t, 'mesaPara', personas)}
+            mesa={mesa && dePersonas(t, 'mesaPara', bookingResult.value.partySize ?? personas)}
             aPagarEnLaCita={mesa ? bookingResult.value.depositAmount
               : !bookingResult.value.creditRedeemed ? totalPrice.value
               : bookingResult.value.creditsUsed === Math.max(selectedProducts.value.length, 1) * creditSeats ? modifiersTotal.value * creditSeats

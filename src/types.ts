@@ -342,6 +342,8 @@ export interface PublicBookingResult {
    * what the customer owes when they arrive. Show a "pay at venue" banner.
    */
   owesAtVenue?: boolean
+  /** De una MESA, para cuántas personas se pidió: lo pone esta página al reservar, no el SERVIDOR. */
+  partySize?: number
   /** hz:cf6cbc51:D1: el cobro con el que se guardó la cita (servidores viejos no lo mandan). */
   cobro?: CobroDeLaCita
   /**

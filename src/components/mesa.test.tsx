@@ -49,6 +49,19 @@ const toca = async (nombre: string | RegExp) => {
   fireEvent.click(boton); await flush()
 }
 const DIA = '8 de octubre de 2026'
+/** Se va a otra pestaña más de 5 minutos y, al regresar, la ficha del negocio ya trae `cambio`. */
+const regresaCon = async (cambio: Partial<PublicVenueInfo>) => {
+  vi.mocked(api.getVenueInfo).mockResolvedValue({ ...restaurante, ...cambio })
+  const ver = vi.spyOn(document, 'visibilityState', 'get')
+  ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
+  vi.setSystemTime(Date.now() + 6 * 60_000)
+  ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
+}
+const reserva = {
+  confirmationCode: 'RES-A', status: 'CONFIRMED', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', duration: 60, partySize: 4,
+  guestName: 'Ana', product: null, assignedStaff: null, table: null, specialRequests: null, depositAmount: null, depositStatus: null,
+  cancellation: { allowed: true }, reschedule: { allowed: true, kind: 'appointment' },
+} as unknown as PublicReservationDetail
 const NO_RECIBE = 'Este negocio no recibe reservas en línea por ahora.'
 const pedidas = () => vi.mocked(api.getAvailability).mock.calls.map(([, p]) => [p.date, p.partySize])
 /** Lo que se lee, sin las hojas de estilo que van entre los componentes. */
@@ -260,11 +273,7 @@ describe('reservar la mesa', () => {
 
   it('el restaurante cambió su horario mientras ella estaba en otra pestaña: se lo dice sin hablar de «servicios»', async () => {
     await montar(); await elige(4); await toca(DIA)
-    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...restaurante, operatingHours: {} as any })
-    const ver = vi.spyOn(document, 'visibilityState', 'get')
-    ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
-    vi.setSystemTime(Date.now() + 6 * 60_000)
-    ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
+    await regresaCon({ operatingHours: {} as any })
     expect(state.toastMessage.value?.text).toBe('El horario cambió. Vuelve a elegir tu día.')
     expect(screen.getByRole('button', { name: DIA })).toBeTruthy()
     expect(selector()!.value).toBe('4')
@@ -276,22 +285,60 @@ describe('reservar la mesa', () => {
     ['ya no recibe mesas en línea', null, NO_RECIBE],
   ])('al regresar de otra pestaña, %s: se entera', async (_, tableBooking, lee) => {
     await montar(); await elige(6); await toca(DIA)
-    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...restaurante, tableBooking })
-    const ver = vi.spyOn(document, 'visibilityState', 'get')
-    ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
-    vi.setSystemTime(Date.now() + 6 * 60_000)
-    ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
+    await regresaCon({ tableBooking })
     expect(enLaPantalla()).toContain(lee)
     expect(pedidas()).toHaveLength(1)
+  })
+
+  it.each([['quitó la de 6', 4], ['puso una de 8', 8]])('el DUEÑO %s mientras la CLIENTA llena sus datos para 4: no la saca de ahí ni le borra lo escrito', async (_, maxPartySize) => {
+    await hastaTusDatos(); await llena()
+    await regresaCon({ tableBooking: { maxPartySize } })
+    expect(state.toastMessage.value).toBeNull()
+    expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('Ana')
+    await toca('Reservar mesa')
+    expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ partySize: 4, startsAt: '2026-10-08T16:00:00Z' })
+  })
+
+  it('… y si eran 6 y ya no caben, sí la regresa a elegir', async () => {
+    await hastaTusDatos({}, 6); await llena()
+    await regresaCon({ tableBooking: { maxPartySize: 4 } })
+    expect(state.toastMessage.value?.text).toBe('El horario cambió. Vuelve a elegir tu día.')
+    expect(enLaPantalla()).toContain('Más de 4 personas')
+  })
+
+  it('no había tocado cuántas son: el número que ya leyó no cambia solo porque cambió la mesa mayor', async () => {
+    await montar({ tableBooking: { maxPartySize: 1 } }); await toca(DIA); await toca('10:00')
+    await regresaCon({ tableBooking: { maxPartySize: 6 } })
+    expect(screen.getByText('Mesa para 1 persona')).toBeTruthy()
+  })
+
+  it('«Más de 6 personas» no se vuelve «7 personas» cuando el DUEÑO pone una mesa de 8', async () => {
+    await montar(); await elige(7)
+    await regresaCon({ tableBooking: { maxPartySize: 8 } })
+    expect(selector()!.selectedOptions[0].text).toBe('Más de 8 personas')
+    expect(pedidas()).toHaveLength(0)
+  })
+
+  it.each([['quitó su mesa de 6', 4, true], ['puso una de 8', 8, false]])('en «Cambiar horario» de su mesa para 6, el DUEÑO %s: la página ya usa la mesa mayor de ahora', async (_, maxPartySize, llama) => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...reserva, partySize: 6 })
+    await montar({ tableBooking: { maxPartySize: llama ? 6 : 5 } }); await elige(4); await toca(DIA); await toca('10:00'); await llena(); await toca('Reservar mesa')
+    await toca(/Cambiar horario|Reprogramar/)
+    await regresaCon({ tableBooking: { maxPartySize } })
+    expect(screen.getByText('Tu Reservación')).toBeTruthy()
+    await toca(/Cambiar horario|Reprogramar/)
+    expect(enLaPantalla().includes('Para cambiar')).toBe(llama)
+  })
+
+  it('dos formularios del mismo restaurante en una página: los dos confirman las personas de la reserva que se hizo', async () => {
+    await montar(); await elige(4); await toca(DIA)
+    render(<BookingFlow props={{ venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'unified', hostElement: document.createElement('div') }} />); await flush()
+    await act(async () => { state.bookingResult.value = { ...HECHA, partySize: 4 } as any; state.step.value = state.getStepConfig(false, false).confirmStep }); await flush()
+    expect(screen.queryAllByText('Mesa para 2 personas')).toHaveLength(0)
+    expect(screen.getAllByText('Mesa para 4 personas')).toHaveLength(2)
   })
 })
 
 describe('«Tu Reservación» de una mesa', () => {
-  const reserva = {
-    confirmationCode: 'RES-A', status: 'CONFIRMED', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', duration: 60, partySize: 4,
-    guestName: 'Ana', product: null, assignedStaff: null, table: null, specialRequests: null, depositAmount: null, depositStatus: null,
-    cancellation: { allowed: true }, reschedule: { allowed: true, kind: 'appointment' },
-  } as unknown as PublicReservationDetail
   const abre = async (info: PublicVenueInfo, r = reserva) => {
     vi.mocked(api.getReservation).mockResolvedValue(r)
     render(<ManageBooking venueSlug="studio-a" cancelSecret="local-a" timezone={info.timezone} venueInfo={info} t={createT('es')} onBack={vi.fn()} />)
