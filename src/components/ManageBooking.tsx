@@ -436,8 +436,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const esClase = reservation.reschedule?.kind === 'class'
   const politica = reservation.depositForfeitHours
   // hz:0e9fdf20:D1: por qué no la puede cambiar aquí (null: como siempre, con el botón). El SERVIDOR no da el horario de clases con las
-  // reservas en línea apagadas: todos los días saldrían vacíos.
-  const sinCambioPor = (delPersonal && !reservation.reschedule?.allowed ? reservation.reschedule?.reason : null)
+  // reservas en línea apagadas: todos los días saldrían vacíos. hz:0f02ba7c:D9: `DEPOSIT_PENDING` lo explica el aviso del pago, que siempre
+  // sale con uno pendiente, lo haya pedido el personal o sea de reservar en línea.
+  const sinCambioPor = (reservation.reschedule?.allowed ? null : reservation.reschedule?.reason)
     ?? (esClase && venueInfo.publicBooking.enabled === false ? 'ONLINE_OFF' : null)
   const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
 

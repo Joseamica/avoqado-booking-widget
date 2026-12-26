@@ -396,6 +396,14 @@ describe('el aviso del anticipo dice la verdad', () => {
     expect(Boolean(screen.queryByText('Pagas $500 en la cita'))).toBe(sale)
   })
 
+  // hz:0f02ba7c:D9: el motivo vale igual para lo que pagó al reservar, y ella no lo resuelve aquí.
+  it('clase reservada en línea con el pago en disputa: «Para cambiarla, llama al negocio», nunca el botón gris', async () => {
+    await abrir(cita({ depositStatus: 'DISPUTED', depositRequestedByStaff: false, reschedule: { ...CLASE.reschedule, allowed: false, reason: 'DEPOSIT_DISPUTED' } }))
+    expect(aviso()).toBe('Depósito en disputa')
+    expect(screen.getByText('Para cambiarla, llama al negocio')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Cambiar horario' })).toBeNull()
+  })
+
   // Un SERVIDOR anterior no manda los campos; el de ahora manda `false` si no lo pidió el personal.
   describe.each([
     ['sin los campos nuevos', { depositRequestedByStaff: undefined, depositPayable: undefined }],
@@ -410,7 +418,9 @@ describe('el aviso del anticipo dice la verdad', () => {
     ])('%j %j → «%s»', async (cambios, regreso, texto) => {
       await abrir(cita({ ...sinAnticipo, ...cambios, reschedule: { allowed: false, minHoursBeforeStart: 2, productId: 'p', reason: 'DEPOSIT_PENDING' } }), regreso)
       expect(aviso()).toBe(texto); sinBoton()
-      expect(screen.getByRole('button', { name: 'Cambiar horario' })).toBeTruthy()
+      // hz:0f02ba7c:D9: sin pagar no se cambia, y ya lo explica el aviso: ni el botón gris ni «llama al negocio».
+      expect(screen.queryByRole('button', { name: 'Cambiar horario' })).toBeNull()
+      expect(screen.queryByText('Para cambiarla, llama al negocio')).toBeNull()
       await advance(40_000)
       expect(api.getReservation).toHaveBeenCalledTimes('depositStatus' in cambios ? 1 : 12)
     })
