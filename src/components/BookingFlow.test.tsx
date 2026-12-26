@@ -3340,28 +3340,56 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     state.paquetePagadoEn.value = null
   })
 
-  it.each([['con la sesión de este negocio', true], ['con la de otro negocio de la página, que luego regresa', false]])(
-    'hz:8c06746c:D2: dos reservas del mismo negocio piden el saldo nuevo UNA vez, %s (codex r3 #1 y #4)', async (_, suya) => {
+  describe('hz:8c06746c:D2: el saldo nuevo con más de un horario en la página', () => {
+    const LAGREE_5 = () => saldo({ id: 'b5', restante: 5, original: 5, vence: '2026-12-11T18:00:00Z' })
+    const NADA = { customer: null, purchases: [] }
+    const horarioDe = (cual = '') => <BookingFlow key={cual} props={{ ...props(), flowType: 'classes' }} />
+    const incluidas = () => screen.queryAllByText('Incluida en tu paquete').length > 0
+    beforeEach(() => {
       entrar('studio-a', SES_ANA)
       vi.mocked(api.getVenueInfo).mockResolvedValue(estudio)
       vi.mocked(api.getClassSessionsRange).mockResolvedValue({ ...VENTANA, slots: [s11, s13, s15] })
-      vi.mocked(api.getCustomerCredits).mockReturnValue(new Promise(() => {}))
-      const dos = <><BookingFlow props={{ ...props(), flowType: 'classes' }} /><BookingFlow props={{ ...props(), flowType: 'classes' }} /></>
-      const pedidos = () => vi.mocked(api.getCustomerCredits).mock.calls.length
-      render(dos); await flush(); await flush()
-      if (!suya) { await act(async () => { state.bindCustomerSessionToVenue('studio-b') }); await flush() }
-      const antes = pedidos()
-      await act(async () => { state.paquetePagadoEn.value = { venue: 'studio-a', cliente: ANA.id } }); await flush()
-      expect(pedidos() - antes).toBe(suya ? 1 : 0)
-      if (!suya) {
-        // Al regresar su sesión, las reservas piden lo de siempre; de más, sólo el saldo de la compra.
-        const alRegresar = async () => { const n = pedidos(); await act(async () => { state.bindCustomerSessionToVenue('studio-a') }); await flush(); return pedidos() - n }
-        const conCompra = await alRegresar()
-        await act(async () => { state.bindCustomerSessionToVenue('studio-b') }); await flush()
-        expect(conCompra - await alRegresar()).toBe(1)
-      }
-      state.paquetePagadoEn.value = null
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(NADA)
     })
+    afterEach(() => { state.paquetePagadoEn.value = null })
+    const paga = async () => { await act(async () => { state.paquetePagadoEn.value = { venue: 'studio-a', cliente: ANA.id } }); await flush() }
+
+    it('los dos horarios quedan al día, no sólo el que preguntó (codex r4 #2)', async () => {
+      const { container } = render(<><div id="uno">{horarioDe()}</div><div id="dos">{horarioDe()}</div></>); await flush(); await flush()
+      await paga(); expect(incluidas()).toBe(false)
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(LAGREE_5())
+      await advance(1500); await flush()
+      for (const cual of ['#uno', '#dos']) expect(within(fila(/Lagree.*11:00/, container.querySelector<HTMLElement>(cual)!)).getByText('Incluida en tu paquete')).toBeTruthy()
+    })
+
+    it('cerró la ventana antes de que llegara y la volvió a abrir: lo retoma (codex r4 #3)', async () => {
+      const { rerender } = render(horarioDe('1')); await flush(); await flush()
+      await paga()
+      rerender(horarioDe('2')); await flush(); await flush()
+      expect(incluidas()).toBe(false)
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(LAGREE_5())
+      await advance(1500); await flush()
+      expect(incluidas()).toBe(true)
+    })
+
+    it('una respuesta vieja que llega al final no quita el paquete que ya se ve (codex r3 #1)', async () => {
+      render(horarioDe()); await flush(); await flush()
+      await paga()
+      state.customerCredits.value = LAGREE_5() // lo trajo otro horario
+      await advance(1500 * 5); await flush() // éste agota sus intentos con el saldo viejo
+      expect(state.customerCredits.value?.purchases).toHaveLength(1)
+    })
+
+    it('con la sesión de otro negocio activa no lo pide; lo pide cuando regresa la de éste (codex r3 #4)', async () => {
+      render(horarioDe()); await flush(); await flush()
+      await act(async () => { state.bindCustomerSessionToVenue('studio-b') }); await flush()
+      const pedidos = () => vi.mocked(api.getCustomerCredits).mock.calls.length, antes = pedidos()
+      await paga(); expect(pedidos()).toBe(antes)
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(LAGREE_5())
+      await act(async () => { state.bindCustomerSessionToVenue('studio-a') }); await flush()
+      expect(state.customerCredits.value?.purchases).toHaveLength(1)
+    })
+  })
 
   it('hz:8c06746c:D2: el sitio le pone el negocio después de montarlas ⇒ el aviso sale cuando ya sabe cuál es (codex r2 #3)', async () => {
     window.history.replaceState({}, '', '/studio-a/classes?avq_credits=success')

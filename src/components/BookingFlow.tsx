@@ -263,9 +263,6 @@ function formatHoursLabel(
   return tx.closed
 }
 
-/** La última compra de paquete cuyo saldo ya se está pidiendo en esta página (hz:8c06746c:D2). */
-let saldoPedidoDe: object | null = null
-
 export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const t = createT(props.locale)
   const recoveryRef = useRef<(ReturnType<typeof resolveDepositReturn> & { venue: string }) | null>(null)
@@ -1105,11 +1102,13 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.venue])
 
-  // El saldo nuevo, una vez por compra en toda la página (el saldo es uno para todas las piezas), la haya leído quien la haya leído. Se
-  // apunta al empezar: si la sesión de este negocio llega después, se pide entonces (hz:8c06746c:D2, codex r2 #4, r3 #1 y #4).
+  // El saldo nuevo, la haya leído quien la haya leído. Cada horario lo pide para sí: tiene sus propias clases que refrescar, y si se cierra a
+  // la mitad, el que se abra después lo retoma (codex r4 #2 y #3). Se apunta al empezar: si la sesión de este negocio llega después, se pide
+  // entonces (hz:8c06746c:D2, codex r2 #4, r3 #4).
+  const saldoPedidoDe = useRef<object | null>(null)
   const pagoDelPaquete = paquetePagadoEn.value
   useEffect(() => {
-    if (!pagoDelPaquete || pagoDelPaquete.venue !== props.venue || activeVenueSlug.value !== props.venue || saldoPedidoDe === pagoDelPaquete) return
+    if (!pagoDelPaquete || pagoDelPaquete.venue !== props.venue || activeVenueSlug.value !== props.venue || saldoPedidoDe.current === pagoDelPaquete) return
     // Fase 0.B: the balance is account data — only a logged-in customer can
     // poll it. A guest purchase still succeeds server-side (bound by contact);
     // we just can't show the fresh balance without a session.
@@ -1118,7 +1117,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const pollToken = customerToken.value
     const esQuienCompro = !!pagoDelPaquete.cliente && pagoDelPaquete.cliente === (leerSesion(props.venue)?.customer?.id ?? null)
     if (!pollToken || !esQuienCompro) return
-    saldoPedidoDe = pagoDelPaquete
+    saldoPedidoDe.current = pagoDelPaquete
     const vueltaRetorno = cambiosDeNegocio.current
     const epocaRetorno = epocaDe(props.venue)
 
@@ -1135,7 +1134,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           || !tokenParaMandar(props.venue, pollToken)) return
         const newCount = fresh.purchases.length
         if (newCount > baselineCount || attempts >= maxAttempts) {
-          customerCredits.value = fresh
+          // El saldo es uno para toda la página: una respuesta vieja no pisa la de otro horario que ya trae el paquete (codex r3 #1).
+          if (newCount >= (customerCredits.value?.purchases?.length ?? 0)) customerCredits.value = fresh
           refrescarMisClases.current()
           return
         }
