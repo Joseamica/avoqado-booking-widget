@@ -3,6 +3,7 @@ import type { PublicBookingResult, PublicVenueInfo, Product } from '../types'
 import type { TFunction } from '../i18n'
 import { selectedModifiers } from '../state/booking'
 import { precio } from '../lib/precio'
+import { lineaDePolitica } from '../lib/politica'
 import { downloadIcs } from './Confirmation'
 
 function formatPriceMXN(amount: number): string {
@@ -88,6 +89,13 @@ export function AppointmentConfirmation({
     booking.status === 'PENDING' && !booking.checkoutUrl &&
     (booking.cobro ? booking.cobro.forma !== 'EN_LINEA' : booking.depositAmount == null && !booking.owesAtVenue)
 
+  // hz:dfe25992:D36: la regla real del negocio; sin política del SERVIDOR (viejo) no hay tarjeta. `estudio` = sólo hasta cuándo se cancela en
+  // línea: si pagó con paquete, esta respuesta no dice si es un Ilimitado ni cuánto regresa de cada uno; eso lo enseña «Cancelar». De
+  // «Reprogramar» no se dice nada: tiene su propio interruptor en el SERVIDOR y no llega aquí.
+  const politica = lineaDePolitica(t, venueInfo.cancellationPolicy, {
+    startsAt: booking.startsAt, timeZone: venueInfo.timezone, pagaCon: 'estudio', sesiones: 1, locale, ahora: Date.now(),
+  })
+
   const tx = locale === 'en'
     ? {
       thanks: 'Thanks for your reservation',
@@ -107,8 +115,6 @@ export function AppointmentConfirmation({
         : 'You will pay at the appointment.',
       variableNote: 'This appointment includes a service with variable pricing. The amount will be set at the venue.',
       policyTitle: 'Cancellation policy',
-      policyBody: 'You can cancel or reschedule your appointment before it starts.',
-      readPolicy: 'Read the full policy',
     }
     : {
       thanks: 'Gracias por tu reserva',
@@ -128,8 +134,6 @@ export function AppointmentConfirmation({
         : 'Pagarás en la cita.',
       variableNote: 'Esta cita incluye un servicio con un precio variable. El importe se determinará en la cita.',
       policyTitle: 'Política de cancelación',
-      policyBody: 'Puedes cancelar o reprogramar tu cita antes de que comience.',
-      readPolicy: 'Lee la política completa',
     }
 
   return (
@@ -337,32 +341,24 @@ export function AppointmentConfirmation({
       )}
 
       {/* Card 4 — Política de cancelación */}
-      <Card>
-        <div style={{ padding: '20px 22px' }}>
-          <h3 style={{
-            margin: '0 0 8px', fontSize: '15px', fontWeight: '700',
-            color: 'var(--avq-fg, #111827)',
-          }}>
-            {tx.policyTitle}
-          </h3>
-          <p style={{
-            margin: '0 0 8px', fontSize: '14px',
-            color: 'var(--avq-fg, #111827)', lineHeight: 1.5,
-          }}>
-            {tx.policyBody}
-          </p>
-          <a
-            href="#"
-            onClick={e => e.preventDefault()}
-            style={{
-              fontSize: '14px', color: 'var(--avq-accent, #2563eb)', fontWeight: '500',
-              textDecoration: 'none',
-            }}
-          >
-            {tx.readPolicy}
-          </a>
-        </div>
-      </Card>
+      {politica && (
+        <Card>
+          <div style={{ padding: '20px 22px' }}>
+            <h3 style={{
+              margin: '0 0 8px', fontSize: '15px', fontWeight: '700',
+              color: 'var(--avq-fg, #111827)',
+            }}>
+              {tx.policyTitle}
+            </h3>
+            <p style={{
+              margin: 0, fontSize: '14px',
+              color: 'var(--avq-fg, #111827)', lineHeight: 1.5,
+            }}>
+              {politica}
+            </p>
+          </div>
+        </Card>
+      )}
     </div>
   )
 }
