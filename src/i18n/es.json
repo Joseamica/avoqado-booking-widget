@@ -449,9 +449,9 @@
     "personas_one": "1 persona",
     "masDe": "Más de {{n}} personas",
     "masDe_one": "Más de 1 persona",
-    "llama": "Para grupos de más de {{n}}, llama al restaurante",
-    "paraCambiar": "Para cambiar una reserva de más de {{n}} personas, llama al restaurante",
-    "paraCambiar_one": "Para cambiar una reserva de más de 1 persona, llama al restaurante",
+    "llama": "Para grupos de más de {{n}}, llama a {{negocio}}",
+    "paraCambiar": "Para cambiar una reserva de más de {{n}} personas, llama a {{negocio}}",
+    "paraCambiar_one": "Para cambiar una reserva de más de 1 persona, llama a {{negocio}}",
     "mesaPara": "Mesa para {{n}} personas",
     "mesaPara_one": "Mesa para 1 persona",
     "sinMesa": "No hay mesa para {{n}} personas ese día. Prueba otro día o menos personas.",
@@ -464,7 +464,7 @@
       "appointmentBusyRetry": "Había mucho movimiento y tu reserva no se guardó. Vuelve a tocar «{{boton}}»."
     },
     "staffSelection": {
-      "catalogChanged": "El horario del restaurante cambió. Vuelve a elegir tu día."
+      "catalogChanged": "El horario cambió. Vuelve a elegir tu día."
     }
   },
   "bookingAccess": {

@@ -5,6 +5,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/booking'
 import { createT } from '../i18n'
+import en from '../i18n/en.json'
+import es from '../i18n/es.json'
 import * as state from '../state/booking'
 import type { PublicReservationDetail, PublicSlot, PublicVenueInfo, WidgetProps } from '../types'
 import { BookingFlow } from './BookingFlow'
@@ -122,7 +124,7 @@ describe('cuántas personas, antes de las horas', () => {
     await montar(); await toca(DIA)
     await elige(7)
     expect(pedidas()).toEqual([['2026-10-08', 2]])
-    expect(screen.getByText('Para grupos de más de 6, llama al restaurante')).toBeTruthy()
+    expect(screen.getByText('Para grupos de más de 6, llama a Studio A')).toBeTruthy()
     expect(screen.getByRole('link', { name: '55 0000 0000' }).getAttribute('href')).toBe('tel:5500000000')
     expect(screen.queryByRole('button', { name: DIA })).toBeNull()
     expect(screen.queryByRole('button', { name: '10:00' })).toBeNull()
@@ -133,12 +135,23 @@ describe('cuántas personas, antes de las horas', () => {
 
   it('más del máximo sin teléfono: sin liga; con el chat del negocio prendido, «Escríbenos»', async () => {
     await montar({ phone: null, chat: { mode: 'WHATSAPP', canMessage: true } as any }); await elige(7)
-    expect(screen.getByText('Para grupos de más de 6, llama al restaurante')).toBeTruthy()
+    expect(screen.getByText('Para grupos de más de 6, llama a Studio A')).toBeTruthy()
     expect(document.querySelector('a[href^="tel:"]')).toBeNull()
     const abierto = vi.fn(); window.addEventListener('avoqado:open-chat', abierto)
     await toca('Escríbenos')
     window.removeEventListener('avoqado:open-chat', abierto)
     expect(abierto).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['es', '¿Para cuántas personas?', 'Para grupos de más de 6, llama a Studio A', 'Para cambiar una reserva de más de 6 personas, llama a Studio A'],
+    ['en', 'How many people?', 'For groups of more than 6, call Studio A', 'To change a reservation for more than 6 people, call Studio A'],
+  ] as const)('en %s dice el nombre del negocio, nunca «restaurante»: también reciben mesas un bar, un café o un antro', async (locale, cuantas, llama, cambiar) => {
+    await montar({ type: 'BAR' }, { locale })
+    fireEvent.change(selector(cuantas)!, { target: { value: '7' } }); await flush()
+    expect(screen.getByText(llama)).toBeTruthy()
+    expect(createT(locale)('mesa.paraCambiar', { n: 6, negocio: 'Studio A' })).toBe(cambiar)
+    expect(JSON.stringify({ es, en }[locale].mesa)).not.toMatch(/restaurant/i)
   })
 
   it('un restaurante con «elige a tu profesionista» prendido y sin servicios no cae en esa lista vacía', async () => {
@@ -235,7 +248,7 @@ describe('reservar la mesa', () => {
     ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
     vi.setSystemTime(Date.now() + 6 * 60_000)
     ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
-    expect(state.toastMessage.value?.text).toBe('El horario del restaurante cambió. Vuelve a elegir tu día.')
+    expect(state.toastMessage.value?.text).toBe('El horario cambió. Vuelve a elegir tu día.')
     expect(screen.getByRole('button', { name: DIA })).toBeTruthy()
     expect(selector()!.value).toBe('4')
   })
@@ -327,7 +340,7 @@ describe('«Tu Reservación» de una mesa', () => {
 
   it('un grupo más grande que su mesa mayor no se cambia solo: a dónde llamar, sin calendario', async () => {
     await abre(restaurante, { ...reserva, partySize: 7 }); await toca('Cambiar horario')
-    expect(screen.getByText('Para cambiar una reserva de más de 6 personas, llama al restaurante')).toBeTruthy()
+    expect(screen.getByText('Para cambiar una reserva de más de 6 personas, llama a Studio A')).toBeTruthy()
     expect(screen.getByRole('link', { name: '55 0000 0000' }).getAttribute('href')).toBe('tel:5500000000')
     expect(screen.queryByRole('button', { name: '8' })).toBeNull()
     await toca('Atrás')
@@ -342,7 +355,7 @@ describe('«Tu Reservación» de una mesa', () => {
   ])('%s: el calendario de siempre', async (_, info, r) => {
     await abre(info as PublicVenueInfo, { ...reserva, ...r } as PublicReservationDetail); await toca('Cambiar horario')
     expect(screen.getByRole('button', { name: '8' })).toBeTruthy()
-    expect(enLaPantalla()).not.toContain('llama al restaurante')
+    expect(enLaPantalla()).not.toContain('Para cambiar una reserva')
   })
 })
 

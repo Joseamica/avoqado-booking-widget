@@ -47,7 +47,7 @@ export function RescheduleFlow(props: RescheduleFlowProps) {
       <RescheduleContextBanner reservation={reservation} venueInfo={venueInfo} t={t} />
       {maximo && reservation.partySize > maximo ? (
         <>
-          <LlamaAlRestaurante texto={dePersonas(t, 'paraCambiar', maximo)} venueInfo={venueInfo} t={t} />
+          <LlamaAlRestaurante texto={dePersonas(t, 'paraCambiar', maximo, venueInfo.name)} venueInfo={venueInfo} t={t} />
           <RescheduleFooter t={t} onCancel={props.onCancel} submitting={false} />
         </>
       ) : kind === 'class' ? <ClassRescheduleFlow {...props} /> : <AppointmentRescheduleFlow {...props} />}

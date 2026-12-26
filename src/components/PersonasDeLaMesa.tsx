@@ -5,8 +5,8 @@ import { Button } from './ui/Button'
 import { Select } from './ui/Input'
 
 /** Los textos de una reserva de MESA que dicen cuántas personas son («Mesa para 4 personas» / «Mesa para 1 persona»). */
-export const dePersonas = (t: TFunction, llave: 'personas' | 'masDe' | 'mesaPara' | 'sinMesa' | 'paraCambiar', n: number) =>
-  t(`mesa.${llave}${n === 1 ? '_one' : ''}`, { n })
+export const dePersonas = (t: TFunction, llave: 'personas' | 'masDe' | 'mesaPara' | 'sinMesa' | 'paraCambiar', n: number, negocio = '') =>
+  t(`mesa.${llave}${n === 1 ? '_one' : ''}`, { n, negocio })
 
 /** Qué se reservó: su servicio o su clase; sin ellos, en un negocio que recibe mesas en línea, «Mesa para 4 personas». */
 export const queReservo = (r: PublicReservationDetail, v: PublicVenueInfo, t: TFunction) =>
@@ -56,7 +56,7 @@ export function PersonasDeLaMesa({ personas, maximo, onElegir, venueInfo, t }: {
         {Array.from({ length: maximo }, (_, i) => <option key={i + 1} value={i + 1}>{dePersonas(t, 'personas', i + 1)}</option>)}
         <option value={maximo + 1}>{dePersonas(t, 'masDe', maximo)}</option>
       </Select>
-      {personas > maximo && <LlamaAlRestaurante texto={t('mesa.llama', { n: maximo })} venueInfo={venueInfo} t={t} />}
+      {personas > maximo && <LlamaAlRestaurante texto={t('mesa.llama', { n: maximo, negocio: venueInfo.name })} venueInfo={venueInfo} t={t} />}
     </div>
   )
 }

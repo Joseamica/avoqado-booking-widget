@@ -449,9 +449,9 @@
     "personas_one": "1 person",
     "masDe": "More than {{n}} people",
     "masDe_one": "More than 1 person",
-    "llama": "For groups of more than {{n}}, call the restaurant",
-    "paraCambiar": "To change a reservation for more than {{n}} people, call the restaurant",
-    "paraCambiar_one": "To change a reservation for more than 1 person, call the restaurant",
+    "llama": "For groups of more than {{n}}, call {{negocio}}",
+    "paraCambiar": "To change a reservation for more than {{n}} people, call {{negocio}}",
+    "paraCambiar_one": "To change a reservation for more than 1 person, call {{negocio}}",
     "mesaPara": "Table for {{n}}",
     "mesaPara_one": "Table for 1",
     "sinMesa": "No table for {{n}} that day. Try another day or fewer people.",
@@ -464,7 +464,7 @@
       "appointmentBusyRetry": "It got busy and your reservation was not saved. Tap “{{boton}}” again."
     },
     "staffSelection": {
-      "catalogChanged": "The restaurant's hours changed. Pick your day again."
+      "catalogChanged": "The hours changed. Pick your day again."
     }
   },
   "bookingAccess": {
