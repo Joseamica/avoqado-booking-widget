@@ -21,7 +21,7 @@ vi.mock('../api/booking', () => ({
 const restaurante: PublicVenueInfo = {
   slug: 'studio-a', name: 'Studio A', type: 'RESTAURANT', logo: null, address: null, phone: '55 0000 0000', timezone: 'America/Mexico_City',
   canCharge: false, products: [], chat: { mode: 'DISABLED', canMessage: false },
-  publicBooking: { enabled: true, requireEmail: false, requirePhone: true }, scheduling: { maxAdvanceDays: 60 },
+  publicBooking: { enabled: true, requireEmail: false, requirePhone: true }, scheduling: { maxAdvanceDays: 60, minNoticeMin: 0, autoConfirm: true },
   tableBooking: { maxPartySize: 6 },
 } as PublicVenueInfo
 const alas = (hora: string): PublicSlot => ({ startsAt: `2026-10-08T${hora}:00Z`, endsAt: `2026-10-08T${hora}:59Z`, available: true })
