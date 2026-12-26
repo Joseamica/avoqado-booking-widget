@@ -268,4 +268,139 @@ describe('«Tu Reservación» de una mesa', () => {
     expect(enLaPantalla()).toContain('Cata de vinos')
     expect(enLaPantalla()).not.toContain('Mesa para')
   })
+
+  const cita = [{ ...restaurante, type: 'SALON', tableBooking: undefined }, { ...reserva, product: { id: 's1', name: 'Corte', price: 100 } }] as const
+  const choque = (data: object) => Object.assign(new Error('x'), { status: 409, data })
+  const DE_MESA = choque({ code: 'SIN_MESA', message: 'Este horario ya no está disponible. Por favor elige otro horario.' })
+  const DE_CITA = choque({ message: 'El profesionista no está disponible en ese horario' })
+  const YA_NO = 'Este horario ya no está disponible. Elige otro.'
+
+  describe.each([
+    ['de una mesa', restaurante, reserva, DE_MESA, YA_NO],
+    ['de una cita', ...cita, DE_CITA, 'El profesionista no está disponible en ese horario'],
+    ['de una mesa que RECEPCIÓN ya le había puesto (no enseña el folio de otra persona)', restaurante, reserva,
+      choque({ message: 'Mesa tiene conflicto con reservacion RES-X' }), YA_NO],
+    ['sin que el SERVIDOR diga por qué', cita[0], cita[1], choque({}), YA_NO],
+  ] as const)('si le ganan la hora al cambiar el horario %s', (_, info, r, error, aviso) => {
+    beforeEach(() => {
+      vi.mocked(api.cancelHold).mockResolvedValue(undefined)
+      vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'h1', expiresAt: '2099-01-01T00:00:00Z', ttlSeconds: 600 })
+      vi.mocked(api.getRescheduleAvailability).mockResolvedValueOnce({ date: '2026-10-08', slots: [alas('18:00')] })
+        .mockResolvedValue({ date: '2026-10-08', slots: [alas('20:00')] })
+    })
+    /** Se lo dice y ve las horas de ahora de ese mismo día, no la lista de antes. */
+    const conLasHorasDeAhora = () => {
+      expect(screen.getByRole('alert').textContent).toBe(aviso)
+      expect(vi.mocked(api.getRescheduleAvailability).mock.calls.map(c => c[2])).toEqual([{ date: '2026-10-08' }, { date: '2026-10-08' }])
+      expect(screen.queryByRole('button', { name: /12:00/ })).toBeNull()
+      expect(screen.getByRole('button', { name: /14:00/ })).toBeTruthy()
+    }
+
+    it('al apartarla', async () => {
+      vi.mocked(api.createRescheduleHold).mockRejectedValueOnce(error)
+      await abre(info, r as PublicReservationDetail); await toca('Cambiar horario'); await toca('8'); await toca(/12:00/)
+      conLasHorasDeAhora()
+      expect(api.rescheduleAppointment).not.toHaveBeenCalled()
+    })
+
+    it('al confirmar: suelta la que apartó y deja elegir otra', async () => {
+      vi.mocked(api.rescheduleAppointment).mockRejectedValueOnce(error).mockResolvedValueOnce({} as any)
+      await abre(info, r as PublicReservationDetail); await toca('Cambiar horario'); await toca('8'); await toca(/12:00/)
+      await toca('Confirmar cambio')
+      conLasHorasDeAhora()
+      expect(api.cancelHold).toHaveBeenCalledWith('studio-a', 'h1')
+      await toca(/14:00/); await toca('Confirmar cambio')
+      expect(vi.mocked(api.rescheduleAppointment).mock.calls[1][2].startsAt).toBe('2026-10-08T20:00:00Z')
+    })
+  })
+
+  it('si falla por otra cosa y vuelve a tocar el mismo día, ve las horas de ahora', async () => {
+    vi.mocked(api.cancelHold).mockResolvedValue(undefined)
+    vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'h1', expiresAt: '2099-01-01T00:00:00Z', ttlSeconds: 600 })
+    vi.mocked(api.getRescheduleAvailability).mockResolvedValueOnce({ date: '2026-10-08', slots: [alas('18:00')] })
+      .mockResolvedValue({ date: '2026-10-08', slots: [alas('20:00')] })
+    vi.mocked(api.rescheduleAppointment).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 500, data: { message: 'Algo salió mal' } }))
+    await abre(restaurante); await toca('Cambiar horario'); await toca('8'); await toca(/12:00/); await toca('Confirmar cambio')
+    await toca('8')
+    expect(screen.getByRole('button', { name: /14:00/ })).toBeTruthy()
+  })
+
+  it('un grupo más grande que su mesa mayor no se cambia solo: a dónde llamar, sin calendario', async () => {
+    await abre(restaurante, { ...reserva, partySize: 7 }); await toca('Cambiar horario')
+    expect(screen.getByText('Para cambiar una reserva de más de 6 personas, llama al restaurante')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '55 0000 0000' }).getAttribute('href')).toBe('tel:5500000000')
+    expect(screen.queryByRole('button', { name: '8' })).toBeNull()
+    await toca('Atrás')
+    expect(screen.getByRole('button', { name: 'Cambiar horario' })).toBeTruthy()
+  })
+
+  it.each([
+    ['cabe justo', restaurante, { partySize: 6 }],
+    ['el restaurante no tiene máximo por mesa', { ...restaurante, tableBooking: { maxPartySize: null } }, { partySize: 12 }],
+    ['es un evento', restaurante, { partySize: 12, product: { id: 'e1', name: 'Cata de vinos' } }],
+    ['el negocio no recibe mesas en línea', { ...restaurante, tableBooking: undefined }, { partySize: 12 }],
+  ])('%s: el calendario de siempre', async (_, info, r) => {
+    await abre(info as PublicVenueInfo, { ...reserva, ...r } as PublicReservationDetail); await toca('Cambiar horario')
+    expect(screen.getByRole('button', { name: '8' })).toBeTruthy()
+    expect(enLaPantalla()).not.toContain('llama al restaurante')
+  })
+})
+
+describe('pegado en un recuadro del sitio del restaurante', () => {
+  const abrir = vi.fn()
+  beforeEach(() => { vi.stubGlobal('self', {}); vi.stubGlobal('open', abrir); abrir.mockReturnValue({}) })
+
+  it('se ven el selector y el calendario; tocar un día abre su página en otra pestaña con ese día y ese grupo', async () => {
+    await montar(); await elige(4); await toca(DIA)
+    expect(abrir).toHaveBeenCalledExactlyOnceWith('https://book.avoqado.io/studio-a/appointments?dia=2026-10-08&personas=4', '_blank')
+    expect(selector()!.value).toBe('4')
+    expect(screen.getByRole('button', { name: DIA })).toBeTruthy()
+    expect(api.getAvailability).not.toHaveBeenCalled()
+  })
+
+  it('en inglés, su página abre en inglés', async () => {
+    await montar({}, { locale: 'en' }); await toca('October 8th, 2026')
+    expect(abrir).toHaveBeenCalledExactlyOnceWith('https://book.avoqado.io/studio-a/appointments?dia=2026-10-08&personas=2&locale=en', '_blank')
+  })
+
+  it('si el sitio no deja abrir nada, sigue adentro', async () => {
+    abrir.mockReturnValue(null)
+    vi.stubGlobal('top', { get location(): Location { throw new DOMException('', 'SecurityError') } })
+    await montar(); await toca(DIA)
+    expect(screen.getByRole('button', { name: '10:00' })).toBeTruthy()
+  })
+})
+
+describe('la liga con día y personas, a donde manda el recuadro', () => {
+  const enSuPagina = (liga: string, info: Partial<PublicVenueInfo> = {}) => {
+    window.history.replaceState({}, '', `/studio-a/appointments${liga}`)
+    return montar(info, { showIdentity: true, flowType: 'appointments' })
+  }
+
+  it('abre las horas de ese día para ese grupo, con una sola consulta y el calendario en su mes, y limpia la barra', async () => {
+    await enSuPagina('?dia=2026-11-12&personas=4&locale=es')
+    expect(pedidas()).toEqual([['2026-11-12', 4]])
+    expect(selector()!.value).toBe('4')
+    expect(screen.getByRole('button', { name: '10:00' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '12 de noviembre de 2026' }).getAttribute('aria-pressed')).toBe('true')
+    expect(window.location.pathname + window.location.search).toBe('/studio-a/appointments?locale=es')
+  })
+
+  it.each([
+    '?dia=ayer&personas=-3', '?dia=2026-10-08&personas=-3', '?dia=2026-10-08&personas=7', '?dia=2026-10-08&personas=2.5', '?dia=2026-10-08&personas=',
+    '?dia=2026-10-08', '?personas=4', '?dia=2026-02-30&personas=4', '?dia=2026-10-05&personas=4', '?dia=2027-06-01&personas=4', '?dia=&personas=',
+  ])('mal escrita (%s): abre normal y limpia la barra', async liga => {
+    await enSuPagina(liga)
+    expect(api.getAvailability).not.toHaveBeenCalled()
+    expect(selector()!.value).toBe('2')
+    expect(screen.getByRole('button', { name: DIA })).toBeTruthy()
+    expect(window.location.search).toBe('')
+  })
+
+  it('en el sitio de otro, esos parámetros son suyos', async () => {
+    window.history.replaceState({}, '', '/menu?dia=2026-10-08&personas=4'); await montar()
+    expect(selector()!.value).toBe('2')
+    expect(api.getAvailability).not.toHaveBeenCalled()
+    expect(window.location.search).toBe('?dia=2026-10-08&personas=4')
+  })
 })

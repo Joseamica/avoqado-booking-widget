@@ -5,15 +5,15 @@ import { Button } from './ui/Button'
 import { Select } from './ui/Input'
 
 /** Los textos de una reserva de MESA que dicen cuántas personas son («Mesa para 4 personas» / «Mesa para 1 persona»). */
-export const dePersonas = (t: TFunction, llave: 'personas' | 'masDe' | 'mesaPara' | 'sinMesa', n: number) =>
+export const dePersonas = (t: TFunction, llave: 'personas' | 'masDe' | 'mesaPara' | 'sinMesa' | 'paraCambiar', n: number) =>
   t(`mesa.${llave}${n === 1 ? '_one' : ''}`, { n })
 
 /** Qué se reservó: su servicio o su clase; sin ellos, en un negocio que recibe mesas en línea, «Mesa para 4 personas». */
 export const queReservo = (r: PublicReservationDetail, v: PublicVenueInfo, t: TFunction) =>
   r.product?.name ?? (v.tableBooking && !r.className ? dePersonas(t, 'mesaPara', r.partySize) : '')
 
-/** Un grupo que no cabe en la mesa más grande no se reserva en línea: lo acomoda el restaurante. */
-function LlamaAlRestaurante({ texto, venueInfo, t }: { texto: string; venueInfo: PublicVenueInfo; t: TFunction }) {
+/** Un grupo que no cabe en la mesa más grande no se reserva (ni se cambia) en línea: lo acomoda el restaurante. */
+export function LlamaAlRestaurante({ texto, venueInfo, t }: { texto: string; venueInfo: PublicVenueInfo; t: TFunction }) {
   return (
     <div role="status" style={{ padding: '32px 0', textAlign: 'center' }}>
       <p style={{ margin: '0 0 16px', fontSize: '15px', color: 'var(--avq-fg, #111827)' }}>{texto}</p>

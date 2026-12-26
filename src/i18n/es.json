@@ -154,7 +154,7 @@
     "pickAnother": "Elegir otro horario",
     "holdCountdown": "Horario reservado por {{time}}",
     "holdExpired": "Se agotó el tiempo para confirmar. Elige el horario de nuevo.",
-    "slotTakenError": "Ese horario ya no está disponible, elige otro.",
+    "slotTakenError": "Este horario ya no está disponible. Elige otro.",
     "applying": "Aplicando cambio…",
     "success": "¡Listo! Tu reserva quedó en el nuevo horario.",
     "mapChanged": "Esta clase ahora tiene lugares. Recarga la página para elegir el tuyo."
@@ -450,6 +450,8 @@
     "masDe": "Más de {{n}} personas",
     "masDe_one": "Más de 1 persona",
     "llama": "Para grupos de más de {{n}}, llama al restaurante",
+    "paraCambiar": "Para cambiar una reserva de más de {{n}} personas, llama al restaurante",
+    "paraCambiar_one": "Para cambiar una reserva de más de 1 persona, llama al restaurante",
     "mesaPara": "Mesa para {{n}} personas",
     "mesaPara_one": "Mesa para 1 persona",
     "sinMesa": "No hay mesa para {{n}} personas ese día. Prueba otro día o menos personas.",
