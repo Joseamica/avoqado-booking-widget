@@ -230,7 +230,7 @@ describe('el aviso del anticipo dice la verdad', () => {
     ['sin anticipo pedido', NO_SE_PAGA('NOT_REQUESTED'), {}, null, null],
     ['un motivo que esta página no conoce', NO_SE_PAGA('MOTIVO_NUEVO'), {}, null, null],
     ['un motivo que es nombre de JavaScript', NO_SE_PAGA('constructor'), {}, null, null],
-    ['devuelto', { depositStatus: 'REFUNDED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'Te devolvimos tu anticipo de $300.', 'Deposit refunded'],
+    ['devuelto', { depositStatus: 'REFUNDED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'Te devolvimos tu anticipo.', 'Deposit refunded'],
     ['devolución en proceso', { ...PAGADO, refundStatus: 'PENDING' }, {}, 'La devolución de tu anticipo está en proceso.', 'Deposit refund in progress'],
     ['devolución rechazada', { ...PAGADO, refundStatus: 'FAILED' }, {}, 'No pudimos devolver tu anticipo; contacta al negocio', 'We could not refund your deposit; please contact the business'],
     ['en disputa', { ...PAGADO, depositStatus: 'DISPUTED' }, {}, 'Anticipo en disputa', 'Deposit disputed'],
@@ -255,6 +255,8 @@ describe('el aviso del anticipo dice la verdad', () => {
   const CLASE = { reschedule: { allowed: true, kind: 'class' as const, minHoursBeforeStart: 2, productId: 'p' } }
   // hz:0e9fdf20:D4: la misma frase que leyó al reservar; con el ajuste apagado también puede perderlo si no asiste.
   const CON_24 = ['Si cancelas con menos de 24 h o no asistes, el negocio puede quedarse con los $300.', 'If you cancel less than 24 h before or don’t show up, the business may keep your MX$300.'] as const
+  // Ya pagado, sin cifra: el negocio pudo devolverle una parte desde su propio Stripe.
+  const PAGADO_24 = [CON_24[0].replace('los $300', 'tu pago'), CON_24[1].replace('your MX$300', 'your payment')] as const
   const SI_NO_ASISTE = ['Si no asistes, el negocio puede quedarse con los $300.', 'If you don’t show up, the business may keep your MX$300.'] as const
   it.each([
     ['24 h', { depositForfeitHours: 24 }, ...CON_24],
@@ -263,8 +265,8 @@ describe('el aviso del anticipo dice la verdad', () => {
     ['el ajuste apagado, una clase', { depositForfeitHours: null, ...CLASE }, ...SI_NO_ASISTE],
     ['un SERVIDOR anterior no la manda', {}, null, null],
     ['sin botón de pagar', { depositForfeitHours: 24, ...NO_SE_PAGA('HAS_BILL') }, null, null],
-    ['ya pagado', { depositForfeitHours: 24, ...PAGADO }, ...CON_24],
-    ['ya pagado, la cita sin confirmar', { depositForfeitHours: 24, ...PAGADO, status: 'PENDING' }, ...CON_24],
+    ['ya pagado', { depositForfeitHours: 24, ...PAGADO }, ...PAGADO_24],
+    ['ya pagado, la cita sin confirmar', { depositForfeitHours: 24, ...PAGADO, status: 'PENDING' }, ...PAGADO_24],
   ])('política de devolución junto al botón: %s', async (_caso, cambios, es, en) => {
     for (const [locale, texto] of [['es', es], ['en', en]] as const) {
       const { container } = await abrir(cita(cambios), { locale, t: createT(locale) })

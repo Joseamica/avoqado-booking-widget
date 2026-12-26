@@ -296,21 +296,34 @@ describe('D679 · cancelar una reserva pagada con un Ilimitado', () => {
   })
 })
 
-// hz:0e9fdf20:D4: lo que pagó al reservar en línea también lo puede perder; se lo dice la misma frase que leyó antes de pagar.
+// hz:0e9fdf20:D4: lo que pagó al reservar en línea también lo puede perder; se lo dice la misma frase que leyó antes de pagar, ya sin
+// cifra: el negocio pudo devolverle una parte desde su propio Stripe y ya no tiene los $300.
 describe('D4 · qué puede perder de lo que ya pagó en línea', () => {
-  const PUEDE_PERDER = 'Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $500.'
-  const pagado = (cambios: Partial<PublicReservationDetail> = {}) => ({ ...detail('PAID'), depositForfeitHours: 2, ...cambios })
+  const pagado = (cambios: Partial<PublicReservationDetail> = {}) => ({ ...detail('PAID'), depositAmount: 300, depositForfeitHours: 2, ...cambios })
   const abrir = async (reserva: PublicReservationDetail) => {
     vi.mocked(api.getReservation).mockResolvedValue(reserva)
     render(<ManageBooking {...props} />); await flush()
   }
 
-  it.each(['CONFIRMED', 'PENDING'])('pagado al reservar (%s): la frase, también con el cuadro de cancelar abierto', async status => {
-    await abrir(pagado({ status }))
-    expect(screen.getByText(PUEDE_PERDER)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
-    expect(screen.getByRole('button', { name: 'Confirmar Cancelación' })).toBeTruthy()
-    expect(screen.getByText(PUEDE_PERDER)).toBeTruthy()
+  it.each([
+    ['una cita', { status: 'CONFIRMED' }],
+    ['una cita por confirmar', { status: 'PENDING' }],
+    ['una clase', { status: 'CONFIRMED', className: 'Lagree', reschedule: { allowed: true, kind: 'class' as const, minHoursBeforeStart: 2, productId: 'p' } }],
+  ])('%s ya pagada: la frase sin cifra, también con el cuadro de cancelar abierto', async (_caso, cambios) => {
+    vi.mocked(api.getReservation).mockResolvedValue(pagado(cambios))
+    for (const [locale, frase] of [
+      ['es', 'Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con tu pago.'],
+      ['en', 'If you cancel less than 2 h before or don’t show up, the business may keep your payment.'],
+    ] as const) {
+      const t = createT(locale)
+      render(<ManageBooking {...props} locale={locale} t={t} />); await flush()
+      const sinCifra = () => { expect(screen.getByText(frase)).toBeTruthy(); expect(document.body.textContent).not.toContain('$') }
+      sinCifra()
+      fireEvent.click(screen.getByRole('button', { name: t('manage.cancelButton') })); await flush()
+      expect(screen.getByRole('button', { name: t('manage.cancelConfirm') })).toBeTruthy()
+      sinCifra()
+      cleanup()
+    }
   })
 
   it.each([

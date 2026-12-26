@@ -426,9 +426,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const porPagar = delPersonal && !!reservation.depositPayable?.ok && noticeKey !== 'deposit.advanceConfirming' && !isCancelled && !revisando
   const puedePagar = porPagar && !showCancel && !showReschedule
   // hz:0e9fdf20:D4: qué puede perder, mientras su reserva siga viva y tenga algo pagado (o por pagar aquí); también al ir a cancelar.
+  // Ya pagado, sin cifra: el negocio pudo devolverle una parte desde su propio Stripe.
   const pagado = reservation.depositStatus === 'PAID' && !reservation.refundStatus
   const puedePerder = !revisando && (porPagar || pagado) && ['PENDING', 'CONFIRMED'].includes(reservation.status)
-    ? lineaDelDeposito(t, reservation.depositForfeitHours, reservation.depositAmount == null ? null : precio(reservation.depositAmount, 'MXN', locale))
+    ? lineaDelDeposito(t, reservation.depositForfeitHours, pagado || reservation.depositAmount == null ? null : precio(reservation.depositAmount, 'MXN', locale))
     : null
   const esClase = reservation.reschedule?.kind === 'class'
   // hz:0e9fdf20:D1: por qué no la puede cambiar aquí (null: como siempre, con el botón). El SERVIDOR no da el horario de clases con las

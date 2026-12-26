@@ -156,7 +156,8 @@ export function lineaDePolitica(
 
 /**
  * hz:0e9fdf20:D4: qué puede perder de lo que paga en línea, depósito o anticipo. Única frase para las tres pantallas. `horas` sin dato
- * (un SERVIDOR sin D4): no hay frase. 0 o `null`: sólo si no asiste. `monto` ya con formato; `null` = precios escondidos.
+ * (un SERVIDOR sin D4): no hay frase. 0 o `null`: sólo si no asiste. `monto` ya con formato; `null` = precios escondidos o
+ * ya pagado: «tu pago».
  */
 export function lineaDelDeposito(
   t: TFunction,

@@ -209,7 +209,7 @@
     "advanceConfirming": "Estamos confirmando tu pago…",
     "advanceRefunding": "La devolución de tu anticipo está en proceso.",
     "advanceRefundFailed": "No pudimos devolver tu anticipo; contacta al negocio",
-    "advanceRefunded": "Te devolvimos tu anticipo de {{monto}}.",
+    "advanceRefunded": "Te devolvimos tu anticipo.",
     "advanceUndecided": "El negocio todavía no decide qué pasa con tu anticipo.",
     "advanceForfeited": "El negocio se quedó con tu anticipo.",
     "advanceDisputed": "Anticipo en disputa",
