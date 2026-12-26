@@ -332,8 +332,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       showPortal.value = false
       openManage(recovery.saved.cancelSecret)
       // hz:0f02ba7c:D7: desde «Tu Reservación» también se va a pagar: si revive con «atrás», se entera de si ya pagó (como la de abajo).
-      const { liga } = recovery.saved
-      if (liga) mandadaAPagar.current = { ...recovery.saved, liga, pedido: '', enPantalla: '', abierta: true }
+      const { liga, outcome } = recovery.saved
+      if (liga && outcome !== 'success') mandadaAPagar.current = { ...recovery.saved, liga, pedido: '', enPantalla: '', abierta: true }
     }
   }, [props.venue])
 

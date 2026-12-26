@@ -2465,6 +2465,15 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
       await advance(40_000)
       expect(pagar()).toBeNull()
     })
+    it('ya pagó y ve «¡Tu lugar está apartado!»: va a otra página del sitio y regresa con «atrás», y ahí sigue', async () => {
+      await seFueAPagar('clase'); cleanup(); resetSignals()
+      window.history.replaceState({}, '', `/studio-a/classes?avq_payment=success&avq_ref=${JSON.parse(sessionStorage.getItem(GUARDADA)!).ref}`)
+      vi.mocked(api.getReservation).mockResolvedValue({ ...porPagar, status: 'CONFIRMED', depositStatus: 'PAID', className: 'Clase propia' } as PublicReservationDetail)
+      render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush()
+      expect(screen.getByText('¡Tu lugar está apartado!')).toBeTruthy()
+      await revive()
+      expect(screen.getByText('¡Tu lugar está apartado!')).toBeTruthy()
+    })
     it('desde ahí empieza otra y sale a otra liga del sitio: al revivir sigue en la nueva', async () => {
       await regresaCargando()
       fireEvent.click(boton('Hacer una Nueva Reservación')!); await flush()
