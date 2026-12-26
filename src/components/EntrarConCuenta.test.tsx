@@ -82,6 +82,24 @@ describe('W2: entrar a la cuenta', () => {
     expect(lista.lastElementChild?.getAttribute('data-testid')).toBe('avq-entrar-google')
   })
 
+  // hz:dfe25992:D20: el recuadro (iframe) vive en cdn.avoqado.io y Google contestaba «Acceso bloqueado» (origin_mismatch).
+  it('Google sólo en book. y pedidos.: en el recuadro y en otros sitios de avoqado.io no se ofrece', async () => {
+    const renderButton = vi.fn()
+    ;(window as any).google = { accounts: { id: { initialize: vi.fn(), renderButton } } }
+    for (const [url, sale] of [
+      ['https://cdn.avoqado.io/embed?venue=negocio-a', false], ['https://avoqado.io/', false],
+      ['https://book.avoqado.io/negocio-a', true], ['https://pedidos.avoqado.io/negocio-a', true],
+    ] as const) {
+      dom.reconfigure({ url })
+      show()
+      await act(async () => {})
+      expect([url, screen.getByTestId('avq-entrar-opciones').children.length]).toEqual([url, sale ? 3 : 2])
+      expect([url, !!screen.queryByTestId('avq-entrar-google')]).toEqual([url, sale])
+      cleanup()
+    }
+    expect(renderButton).toHaveBeenCalledTimes(2)
+  })
+
   // hz:0ce0cab8:D5: la clave venía sólo del publicador de GitHub, y la compilación de Cloudflare salía sin el botón.
   it('el botón de Google trae su clave sin depender del ambiente de quien compila', async () => {
     const initialize = vi.fn()

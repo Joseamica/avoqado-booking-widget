@@ -1741,21 +1741,13 @@
         }
       })
 
-      // Mount widget into the shell
+      // Mount widget into the shell. «Cargando…» va dentro del widget, como en la tienda: se ve mientras baja widget.js (con internet
+      // lento son segundos) y, al pintarse, su shadow root lo tapa solo.
       var mountEl = document.getElementById('mount')
-      var swapped = false
-      var swap = function () {
-        if (swapped) return
-        swapped = true
-        mountEl.innerHTML = ''
-        mountEl.appendChild(el)
-      }
-      el.addEventListener('avoqado:ready', swap, { once: true })
+      var loading = mountEl.querySelector('.loading')
+      if (params.get('locale') === 'en') loading.textContent = 'Loading…'
+      el.appendChild(loading)
       mountEl.appendChild(el)
-      setTimeout(function () {
-        var loading = mountEl.querySelector('.loading')
-        if (loading && loading.parentNode === mountEl) loading.remove()
-      }, 600)
 
       // Footer copy now lives in the static HTML — same "Con la tecnología
       // de Avoqado" on every surface (landing, classes, appointments). The

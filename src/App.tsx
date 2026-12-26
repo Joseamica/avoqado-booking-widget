@@ -7,9 +7,11 @@ import { VenueChatModal, abreWhatsApp } from './components/VenueChatModal'
 import { getVenueInfo } from './api/booking'
 import { branding, flowType } from './state/booking'
 import { loadBrandingFont } from './lib/brandingFont'
-import { acentoLegible } from './order/components/theme'
+import { acentoLegible, letraDeMarca } from './order/components/theme'
+import { useTema } from './lib/temaDelFondo'
 
 export default function App(props: WidgetProps) {
+  const tema = useTema(props.theme, props.hostElement)
   // The default container max-width keeps the booking flow narrow + focused.
   // /classes widens to 1100px (calendar grid + sidebar). /appointments widens
   // to 1180px so the wizard step content + venue sidebar both have room on
@@ -85,7 +87,8 @@ export default function App(props: WidgetProps) {
   const rootStyle: Record<string, string> = { '--avq-btn-radius': shapeRadius }
   // El mismo tono, oscurecido si hace falta: los botones llevan texto blanco y un color de marca claro los dejaba ilegibles y con
   // cara de apagados (rosa de Mindform 2.3:1; diseño 18-nov).
-  if (accent) rootStyle['--avq-accent'] = acentoLegible(accent)
+  if (accent) rootStyle['--avq-accent'] = acentoLegible(accent, tema === 'dark')
+  if (accent && tema === 'dark') rootStyle['--avq-accent-letra'] = letraDeMarca(accent)
   if (b.fontFamily) rootStyle['--avq-font'] = `"${b.fontFamily}", system-ui, sans-serif`
 
   useEffect(() => {
@@ -94,7 +97,7 @@ export default function App(props: WidgetProps) {
 
   return (
     <div
-      data-avq-theme={props.theme}
+      data-avq-theme={tema}
       style={rootStyle}
       class="avq-root"
     >

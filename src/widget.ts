@@ -165,7 +165,7 @@ class AvoqadoPortalWidget extends HTMLElement {
   private _render() {
     if (!this._container) return
     const common = readCommonAttrs(this)
-    render(h(PortalApp, common), this._container)
+    render(h(PortalApp, { ...common, hostElement: this }), this._container)
   }
 }
 

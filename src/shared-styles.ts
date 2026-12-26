@@ -3,6 +3,8 @@ import { fijarIdioma } from './i18n'
 
 /** Shared CSS for all Avoqado widget custom elements. */
 export const SHARED_CSS = `
+  /* No se pinta: le dice a lib/temaDelFondo de qué color es la hoja del navegador detrás de un sitio sin fondo (hz:dfe25992:D19). */
+  :host { column-rule-color: Canvas; }
   :host { display: block; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   .avq-root { box-sizing: border-box; }
   *, *::before, *::after { box-sizing: inherit; }
@@ -315,8 +317,8 @@ export function readCommonAttrs(el: HTMLElement) {
     // ship a light visual language on book.avoqado.io; honoring the OS dark
     // preference produced unreadable text (white-on-white) on first paint
     // when the host page hadn't yet wired a `theme` override. Embeds that
-    // explicitly want dark or system-following can still set theme="dark"
-    // or theme="auto" via the attribute.
+    // explicitly want dark can still set theme="dark"; theme="auto" follows
+    // the background it is pasted on, not the OS (lib/temaDelFondo).
     theme: (el.getAttribute('theme') ?? 'light') as 'light' | 'dark' | 'auto',
     accentColor: el.getAttribute('accent-color') ?? undefined,
   }
