@@ -4053,6 +4053,69 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     expect(state.step.value).toBe(99)
   })
 
+  // hz:0f02ba7c:D5: el número de este envío. Con el mismo, el SERVIDOR contesta la reserva que ya quedó y su misma página de pago.
+  describe('el número de una clase', () => {
+    const numeros = () => vi.mocked(api.createReservation).mock.calls.map(c => c[1].holdIdSinConfirmar)
+    const marcas = () => vi.mocked(api.createReservation).mock.calls.map(c => new URL(c[1].cancelUrl!).searchParams.get('avq_ref'))
+    const PAGA = { ...CONFIRMADA, status: 'PENDING', depositRequired: true, depositAmount: 325, checkoutUrl: 'https://checkout.stripe.com/la-misma' }
+
+    it('invitada, respuesta perdida: «Intentar de nuevo» lleva el mismo número y la misma marca de regreso', async () => {
+      vi.mocked(api.createReservation).mockRejectedValueOnce(sinRed()).mockResolvedValueOnce(PAGA)
+      await aConfirmar(enLinea)
+      datosDeInvitada()
+      fireEvent.click(boton(/^Pagar /)); await flush()
+      fireEvent.click(boton('Intentar de nuevo')); await flush()
+      const [a, b] = numeros()
+      expect(a).toMatch(/^c[a-z0-9]{24}$/)
+      expect(b).toBe(a)
+      expect(marcas()).toEqual([a!.slice(-10), a!.slice(-10)])
+      expect(vi.mocked(api.createReservation).mock.calls[0][1].holdId).toBeUndefined()
+    })
+
+    it('con cuenta: si ya quedó y falta pagar, «Pagar» manda el MISMO pedido con su número y abre su página de pago', async () => {
+      entrar()
+      respuestaPerdida({ status: 'PENDING', depositStatus: 'PENDING' })
+      vi.mocked(api.getCustomerCredits).mockResolvedValue(saldo())
+      await aConfirmar(enLinea)
+      fireEvent.click(boton(/^Pagar /)); await flush()
+      await advance(2000); await flush()
+      expect(screen.getByRole('heading', { name: 'Tu lugar quedó apartado, pero falta pagar' })).toBeTruthy()
+      expect(boton('Ver mi reserva')).toBeTruthy()
+      // El SERVIDOR no pudo abrir el pago esta vez: sigue siendo la suya, nunca «No encontramos tu reserva».
+      vi.mocked(api.createReservation).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 503, data: { code: 'DEPOSIT_LINK_UNAVAILABLE' } }))
+      fireEvent.click(boton('Pagar $325')); await flush()
+      await revisar()
+      expect(screen.getByRole('heading', { name: 'Tu lugar quedó apartado, pero falta pagar' })).toBeTruthy()
+      vi.mocked(api.createReservation).mockResolvedValueOnce(PAGA)
+      fireEvent.click(boton('Pagar $325')); await flush()
+      expect(new Set(numeros()).size).toBe(1)
+      expect(numeros()).toHaveLength(3)
+      expect(Object.values({ ...sessionStorage }).join()).toContain(PAGA.checkoutUrl)
+    })
+
+    it.each([
+      ['tras un 409 (su lugar ya se liberó)', async () => {
+        vi.mocked(api.createReservation).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 409, data: { code: 'APPOINTMENT_DEPOSIT_EXPIRED' } }))
+        fireEvent.click(elBoton()); await flush(); await flush()
+        fireEvent.click(screen.getByRole('button', { name: /Lagree.*15:00/ })); await flush()
+        fireEvent.click(boton('Reservar')); await flush()
+      }],
+      ['si entra otra cuenta', async () => {
+        vi.mocked(api.createReservation).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 400, data: { message: 'x' } }))
+        fireEvent.click(elBoton()); await flush()
+        await act(async () => { entrar(SES_BEA) }); await flush()
+      }],
+    ])('estrena número %s', async (_caso, pasa) => {
+      entrar()
+      await aConfirmar(enEstudio)
+      await pasa()
+      fireEvent.click(elBoton()); await flush()
+      const [a, b] = numeros()
+      expect(a).toBeTruthy(); expect(b).toBeTruthy()
+      expect(b).not.toBe(a)
+    })
+  })
+
   it('no quedó: dos revisiones sin reserva nueva ⇒ «No encontramos tu reserva»; «Intentar de nuevo» manda el MISMO pedido, sólo al tocarlo', async () => {
     entrar()
     vi.mocked(api.createReservation).mockRejectedValueOnce(sinRed()).mockResolvedValueOnce(CONFIRMADA)

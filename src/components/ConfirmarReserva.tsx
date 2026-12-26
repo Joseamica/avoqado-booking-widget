@@ -13,6 +13,10 @@ import { Spinner } from './ui/Spinner'
 import type { Idioma } from './ListaDelHorario'
 
 const K = 'reservaClases.confirmar'
+const plataDe = (t: TFunction) => (monto: number) => formatoDePrecio(monto, 'MXN', t('cuenta.intl').startsWith('en') ? 'en' : 'es')
+/** «Pagar $325 con tarjeta»: al confirmar, y si ya quedó apartada y falta pagarla. */
+const textoDePagar = (t: TFunction, precio?: number | null) =>
+  precio != null ? t(`${K}.pagar`, { precio: plataDe(t)(precio) }) : t(`${K}.pagarSinPrecio`)
 const R = 'reservaClases.revisar'
 
 export type PagoDeLaReserva = 'paquete' | 'tarjeta' | 'estudio' | 'gratis'
@@ -114,7 +118,7 @@ export function ConfirmarReserva({
   const idNota = useId()
   const idGrupo = useId()
   const n = Math.max(lugares.length, 1)
-  const plata = (monto: number) => formatoDePrecio(monto, 'MXN', t('cuenta.intl').startsWith('en') ? 'en' : 'es')
+  const plata = plataDe(t)
 
   const opcion = opciones.find(o => o.balanceId === elegida) ?? null
   // Sin paquete hay a lo más una forma (la de la clase): con tarjeta en línea, o en el estudio.
@@ -155,7 +159,7 @@ export function ConfirmarReserva({
   const etiqueta = enviando
     ? t(`${K}.enviando`)
     : pago === 'tarjeta' && !sinSaldo
-      ? (precio != null ? t(`${K}.pagar`, { precio: plata(precio) }) : t(`${K}.pagarSinPrecio`))
+      ? textoDePagar(t, precio)
       : t(`${K}.confirmar`)
 
   // hz:79185340:D6: lo que la clienta no ve en ningún otro lado: reservar esta clase puede fijar o adelantar la fecha de su paquete.
@@ -324,6 +328,8 @@ interface RevisionProps {
   /** El nombre de la coach («Con Fer»). */
   coach: string | null
   lugares: string[]
+  /** Lo que falta pagar con tarjeta; sin él, el botón no dice cuánto. */
+  precio?: number | null
   /** El negocio recibe mensajes: «Escribir al estudio» (sólo a la invitada). */
   puedeEscribir: boolean
   onIntentar: () => void
@@ -339,7 +345,7 @@ interface RevisionProps {
  * no quedó se deja intentar otra vez, y sin red se ofrece «Revisar de nuevo» (pregunta; no vuelve a reservar).
  */
 export function RevisionDeLaReserva({
-  estado, clase, dia, hora, coach, lugares, puedeEscribir, onIntentar, onRevisar, onVerMiReserva, onVerMiCuenta, onEscribir, t,
+  estado, clase, dia, hora, coach, lugares, precio, puedeEscribir, onIntentar, onRevisar, onVerMiReserva, onVerMiCuenta, onEscribir, t,
 }: RevisionProps) {
   const raiz = useSinChatEncima()
   const quedo = estado === 'quedo' || estado === 'quedo-falta-pagar' || estado === 'quedo-por-aprobar'
@@ -383,7 +389,10 @@ export function RevisionDeLaReserva({
 
       {estado !== 'revisando' && estado !== 'cambio-de-cuenta' && (
         <div class="avq-rv-accion">
-          {quedo && <button type="button" class="avq-cf-btn" onClick={onVerMiReserva}>{t(`${R}.verMiReserva`)}</button>}
+          {estado === 'quedo-falta-pagar' && <button type="button" class="avq-cf-btn" onClick={onIntentar}>{textoDePagar(t, precio)}</button>}
+          {quedo && (
+            <button type="button" class={`avq-cf-btn${estado === 'quedo-falta-pagar' ? ' avq-cf-btn--sec' : ''}`} onClick={onVerMiReserva}>{t(`${R}.verMiReserva`)}</button>
+          )}
           {estado === 'sin-red' && (
             <button type="button" class="avq-cf-btn" onClick={onRevisar}><Icono nombre="repetir" size={20} />{t(`${R}.revisarOtraVez`)}</button>
           )}

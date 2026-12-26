@@ -18,7 +18,7 @@ import {
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
-import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, pagoHecho, paquetePagadoEnLaGeneral } from '../lib/depositReturn'
+import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, pagoHecho, paquetePagadoEnLaGeneral } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora } from '../lib/fechas'
@@ -2401,10 +2401,12 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       if (!clase && porSoltar.current.size > 0 && (!slotHoldToken.value || slotHoldToken.value === apartadoSinConfirmar.current)) {
         await Promise.race([soltarPendientes(), tope])
       }
-      const pedidoSinApartado = pedidoDe(slot.startsAt, data.partySize)
-      if (!clase && numeroSinApartado.current?.pedido !== pedidoSinApartado) {
-        numeroSinApartado.current = { pedido: pedidoSinApartado, id: api.nuevoNumeroDeApartado() }
+      // hz:0f02ba7c:D5: una clase también lleva número (no aparta): el mismo mientras sea el mismo pedido y la misma cuenta.
+      const pedidoDelNumero = clase ? JSON.stringify([pedido, clase.intento?.identidad]) : pedidoDe(slot.startsAt, data.partySize)
+      if (numeroSinApartado.current?.pedido !== pedidoDelNumero) {
+        numeroSinApartado.current = { pedido: pedidoDelNumero, id: api.nuevoNumeroDeApartado() }
       }
+      const numero = (!clase && slotHoldToken.value) || numeroSinApartado.current.id
       const spots = lugaresMandados
       const creditBalanceId = typeof creditPayload === 'string' ? creditPayload : undefined
       const creditBalanceIds = Array.isArray(creditPayload) && creditPayload.length > 0 ? creditPayload : undefined
@@ -2413,7 +2415,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       // D681: las dos ligas llevan la marca de ESTA reserva, para reconocer de cuál regresa.
       // hz:0f02ba7c:D5: sale del número que viaja, porque a quien vuelve a tocar tras perder la respuesta el SERVIDOR le contesta la página de
       // pago de su primer envío, que regresa con la marca de ése. Sólo el final: el número completo no va en una dirección.
-      const returnRef = clase ? newReturnRef() : (slotHoldToken.value ?? numeroSinApartado.current!.id).slice(-10)
+      const returnRef = numero.slice(-10)
       // hz:0f02ba7c:D11: sin ella, el SERVIDOR pone la de la página general con esta reserva abierta.
       const successUrl = props.enVentana ? undefined : depositCheckoutUrl('success', returnRef)
       const cancelUrl = depositCheckoutUrl('cancelled', returnRef)
@@ -2477,9 +2479,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         // por la página publicada y le aplicaría la regla vieja (sólo el primer servicio).
         ...(!clase ? { cobroPorServicio: true as const } : {}),
         // D7: si no supo si su apartado quedó, lo dice aparte: el SERVIDOR lo usa si existe y si no, sigue sin él.
-        ...(clase || (slotHoldToken.value && slotHoldToken.value !== apartadoSinConfirmar.current)
-          ? { holdId: slotHoldToken.value ?? undefined }
-          : { holdIdSinConfirmar: slotHoldToken.value ?? numeroSinApartado.current?.id }),
+        ...(numero === slotHoldToken.value && numero !== apartadoSinConfirmar.current ? { holdId: numero } : { holdIdSinConfirmar: numero }),
         successUrl,
         cancelUrl,
       }, (clase
@@ -2587,6 +2587,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         step.value = config.timeStep
         showToast(err.data.message ?? t('errors.generic'), 'error')
       } else if (err.status === 409 && flowType.value === 'classes' && slot.classSessionId) {
+        numeroSinApartado.current = null
         await resolverConflictoDeClase(err, slot as PublicClassSessionSlot, lugaresMandados)
       } else if (err.status === 409) {
         numeroSinApartado.current = null
@@ -2693,17 +2694,18 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     }
   }
 
-  /** «Intentar de nuevo»: manda otra vez el MISMO pedido, sólo con su toque. Si ya es otra cuenta, no. */
+  /** «Intentar de nuevo», o «Pagar» si ya quedó: manda otra vez el MISMO pedido con su número, sólo con su toque. Si ya es otra cuenta, no. */
   async function intentarDeNuevo() {
     const p = revisionRef.current?.pedido
+    const yaQuedo = revisionRef.current?.estado === 'quedo-falta-pagar'
     if (!p || reservationSubmittingRef.current || confirmandoRef.current) return
     if (p.intento && !sigueSiendoEl(p.intento)) return ponerRevision(p, 'cambio-de-cuenta')
     const pr = misClases.paraRevisar
     const nuevo: PedidoDeClase = p.intento
       ? {
         ...p,
-        // Lo que ya tiene ahora (las revisiones lo releyeron): una reserva que aparezca después es de este intento.
-        intento: { ...p.intento, antes: codigosAntes(pr, p.classSessionId) },
+        // Lo que ya tiene ahora (las revisiones lo releyeron): una reserva que aparezca después es de este intento. La que ya quedó también.
+        intento: yaQuedo ? p.intento : { ...p.intento, antes: codigosAntes(pr, p.classSessionId) },
         leer: pr && pr.identidad === p.intento.identidad ? pr.leer : null,
       }
       : p
@@ -3718,6 +3720,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
                   hora={horaDeLaClase(slot.startsAt, plan.tz, idioma)}
                   coach={slot.instructor?.firstName ?? null}
                   lugares={r.pedido.lugares}
+                  precio={r.pedido.comoSePago.precio}
                   puedeEscribir={puedeEscribir}
                   onIntentar={() => { void intentarDeNuevo() }}
                   onRevisar={() => { void revisarDeNuevo() }}
