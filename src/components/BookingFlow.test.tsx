@@ -3732,6 +3732,41 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     })
   })
 
+  // hz:0e9fdf20:D4 (auditoría de pantallas #5): el borrador guarda las 4 personas de la cita que no salió, y en una clase ese campo no se
+  // ve. Apartaba 4 lugares y cobraba $1,300 diciendo «Pagar $325».
+  describe('antes intentó una cita para 4 personas', () => {
+    async function deLaCitaALaClase(clase: Record<string, unknown> = {}, extra: Record<string, unknown> = {}, lugares: string[] = []) {
+      vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true, products: [venue.products[0], { ...enLinea, ...clase } as any] })
+      vi.mocked(api.getClassSessionsRange).mockResolvedValue({ ...VENTANA, slots: [s15(extra)] } as any)
+      vi.mocked(api.createReservation).mockRejectedValueOnce({ status: 400, data: { message: 'x' } })
+      const p = props()
+      const r = render(<BookingFlow props={p} />); await flush()
+      fireEvent.click(boton('8 de octubre de 2026')); await flush()
+      fireEvent.click(boton(/10:00/)); await flush()
+      datosDeInvitada()
+      fireEvent.input(screen.getByLabelText(/Número de personas/), { target: { value: '4' } }); await flush()
+      fireEvent.click(boton('Reserva cita')); await flush()
+      expect(vi.mocked(api.createReservation).mock.calls[0][1].partySize).toBe(4)
+      r.rerender(<BookingFlow props={{ ...p, flowType: 'classes' }} />); await flush(); await flush()
+      fireEvent.click(boton(/Lagree.*15:00/)); await flush()
+      fireEvent.click(boton('Reservar')); await flush()
+      for (const l of lugares) { fireEvent.click(boton(`Lugar ${l}`)); await flush() }
+      if (lugares.length) { fireEvent.click(boton(/^Continuar con /)); await flush() }
+      await flush()
+    }
+
+    it.each([
+      ['sin mapa: UN lugar, el de «Pagar $325»', {}, {}, [], 'Pagar $325', 1],
+      ['sin mapa y con 2 lugares libres: el botón también responde', {}, { remaining: 2 }, [], 'Pagar $325', 1],
+      ['con mapa mandan los lugares', { layoutConfig: DADO }, {}, ['1', '2'], 'Pagar $650', 2],
+    ])('%s', async (_caso, clase, extra, lugares, nombre, personas) => {
+      await deLaCitaALaClase(clase, extra, lugares)
+      fireEvent.click(boton(nombre)); await flush()
+      expect(api.createReservation).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(api.createReservation).mock.calls[1][1]).toMatchObject({ classSessionId: 's-15', partySize: personas })
+    })
+  })
+
   describe('invitada sin sesión: su POST no cambia y con error de red no se revisa', () => {
     it.each([
       ['se confirma al momento y dio teléfono', { scheduling: { maxAdvanceDays: 30, minNoticeMin: 0, autoConfirm: true } }, enEstudio, '5512345678', 'aviso'],
