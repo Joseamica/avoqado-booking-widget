@@ -1366,7 +1366,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const staffCapabilityChanged =
           prev.appointmentWindowSemantics !== fresh.appointmentWindowSemantics ||
           JSON.stringify(prev.staffSelection) !== JSON.stringify(fresh.staffSelection)
-        if (!productsChanged && !hoursChanged && !staffCapabilityChanged) {
+        // hz:dfe25992:D21: dejó de recibir mesas en línea, o ya no tiene una tan grande
+        const mesasChanged = JSON.stringify(prev.tableBooking) !== JSON.stringify(fresh.tableBooking)
+        if (!productsChanged && !hoursChanged && !staffCapabilityChanged && !mesasChanged) {
           catalogoEnEspera.current = null
           return
         }
@@ -3231,7 +3233,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           <UnifiedLanding
             products={hayClasesProximas.value === false ? info.products.filter(p => p.type !== 'CLASS') : info.products}
             reservaMesa={!!info.tableBooking}
-            noRecibe={noRecibe}
+            noRecibe={info.tableBooking === null && noRecibe}
             creditPacks={creditPacks.value}
             buyingPackId={buyingPackId}
             initialTab={landingInitialTab}

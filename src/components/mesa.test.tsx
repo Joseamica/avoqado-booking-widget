@@ -269,6 +269,21 @@ describe('reservar la mesa', () => {
     expect(screen.getByRole('button', { name: DIA })).toBeTruthy()
     expect(selector()!.value).toBe('4')
   })
+
+  // El DUEÑO quitó su mesa de 6, o todas, con la página abierta: sin esto seguía pidiendo horas para un grupo que ya no cabe ningún día.
+  it.each([
+    ['su mesa más grande ya es de 4', { maxPartySize: 4 }, 'Más de 4 personas'],
+    ['ya no recibe mesas en línea', null, NO_RECIBE],
+  ])('al regresar de otra pestaña, %s: se entera', async (_, tableBooking, lee) => {
+    await montar(); await elige(6); await toca(DIA)
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...restaurante, tableBooking })
+    const ver = vi.spyOn(document, 'visibilityState', 'get')
+    ver.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
+    vi.setSystemTime(Date.now() + 6 * 60_000)
+    ver.mockReturnValue('visible'); await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await flush()
+    expect(enLaPantalla()).toContain(lee)
+    expect(pedidas()).toHaveLength(1)
+  })
 })
 
 describe('«Tu Reservación» de una mesa', () => {
@@ -418,12 +433,20 @@ describe('«Tu Reservación» de una mesa', () => {
       await hastaLaHora()
       vi.mocked(api.getReservation).mockResolvedValue({ ...r, startsAt: '2026-10-08T18:00:00Z', endsAt: '2026-10-08T19:00:00Z' } as PublicReservationDetail)
       await toca('Confirmar cambio')
-      expect(screen.getByRole('alert').textContent).toBe('No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.')
+      expect(screen.getByRole('status').textContent).toBe('Listo: tu reserva quedó para el jue 8 de oct a las 12:00 p.m.')
+      expect(screen.queryByRole('alert')).toBeNull()
       expect(screen.getByText(info.tableBooking ? '12:00 p.m.' : '12:00 p.m. - 01:00 p.m.')).toBeTruthy()
       expect(api.rescheduleAppointment).toHaveBeenCalledTimes(1)
       expect(api.cancelHold).not.toHaveBeenCalled() // hz:dfe25992:D31: es del SERVIDOR hasta que diga que no; vence solo
       await toca('Cambiar horario'); await toca('8') // nada se quedó trabado
       expect(screen.getByRole('button', { name: /12:00/ })).toBeTruthy()
+    })
+
+    it('… y si al leerla sigue con la hora de antes, no dice que quedó: que la revise', async () => {
+      vi.mocked(api.rescheduleAppointment).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await hastaLaHora(); await toca('Confirmar cambio')
+      expect(screen.getByRole('alert').textContent).toBe('No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.')
+      expect(screen.queryByText(/^Listo/)).toBeNull()
     })
   })
 
@@ -544,6 +567,12 @@ describe('el negocio no recibe reservas en línea', () => {
     await montar(info, { flowType: 'appointments' })
     expect(screen.getByRole('button', { name: DIA })).toBeTruthy()
     expect(enLaPantalla()).toContain('Resumen de la cita')
+    expect(enLaPantalla()).not.toContain(NO_RECIBE)
+  })
+
+  it('la portada con un SERVIDOR anterior, que no manda el dato: dice lo mismo de siempre', async () => {
+    await montar({ tableBooking: undefined })
+    expect(enLaPantalla()).toContain('No hay servicios disponibles')
     expect(enLaPantalla()).not.toContain(NO_RECIBE)
   })
 

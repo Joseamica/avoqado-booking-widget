@@ -14,7 +14,7 @@ interface UnifiedLandingProps {
   products: Product[]
   /** Recibe reservas de mesa en línea (`tableBooking`): aunque no tenga servicios, «Reservar» lleva al calendario (hz:dfe25992:D21). */
   reservaMesa?: boolean
-  /** Lo que se lee en «Reservar» cuando no hay nada que reservar. */
+  /** Lo que se lee en «Reservar» si el SERVIDOR dice que no recibe mesas en línea y tampoco hay otra cosa que reservar. */
   noRecibe?: ComponentChildren
   /** Credit packs the venue offers (loaded async — empty array = none configured). */
   creditPacks: CreditPackPublic[]
@@ -135,7 +135,7 @@ export function UnifiedLanding({
         </div>
       )}
 
-      {tab === 'book' ? (products.length === 0 && !reservaMesa ? noRecibe :
+      {tab === 'book' ? (products.length === 0 && noRecibe ? noRecibe :
         <BookTab
           hasAppointments={hasAppointments}
           hasClasses={hasClasses}
@@ -203,6 +203,10 @@ function BookTab({
             </div>
             <ChevronIcon />
           </button>
+        )}
+
+        {!hasAppointments && !hasClasses && !soloMesa && (
+          <div style={emptyStateStyle()}>{t('service.noProducts')}</div>
         )}
       </div>
     </div>
@@ -409,6 +413,9 @@ function ctaTitleStyle(): h.JSX.CSSProperties {
 }
 function ctaSubtitleStyle(): h.JSX.CSSProperties {
   return { fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)', lineHeight: '1.35' }
+}
+function emptyStateStyle(): h.JSX.CSSProperties {
+  return { padding: '32px 16px', textAlign: 'center', color: 'var(--avq-muted-fg, #6b7280)', fontSize: '14px' }
 }
 
 // ─── inline icons ─────────────────────────────────────────────────────

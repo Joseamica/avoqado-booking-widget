@@ -401,7 +401,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       )}
       {!revisando && financialNotice}
       {error && <p role="alert">{error}</p>}
-      {cambio && <p ref={avisoRef} role="alert" tabIndex={-1} style={{ outline: 'none' }}>{cambio}</p>}
+      {cambio && !quedo && <p ref={avisoRef} role="alert" tabIndex={-1} style={{ outline: 'none' }}>{cambio}</p>}
       {reintentando ? <p role="status">{t('manage.cancelRetrying')}</p> : sinConfirmar && <p role="alert">{t('errors.cancelUnconfirmed')}</p>}
 
       {/* Status (r14: oculto mientras no sabemos cómo quedó la cancelación) */}
@@ -625,8 +625,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
               if (renderSource !== sourceRef.current) return
               avisarCambio(err)
             }}
-            onDudosa={() => {
+            onDudosa={pedida => {
               if (renderSource !== sourceRef.current) return
+              if (pedida) setMovida(pedida) // si la que se lee ya trae esa hora, sí quedó
               // Dirección A (7-dic): no se supo si el cambio quedó; esta liga abre la reserva vigente (la nueva si sí quedó).
               releerConAviso(t('manage.rescheduleUnknownOutcome'))
             }}

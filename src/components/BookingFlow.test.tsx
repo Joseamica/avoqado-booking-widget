@@ -2236,12 +2236,17 @@ describe('Portada: identidad del negocio, horario directo y «Clases | Citas»',
       expect(navegaciones).toEqual([{ flow: 'appointments', replace: true }])
     })
 
-    it.each(['RESTAURANT', 'NIGHTCLUB', 'SALON', 'OTHER'])(
-      '%s sin reservas de mesa en línea: dice que no recibe reservas en línea', async type => {
-        montar(vacio(type)); await flush()
-        expect(noRecibe()).toBeTruthy()
-        expect(calendario()).toBeNull()
-      })
+    it.each(['RESTAURANT', 'NIGHTCLUB'])('%s que no recibe mesas en línea: lo dice', async type => {
+      montar({ ...vacio(type), tableBooking: null }); await flush()
+      expect(noRecibe()).toBeTruthy()
+      expect(calendario()).toBeNull()
+    })
+
+    it.each(['SALON', 'OTHER'])('%s: lo mismo de siempre', async type => {
+      montar(vacio(type)); await flush()
+      expect(screen.getByText('No hay servicios disponibles')).toBeTruthy()
+      expect(noRecibe()).toBeNull()
+    })
 
     it('pegado en el sitio del restaurante: reserva hasta el final con sus personas y sin servicio', async () => {
       const { navegaciones } = montar(conMesas); await flush()
@@ -2268,11 +2273,9 @@ describe('Portada: identidad del negocio, horario directo y «Clases | Citas»',
       expect(calendario()).toBeTruthy()
     })
 
-    it.each([
-      ['estética', vacio('SALON')], ['restaurante que no recibe mesas en línea', { ...vacio('RESTAURANT'), tableBooking: null }],
-    ])('%s con paquetes y sin servicios: «Reservar» dice que no recibe y «Comprar paquetes» sigue sirviendo', async (_, info) => {
+    it('restaurante que no recibe mesas en línea, con paquetes: «Reservar» lo dice y «Comprar paquetes» sigue sirviendo', async () => {
       vi.mocked(api.getCreditPacks).mockResolvedValue([paquete])
-      montar(info); await flush()
+      montar({ ...vacio('RESTAURANT'), tableBooking: null }); await flush()
       expect(noRecibe()).toBeTruthy()
       expect(screen.queryByRole('button', { name: /Mesa/ })).toBeNull()
       fireEvent.click(screen.getByRole('tab', { name: 'Comprar paquetes' })); await flush()
