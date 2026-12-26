@@ -357,13 +357,16 @@ describe('RevisionDeLaReserva', () => {
     expect(a.onVerMiReserva).toHaveBeenCalledTimes(1)
   })
 
-  it('quedo-falta-pagar: lo que puede perder y «Pagar $325»; «Ver mi reserva» no, que ahí no la puede pagar', () => {
+  it('quedo-falta-pagar: lo que puede perder, «Pagar $325» y, en segundo lugar, «Ver mi reserva»', () => {
     const a = acciones()
     render(<RevisionDeLaReserva estado="quedo-falta-pagar" {...datos} precio={325} deposito="Puede quedarse con $325" puedeEscribir {...a} t={t} />)
     expect(screen.getByRole('heading', { name: 'Tu lugar quedó apartado, pero falta pagar' })).toBeTruthy()
     expect(screen.getByText('Puede quedarse con $325')).toBeTruthy() // hz:0e9fdf20:D4: sólo donde se cobra
-    expect(screen.queryByRole('button', { name: 'Ver mi reserva' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Pagar $325' }))
     expect(a.onIntentar).toHaveBeenCalledTimes(1)
+    const ver = screen.getByRole('button', { name: 'Ver mi reserva' })
+    expect(ver.classList.contains('avq-cf-btn--sec')).toBe(true)
+    fireEvent.click(ver)
+    expect(a.onVerMiReserva).toHaveBeenCalledTimes(1)
   })
 })
