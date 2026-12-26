@@ -7,6 +7,7 @@ import { branding } from '../state/booking'
 import { Spinner } from './ui/Spinner'
 import { CalendarView } from './CalendarView'
 import { ListaDelHorario } from './ListaDelHorario'
+import { porQueFallaron } from './HorasFallaron'
 import type { CubreSesion, MiReserva, PrecioDeLaFila } from './ListaDelHorario'
 import { etiquetaDePrecio } from '../lib/paquetes'
 
@@ -152,7 +153,7 @@ export function ClassSessionList({
       .catch(err => {
         if (cancelled) return
         // Show a friendly message but keep the empty state visible.
-        setError(err?.data?.message ?? 'Error')
+        setError(porQueFallaron(err, t))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)

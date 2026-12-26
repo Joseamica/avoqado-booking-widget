@@ -1,10 +1,11 @@
 import { h } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { PublicReservationDetail, PublicSlot, PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import * as api from '../api/booking'
 import { DatePicker } from './DatePicker'
 import { TimeSlotPicker } from './TimeSlotPicker'
+import { HorasFallaron, porQueFallaron } from './HorasFallaron'
 import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
@@ -125,6 +126,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<PublicSlot[]>([])
   const [slotsLoading, setSlotsLoading] = useState(false)
+  const [horasFallaron, setHorasFallaron] = useState<string | null>(null) // hz:dfe25992:D32: no llegó la lista: no es «no hay»
   const [selectedSlot, setSelectedSlot] = useState<PublicSlot | null>(null)
   const [selectedSpotIds, setSelectedSpotIds] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
@@ -138,9 +140,11 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   // (la respuesta se perdió) manda la misma y el SERVIDOR contesta la nueva que ya hizo; otra clase, otra hora u otros lugares, otra llave.
   const llaveDelCambio = useRef<{ firma: string; llave: string } | null>(null)
 
-  useEffect(() => {
+  // Antes de pintar: si no, un cuadro decía «No hay horarios» sin haber preguntado (hz:dfe25992:D32).
+  useLayoutEffect(() => {
     if (!selectedDate || !productId) return
     setSlotsLoading(true)
+    setHorasFallaron(null)
     setSelectedSlot(null)
     api
       .getAvailability(venueSlug, { date: selectedDate, productId, duration: product?.duration ?? undefined, partySize: seatCount })
@@ -149,7 +153,10 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
         const filtered = res.slots.filter(s => s.classSessionId !== (reservation as any).classSessionId)
         setSlots(filtered)
       })
-      .catch(() => setSlots([]))
+      .catch(err => {
+        setSlots([])
+        setHorasFallaron(porQueFallaron(err, t))
+      })
       .finally(() => setSlotsLoading(false))
   }, [selectedDate, productId, lectura])
 
@@ -242,6 +249,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
           }}
           timezone={venueInfo.timezone}
           isLoading={slotsLoading}
+          sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => setLectura(n => n + 1)} t={t} /> : undefined}
           t={t}
         />
       )}
@@ -280,6 +288,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<PublicSlot[]>([])
   const [slotsLoading, setSlotsLoading] = useState(false)
+  const [horasFallaron, setHorasFallaron] = useState<string | null>(null) // hz:dfe25992:D32: no llegó la lista: no es «no hay»
   const [selectedSlot, setSelectedSlot] = useState<PublicSlot | null>(null)
   const [holdId, setHoldId] = useState<string | null>(null)
   const [holdExpiresAt, setHoldExpiresAt] = useState<number | null>(null)
@@ -287,18 +296,24 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   const [holding, setHolding] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [lectura, setLectura] = useState(0) // sube para volver a pedir las horas del mismo día
 
   // Fetch offered slots (excludes this reservation server-side) when date changes.
-  useEffect(() => {
+  // Antes de pintar: si no, un cuadro decía «No hay horarios» sin haber preguntado (hz:dfe25992:D32).
+  useLayoutEffect(() => {
     if (!selectedDate) return
     setSlotsLoading(true)
+    setHorasFallaron(null)
     setSelectedSlot(null)
     api
       .getRescheduleAvailability(venueSlug, cancelSecret, { date: selectedDate })
       .then(res => setSlots(res.slots))
-      .catch(() => setSlots([]))
+      .catch(err => {
+        setSlots([])
+        setHorasFallaron(porQueFallaron(err, t))
+      })
       .finally(() => setSlotsLoading(false))
-  }, [selectedDate])
+  }, [selectedDate, lectura])
 
   // Hold countdown. When it hits zero, release + bounce back to date picking.
   useEffect(() => {
@@ -416,6 +431,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
           }}
           timezone={venueInfo.timezone}
           isLoading={slotsLoading || holding}
+          sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => setLectura(n => n + 1)} t={t} /> : undefined}
           t={t}
         />
       )}

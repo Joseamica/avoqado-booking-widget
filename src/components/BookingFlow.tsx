@@ -36,6 +36,7 @@ import { ServiceSelector } from './ServiceSelector'
 import { ReservationHero } from './ReservationHero'
 import { DatePicker } from './DatePicker'
 import { TimeSlotPicker } from './TimeSlotPicker'
+import { HorasFallaron, porQueFallaron } from './HorasFallaron'
 import { SeatPicker } from './SeatPicker'
 import { GuestInfoForm } from './GuestInfoForm'
 import { DepositStep } from './DepositStep'
@@ -325,6 +326,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   const [slots, setSlots] = useState<PublicSlot[]>([])
   const [slotsLoading, setSlotsLoading] = useState(false)
+  /** hz:dfe25992:D32: por qué no llegó la lista de horas del día elegido; nunca se enseña como «no hay disponibilidad». */
+  const [horasFallaron, setHorasFallaron] = useState<string | null>(null)
+  const horasAlDia = useRef(false) // la lista que se tiene es la que contestó el SERVIDOR para lo elegido
   const [seatPickerActive, setSeatPickerActive] = useState(false)
   // Phase 10: intermediate "class detail" step in the /classes flow.
   // When true, ClassDetailView is rendered above the seat/form step. Going
@@ -1546,7 +1550,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const info = venueInfo.value
     if (!date || !info) return
     const turno = ++turnoDeHorarios.current // una lista pedida antes no pisa a la de después
-    if (!callado) setSlotsLoading(true)
+    if (!callado) {
+      setSlotsLoading(true)
+      setHorasFallaron(null)
+      horasAlDia.current = false
+    }
     // Map UI flow type → server type filter. 'unified' sends no filter, so
     // server returns the full result as before. The mapping is intentionally
     // explicit so future flow types (e.g. 'eventos') can extend it cleanly.
@@ -1583,23 +1591,22 @@ export function BookingFlow({ props }: BookingFlowProps) {
         ...(usesBaseWindow ? { windowSemantics: 'base' as const } : {}),
         type: typeFilter,
       })
-      if (turno === turnoDeHorarios.current) setSlots(res.slots)
+      if (turno !== turnoDeHorarios.current) return
+      setSlots(res.slots)
+      setHorasFallaron(null)
+      horasAlDia.current = true
     } catch (err: any) {
-      if (turno !== turnoDeHorarios.current || callado) return
+      // Un refresco callado no borra la lista buena; si relevó a una consulta que venía en camino, no hay lista y sí se dice.
+      if (turno !== turnoDeHorarios.current || (callado && horasAlDia.current)) return
       setSlots([])
-      // 403 PLAN_REQUIRED: the venue's plan doesn't include online
-      // reservations — surface the server message instead of silently
-      // rendering the generic "no availability" empty state.
-      if (err?.status === 403 || err?.data?.code === 'PLAN_REQUIRED') {
-        showToast(err.data?.message ?? t('errors.generic'), 'error')
-      }
+      setHorasFallaron(porQueFallaron(err, t))
     } finally {
       if (turno === turnoDeHorarios.current) setSlotsLoading(false)
     }
   }
 
-  // Load availability when date changes
-  useEffect(() => {
+  // Load availability when date changes. Antes de pintar: si no, un cuadro decía «No hay disponibilidad» sin haber preguntado (hz:dfe25992:D32).
+  useLayoutEffect(() => {
     void fetchSlots()
   }, [selectedDate.value, selectedProduct.value?.id, selectedProducts.value.map(product => product.id).join(','), selectedStaffId.value])
 
@@ -3423,7 +3430,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 selectedDate={selectedDate.value}
                 onSelectDate={async (date) => {
                   const applyDateSelection = () => {
-                    if (date !== selectedDate.value) setSlots([]) // las horas de otro día no se quedan bajo la fecha nueva
+                    if (date !== selectedDate.value) { // ni las horas ni la falla de otro día se quedan bajo la fecha nueva
+                      setSlots([])
+                      setHorasFallaron(null)
+                    }
                     selectedDate.value = date
                     selectedSlot.value = null
                     step.value = config.timeStep
@@ -3456,6 +3466,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 // Omitting onJoinWaitlist hides the CTA (DateTimePickerSquare
                 // only renders it when the handler is provided). Re-add once a
                 // real public join-waitlist API exists.
+                sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => { void fetchSlots() }} t={t} /> : undefined}
                 locale={props.locale}
                 t={t}
               />
@@ -3538,6 +3549,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             }}
             timezone={info.timezone}
             isLoading={slotsLoading}
+            sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => { void fetchSlots() }} t={t} /> : undefined}
             t={t}
           />
         )}
