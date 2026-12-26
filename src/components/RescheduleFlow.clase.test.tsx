@@ -134,13 +134,15 @@ describe('Cambiar de horario una clase sin mapa', () => {
   })
 
   // hz:ea4f509b:D2: cambiar de clase cancela esta reserva y crea otra; la misma liga ya abre la nueva, así que sólo se vuelve a leer.
-  it('al cambiar, avisa que terminó (la gestión se vuelve a leer con la misma liga)', async () => {
-    vi.mocked(api.rescheduleReservation).mockResolvedValue({ confirmationCode: 'RES-B', cancelSecret: 'sec-nuevo' } as any)
+  // hz:dfe25992:D31: y entrega lo que contestó el SERVIDOR, para enseñar la hora nueva sin esperar esa lectura.
+  it('al cambiar, avisa que terminó con lo que contestó el SERVIDOR (la gestión se vuelve a leer con la misma liga)', async () => {
+    const nueva = { confirmationCode: 'RES-B', cancelSecret: 'sec-nuevo' } as any
+    vi.mocked(api.rescheduleReservation).mockResolvedValue(nueva)
     const onSuccess = vi.fn()
     const [a] = await abrirHorarios(onSuccess)
     fireEvent.click(a)
     await flush()
-    expect(onSuccess).toHaveBeenCalledWith()
+    expect(onSuccess).toHaveBeenCalledWith(nueva)
   })
 
   // hz:ea4f509b:D2 (dirección del founder, 7-dic): la página manda el código de la reserva que enseña; si ya cambió (otra pestaña,
