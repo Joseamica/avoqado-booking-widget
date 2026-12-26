@@ -738,10 +738,15 @@
       // Parse path: /<venueSlug>[/appointments|/classes]
       var rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '')
       var parts = rawPath.split('/').filter(Boolean)
-      var slug = parts[0] || ''
-      // Sólo para mostrarla: el navegador entrega los acentos como «%C3%A9». Las rutas y las llamadas usan `slug` tal cual.
-      var slugLegible = slug
-      try { slugLegible = decodeURIComponent(slug) } catch (e) {}
+      // El nombre del negocio, dos veces: `slugEnLaBarra` como lo entrega el navegador («caf%C3%A9»), para las ligas de esta página;
+      // `slug` legible («café»), para mostrarlo y para el widget, que lo codifica al llamar (hz:dfe25992:D23: codificado dos veces el
+      // SERVIDOR no lo encuentra). Uno mal codificado, o que ya legible cambiaría la ruta de la llamada, se queda como viene.
+      var slugEnLaBarra = parts[0] || ''
+      var slug = slugEnLaBarra
+      try {
+        var decodificado = decodeURIComponent(slug)
+        if (!/[\/\\?#%<>"\x00-\x1f]/.test(decodificado)) slug = decodificado
+      } catch (e) {}
       var flowType = parts[1] || ''
 
       // Tag the body with the flow so CSS can react (e.g. wider shell on /classes).
@@ -796,7 +801,7 @@
       if (isOrderPage && slug) {
         // Sólo este carril: la página propia de la tienda (de orilla a orilla en el celular, columna de 600 px en computadora).
         document.body.classList.add('flow-order')
-        var orderName = slugLegible.charAt(0).toUpperCase() + slugLegible.slice(1).replace(/[-_]/g, ' ')
+        var orderName = slug.charAt(0).toUpperCase() + slug.slice(1).replace(/[-_]/g, ' ')
         // hz:24d26862:D3: la dirección con que Stripe regresa no trae el idioma: el seguimiento usa el que se abrió en esta pestaña.
         var orderLocale = orderParams.get('locale')
         try {
@@ -847,7 +852,7 @@
           track.delete('salida') // hz:a5bfc2b4:D1: tampoco su reserva
           var trackQs = track.toString()
           try {
-            history.replaceState(null, '', '/' + slug + '/pedido/' + encodeURIComponent(token) + (trackQs ? '?' + trackQs : ''))
+            history.replaceState(null, '', '/' + slugEnLaBarra + '/pedido/' + encodeURIComponent(token) + (trackQs ? '?' + trackQs : ''))
           } catch (err) { /* sin historial: la liga sigue en el aviso */ }
         })
         // Mientras baja widget.js: en cuanto la tienda se pinta, esto deja de verse (vive fuera de su shadow root).
@@ -886,7 +891,7 @@
         if (!compraSesion) compraSesion = window.__avqLlaveDeCompra || null
         if (!compraSesion) {
           try {
-            var compraPrefijo = 'avq_compra:' + slug + ':'
+            var compraPrefijo = 'avq_compra:' + slugEnLaBarra + ':'
             var compraGuardadas = []
             for (var ci = 0; ci < sessionStorage.length; ci++) {
               var compraClave = sessionStorage.key(ci)
@@ -926,10 +931,10 @@
       var navVenue = document.getElementById('nav-venue-name')
       var navLogo = document.getElementById('nav-logo')
       var navBrand = document.getElementById('nav-brand')
-      var displayName = slugLegible.charAt(0).toUpperCase() + slugLegible.slice(1).replace(/[-_]/g, ' ')
+      var displayName = slug.charAt(0).toUpperCase() + slug.slice(1).replace(/[-_]/g, ' ')
       navVenue.textContent = displayName
       navLogo.textContent = displayName.charAt(0).toUpperCase()
-      navBrand.href = '/' + slug
+      navBrand.href = '/' + slugEnLaBarra
       // Pre-populate the appointments drawer venue name with the slug-derived
       // display name. The avoqado:venue-loaded handler upgrades it to the real
       // name once the API responds.
@@ -939,8 +944,8 @@
       // Diseño 27-nov: «Horario» es la portada (clases o citas se eligen dentro, con «Clases | Citas»); «Paquetes» abre la
       // lista encima de lo que la clienta esté viendo (ver el oyente de abajo). `#packs` queda para las ligas viejas.
       function buildHref(route) {
-        if (route === 'packs') return '/' + slug + '#packs'
-        return '/' + slug
+        if (route === 'packs') return '/' + slugEnLaBarra + '#packs'
+        return '/' + slugEnLaBarra
       }
       var vistaActual = null
       function activeRoute() {
@@ -1524,7 +1529,7 @@
         var d = e && e.detail
         var flow = d && d.flow
         if (flow !== 'appointments' && flow !== 'classes') return
-        var path = '/' + slug + '/' + flow
+        var path = '/' + slugEnLaBarra + '/' + flow
         if (window.location.pathname.replace(/\/+$/, '') === path) return
         try {
           history[d.replace ? 'replaceState' : 'pushState']({}, '', path + window.location.search)

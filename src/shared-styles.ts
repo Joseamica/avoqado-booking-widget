@@ -299,9 +299,22 @@ export function createShadowContainer(host: HTMLElement): { shadow: ShadowRoot; 
   return { shadow, container }
 }
 
+/**
+ * El nombre del negocio (`venue`). Si el sitio que lo pega está guardado en utf-8 y no lo dice, el navegador lee «dermÃ©dica» en vez de
+ * «dermédica»: se regresa a como era. Un nombre bien leído no cambia (hz:dfe25992:D24).
+ */
+export function venueDe(el: HTMLElement): string {
+  const venue = el.getAttribute('venue') ?? ''
+  try {
+    return decodeURIComponent(escape(venue))
+  } catch {
+    return venue
+  }
+}
+
 /** Read common attributes from a custom element. */
 export function readCommonAttrs(el: HTMLElement) {
-  const venue = el.getAttribute('venue') ?? ''
+  const venue = venueDe(el)
   // Fase 0.B: the customer session is per venue. Bind it BEFORE the first
   // render so any mount effect that reads `customerToken` sees THIS venue's
   // token (and never another venue's). Idempotent.
