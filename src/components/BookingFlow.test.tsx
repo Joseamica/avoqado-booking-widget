@@ -11,7 +11,7 @@ import type { CustomerCreditBalance, MiReservaDeClase, PublicVenueInfo, PublicRe
 vi.mock('../api/booking', () => ({
   getVenueInfo: vi.fn(), getCreditPacks: vi.fn(), getReservation: vi.fn(),
   getAvailability: vi.fn(), getClassSessionsRange: vi.fn(), createReservation: vi.fn(), createHold: vi.fn(), cancelHold: vi.fn(), holdReleaseUrl: vi.fn(),
-  nuevoNumeroDeApartado: vi.fn(() => 'c' + Math.random().toString(36).slice(2).padEnd(24, '0').slice(0, 24)),
+  nuevoNumeroDeApartado: vi.fn(() => 'c' + Array.from({ length: 24 }, () => Math.floor(Math.random() * 36).toString(36)).join('')), // al azar hasta el final, como el real
   // hz:cf6cbc51:D1: sin cotización (como sin red): el resumen dice «—» y se puede reservar igual.
   cotizarCita: vi.fn(() => Promise.reject(new Error('sin cotizar'))),
   getCustomerCredits: vi.fn(), getCustomerPortal: vi.fn(), createPackCheckout: vi.fn(), getMisReservasDeClase: vi.fn(),
@@ -771,6 +771,30 @@ describe('BookingFlow booking repair', () => {
       expect(dos).toBe(uno)
       expect(tres).toMatch(/^[a-z0-9]{4,}$/)
       expect(tres).not.toBe(uno)
+    })
+
+    it('cambió las personas y se arrepintió, con su apartado: vuelve a mandar la marca del primer envío, igual que su número (auditoría W1 r1 #1)', async () => {
+      vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+      await openAppointmentForm()
+      await apartados[0].llega(suNumero(0))
+      await tocarReserva()
+      for (const personas of ['2', '1']) {
+        fireEvent.input(screen.getByLabelText(/personas/i), { target: { value: personas } })
+        fireEvent.click(boton()); await flush()
+      }
+      expect(mandadas().map(m => m[1])).toEqual([suNumero(0), suNumero(0), suNumero(0)])
+      expect(marcas()[2]).toBe(marcas()[0])
+    })
+
+    it('la hora ya no estaba (409) y reserva la misma otra vez: es otra reserva y lleva otra marca (hz:0f02ba7c:D5)', async () => {
+      vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [] })
+      vi.mocked(api.createReservation).mockRejectedValueOnce({ status: 409, data: { message: 'Ocupado' } })
+      await openAppointmentForm()
+      await tocarReserva()
+      await elegir(/10:00/)
+      await tocarReserva()
+      expect(marcas()).toHaveLength(2)
+      expect(marcas()[1]).not.toBe(marcas()[0])
     })
 
     it('se va a pagar el anticipo: suelta el apartado que pudo llegar tarde (el de la cita por pagar no lo toca el SERVIDOR)', async () => {
