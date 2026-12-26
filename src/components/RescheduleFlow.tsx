@@ -40,8 +40,9 @@ interface RescheduleFlowProps {
 export function RescheduleFlow(props: RescheduleFlowProps) {
   const { reservation, venueInfo, t } = props
   const kind = reservation.reschedule?.kind ?? ((reservation as any).classSessionId ? 'class' : 'appointment')
-  // hz:dfe25992:D21: a un grupo más grande que la mesa mayor lo acomoda el restaurante; aquí ninguna hora le serviría.
-  const maximo = kind === 'class' || reservation.product ? null : venueInfo.tableBooking?.maxPartySize
+  // hz:dfe25992:D21: a un grupo más grande que la mesa mayor lo acomoda el restaurante; aquí ninguna hora le serviría. Donde se reservan mesas
+  // en línea, lo que no es una clase es de mesa, también si trae servicio: el POS obliga a RECEPCIÓN a elegir uno.
+  const maximo = kind === 'class' ? null : venueInfo.tableBooking?.maxPartySize
   return (
     <div class="avq-animate-in">
       <RescheduleContextBanner reservation={reservation} venueInfo={venueInfo} t={t} />
@@ -310,7 +311,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   const [holding, setHolding] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const esMesa = !!venueInfo.tableBooking && !reservation.product
+  const esMesa = !!venueInfo.tableBooking
   const [lectura, setLectura] = useState(0)
   /** A las horas del día elegido, pedidas otra vez aunque sea el mismo: la lista que tenía pudo quedar vieja (hz:dfe25992:D21). */
   function verHoras() {

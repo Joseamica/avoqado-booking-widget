@@ -295,6 +295,8 @@ describe('«Tu Reservación» de una mesa', () => {
     expect(enLaPantalla()).not.toContain('Mesa para')
   })
 
+  // El POS obliga a RECEPCIÓN a elegir un servicio: donde se reservan mesas en línea, ésa también es de mesa (auditoría del código r2 #3).
+  const delPos = { ...reserva, product: { id: 'p1', name: 'Reservación', price: 0 } } as unknown as PublicReservationDetail
   const cita = [{ ...restaurante, type: 'SALON', tableBooking: undefined }, { ...reserva, product: { id: 's1', name: 'Corte', price: 100 } }] as const
   const choque = (data: object) => Object.assign(new Error('x'), { status: 409, data })
   const DE_MESA = choque({ code: 'SIN_MESA', message: 'Este horario ya no está disponible. Por favor elige otro horario.' })
@@ -303,6 +305,7 @@ describe('«Tu Reservación» de una mesa', () => {
 
   describe.each([
     ['de una mesa', restaurante, reserva, DE_MESA, YA_NO],
+    ['de una mesa apuntada en el POS', restaurante, delPos, choque({ message: 'Mesa tiene conflicto con reservacion RES-X' }), YA_NO],
     ['de una cita', ...cita, DE_CITA, 'El profesionista no está disponible en ese horario'],
     ['de una mesa que RECEPCIÓN ya le había puesto (no enseña el folio de otra persona)', restaurante, reserva,
       choque({ message: 'Mesa tiene conflicto con reservacion RES-X' }), YA_NO],
@@ -393,8 +396,8 @@ describe('«Tu Reservación» de una mesa', () => {
     })
   })
 
-  it('un grupo más grande que su mesa mayor no se cambia solo: a dónde llamar, sin calendario', async () => {
-    await abre(restaurante, { ...reserva, partySize: 7 }); await toca('Cambiar horario')
+  it.each([['en línea', reserva], ['en el POS, con un servicio', delPos]])('un grupo más grande que su mesa mayor, apuntado %s, no se cambia solo: a dónde llamar, sin calendario', async (_, r) => {
+    await abre(restaurante, { ...r, partySize: 7 }); await toca('Cambiar horario')
     expect(screen.getByText('Para cambiar una reserva de más de 6 personas, llama a Studio A')).toBeTruthy()
     expect(screen.getByRole('link', { name: '55 0000 0000' }).getAttribute('href')).toBe('tel:5500000000')
     expect(screen.queryByRole('button', { name: '8' })).toBeNull()
@@ -405,7 +408,7 @@ describe('«Tu Reservación» de una mesa', () => {
   it.each([
     ['cabe justo', restaurante, { partySize: 6 }],
     ['el restaurante no tiene máximo por mesa', { ...restaurante, tableBooking: { maxPartySize: null } }, { partySize: 12 }],
-    ['es un evento', restaurante, { partySize: 12, product: { id: 'e1', name: 'Cata de vinos' } }],
+    ['el restaurante vende un evento (ahí no se reservan mesas en línea)', { ...restaurante, tableBooking: null }, { partySize: 12, product: { id: 'e1', name: 'Cata de vinos' } }],
     ['el negocio no recibe mesas en línea', { ...restaurante, tableBooking: undefined }, { partySize: 12 }],
   ])('%s: el calendario de siempre', async (_, info, r) => {
     await abre(info as PublicVenueInfo, { ...reserva, ...r } as PublicReservationDetail); await toca('Cambiar horario')
