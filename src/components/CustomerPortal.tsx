@@ -25,7 +25,7 @@ import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
 import { PedirParaLaSalida } from './PedirParaLaSalida'
-import { paquetePagadoEnLaGeneral } from '../lib/depositReturn'
+import { paquetePagadoAqui, paquetePagadoEnLaGeneral } from '../lib/depositReturn'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -567,7 +567,7 @@ export function CustomerPortal({
       const result = await api.createPackCheckout(venueSlug, packId, {
         email: cust.email || undefined,
         phone: cust.phone || undefined,
-        successUrl: enVentana ? paquetePagadoEnLaGeneral(venueSlug) : window.location.href,
+        successUrl: enVentana ? paquetePagadoEnLaGeneral(venueSlug) : paquetePagadoAqui(),
         cancelUrl: window.location.href,
         // hz:79185340:D6: lo que vio en ESA tarjeta; si el paquete ya es otro, el SERVIDOR no cobra (409).
         shown: queVioAlPagar(pack),

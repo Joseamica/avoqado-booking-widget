@@ -2,7 +2,7 @@ import { h } from 'preact'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/booking'
-import { venueInfo, isLoading } from '../state/booking'
+import { venueInfo, isLoading, paquetePagadoEn } from '../state/booking'
 import { PortalApp } from './PortalApp'
 
 vi.mock('../api/booking', async importOriginal => ({ ...(await importOriginal<typeof import('../api/booking')>()), getVenueInfo: vi.fn() }))
@@ -15,6 +15,7 @@ const MUCHA_GENTE = 'Hay mucha gente entrando en este momento. Espera unos segun
 beforeEach(() => {
   venueInfo.value = null
   isLoading.value = false
+  paquetePagadoEn.value = null
 })
 afterEach(() => cleanup())
 
@@ -46,4 +47,17 @@ describe('PortalApp: el negocio no se pudo leer', () => {
     expect(screen.getByText('Algo salió mal. Por favor intenta de nuevo.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()
   })
+})
+
+// hz:8c06746c:D2: comprar en «Mi cuenta» volvía sin decir nada.
+it('vuelve de pagar un paquete en «Mi cuenta» sola: el aviso se queda y la dirección queda limpia', async () => {
+  window.history.replaceState({}, '', '/cuenta?campaign=fall&avq_credits=success#abajo')
+  vi.mocked(api.getVenueInfo).mockResolvedValueOnce({ slug: 'mindform', name: 'Mindform', timezone: 'America/Mexico_City' } as any)
+  render(<PortalApp venue="mindform" locale="es" theme="light" />)
+  await flushAll()
+  expect(screen.getByRole('status').textContent).toContain('¡Listo! Recibimos tu pago')
+  expect(window.location.search + window.location.hash).toBe('?campaign=fall#abajo')
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
+  expect(screen.queryByText(/Recibimos tu pago/)).toBeNull()
+  window.history.replaceState({}, '', '/')
 })

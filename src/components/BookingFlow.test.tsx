@@ -278,6 +278,20 @@ describe('BookingFlow booking repair', () => {
     else expect(body).not.toHaveProperty('guestPhone')
   })
 
+  it.each(['reserva una cita', 'la reserva falla'])('hz:8c06746c:D2: volvió de pagar un paquete y %s', async caso => {
+    window.history.replaceState({}, '', '/studio-a/appointments?avq_credits=success')
+    if (caso === 'la reserva falla') vi.mocked(api.createReservation).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 500, data: { message: 'x' } }))
+    else vi.mocked(api.createReservation).mockResolvedValueOnce({ confirmationCode: 'OK-1', cancelSecret: 'sec-ok', startsAt: detail.startsAt, endsAt: detail.endsAt, status: 'CONFIRMED', depositRequired: false, depositAmount: null } as any)
+    await openAppointmentForm()
+    expect(state.paquetePagadoEn.value).toBe('studio-a') // elegir día y hora no lo quita
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
+    fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush()
+    expect(api.createReservation).toHaveBeenCalled()
+    expect(state.paquetePagadoEn.value).toBe(caso === 'reserva una cita' ? null : 'studio-a')
+    state.paquetePagadoEn.value = null
+  })
+
   it('required phone still blocks an empty submission', async () => {
     await openAppointmentForm()
     fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
@@ -1841,7 +1855,7 @@ describe('Codex r1 (paquete con cuenta): la ventana y el pago no se cruzan con o
     window.history.replaceState({}, '', '/studio-a?avq_credits=success')
     render(<BookingFlow props={{ ...props(), flowType: 'unified' }} />); await flush()
     expect(api.getCustomerCredits).not.toHaveBeenCalled()
-    expect(state.toastMessage.value?.text).toBe('¡Listo! Recibimos tu pago: los créditos quedan en la cuenta con la que pagaste.')
+    expect(state.paquetePagadoEn.value).toBe('studio-a') // el aviso neutro, siempre el mismo
   })
 
   it('r6 #1: vuelve de Stripe quien ya tenía otra compra ⇒ no se le dice «ya están en tu cuenta» por una compra vieja', async () => {
@@ -1852,7 +1866,7 @@ describe('Codex r1 (paquete con cuenta): la ventana y el pago no se cruzan con o
     window.history.replaceState({}, '', '/studio-a?avq_credits=success')
     render(<BookingFlow props={{ ...props(), flowType: 'unified' }} />); await flush()
     await advance(100); await flush()
-    expect(state.toastMessage.value?.text).toBe('¡Listo! Recibimos tu pago: los créditos quedan en la cuenta con la que pagaste.')
+    expect(state.paquetePagadoEn.value).toBe('studio-a') // el aviso neutro, siempre el mismo
   })
 
   it('r6 #1: el saldo del regreso de Stripe no se publica si en otra pestaña cerró su sesión mientras llegaba', async () => {

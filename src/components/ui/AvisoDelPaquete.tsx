@@ -1,0 +1,36 @@
+import { h } from 'preact'
+import { useEffect, useRef } from 'preact/hooks'
+import type { TFunction } from '../../i18n'
+import { paquetePagadoEn, venueInfo } from '../../state/booking'
+import { Icono } from './Icono'
+
+/**
+ * hz:8c06746c:D2: volvió de pagar un paquete. Se queda a la vista hasta que lo cierre o reserve: el flotante duraba 4 s y después nada decía
+ * que la compra quedó. Sólo afirma lo que se sabe (se recibió el pago); el saldo lo registra el SERVIDOR con el aviso del banco.
+ */
+export function AvisoDelPaquete({ venue, t }: { venue: string; t: TFunction }) {
+  const caja = useRef<HTMLDivElement>(null)
+  const visible = paquetePagadoEn.value === venue
+  // Pegado más abajo en el sitio del negocio no se vería. Otra vez al leer el negocio: el sitio carga desde arriba y lo empuja.
+  const negocio = venueInfo.value?.slug
+  useEffect(() => {
+    if (!visible || !caja.current) return
+    // Más abajo de lo que se ve, `nearest` lo dejaría en el borde de abajo, sin las reservas (igual que `verDesdeSuInicio`).
+    caja.current.scrollIntoView?.({ block: caja.current.getBoundingClientRect().top > window.innerHeight ? 'start' : 'nearest' })
+  }, [visible, negocio])
+
+  if (!visible) return null
+  return (
+    <div ref={caja} role="status" class="avq-animate-in" style={{
+      display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px', padding: '4px 4px 4px 14px', borderRadius: '12px', scrollMargin: '80px 0 16px',
+      background: 'var(--avq-success-bg)', border: '1px solid var(--avq-success-border)', color: 'var(--avq-success-fg)', fontSize: '14px', fontWeight: '500', lineHeight: 1.4,
+    }}>
+      <Icono nombre="check" size={20} />
+      <span style={{ flex: 1, padding: '8px 0' }}>{t('creditPacks.pagoRecibido')}</span>
+      <button type="button" aria-label={t('deposit.close')} onClick={() => { paquetePagadoEn.value = null }}
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '44px', height: '44px', flex: 'none', background: 'none', border: 'none', cursor: 'pointer', color: 'inherit' }}>
+        <Icono nombre="cerrar" size={18} />
+      </button>
+    </div>
+  )
+}

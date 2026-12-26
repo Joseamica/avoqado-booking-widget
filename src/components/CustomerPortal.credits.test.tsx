@@ -264,7 +264,7 @@ describe('hz:cf6cbc51:D5 · «Mi cuenta» con un paquete que sirve para varias c
 
 // hz:0f02ba7c:D11: «Mi cuenta» dentro de la ventana de `<avoqado-book-button>`: al volver de pagar esa ventana está cerrada.
 it.each([
-  [true, 'https://book.avoqado.io/testarudo?avq_credits=success'], [false, window.location.href],
+  [true, 'https://book.avoqado.io/testarudo?avq_credits=success'], [false, `${window.location.href}?avq_credits=success`],
 ])('comprar desde «Mi cuenta» (en la ventana del botón: %s) dice a dónde volver', async (enVentana, successUrl) => {
   vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([]))
   vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE_ILIMITADO] as any)

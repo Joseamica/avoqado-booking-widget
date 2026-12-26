@@ -108,6 +108,13 @@ export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string, 
 /** hz:0f02ba7c:D11: a dónde vuelve quien pagó un paquete desde la ventana del botón: la página general, que enseña su aviso. */
 export const paquetePagadoEnLaGeneral = (venue: string) => `https://book.avoqado.io/${encodeURIComponent(venue)}?avq_credits=success`
 
+/** hz:8c06746c:D2: comprado en «Mi cuenta» de esta misma página: vuelve aquí con su aviso (antes volvía sin decir nada). */
+export function paquetePagadoAqui() {
+  const url = new URL(window.location.href)
+  url.searchParams.set('avq_credits', 'success')
+  return url.toString()
+}
+
 /** D681: marca de una sola reserva para sus ligas de regreso de Stripe. No es secreta: sólo distingue una vuelta de otra. */
 export function newReturnRef() {
   return Math.random().toString(36).slice(2, 12)

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 import * as api from './api/booking'
-import { apiError, venueInfo } from './state/booking'
+import { apiError, paquetePagadoEn, venueInfo } from './state/booking'
 import type { PublicVenueInfo, WidgetProps } from './types'
 
 vi.mock('./api/booking', async importOriginal => ({
@@ -24,7 +24,7 @@ async function abrir() {
 }
 
 beforeEach(() => {
-  localStorage.clear(); venueInfo.value = null; apiError.value = null; avisos.length = 0
+  localStorage.clear(); venueInfo.value = null; apiError.value = null; paquetePagadoEn.value = null; avisos.length = 0
   window.addEventListener('avoqado:chat-availability', alAviso)
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); window.removeEventListener('avoqado:chat-availability', alAviso) })
@@ -54,4 +54,42 @@ it.each([
   fireEvent.input(screen.getByLabelText('Mensaje'), { target: { value: 'Hola, una duda' } })
   fireEvent.submit(screen.getByLabelText('Mensaje').closest('form')!); await flush()
   expect(document.querySelector('.avq-chat-error')?.textContent).toBe(texto)
+})
+
+// hz:8c06746c:D2: el aviso flotante duraba 4 s y después nada decía que la compra del paquete quedó.
+const RECIBIDO = '¡Listo! Recibimos tu pago: los créditos quedan en la cuenta con la que pagaste.'
+it('vuelve de pagar un paquete: el aviso sale desde que carga, sigue después de 4 s y se quita al cerrarlo', async () => {
+  vi.useFakeTimers()
+  try {
+    window.history.replaceState({}, '', '/estetica?avq_credits=success')
+    let contesta: (n: PublicVenueInfo) => void = () => {}
+    vi.mocked(api.getVenueInfo).mockReturnValue(new Promise(si => { contesta = si }))
+    await abrir()
+    expect(screen.getByText(RECIBIDO)).toBeTruthy() // con la red lenta, también mientras carga
+    await act(async () => { contesta(negocio) }); await flush()
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(screen.getAllByText(RECIBIDO)).toHaveLength(1) // sin repetirlo en el flotante
+    expect(window.location.search).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
+    expect(screen.queryByText(RECIBIDO)).toBeNull()
+  } finally { vi.useRealTimers() }
+})
+
+it('vuelve de pagar y la página no carga: el aviso está junto al error, y sigue al reintentar', async () => {
+  window.history.replaceState({}, '', '/estetica?avq_credits=success')
+  vi.mocked(api.getVenueInfo).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(negocio)
+  await abrir()
+  expect(screen.getByText(RECIBIDO)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Intentar de Nuevo' })); await flush()
+  expect(screen.getByText(RECIBIDO)).toBeTruthy()
+})
+
+it.each([
+  ['cancela el pago', '?avq_credits=cancel', 'estetica'], ['entra sin venir de pagar', '', 'estetica'], ['pagó en otro negocio de la misma página', '', 'otro'],
+])('%s: sin aviso de pago recibido', async (_caso, busca, pagadoEn) => {
+  window.history.replaceState({}, '', `/estetica${busca}`)
+  if (pagadoEn !== 'estetica') paquetePagadoEn.value = pagadoEn
+  vi.mocked(api.getVenueInfo).mockResolvedValue(negocio)
+  await abrir()
+  expect(screen.queryByText(RECIBIDO)).toBeNull()
 })

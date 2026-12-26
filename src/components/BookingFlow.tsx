@@ -8,7 +8,7 @@ import * as api from '../api/booking'
 import {
   step, venueInfo, selectedProduct, selectedDate, selectedSlot,
   selectedSpotIds, bookingResult, isLoading, apiError, manageSecret,
-  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast, toastMessage,
+  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast, toastMessage, paquetePagadoEn,
   creditPacks, customerCredits, selectedCreditBalance, creditPacksLoading, creditPacksLoaded,
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
@@ -646,7 +646,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   // hz:0f02ba7c:D6: con respuesta rápida, el segundo toque de un doble toque caía en un botón de la confirmación y la clienta la perdía de vista.
   const confirmadaA = useRef(-Infinity)
   const yaReservo = step.value === config.confirmStep
-  useLayoutEffect(() => { if (yaReservo) confirmadaA.current = performance.now() }, [yaReservo])
+  useLayoutEffect(() => {
+    if (!yaReservo) return
+    confirmadaA.current = performance.now()
+    paquetePagadoEn.value = null // hz:8c06746c:D2: ya usó su compra; ahora manda la confirmación de su reserva
+  }, [yaReservo])
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
   function empezarFlujo(conservaCuenta = false) {
@@ -1108,7 +1112,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const esQuienCompro = !!compra?.cliente && compra.venue === props.venue && compra.cliente === (leerSesion(props.venue)?.customer?.id ?? null)
     // Codex r6 #1: el aviso es siempre el neutro. «Ya están en tu cuenta» se decidía contando compras, y a quien ya tenía otras le
     // salía antes de que llegara la nueva. El saldo se refresca solo, sin anunciarse.
-    showToast(t('creditPacks.pagoRecibido'), 'success')
+    // hz:8c06746c:D2: fijo arriba, no flotante: a los 4 s ya nada decía que la compra quedó.
+    paquetePagadoEn.value = props.venue
     if (!pollToken || !esQuienCompro) return
     const vueltaRetorno = cambiosDeNegocio.current
     const epocaRetorno = epocaDe(props.venue)
