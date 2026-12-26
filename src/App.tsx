@@ -104,7 +104,8 @@ export default function App(props: WidgetProps) {
       class="avq-root"
     >
       <div class={'mx-auto px-4 py-6 ' + widthClass}>
-        <BookingFlow props={props} />
+        {/* Otro negocio es otro formulario: no hereda lo que ella escribió ni lo que venía en camino para el anterior. */}
+        <BookingFlow key={props.venue} props={props} />
       </div>
       <Toast />
       <VenueChatModal
