@@ -5125,6 +5125,15 @@ describe('hz:dfe25992:D11 · siempre la hora del negocio, sin preguntar', () => 
     expect(document.body.textContent).not.toContain('15:00')
   })
 
+  it('citas: al elegir un día de otro mes el calendario se queda en ese mes, también al regresar con «Atrás» (hz:dfe25992:D21)', async () => {
+    render(<BookingFlow props={props()} />); await flush()
+    await tocar('Next month'); await tocar('5 de noviembre de 2026')
+    const elegido = () => screen.getByRole('button', { name: '5 de noviembre de 2026' }).getAttribute('aria-pressed')
+    expect(elegido()).toBe('true')
+    await tocar(/10:00/); await tocar('Atrás')
+    expect(elegido()).toBe('true')
+  })
+
   it('«hoy» en el calendario es el del negocio', async () => {
     vi.setSystemTime(new Date('2026-10-07T05:30:00Z')) // 00:30 del 7 en Cancún; en su teléfono todavía es el 6
     negocioEn('America/Cancun')

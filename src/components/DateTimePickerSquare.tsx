@@ -62,7 +62,7 @@ export function DateTimePickerSquare({
   const today = new Date(venueNow.getFullYear(), venueNow.getMonth(), venueNow.getDate())
   const maxDate = addDays(today, maxAdvanceDays)
 
-  const [viewMonth, setViewMonth] = useState(() => startOfMonth(sinHoras && selectedDate ? new Date(`${selectedDate}T00:00:00`) : today))
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(selectedDate ? new Date(`${selectedDate}T00:00:00`) : today))
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
 
   const monthStart = startOfMonth(viewMonth)
