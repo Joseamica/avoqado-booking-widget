@@ -25,7 +25,7 @@ import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
 import { PedirParaLaSalida } from './PedirParaLaSalida'
-import { paquetePagadoAqui, paquetePagadoEnLaGeneral, recordarCompra, sinMarcaDePago } from '../lib/depositReturn'
+import { olvidarCompra, paquetePagadoAqui, paquetePagadoEnLaGeneral, sinMarcaDePago } from '../lib/depositReturn'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -575,7 +575,7 @@ export function CustomerPortal({
       }, customerToken.value)
       // D656: sólo si quien tocó sigue en «Mi cuenta» (otra sesión la vacía al instante; renovar no). Por ficha, no por token.
       if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) {
-        recordarCompra(venueSlug, cust.id)
+        olvidarCompra() // la de la lista que dejó sin pagar en esta pestaña ya no es ésta
         window.location.href = result.checkoutUrl
         abriendoElPago = true
         // La página de pago puede tardar: el candado sigue hasta que abra, reviva (aunque ya no esté en «Mi cuenta») o pasen 10 s, como en el

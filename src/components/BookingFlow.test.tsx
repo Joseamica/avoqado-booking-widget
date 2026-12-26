@@ -3392,7 +3392,7 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
       expect(incluidas()).toBe(true)
     })
 
-    it('la sesión llega después de volver: pregunta entonces; y nunca por la compra de otra persona', async () => {
+    it('vuelve sin sesión y luego entra otra persona: no se pregunta por una compra que no es suya', async () => {
       state.clearCustomerSession('studio-a')
       render(horarioDe()); await flush(); await flush()
       vi.mocked(api.getCustomerCredits).mockClear()

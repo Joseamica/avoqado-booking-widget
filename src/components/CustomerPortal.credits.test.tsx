@@ -275,8 +275,8 @@ it.each([
 })
 
 // hz:8c06746c:D2 (codex r1 #3, #4 y #6)
-it('compra en «Mi cuenta» con la liga del recordatorio: al volver no se reabre la lista y se sabe quién compró; al salir, el aviso se va', async () => {
-  sessionStorage.clear()
+it('compra en «Mi cuenta» con la liga del recordatorio: al volver no se reabre la lista ni queda la compra de otra; al salir, el aviso se va', async () => {
+  sessionStorage.clear(); sessionStorage.setItem('avq:compraDe', '{"venue":"testarudo","cliente":"otra"}')
   window.history.replaceState({}, '', '/cuenta?packs=1&campaign=fall&avq_credits=success#packs')
   vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([]))
   vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE_ILIMITADO] as any)
@@ -286,7 +286,7 @@ it('compra en «Mi cuenta» con la liga del recordatorio: al volver no se reabre
   const { successUrl, cancelUrl } = vi.mocked(api.createPackCheckout).mock.calls[0][2] as any
   expect(new URL(successUrl).search + new URL(successUrl).hash).toBe('?campaign=fall&avq_credits=success&avq_de=testarudo')
   expect(new URL(cancelUrl).search + new URL(cancelUrl).hash).toBe('?packs=1&campaign=fall#packs') // si no paga, a donde estaba, sin una marca vieja (codex r2 #1)
-  await waitFor(() => expect(JSON.parse(sessionStorage.getItem('avq:compraDe')!)).toMatchObject({ venue: 'testarudo' }))
+  await waitFor(() => expect(sessionStorage.getItem('avq:compraDe')).toBeNull())
   state.paquetePagadoEn.value = { venue: 'testarudo', cliente: null }
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
   expect(state.paquetePagadoEn.value).toBeNull()
