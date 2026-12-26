@@ -1478,6 +1478,117 @@ describe('D656: «Comprar» una sola vez, y sólo para quien sigue en sesión', 
   })
 })
 
+// hz:0f02ba7c:D3: «atrás» desde la página de pago y el navegador revive la página desde su memoria, con «Comprar» girando.
+describe('hz:0f02ba7c:D3 · «atrás» desde la página de pago: «Comprar» vuelve a servir', () => {
+  const PAQUETE = {
+    id: 'pk1', name: 'Mega Pack', price: 900, currency: 'MXN', validityDays: 30,
+    items: [{ id: 'i1', productId: 'p1', product: { id: 'p1', name: 'Clase', type: 'CLASS', price: 150 }, quantity: 10 }],
+  }
+  const OTRO = { ...PAQUETE, id: 'pk2', name: 'Mini Pack' }
+  const COMPRADO = PORTAL({ credits: { purchases: [{
+    id: 'pur1', creditPack: { name: 'Mega Pack ya pagado' }, purchasedAt: '2026-12-25T00:00:00Z', expiresAt: null, status: 'ACTIVE', amountPaid: 900,
+    itemBalances: [{ id: 'b1', productId: 'p1', product: { id: 'p1', name: 'Clase', type: 'CLASS', imageUrl: null }, originalQuantity: 10, remainingQuantity: 10 }],
+  }] } })
+  const botones = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-paquete] button'))
+  const apagados = () => botones().map(b => b.disabled)
+  const revive = (persisted: boolean) => act(async () => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted })); await flushAll() })
+  beforeEach(() => { window.history.replaceState(null, '', '/') })
+  async function seFueAPagar() {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL())
+    vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE, OTRO] as any)
+    vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+    const vista = renderPortal()
+    await waitFor(() => expect(botones()).toHaveLength(2))
+    fireEvent.click(botones()[0])
+    await waitFor(() => expect(window.location.hash).toBe('#pago'))
+    await act(flushAll)
+    // La página de pago todavía está abriendo: siguen apagados.
+    expect(apagados()).toEqual([true, true])
+    vi.mocked(api.getCustomerPortal).mockClear()
+    return vista
+  }
+
+  it('🔴 revivida: relee «Mi cuenta» y sólo con lo recién leído a la vista vuelven los «Comprar»', async () => {
+    await seFueAPagar()
+    let responder: (d: any) => void = () => {}
+    vi.mocked(api.getCustomerPortal).mockImplementationOnce(() => new Promise(ok => { responder = ok }))
+    await revive(true)
+    expect(api.getCustomerPortal).toHaveBeenCalledTimes(1)
+    expect(apagados()).toEqual([true, true]) // todavía es la lista vieja, sin lo que acaba de pagar
+    await act(async () => { responder(COMPRADO); await flushAll() })
+    expect(screen.getByText('Mega Pack ya pagado')).toBeTruthy()
+    expect(apagados()).toEqual([false, false])
+    fireEvent.click(botones()[0])
+    await waitFor(() => expect(api.createPackCheckout).toHaveBeenCalledTimes(2))
+  })
+
+  it('🔴 revivida sin red: la relectura falla y los «Comprar» vuelven igual', async () => {
+    await seFueAPagar()
+    vi.mocked(api.getCustomerPortal).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await revive(true)
+    expect(apagados()).toEqual([false, false])
+  })
+
+  it('🔴 la relectura de «al volver» ya va en camino: espera ésa, no pide otra', async () => {
+    await seFueAPagar()
+    let responder: (d: any) => void = () => {}
+    vi.mocked(api.getCustomerPortal).mockImplementationOnce(() => new Promise(ok => { responder = ok }))
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await flushAll() })
+    await revive(true)
+    expect(api.getCustomerPortal).toHaveBeenCalledTimes(1)
+    expect(apagados()).toEqual([true, true])
+    await act(async () => { responder(COMPRADO); await flushAll() })
+    expect(apagados()).toEqual([false, false])
+  })
+
+  it('🔴 revivida por otra razón (no iba a pagar): si toca «Comprar» mientras se relee, la relectura no le devuelve el botón a media compra', async () => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL())
+    vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE, OTRO] as any)
+    vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+    renderPortal()
+    await waitFor(() => expect(botones()).toHaveLength(2))
+    let responder: (d: any) => void = () => {}
+    vi.mocked(api.getCustomerPortal).mockImplementationOnce(() => new Promise(ok => { responder = ok }))
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await flushAll() })
+    await revive(true)
+    fireEvent.click(botones()[0])
+    await waitFor(() => expect(window.location.hash).toBe('#pago')) // la página de pago está abriendo
+    await act(async () => { responder(PORTAL()); await flushAll() })
+    expect(apagados()).toEqual([true, true])
+  })
+
+  it('🔴 revivida con la compra todavía sin contestar: el botón sigue apagado hasta que esa compra termina', async () => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL())
+    vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE, OTRO] as any)
+    let abrirPago: (r: { checkoutUrl: string }) => void = () => {}
+    vi.mocked(api.createPackCheckout).mockImplementationOnce(() => new Promise(ok => { abrirPago = ok }))
+    renderPortal()
+    await waitFor(() => expect(botones()).toHaveLength(2))
+    fireEvent.click(botones()[0])
+    await act(flushAll)
+    await revive(true)
+    expect(apagados()).toEqual([true, true])
+    await act(async () => { abrirPago({ checkoutUrl: '#pago' }); await flushAll() })
+    expect(window.location.hash).toBe('#pago')
+    expect(apagados()).toEqual([true, true]) // la página de pago está abriendo
+    await revive(true) // y el siguiente «atrás» sí lo devuelve
+    expect(apagados()).toEqual([false, false])
+  })
+
+  it('`pageshow` sin `persisted` no cambia nada; al desmontar, el aviso se quita', async () => {
+    const vista = await seFueAPagar()
+    await revive(false)
+    expect(apagados()).toEqual([true, true])
+    expect(api.getCustomerPortal).not.toHaveBeenCalled()
+    vista.unmount()
+    await revive(true)
+    expect(api.getCustomerPortal).not.toHaveBeenCalled()
+  })
+})
+
 describe('D657: sin cobro en línea, «Mi cuenta» no ofrece paquetes', () => {
   const PAQUETE = {
     id: 'pk1', name: 'Mega Pack', price: 900, currency: 'MXN', validityDays: 30,
