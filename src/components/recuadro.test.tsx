@@ -115,12 +115,33 @@ describe('la reserva pegada en un recuadro', () => {
     expect(screen.getByRole('button', { name: /Tinte/ })).toBeTruthy()
   })
 
+  it('quien pegó la liga de un solo servicio: «Añadir» sale a su página, porque adentro no podría pagar', async () => {
+    window.history.replaceState({}, '', '/studio-a/appointments/services/service-a')
+    enUnIframe(); await montar(venue, { showIdentity: true, flowType: 'appointments' }); await toca(/Añadir/)
+    expect(abrir).toHaveBeenCalledExactlyOnceWith('https://book.avoqado.io/studio-a/appointments/services/service-a', '_blank')
+    expect(screen.getByRole('button', { name: /Añadir/ })).toBeTruthy()
+  })
+
+  it('y si su sitio no deja abrir nada, «Añadir» lo agrega ahí mismo, como hoy', async () => {
+    window.history.replaceState({}, '', '/studio-a/appointments/services/service-a')
+    enUnIframe(); abrir.mockReturnValue(null)
+    vi.stubGlobal('top', { get location(): Location { throw new DOMException('', 'SecurityError') } })
+    await montar(venue, { showIdentity: true, flowType: 'appointments' }); await toca(/Añadir/)
+    expect(state.selectedProducts.value.map(p => p.id)).toEqual(['service-a'])
+  })
+
   it('si el sitio no deja abrir pestañas ni moverse, sigue adentro como siempre: nunca un toque muerto', async () => {
     enUnIframe(); abrir.mockReturnValue(null)
     vi.stubGlobal('top', { get location(): Location { throw new DOMException('', 'SecurityError') } })
     await montar(venue); await toca(/Corte/)
     expect(screen.getByRole('button', { name: /Añadir/ })).toBeTruthy()
   })
+})
+
+// hz:dfe25992:D19: la raíz (App) ya pone el color de la marca ajustado para que se lea; ponerlo otra vez aquí, tal cual, lo tapaba.
+it('el color de la marca no se vuelve a poner sin ajustar dentro del widget', async () => {
+  await montar({ ...venue, primaryColor: '#cda2a2', branding: { ...state.DEFAULT_BRANDING, accentColor: '#cda2a2' } })
+  expect(document.querySelector('[style*="--avq-accent:"], [style*="--avq-accent :"]')).toBeNull()
 })
 
 describe('fuera de un recuadro nada cambia', () => {

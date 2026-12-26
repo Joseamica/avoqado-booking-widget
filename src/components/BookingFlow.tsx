@@ -888,8 +888,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
               // Brand fields — bridged out so the hosted page shell
               // (book.avoqado.io/<slug>) can paint its own topnav (Mi Cuenta
               // CTA, active tab underline) in the venue's brand color and
-              // surface the wide/small logos. Internal widget chrome already
-              // reads these off venueInfo via the accentOverride below.
+              // surface the wide/small logos. Internal widget chrome gets its
+              // accent from the root (App.tsx).
               primaryColor: info.primaryColor ?? null,
               logo: info.logo ?? null,
               logoFull: info.logoFull ?? null,
@@ -2766,18 +2766,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
     await submitReservation(data)
   }
 
-  // Apply the venue's resolved brand accent as --avq-accent unless the host
-  // element supplied an explicit `accent-color` attribute (which already set it
-  // on .avq-root). Prefer the resolved reservation branding accent (which the
-  // server already resolves as accentColor ?? primaryColor) so this inner
-  // override stays consistent with the .avq-root token set in App.tsx — using
-  // raw primaryColor here would shadow a venue's custom branding.accentColor
-  // for the whole booking subtree. Loses to an explicit embedder override.
-  const venueAccent = branding.value.accentColor ?? info.primaryColor
-  const accentOverride = !props.accentColor && venueAccent
-    ? { ['--avq-accent' as any]: venueAccent }
-    : undefined
-
   // Diseño 27-nov (portada): la identidad del negocio (sólo en la página propia) y «Clases | Citas» van arriba de la ENTRADA
   // de cada flujo: el horario de clases, o el primer paso de citas (servicio, profesional, o día y hora si hay un servicio).
   const puedeEscribir = info.chat?.canMessage !== false // como el botón flotante: sin el dato (SERVIDOR viejo), se enseña
@@ -3018,7 +3006,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   )
 
   return (
-    <div style={accentOverride} onClickCapture={() => { ultimoTocado = inicioDeLaPantalla }}>
+    <div onClickCapture={() => { ultimoTocado = inicioDeLaPantalla }}>
       {/* Venue header — suppressed when the host page already shows the brand
           (e.g. book.avoqado.io's topnav). External embeds keep it. */}
       {!props.hideVenueHeader && (
@@ -3063,7 +3051,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             display: 'inline-flex', alignItems: 'center', gap: '4px',
             background: 'none', border: 'none', cursor: 'pointer',
             fontSize: '13px', fontWeight: '500',
-            color: 'var(--avq-accent, #6366f1)',
+            color: 'var(--avq-accent-letra, var(--avq-accent, #6366f1))',
             padding: 0,
           }}
         >
@@ -3328,6 +3316,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
               product={detailViewProduct.product}
               mode={detailViewProduct.mode}
               onAdd={async selections => {
+                // Quien pegó en su sitio la liga de UN servicio llega directo aquí, sin tocarlo en la lista.
+                if (abrirSuPagina(props.venue, `/appointments/services/${encodeURIComponent(detailViewProduct.product.id)}`, props.locale)) return
                 const applyAdd = () => {
                   addSelectedProduct(detailViewProduct.product)
                   setModifiersForProduct(detailViewProduct.product.id, selections)
