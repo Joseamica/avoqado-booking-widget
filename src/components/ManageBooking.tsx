@@ -9,6 +9,7 @@ import { Textarea } from './ui/Input'
 import * as api from '../api/booking'
 import { RescheduleFlow } from './RescheduleFlow'
 import { avisoDelAnticipo, depositCheckoutUrl, depositNotice, savePendingReservation } from '../lib/depositReturn'
+import { lineaDelDeposito } from '../lib/politica'
 import { precio } from '../lib/precio'
 import { peticionesDeLaClienta } from '../lib/peticionesDeLaClienta'
 
@@ -387,7 +388,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const awaitingPayment = esperaSuPago(reservation) && !returnedPaid
 
   const anticipo = delPersonal ? avisoDelAnticipo(reservation!, returnedPaid) : null
-  const noticeKey = delPersonal
+  // hz:0e9fdf20:D4: sin decidir qué pasa con su dinero, «Pago recibido» no le contesta nada: gana a cualquier otro aviso del pago.
+  const noticeKey = reservation?.depositPendingDecision
+    ? (delPersonal ? 'deposit.advanceUndecided' : 'deposit.undecided')
+    : delPersonal
     ? (anticipo === 'deposit.advancePending' && paymentUnfinished ? 'deposit.advanceNotCompleted' : anticipo)
     : awaitingPayment
     ? (paymentCancelled ? 'deposit.notCompleted' : 'deposit.waiting')
@@ -401,7 +405,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       {noticeKey && t(noticeKey, { monto: precio(reservation?.depositAmount ?? 0, 'MXN', locale) })}
       {/* hz:cf6cbc51:D1 r3 #6: lo que falta pagar en la cita (antes sólo se veía el estado del anticipo). */}
       {aPagarEnLaCitaDeLaFicha > 0 && (
-        <div style={{ marginTop: noticeKey ? '4px' : 0 }}>{t('deposit.owedAtAppointment', { monto: precio(aPagarEnLaCitaDeLaFicha, 'MXN', locale) })}</div>
+        <div style={{ marginTop: noticeKey ? '4px' : 0 }}>{t(reservation?.className ? 'deposit.owedAtClass' : 'deposit.owedAtAppointment', { monto: precio(aPagarEnLaCitaDeLaFicha, 'MXN', locale) })}</div>
       )}
     </div>
   )
@@ -460,8 +464,13 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const porPagar = (delPersonal ? !!reservation.depositPayable?.ok && noticeKey !== 'deposit.advanceConfirming' : awaitingPayment && !!ligaDePago)
     && !isCancelled && !revisando
   const puedePagar = porPagar && !showCancel && !showReschedule
+  // hz:0e9fdf20:D4: qué puede perder, mientras su reserva siga viva y tenga algo pagado (o por pagar aquí); también al ir a cancelar.
+  // Ya pagado, sin cifra: el negocio pudo devolverle una parte desde su propio Stripe.
+  const pagado = reservation.depositStatus === 'PAID' && !reservation.refundStatus
+  const puedePerder = !revisando && (porPagar || pagado) && ['PENDING', 'CONFIRMED'].includes(reservation.status)
+    ? lineaDelDeposito(t, reservation.depositForfeitHours, pagado || reservation.depositAmount == null ? null : precio(reservation.depositAmount, 'MXN', locale))
+    : null
   const esClase = reservation.reschedule?.kind === 'class'
-  const politica = reservation.depositForfeitHours
   // hz:0e9fdf20:D1: por qué no la puede cambiar aquí (null: como siempre, con el botón). El SERVIDOR no da el horario de clases con las
   // reservas en línea apagadas: todos los días saldrían vacíos. hz:0f02ba7c:D9: `DEPOSIT_PENDING` lo explica el aviso del pago, que siempre
   // sale con uno pendiente, lo haya pedido el personal o sea de reservar en línea.
@@ -496,18 +505,17 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         </div>
       )}
       {!revisando && financialNotice}
-      {puedePagar && (
+      {(puedePagar || puedePerder) && (
         <div style={{ marginBottom: '16px' }}>
-          <Button fullWidth disabled={abriendoPago} onClick={() => pagar(reservation.confirmationCode)}>
-            {abriendoPago ? t('deposit.opening')
-              : delPersonal ? t('deposit.payAdvance', { monto: precio(reservation.depositAmount ?? 0, 'MXN', locale) })
-              : t('payment.payNow', { amount: precio(reservation.depositAmount ?? 0, 'MXN', locale) })}
-          </Button>
-          {politica !== undefined && (
-            <p style={{ margin: '8px 0 0', textAlign: 'center', fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>
-              {politica === null ? t(esClase ? 'deposit.refundedIfClassCancelled' : 'deposit.refundedIfCancelled')
-                : politica > 0 ? t('deposit.forfeitWindow', { horas: politica }) : t('deposit.forfeitNoShow')}
-            </p>
+          {puedePagar && (
+            <Button fullWidth disabled={abriendoPago} onClick={() => pagar(reservation.confirmationCode)}>
+              {abriendoPago ? t('deposit.opening')
+                : delPersonal ? t('deposit.payAdvance', { monto: precio(reservation.depositAmount ?? 0, 'MXN', locale) })
+                : t('payment.payNow', { amount: precio(reservation.depositAmount ?? 0, 'MXN', locale) })}
+            </Button>
+          )}
+          {puedePerder && (
+            <p style={{ margin: puedePagar ? '8px 0 0' : 0, textAlign: 'center', fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)' }}>{puedePerder}</p>
           )}
         </div>
       )}

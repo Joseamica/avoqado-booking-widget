@@ -153,3 +153,31 @@ export function lineaDePolitica(
         });
   return `${t(gratis, { fecha: fecha(limiteGratis) })} ${segunda}`;
 }
+
+/**
+ * hz:0e9fdf20:D4: qué puede perder de lo que paga en línea, depósito o anticipo. Única frase para las tres pantallas. `horas` sin dato
+ * (un SERVIDOR sin D4): no hay frase. 0 o `null`: sólo si no asiste. `monto` ya con formato; `null` = precios escondidos o
+ * ya pagado: «tu pago».
+ */
+export function lineaDelDeposito(
+  t: TFunction,
+  horas: number | null | undefined,
+  monto: string | null,
+): string | null {
+  if (horas === undefined) return null;
+  const que =
+    monto === null
+      ? t("deposit.forfeitPaid")
+      : t("deposit.forfeitAmount", { monto });
+  return horas !== null && horas > 0
+    ? t("deposit.forfeitWindow", { horas, monto: que })
+    : t("deposit.forfeitNoShow", { monto: que });
+}
+
+/** Antes de reservar: lo mismo que el SERVIDOR manda después en `depositForfeitHours`. */
+export function horasDelDeposito(
+  p: PublicCancellationPolicy | null | undefined,
+): number | null | undefined {
+  if (p?.forfeitDeposit === undefined) return undefined;
+  return p.forfeitDeposit ? (p.minHoursBeforeStart ?? 0) : null;
+}

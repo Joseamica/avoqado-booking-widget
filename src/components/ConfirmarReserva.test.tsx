@@ -42,6 +42,40 @@ describe('ConfirmarReserva', () => {
     expect(props.onConfirmar).toHaveBeenCalledTimes(1)
   })
 
+  // hz:0e9fdf20:D4: lo que puede perder se lee en la misma barra que «Pagar $325», y sólo si de verdad paga con tarjeta.
+  describe('qué puede perder, junto a «Pagar $325»', () => {
+    const DEPOSITO = 'Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $325.'
+    const conTarjeta = { opciones: [], elegida: null, pago: 'tarjeta' as const, deposito: DEPOSITO }
+
+    it('con tarjeta: en el mismo bloque, antes del botón, y la línea de «Puedes cancelar en línea…» se queda', () => {
+      pinta({ ...conTarjeta, politica: 'Puedes cancelar en línea hasta el jueves 8 a las 13:00.' })
+      const boton = screen.getByRole('button', { name: 'Pagar $325' })
+      expect(boton.previousElementSibling?.textContent).toBe(DEPOSITO)
+      expect(boton.parentElement!.classList.contains('avq-cf-accion')).toBe(true)
+      expect(texto()).toContain('Puedes cancelar en línea hasta el jueves 8 a las 13:00.')
+    })
+
+    it.each([
+      ['con su paquete', { opciones: [paquete()], elegida: 'b5', pago: 'paquete' as const }],
+      ['en el estudio', { pago: 'estudio' as const }],
+      ['gratis', { pago: 'gratis' as const }],
+      ['cargando su paquete', { cargando: true }],
+      ['sin poder leer su paquete', { sinSaldo: true }],
+      ['un SERVIDOR sin D4', { deposito: null }],
+    ])('no sale: %s', (_caso, extra) => {
+      pinta({ ...conTarjeta, ...extra })
+      expect(texto()).not.toContain('puede quedarse')
+    })
+
+    it('en el celular la barra fija crece con la frase: la página deja abajo ese alto (320 px, 3 renglones) y el área segura del iPhone', () => {
+      pinta(conTarjeta)
+      const css = document.querySelector('.avq-confirmar style')!.textContent!
+      const alto = (regla: string) => css.split(`${regla} { padding-bottom: `)[1]?.split(';')[0]
+      expect(alto('.avq-confirmar:has(.avq-cf-deposito)')).toBe('calc(168px + env(safe-area-inset-bottom, 0px))')
+      expect(alto('.avq-confirmar')).toBe('calc(96px + env(safe-area-inset-bottom, 0px))')
+    })
+  })
+
   it('mientras se envía, el botón no responde', () => {
     const { props } = pinta({ enviando: true })
     const boton = screen.getByRole('button', { name: /Reservando/ }) as HTMLButtonElement
@@ -319,8 +353,10 @@ describe('RevisionDeLaReserva', () => {
     ['quedo-por-aprobar', 'Tu reserva quedó y espera la aprobación del estudio'],
   ] as const)('%s: «%s» y «Ver mi reserva»', (estado, titulo) => {
     const a = acciones()
-    render(<RevisionDeLaReserva estado={estado} {...datos} precio={325} puedeEscribir {...a} t={t} />)
+    render(<RevisionDeLaReserva estado={estado} {...datos} precio={325} deposito="Puede quedarse con $325" puedeEscribir {...a} t={t} />)
     expect(screen.getByRole('heading', { name: titulo })).toBeTruthy()
+    // hz:0e9fdf20:D4: lo que puede perder, sólo donde se cobra.
+    expect(screen.queryByText('Puede quedarse con $325') !== null).toBe(estado === 'quedo-falta-pagar')
     fireEvent.click(screen.getByRole('button', { name: 'Ver mi reserva' }))
     expect(a.onVerMiReserva).toHaveBeenCalledTimes(1)
   })
