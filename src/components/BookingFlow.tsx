@@ -429,6 +429,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const turnoDeHorarios = useRef(0)
   const horariosPedidos = useRef(0) // turno de la última consulta con «Cargando…»: la de lo que está elegido
   const horariosALaVista = useRef(0) // turno de la lista que se está enseñando
+  const horariosEnCamino = useRef<string | null>(null) // qué pide la que está en «Cargando…»
   // hz:a71fa74a:D7 (auditoría r2 #1): el número de la reserva que sale sin apartado (mesa, evento, apartado rechazado). El SERVIDOR lo guarda
   // en la reserva y, si vuelve a tocar tras perder la respuesta, le contesta la misma.
   const numeroSinApartado = useRef<{ pedido: string; id: string } | null>(null)
@@ -856,7 +857,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (contarTipos(info).clases > 0 && creditPacks.value.length > 0) setShowCreditPacksModal(true)
   }, [venueInfo.value, creditPacksLoaded.value])
 
-  // Load venue info on mount
+  // Load venue info on mount. `carga` sube con «Intentar de Nuevo»: antes sólo quitaba el error y la página quedaba en blanco (hz:dfe25992:D32).
+  const [carga, setCarga] = useState(0)
   useEffect(() => {
     if (!props.venue) return
     isLoading.value = true
@@ -957,7 +959,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage ?? t('errors.generic'))
       })
       .finally(() => { isLoading.value = false })
-  }, [props.venue])
+  }, [props.venue, carga])
 
   // Notify the hosted page (book.avoqado.io) whenever auth state changes so it
   // can swap the drawer "Iniciar sesión" CTA for a logged-in profile label.
@@ -1483,21 +1485,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   async function recoverAppointmentWindow(draft?: GuestFormData, expectedBaseDurationMin?: number): Promise<void> {
     if (draft) setGuestDraft(draft)
-    const conLaDuracionNueva = (products: Product[]) =>
-      Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
-        ? { productKey: products.map(product => product.id).join(','), duration: expectedBaseDurationMin! }
-        : null
     const continueRecovery = async () => {
-      selectedSlot.value = null
-      selectedSpotIds.value = []
-      setSlots([])
-      setShowCreditSelector(false)
-      setShowNoCreditsBuyPrompt(false)
-      setShowPaymentSelector(false)
-      setPendingFormData(null)
-
       try {
+        // hz:dfe25992:D32: primero el catálogo. Si no llega, se queda en su formulario con sus datos (abajo): regresarla a las horas las
+        // pediría con la duración o el complemento de antes, y un día con lugar saldría lleno.
         const fresh = await api.getVenueInfo(props.venue)
+        selectedSlot.value = null
+        selectedSpotIds.value = []
+        setSlots([])
+        setShowCreditSelector(false)
+        setShowNoCreditsBuyPrompt(false)
+        setShowPaymentSelector(false)
+        setPendingFormData(null)
         const previousProducts = selectedProducts.value.length > 0
           ? selectedProducts.value
           : (selectedProduct.value ? [selectedProduct.value] : [])
@@ -1508,8 +1507,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         selectedProduct.value = reconciled.products[0] ?? null
         selectedModifiers.value = reconciled.modifiers
         baseDurationOverrideRef.current =
-          reconciled.products.length === previousProducts.length && reconciled.products.every((p, i) => p.id === previousProducts[i].id)
-            ? conLaDuracionNueva(reconciled.products)
+          reconciled.products.length === previousProducts.length && reconciled.products.every((p, i) => p.id === previousProducts[i].id) && Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
+            ? { productKey: reconciled.products.map(product => product.id).join(','), duration: expectedBaseDurationMin! }
             : null
 
         const freshEligibleStaff = intersectEligibleStaff(
@@ -1541,11 +1540,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         step.value = selectedDate.value ? freshConfig.timeStep : freshConfig.dateStep
         if (selectedDate.value) await fetchSlots()
       } catch (err: any) {
-        showToast(err?.data?.message ?? t('errors.generic'), 'error')
-        // hz:dfe25992:D32: sin el catálogo nuevo no se pidieron las horas: se dice, y «Intentar de Nuevo» las pide con la duración que dio el SERVIDOR.
-        baseDurationOverrideRef.current = conLaDuracionNueva(selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : []))
-        setHorasFallaron(porQueFallaron(err, t))
-        step.value = config.timeStep
+        if (step.value === config.formStep) setSubmissionError(porQueFallaron(err, t)) // «Reserva cita» lo vuelve a intentar
       }
     }
     if (!(await releaseHoldBefore(continueRecovery))) return
@@ -1558,13 +1553,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const date = selectedDate.value
     const info = venueInfo.value
     if (!date || !info) return
-    const turno = ++turnoDeHorarios.current
-    const yaNoToca = () => turno < horariosPedidos.current || turno < horariosALaVista.current // una lista pedida antes no pisa a la de después
-    if (!callado) {
-      horariosPedidos.current = turno
-      setSlotsLoading(true)
-      setHorasFallaron(null)
-    }
     // Map UI flow type → server type filter. 'unified' sends no filter, so
     // server returns the full result as before. The mapping is intentionally
     // explicit so future flow types (e.g. 'eventos') can extend it cleanly.
@@ -1591,25 +1579,37 @@ export function BookingFlow({ props }: BookingFlowProps) {
       : totalDuration.value > 0
         ? totalDuration.value
         : (selectedProduct.value?.duration ?? undefined)
+    const consulta = {
+      date,
+      productId: selectedProduct.value?.id,
+      ...(usesBaseWindow && productIds.length > 0 ? { productIds } : {}),
+      ...(selectedStaffId.value ? { staffId: selectedStaffId.value } : {}),
+      duration: combinedDuration,
+      ...(usesBaseWindow ? { windowSemantics: 'base' as const } : {}),
+      type: typeFilter,
+    }
+    const pide = JSON.stringify([props.venue, consulta])
+    if (!callado && horariosEnCamino.current === pide) return // ya viene justo esto: relevarla estrenaría otros 20 s de «Cargando…»
+    const turno = ++turnoDeHorarios.current
+    const yaNoToca = () => turno < horariosPedidos.current || turno < horariosALaVista.current // una lista pedida antes no pisa a la de después
+    if (!callado) {
+      horariosPedidos.current = turno
+      horariosEnCamino.current = pide
+      setSlotsLoading(true)
+      setHorasFallaron(null)
+    }
     try {
-      const res = await api.getAvailability(props.venue, {
-        date,
-        productId: selectedProduct.value?.id,
-        ...(usesBaseWindow && productIds.length > 0 ? { productIds } : {}),
-        ...(selectedStaffId.value ? { staffId: selectedStaffId.value } : {}),
-        duration: combinedDuration,
-        ...(usesBaseWindow ? { windowSemantics: 'base' as const } : {}),
-        type: typeFilter,
-      })
+      const { slots: lista } = await api.getAvailability(props.venue, consulta)
       if (yaNoToca()) return
       horariosALaVista.current = turno
-      setSlots(res.slots)
+      setSlots(lista)
       setHorasFallaron(null)
     } catch (err: any) {
       if (callado || yaNoToca()) return
       setSlots([])
       setHorasFallaron(porQueFallaron(err, t))
     }
+    horariosEnCamino.current = null
     setSlotsLoading(false)
   }
 
@@ -1699,7 +1699,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         <p style={{ fontWeight: '600', color: 'var(--avq-fg, #111827)', marginBottom: '8px' }}>{apiError.value}</p>
         <button
           type="button"
-          onClick={() => { apiError.value = null; isLoading.value = false }}
+          onClick={() => setCarga(n => n + 1)}
           style={{ fontSize: '14px', color: 'var(--avq-accent, #6366f1)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }}
         >
           {t('actions.retry')}

@@ -94,7 +94,7 @@ export function walletPassUrl(slug: string, customerId: string): string {
 }
 
 export function getVenueInfo(slug: string): Promise<PublicVenueInfo> {
-  return request(`${BASE}/venues/${slug}/info`)
+  return request(`${BASE}/venues/${slug}/info`, { signal: conTope() })
 }
 
 export function getAvailability(slug: string, params: {

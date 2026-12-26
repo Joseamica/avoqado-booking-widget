@@ -143,8 +143,9 @@ describe('reservar una cita de cero', () => {
     await abre(); await dia(8)
     expect(pagina()).toContain('No hay horarios disponibles para esta fecha')
   })
-  it('cambió la duración al reservar y se fue el internet: no dice que no hay, y al reintentar pide la duración nueva', async () => {
-    vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce({ ...venue, appointmentWindowSemantics: 'base' } as any).mockRejectedValue(sinRed())
+  it('cambió la duración al reservar y se fue el internet: se queda en su formulario; al repetir salen las horas de la duración nueva', async () => {
+    const info = { ...venue, appointmentWindowSemantics: 'base' } as any
+    vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(info).mockRejectedValueOnce(sinRed()).mockResolvedValue(info)
     vi.mocked(api.createHold).mockResolvedValue({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 } as any)
     vi.mocked(api.getAvailability).mockResolvedValue(lista(LAS_10))
     vi.mocked(api.createReservation).mockRejectedValue(Object.assign(new Error('x'), { status: 409, data: { code: 'APPOINTMENT_WINDOW_CHANGED', message: 'x', details: { expectedBaseDurationMin: 90 } } }))
@@ -153,11 +154,36 @@ describe('reservar una cita de cero', () => {
     fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } })
     fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush(); await flush()
-    expect(pagina()).toContain(NO_LLEGO)
+    expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
     expect(pagina()).not.toMatch(NO_HAY)
-    await reintenta()
+    expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('Ana')
+    expect(api.getAvailability).toHaveBeenCalledTimes(1) // no pidió horas con la duración vieja
+    fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush(); await flush()
     expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
     expect(vi.mocked(api.getAvailability).mock.lastCall![1].duration).toBe(90)
+  })
+  it('volver a la pestaña con el catálogo cambiado no repite la consulta que ya viene (serían otros 20 s de «Cargando…»)', async () => {
+    let falla!: (e: Error) => void
+    vi.mocked(api.getAvailability).mockImplementationOnce(() => new Promise((_, no) => { falla = no })).mockImplementation(() => new Promise(() => {}))
+    await abre(); await dia(8)
+    const visible = vi.spyOn(document, 'visibilityState', 'get')
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [{ ...venue.products[0], name: 'Corte y peinado' }] } as any)
+    visible.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'))
+    vi.setSystemTime(Date.now() + 6 * 60_000)
+    visible.mockReturnValue('visible'); document.dispatchEvent(new Event('visibilitychange')); await flush()
+    visible.mockRestore()
+    expect(state.venueInfo.value!.products[0].name).toBe('Corte y peinado')
+    expect(api.getAvailability).toHaveBeenCalledTimes(1)
+    await act(async () => falla(sinRed())); await flush()
+    expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
+  })
+  it('la página que no cargó se vuelve a pedir con «Intentar de Nuevo» (no se queda en blanco)', async () => {
+    vi.mocked(api.getVenueInfo).mockReset().mockRejectedValueOnce(sinRed()).mockResolvedValue(venue)
+    await abre()
+    expect(pagina()).toContain('Algo salió mal')
+    await reintenta()
+    expect(api.getVenueInfo).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: '8 de octubre de 2026' })).toBeTruthy()
   })
   it('el refresco callado que falla no corta la consulta que venía en camino: sus horas salen', async () => {
     await regresaConApartado()
