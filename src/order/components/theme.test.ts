@@ -8,7 +8,7 @@ vi.mock('../api', async () => {
 })
 import { OrderApp } from './OrderApp'
 import { infoOf, makeStore, menuOf, product, withStore } from './testKit'
-import { STORE_CSS, T, accentFor, acentoLegible, initialsOf, loadStoreFonts } from './theme'
+import { STORE_CSS, T, accentFor, acentoLegible, initialsOf, letraDeMarca, loadStoreFonts } from './theme'
 
 const fontLinks = () => document.head.querySelectorAll('link[data-avq-store-fonts]')
 beforeEach(() => { sessionStorage.clear(); localStorage.clear(); fontLinks().forEach(l => l.remove()) })
@@ -380,5 +380,9 @@ describe('acentoLegible (reservas): el mismo tono, oscurecido hasta 4.5:1 con te
     const [r, g, b] = [1, 3, 5].map(i => parseInt(acentoLegible('#5b21b6', true).slice(i, i + 2), 16))
     expect(b).toBeGreaterThan(r); expect(r).toBeGreaterThan(g) // sigue siendo morado
     expect(acentoLegible('#000000')).toBe('#000000')
+  })
+  it('en oscuro, «Reservar» de una marca muy oscura va con la letra normal: aclarada salía gris y parecía apagada', () => {
+    for (const oscura of ['#000000', '#111827', '#1e3a8a', '#3b2a4a']) expect(letraDeMarca(oscura)).toBe('var(--avq-fg)')
+    for (const seLee of ['#ea580c', '#2563eb', '#cda2a2']) expect(letraDeMarca(seLee)).toBe(acentoLegible(seLee, true))
   })
 })

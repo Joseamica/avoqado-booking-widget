@@ -62,6 +62,17 @@ describe('theme="auto" sigue al fondo real', () => {
     expect(await acento('#fff')).toBe('#000000')
   })
 
+  it('y «Mi cuenta», «Reservar» y «HOY» van con la letra normal sólo en el sitio negro', async () => {
+    const letra = async (fondo: string) => {
+      document.body.innerHTML = ''; document.body.style.background = fondo
+      const el = await pegar('avoqado-booking', 'auto')
+      await act(async () => { el.setAttribute('accent-color', '#000000') })
+      return (el.shadowRoot!.querySelector('.avq-root') as HTMLElement).style.getPropertyValue('--avq-accent-letra')
+    }
+    expect(await letra('#000')).toBe('var(--avq-fg)')
+    expect(await letra('#fff')).toBe('')
+  })
+
   it('manda la tarjeta donde está, no el fondo del sitio', async () => {
     document.body.style.background = '#000'
     expect(temaDe(await pegar('avoqado-booking', 'auto', cajas('#fff', 'transparent')))).toBe('light')

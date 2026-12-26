@@ -63,6 +63,12 @@ export function acentoLegible(color: string | null | undefined, oscuro = false):
 }
 
 /**
+ * En oscuro, el color de «Mi cuenta», «Reservar» de cada clase y «HOY» (hz:dfe25992:D19): la marca si se lee sobre el fondo; si es muy
+ * oscura (negro, azul marino), la letra normal. Aclarada salía gris y «Reservar» parecía un botón apagado.
+ */
+export const letraDeMarca = (color: string) => HEX.test(color) && luminance(color) < 0.1 ? 'var(--avq-fg)' : acentoLegible(color, true)
+
+/**
  * Color del botón principal y de los acentos. Es el color de la marca (o del atributo `accent-color`) sólo si es `#rgb` o
  * `#rrggbb` y da 4.5:1 o más contra el texto blanco que lleva encima; si no, negro. Un amarillo de marca nunca deja ilegible
  * el botón.

@@ -3047,7 +3047,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             display: 'inline-flex', alignItems: 'center', gap: '4px',
             background: 'none', border: 'none', cursor: 'pointer',
             fontSize: '13px', fontWeight: '500',
-            color: 'var(--avq-accent, #6366f1)',
+            color: 'var(--avq-accent-letra, var(--avq-accent, #6366f1))',
             padding: 0,
           }}
         >
