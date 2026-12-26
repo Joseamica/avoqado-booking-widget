@@ -541,6 +541,8 @@ export interface CustomerPortalData {
     stampsEarned: number
     stampsRequired: number
     rewardLabel: string
+    /** `false`: el plan del negocio ya no trae lealtad y la ruta del pase contesta 403. Un servidor viejo no lo manda: se ofrece como siempre. */
+    canSave?: boolean
   }
   customer: {
     id: string

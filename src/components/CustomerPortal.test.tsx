@@ -346,6 +346,30 @@ describe('W4: secciones sólo con lo prendido', () => {
     expect(screen.getAllByRole('button', { name: 'Cerrar sesión' })).toHaveLength(1)
   })
 
+  it('sin lealtad en el plan (`canSave: false`): se ven sus sellos y su premio, pero no la liga para guardar la tarjeta', async () => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({
+      stampCard: { enabled: true, stampsEarned: 10, stampsRequired: 10, rewardLabel: 'café gratis', canSave: false },
+    }))
+    renderPortal()
+    await screen.findByText('Hola, Ana')
+    expect(screen.getByText('Llevas 10 de 10 sellos')).toBeTruthy()
+    expect(screen.getByText('Premio disponible: café gratis')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Guardar mi tarjeta' })).toBeNull()
+    expect(document.querySelector('a[href*="/wallet/"]')).toBeNull()
+  })
+
+  it('con lealtad en el plan (`canSave: true`): salen las dos ligas, la de su teléfono y la de la otra cartera', async () => {
+    anaAdentro()
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({
+      stampCard: { enabled: true, stampsEarned: 3, stampsRequired: 10, rewardLabel: 'café gratis', canSave: true },
+    }))
+    renderPortal()
+    await screen.findByText('Hola, Ana')
+    expect(screen.getByRole('link', { name: 'Guardar mi tarjeta' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '¿Tienes Android? guárdala aquí' })).toBeTruthy()
+  })
+
   it('todo apagado: no sale ninguna de esas secciones (ni vacías)', async () => {
     anaAdentro()
     vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({
