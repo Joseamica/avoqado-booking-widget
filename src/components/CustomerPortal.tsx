@@ -25,12 +25,15 @@ import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
 import { PedirParaLaSalida } from './PedirParaLaSalida'
+import { dePersonas } from './PersonasDeLaMesa'
 
 interface CustomerPortalProps {
   venueSlug: string
   timezone: string
   /** Venue phone — used in the empty state of "Buy credits" so customers can reach out, and to ask for a refund (hz:be9ff982:D1). */
   venuePhone?: string | null
+  /** Recibe reservas de mesa en línea: la suya dice para cuántos y a qué hora llega (hz:dfe25992:D21). */
+  mesas?: boolean
   t: TFunction
   onBack: () => void
   onManageBooking: (cancelSecret: string) => void
@@ -131,7 +134,7 @@ function useTokenDe(slug: string, sup: Superficie): string | null {
 }
 
 export function CustomerPortal({
-  venueSlug, timezone, venuePhone, t, onBack, onManageBooking, superficie = 'reservas', onVerPedido, pedidoDeHoy, alEntrar, alSalir, negocio,
+  venueSlug, timezone, venuePhone, mesas, t, onBack, onManageBooking, superficie = 'reservas', onVerPedido, pedidoDeHoy, alEntrar, alSalir, negocio,
   alCambiarAtras,
 }: CustomerPortalProps) {
   const sup = superficie
@@ -1463,15 +1466,16 @@ export function CustomerPortal({
                     </span>
                     <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)', fontWeight: '500' }}>{res.confirmationCode}</span>
                   </div>
-                  {res.product && (
-                    <p style={{ fontSize: '14px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 4px' }}>{res.product.name}</p>
+                  {(res.product || mesas) && (
+                    <p style={{ fontSize: '14px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 4px' }}>
+                      {res.product?.name ?? dePersonas(t, 'mesaPara', res.partySize)}
+                    </p>
                   )}
                   <p style={{ fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)', margin: '0 0 10px' }}>
                     {start.toLocaleDateString(intl, { weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone })}
                     {' '}
                     {start.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}
-                    {' - '}
-                    {end.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}
+                    {!mesas && ` - ${end.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}`}
                   </p>
                   <button
                     type="button"

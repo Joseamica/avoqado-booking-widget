@@ -1867,6 +1867,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         <CustomerPortal
           venueSlug={props.venue}
           timezone={info.timezone}
+          mesas={!!info.tableBooking}
           venuePhone={info.phone}
           t={t}
           onBack={() => {

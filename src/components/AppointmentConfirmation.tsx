@@ -54,7 +54,8 @@ export function AppointmentConfirmation({
     weekday: 'long', month: 'short', day: 'numeric', timeZone: venueInfo.timezone,
   })
   const dateHeading = fechaDeLaCita.charAt(0).toLocaleUpperCase() + fechaDeLaCita.slice(1)
-  const timeRange = `${formatTime(startDate, venueInfo.timezone)}–${formatTime(endDate, venueInfo.timezone)}`
+  // De una mesa, sólo a qué hora llega: `endsAt` es el rato de la agenda, no lo que le dura la mesa (hz:dfe25992:D21).
+  const timeRange = formatTime(startDate, venueInfo.timezone) + (mesa ? '' : `–${formatTime(endDate, venueInfo.timezone)}`)
 
   // Compute per-service timeslots from selectedProducts durations. When backend
   // multi-service support lands, we'll prefer server-supplied per-service start

@@ -357,7 +357,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: timezone,
   })
   const dateStr = fecha.charAt(0).toLocaleUpperCase() + fecha.slice(1)
-  const timeStr = `${startDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })} - ${endDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}`
+  const enHora = (d: Date) => d.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })
+  // De una mesa, sólo a qué hora llega: `endsAt` es el rato de la agenda, no lo que le dura la mesa (hz:dfe25992:D21).
+  const timeStr = enHora(startDate) + (venueInfo.tableBooking && !reservation.className ? '' : ` - ${enHora(endDate)}`)
 
   const cuando = {
     date: startDate.toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: timezone }),

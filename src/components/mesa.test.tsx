@@ -7,9 +7,11 @@ import * as api from '../api/booking'
 import { createT } from '../i18n'
 import en from '../i18n/en.json'
 import es from '../i18n/es.json'
+import { guardarSesion, leerSesion } from '../lib/sesionDeCliente'
 import * as state from '../state/booking'
 import type { Product, PublicReservationDetail, PublicSlot, PublicVenueInfo, WidgetProps } from '../types'
 import { BookingFlow } from './BookingFlow'
+import { CustomerPortal } from './CustomerPortal'
 import { ManageBooking } from './ManageBooking'
 
 vi.mock('../api/booking', () => ({
@@ -189,6 +191,8 @@ describe('reservar la mesa', () => {
     expect(screen.getByText('Mesa para 4 personas')).toBeTruthy()
     expect(screen.getByText('Tu mesa está reservada.')).toBeTruthy()
     expect(screen.queryByText('Pago')).toBeNull()
+    expect(screen.getByText('10:00')).toBeTruthy() // a qué hora llega; nunca «10:00–11:00»: su mesa no es suya sólo una hora
+    expect(enLaPantalla()).not.toContain('11:00')
   })
 
   it('para una sola persona, en singular', async () => {
@@ -286,9 +290,36 @@ describe('«Tu Reservación» de una mesa', () => {
     expect(enLaPantalla()).toContain('Mesa para 4 personas · ')
   })
 
+  it('dice a qué hora llega, no hasta qué hora: la salida que trae el SERVIDOR es la de la agenda', async () => {
+    await abre(restaurante)
+    expect(screen.getByText(/^10:00/)).toBeTruthy()
+    expect(enLaPantalla()).not.toContain('11:00')
+  })
+
+  it('en «Mi cuenta», igual: «Mesa para 4 personas» y su hora de llegada; en una estética, de qué hora a qué hora', async () => {
+    const suCuenta = { customer: { id: 'c1', firstName: 'Ana', lastName: null, email: null, phone: '+525500000000', loyaltyPoints: 0, totalVisits: 0 }, credits: { purchases: [] },
+      reservations: { upcoming: [{ ...reserva, cancelSecret: 'local-a' }], past: [] } }
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(suCuenta as any)
+    const cuenta = async (mesas: boolean) => {
+      state.bindCustomerSessionToVenue('studio-a')
+      guardarSesion('studio-a', { token: 'tok-A', customer: suCuenta.customer as any, contactos: [{ tipo: 'PHONE', valor: '+525500000000', metodo: 'WHATSAPP', probadoEn: 1 }], guardadaEn: Date.now() })
+      state.entroAqui('studio-a', leerSesion('studio-a')!)
+      render(<CustomerPortal venueSlug="studio-a" timezone={restaurante.timezone} mesas={mesas} t={createT('es')} onBack={vi.fn()} onManageBooking={vi.fn()} />)
+      await flush()
+    }
+    await cuenta(true)
+    expect(screen.getByText('Mesa para 4 personas')).toBeTruthy()
+    expect(enLaPantalla()).toContain('10:00')
+    expect(enLaPantalla()).not.toContain('11:00')
+    cleanup(); await cuenta(false)
+    expect(enLaPantalla()).not.toContain('Mesa para')
+    expect(enLaPantalla()).toContain('11:00')
+  })
+
   it('una cita sin servicio de otro negocio, o un evento del restaurante, se quedan como hoy', async () => {
     await abre({ ...restaurante, type: 'SALON', tableBooking: undefined })
     expect(enLaPantalla()).not.toContain('Mesa')
+    expect(enLaPantalla()).toContain('11:00')
     cleanup()
     await abre(restaurante, { ...reserva, product: { id: 'e1', name: 'Cata de vinos' } } as PublicReservationDetail)
     expect(enLaPantalla()).toContain('Cata de vinos')
@@ -388,7 +419,7 @@ describe('«Tu Reservación» de una mesa', () => {
       vi.mocked(api.getReservation).mockResolvedValue({ ...r, startsAt: '2026-10-08T18:00:00Z', endsAt: '2026-10-08T19:00:00Z' } as PublicReservationDetail)
       await toca('Confirmar cambio')
       expect(screen.getByRole('alert').textContent).toBe('No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.')
-      expect(enLaPantalla()).toContain('12:00 p.m. - 01:00 p.m.')
+      expect(screen.getByText(info.tableBooking ? '12:00 p.m.' : '12:00 p.m. - 01:00 p.m.')).toBeTruthy()
       expect(api.rescheduleAppointment).toHaveBeenCalledTimes(1)
       expect(api.cancelHold).not.toHaveBeenCalled() // hz:dfe25992:D31: es del SERVIDOR hasta que diga que no; vence solo
       await toca('Cambiar horario'); await toca('8') // nada se quedó trabado
