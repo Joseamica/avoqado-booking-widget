@@ -521,13 +521,13 @@ describe('W4: «Entrar» / «Mi cuenta» en la tienda', () => {
     vi.unstubAllGlobals()
   })
 
-  it('«Nadie» sin sesión: «Tus datos» ofrece «¿Tienes premios en Flautas?» y «Entrar» lleva a la pantalla de entrar; con sesión, no sale', async () => {
+  it('«Nadie» sin sesión: «Tus datos» ofrece «¿Tienes premios o paquetes en Flautas?» y «Entrar» lleva a la pantalla de entrar; con sesión, no sale', async () => {
     const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(product()))
     s.cart.value = [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 1, note: null, modifiers: [] }]
     s.go('details')
     render(withStore(s, <OrderApp />))
     await flush()
-    expect(screen.getByText('¿Tienes premios en Flautas?')).toBeTruthy()
+    expect(screen.getByText('¿Tienes premios o paquetes en Flautas?')).toBeTruthy()
     expect(screen.getByText('Entra para usarlos en este pedido.')).toBeTruthy()
     vi.advanceTimersByTime(500)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Entrar' })) })
@@ -538,7 +538,7 @@ describe('W4: «Entrar» / «Mi cuenta» en la tienda', () => {
     conAna.go('details')
     render(withStore(conAna, <OrderApp />))
     await flush()
-    expect(screen.queryByText('¿Tienes premios en Flautas?')).toBeNull()
+    expect(screen.queryByText('¿Tienes premios o paquetes en Flautas?')).toBeNull()
   })
 
   // D16: el SERVIDOR dice si el negocio tiene algo de cuenta (sellos, puntos, descuentos, cupones, tarjetas, saldo a favor, paquetes).
@@ -571,7 +571,7 @@ describe('W4: «Entrar» / «Mi cuenta» en la tienda', () => {
     d.go('details')
     render(withStore(d, <OrderApp />))
     await flush()
-    expect(screen.queryByText('¿Tienes premios en Flautas?')).toBeNull()
+    expect(screen.queryByText('¿Tienes premios o paquetes en Flautas?')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Entrar' })).toBeNull()
   })
 
@@ -590,7 +590,7 @@ describe('W4: «Entrar» / «Mi cuenta» en la tienda', () => {
     d.go('details')
     render(withStore(d, <OrderApp />))
     await flush()
-    expect(screen.getByText('¿Tienes premios en Flautas?')).toBeTruthy()
+    expect(screen.getByText('¿Tienes premios o paquetes en Flautas?')).toBeTruthy()
   })
 
   it('el aviso del menú ve cambiar su folio (pagado) ⇒ avisa avoqado:folio-cambio con su negocio', async () => {
@@ -637,6 +637,19 @@ describe('W4: «Mi cuenta» de la tienda al volver a abrirla', () => {
     expect(screen.getByText('340 puntos')).toBeTruthy()
     expect(screen.getByText('Actualizando…')).toBeTruthy()
     expect(bookingApi.getCustomerPortal).toHaveBeenCalledTimes(2)
+  })
+
+  it('hz:be9ff982:D1: lo pagado que venció dice a quién pedirle la devolución, con el teléfono de la tienda', async () => {
+    const s = tiendaConAna()
+    s.info.value = { ...s.info.value!, contact: { address: null, phone: '55 1234 5678' } }
+    vi.mocked(bookingApi.getCustomerPortal).mockResolvedValue({ ...portalDeAna(), pedidos: { total: 1, nextCursor: null, items: [{
+      folio: 'W7K3P', estado: 'ACCEPTED', pagado: true, total: 134, trackingToken: 'T'.repeat(32), creadoEl: '2026-10-17T19:12:00Z', pagoEnLinea: true, tarjeta: 'COBRADA',
+      alLlegar: { pagado: true, valeHasta: '2026-10-17T19:30:00Z', vencido: true },
+    }] } })
+    s.go('cuenta')
+    render(withStore(s, <OrderApp />))
+    await flush()
+    expect(screen.getAllByText('Tu pedido venció sin que lo recogieras. Pide tu devolución a Flautas al 55 1234 5678 con tu folio.').length).toBeGreaterThan(0)
   })
 
   it('sin sesión, la entrada dice el nombre del negocio de la tienda', async () => {
@@ -876,6 +889,21 @@ describe('(f) el aviso del menú con un pedido guardado (pagar al llegar)', () =
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ver' })) })
     expect(s.screen.value).toBe('tracking')
     expect(s.trackingToken.value).toBe('T'.repeat(32))
+  })
+  it('hz:a5bfc2b4:D1: el guardado en $0 no le pide pagar en «Mi cuenta»', async () => {
+    vi.mocked(bookingApi.getCustomerPortal).mockReset()
+    vi.mocked(bookingApi.getCustomerPortal).mockResolvedValue(portalDeAna())
+    vi.mocked(bookingApi.getCreditPacks).mockResolvedValue([])
+    vi.mocked(getTracking).mockResolvedValue({ guardado: gv({ total: '0.00' }) })
+    const s = tiendaConAna()
+    localStorage.setItem(`avq_order_last:${s.slug}`, JSON.stringify({ trackingToken: 'T'.repeat(32), orderNumber: 'W4K7', cliente: ANA.id }))
+    render(withStore(s, <OrderApp />))
+    await flush()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mi cuenta' })) })
+    await flush()
+    expect(screen.getByText('W4K7 · se prepara al llegar')).toBeTruthy()
+    expect(screen.getByText('No tienes que pagar nada')).toBeTruthy()
+    expect(screen.queryByText(/Paga en caja/)).toBeNull()
   })
   it('Plan 2 r2 #2 + r3 #1: Ana guardó y salió; entra Bea en el mismo navegador ⇒ ni el aviso del menú ni su «Mi cuenta» enseñan el folio de Ana', async () => {
     const BEA = { id: 'c2', firstName: 'Bea', lastName: null, email: null, phone: '+525511122233' }

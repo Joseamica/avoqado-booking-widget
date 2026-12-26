@@ -1,18 +1,19 @@
 import { h } from 'preact'
-import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { esAlLlegar, puedePedir } from '../alLlegar'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { esAlLlegar, puedePedir, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError } from '../api'
-import { esPack, importesPorRenglon, lineIdDelIndice, removeLine, setQuantity, toQuoteItems, traePaquete } from '../cart'
+import { esPack, importesPorRenglon, lineIdDelIndice, removeLine, setAparte, setQuantity, toQuoteItems, traePaquete } from '../cart'
 import { checkoutOf, cotizar, errorText } from '../checkout'
 import { formatMXN, toCents } from '../money'
+import { focusLost } from './focus'
 import { Notice, StoreStatusBanner } from './StoreStatusBanner'
 import { Stepper } from './Stepper'
 import { VenueMark } from './VenueMark'
 import { Back, Plus } from './icons'
 import { optionsText, packContentsText } from './lineOptions'
-import type { EleccionDeBeneficios, Menu, Quote, QuoteIssue } from '../types'
+import type { EleccionDeBeneficios, Menu, Quote, QuoteIssue, QuoteLine } from '../types'
 
 const MAX_QTY = 20
 /** `MAX_CART_LINES` del servidor. */
@@ -158,9 +159,16 @@ export function CartScreen() {
   // W3: lo elegido también vuelve a cotizar (con la sesión de la página).
   const eleccion = checkoutOf(store).eleccion.value
   const sesionCerrada = checkoutOf(store).sesionCerrada.value
+  // hz:a5bfc2b4:D1: se cotiza a la hora en que sale de su clase; si cambia, otra vez. Al llegar aquí se vuelve a preguntar cuál es y si todavía
+  // se puede: es lo último antes de confirmar.
+  const oferta = store.salida?.oferta.value
+  const saleA = oferta?.permitido ? oferta.salida : null
+  useEffect(() => { if (store.salida) void store.refreshInfo() }, [store])
   // `offline` = no hubo respuesta usable: es un estado normal, no una falla (tarjeta ámbar con la nube tachada, como en la carta).
   const [error, setError] = useState<{ text: string; offline: boolean } | null>(null)
   const [attempt, setAttempt] = useState(0)
+  /** hz:a5bfc2b4:D1: el renglón que perdió el botón de su paquete con el foco puesto (`lineId`). */
+  const [yaNoCubre, setYaNoCubre] = useState<string>()
   const root = useRef<HTMLDivElement>(null)
   const addMore = useRef<HTMLButtonElement>(null)
   const goMenu = useRef<HTMLButtonElement>(null)
@@ -176,6 +184,7 @@ export function CartScreen() {
   useLayoutEffect(() => {
     store.quote.value = null
     setError(null)
+    setYaNoCubre(undefined)
     if (cart.length === 0) return
     let live = true
     const timer = setTimeout(() => {
@@ -188,7 +197,7 @@ export function CartScreen() {
       live = false
       clearTimeout(timer)
     }
-  }, [cart, attempt, eleccion, sesionCerrada])
+  }, [cart, attempt, eleccion, sesionCerrada, saleA])
 
   // Quitar un renglón con el bote destruye el botón que tenía el foco. El foco pasa al RENGLÓN que sube a ese lugar (el siguiente; si
   // era el último, el anterior), nunca a un botón suyo: un Enter mantenido repite clics sobre lo que tiene el foco, y en el bote del
@@ -220,7 +229,27 @@ export function CartScreen() {
   const lineTotals = cart.map(l => importes.get(l.lineId))
   // D8 (1h·2): el renglón donde quedó el premio dice «Gratis» sólo si el premio lo cubre entero (con 2 piezas o extras, no).
   const premioAp = q?.aplicados?.find(a => a.tipo === 'PREMIO' && a.lineIndex !== undefined)
-  const gratis = (i: number) => !!premioAp && lineIdDelIndice(cart, premioAp.lineIndex) === cart[i]?.lineId && lineTotals[i] !== undefined && toCents(premioAp.monto) >= toCents(lineTotals[i]!)
+  const gratis = (i: number) => !!premioAp && lineIdDelIndice(cart, premioAp.lineIndex) === cart[i]?.lineId && !!lineTotals[i] && toCents(premioAp.monto) >= toCents(lineTotals[i]!)
+
+  // hz:a5bfc2b4:D1: lo último que el SERVIDOR dijo de cada renglón, por `lineId` (quitar otro no lo corre), para que el que lleva su paquete no
+  // brinque mientras se vuelve a cotizar. Este efecto va DESPUÉS del que anula la cotización: la que dejó la visita anterior no se recuerda.
+  const conSesion = checkoutOf(store).conSesion.value
+  const anterior = useRef(new Map<string | undefined, { linea: QuoteLine; gratis: boolean }>())
+  useLayoutEffect(() => {
+    if (q && store.quote.peek() === q)
+      anterior.current = new Map(q.lines.map(x => [lineIdDelIndice(cart, x.lineIndex), { linea: x, gratis: gratis(x.lineIndex ?? -1) }]))
+  }, [q])
+
+  // Si al volver a cotizar se va el botón que tenía el foco («Pagarlo aparte» de algo que su paquete ya no cubre), el foco pasa a su renglón,
+  // como con el bote, y se anuncia. Se mira aquí, antes de repintar: después ya no se sabe quién lo tenía.
+  const enfocado = (root.current?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement
+  const fila = enfocado?.closest<HTMLElement>('.avq-o-line')
+  const delPaquete = enfocado?.matches('.avq-o-line__info>.avq-o-btn')
+  useLayoutEffect(() => {
+    if (!fila?.isConnected || !focusLost(fila)) return
+    fila.focus({ preventScroll: true })
+    if (delPaquete && q && conSesion) setYaNoCubre(cart[Array.from(fila.parentElement!.children).indexOf(fila)]?.lineId)
+  })
 
   // Vacío: la misma flecha y el mismo título que con renglones (sin la tarjeta de recolección: no hay nada que recoger), el mensaje
   // centrado con aire y «Ver la carta», que es el que hereda el foco al quitar el último renglón (arriba).
@@ -259,19 +288,40 @@ export function CartScreen() {
           const last = l.quantity <= 1
           // Debajo del nombre: las opciones del producto, o lo que trae el paquete (de la cotización, como el importe).
           const options = esPack(l) ? packContentsText(t, q?.packs?.find(p => p.lineIndex === i)?.packContents, store.locale) : optionsText(l.modifiers)
+          // hz:a5bfc2b4:D1: `p`, el renglón que su paquete cubre o podría cubrir. Mientras cotiza, el de antes (sin sesión ya no hay paquete que
+          // enseñar); si cotizar falló, sin nota ni importe: ya no se sabe si son ciertos.
+          const antes = !q && conSesion ? anterior.current.get(l.lineId) : undefined
+          const linea = q ? q.lines.find(x => x.lineIndex === i) : antes?.linea
+          const p = linea?.conPaquete || linea?.podrias ? linea : undefined
+          const cubre = q || !error ? p?.conPaquete : undefined
+          const importe = lineTotals[i] ?? (error ? undefined : p?.lineTotal)
           return (
             <li key={l.lineId} aria-label={l.name} class="avq-o-line" tabIndex={-1}>
               <div class="avq-o-line__info">
                 <span class="avq-o-line__name">{l.name}</span>
                 {options && <span class="avq-o-line__sub">{options}</span>}
                 {!esPack(l) && l.note && <span class="avq-o-line__sub">{l.note}</span>}
-                {/* Sólo el importe de la cotización, cuando llega: nunca se calcula con los precios de la carta ni del carrito. */}
-                {lineTotals[i] !== undefined && (
-                  <span class="avq-o-line__price">
-                    {gratis(i)
-                      ? <><s>{formatMXN(lineTotals[i]!, store.locale)}</s> <em class="avq-o-line__free">{t('cart.benefits.free')}</em></>
-                      : formatMXN(lineTotals[i]!, store.locale)}
+                {cubre && (
+                  <span class="avq-o-line__sub">
+                    {t(`cart.withPack.${cubre.unidades < p!.quantity ? 'part' : 'all'}${cubre.quedan === 1 ? 'One' : ''}`, { u: cubre.unidades, n: cubre.quedan })}
                   </span>
+                )}
+                {yaNoCubre === l.lineId && <span role="status" class="avq-o-line__sub">{t('cart.withPack.gone')}</span>}
+                {/* Sólo el importe de la cotización, cuando llega: nunca se calcula con los precios de la carta ni del carrito. */}
+                {importe !== undefined && (
+                  <span class="avq-o-line__price">
+                    {(q ? gratis(i) : antes?.gratis)
+                      ? <><s>{formatMXN(importe, store.locale)}</s> <em class="avq-o-line__free">{t('cart.benefits.free')}</em></>
+                      : formatMXN(importe, store.locale)}
+                  </span>
+                )}
+                {/* Un solo botón que cambia de nombre: conserva el foco. Mientras cotiza, `aria-disabled` y no `disabled`, por lo mismo. */}
+                {p && (
+                  <button type="button" class="avq-o-btn avq-o-btn--quiet" aria-disabled={q || error ? undefined : 'true'}
+                    aria-label={t(p.conPaquete ? 'cart.withPack.asideAria' : 'cart.withPack.useAria', { name: l.name })}
+                    onClick={() => { if (q || error) store.cart.value = setAparte(cart, l.lineId, !!p.conPaquete) }}>
+                    {t(p.conPaquete ? 'cart.withPack.aside' : 'cart.withPack.use')}
+                  </button>
                 )}
               </div>
               {/* Con cantidad 1 el «−» es un bote de basura que quita el renglón; en 20 el «+» queda aria-disabled. Los tres botones
@@ -300,8 +350,8 @@ export function CartScreen() {
         })}
       </ul>
       <button ref={addMore} type="button" class="avq-o-btn avq-o-btn--quiet avq-o-more" onClick={() => store.go('menu')}><Plus />{t('cart.addMore')}</button>
-      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). */}
-      {store.info.value?.requiresAcceptance !== false && (
+      {/* En «Nadie» la nota se escribe en «Tus datos» (una sola vez). Para una salida, siempre aquí. */}
+      {(store.salida || store.info.value?.requiresAcceptance !== false) && (
         <div class="avq-o-cart__note">
           <label for={noteId}>{t('cart.note')}</label>
           <textarea id={noteId} class="avq-o-input" rows={2} maxLength={300} value={draft.value.note}
@@ -339,7 +389,7 @@ export function CartScreen() {
         </p>
         {/* Con tarjeta en línea (fase 2) se elige cómo pagar en «Tus datos»: aquí sólo el IVA. */}
         {q?.beneficios?.calculados === false && <p class="avq-o-total__tax">{t('cart.benefits.later')}</p>}
-        <p class="avq-o-total__tax">{info?.paymentModes.cardOnline || traePaquete(cart) ? t('details.taxIncluded') : t('cart.taxPickup')}</p>
+        <p class="avq-o-total__tax">{info?.paymentModes.cardOnline || tarjetaAlLlegar(info) || traePaquete(cart) || store.salida || q?.total === 0 ? t('details.taxIncluded') : t('cart.taxPickup')}</p>
       </div>
       <div class="avq-o-cartfoot">
         <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={!q?.ok || !open || paqueteAlLlegar}

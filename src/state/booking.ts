@@ -5,6 +5,7 @@ import {
   type SesionDeCliente, type Superficie,
 } from '../lib/sesionDeCliente'
 import { loadSession } from '../order/session'
+import { pasaPorServicios } from '../lib/appointmentStaff'
 import type { PublicVenueInfo, Product, PublicSlot, PublicBookingResult, CreditPackPublic, CustomerCreditBalance, CustomerPortalData, FlowType, ModifierSelection, ReservationBranding } from '../types'
 
 /** Reservation branding defaults — used until the venue payload arrives (and as
@@ -67,7 +68,7 @@ export function esOtroLugarEnLaClase(): boolean {
 export const selectedModifiers = signal<ModifierSelection[]>([])
 export const bookingResult = signal<PublicBookingResult | null>(null)
 
-/** Hold token + expiry for the Square-style "Cita reservada durante 9:56" timer.
+/** Hold token + expiry for the Square-style "Tienes 9:56 min para confirmar" timer.
  *  Set when the customer enters the payment step and the backend hold endpoint
  *  succeeds. slotHoldExpiresAt is epoch milliseconds. */
 export const slotHoldToken = signal<string | null>(null)
@@ -325,7 +326,7 @@ export const visibleProducts = computed<Product[]>(() => {
   return all.filter(p => p.type !== 'CLASS')
 })
 
-export const hasServiceStep = computed(() => visibleProducts.value.length > 1)
+export const hasServiceStep = computed(() => pasaPorServicios(visibleProducts.value))
 export const hasStaffStep = computed(
   () => flowType.value === 'appointments' && venueInfo.value?.staffSelection?.enabled === true,
 )
@@ -358,13 +359,10 @@ export const totalDuration = computed<number>(() => {
   return baseDuration + durationDelta
 })
 
-/** Combined price of all selected products PLUS picked modifier deltas. Returns
- *  null when ANY product has variable pricing (price === null), so the sidebar
- *  can render "+$X" with the variable note instead of a misleading total. */
-export const totalPrice = computed<number | null>(() => {
-  const products = selectedProducts.value
+/** Price of the picked modifiers, per person. A pack pays the service, never
+ *  these: they are charged at the appointment (hz:dfe25992:D9). */
+export const modifiersTotal = computed<number>(() => {
   const mods = selectedModifiers.value
-
   let modifierTotal = 0
   if (mods.length > 0) {
     // Look up modifier prices via the venue payload (each product carries its
@@ -382,6 +380,15 @@ export const totalPrice = computed<number | null>(() => {
       }
     }
   }
+  return modifierTotal
+})
+
+/** Combined price of all selected products PLUS picked modifier deltas. Returns
+ *  null when ANY product has variable pricing (price === null), so the sidebar
+ *  can render "+$X" with the variable note instead of a misleading total. */
+export const totalPrice = computed<number | null>(() => {
+  const products = selectedProducts.value
+  const modifierTotal = modifiersTotal.value
 
   if (products.length === 0) {
     const p = selectedProduct.value
@@ -457,9 +464,13 @@ export function clearSelectedProducts() {
   selectedSlot.value = null
 }
 
-/** Replace all modifier selections (used by the picker's onChange). */
-export function setSelectedModifiers(next: ModifierSelection[]) {
-  selectedModifiers.value = next
+/** Guarda los complementos de UN servicio cuando la clienta lo confirma; los de los demás no se tocan. */
+export function setModifiersForProduct(productId: string, next: ModifierSelection[]) {
+  if (next === selectedModifiers.value) return // no cambió nada: se quedan el profesional, el día y la hora
+  selectedModifiers.value = [
+    ...selectedModifiers.value.filter(s => s.productId !== productId),
+    ...next.filter(s => s.productId === productId),
+  ]
   selectedStaffId.value = null
   selectedDate.value = null
   selectedSlot.value = null
@@ -503,7 +514,7 @@ export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false)
       ? all.filter(p => p.type === 'CLASS')
       : all.filter(p => p.type !== 'CLASS')
   const staffSelectionEnabled = flowType.value === 'appointments' && venueData.staffSelection?.enabled === true
-  const config = getStepConfig(visible.length > 1, staffSelectionEnabled)
+  const config = getStepConfig(pasaPorServicios(visible), staffSelectionEnabled)
   selectedSlot.value = null
   selectedSpotIds.value = []
   otroLugarEnLaClase.value = null
@@ -527,7 +538,7 @@ export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false)
     selectedProduct.value = null
     selectedProducts.value = []
     step.value = config.dateStep
-  } else if (visible.length <= 1) {
+  } else if (!pasaPorServicios(visible)) {
     selectedProduct.value = visible[0] ?? null
     // Mirror to selectedProducts so the Square sidebar Resumen renders the
     // single product without forcing the user through the (skipped) service step.

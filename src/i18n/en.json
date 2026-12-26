@@ -34,6 +34,7 @@
   "summary": {
     "title": "Appointment summary",
     "empty": "No services added yet",
+    "added": "Added",
     "servicesCount": "{{count}} services",
     "servicesCount_one": "{{count}} service",
     "variablePrice": "Variable",
@@ -164,10 +165,7 @@
     "signInButton": "Sign in / create account"
   },
   "timezone": {
-    "title": "Which timezone should we show?",
-    "description": "Your device is in {{browserTz}} and {{venue}} operates in {{venueTz}}. Pick how you'd like to see times.",
-    "useBrowser": "Use my timezone",
-    "useVenue": "Use venue timezone"
+    "notice": "Times are in {{venue}}'s local time, which is different from your device's."
   },
   "deposit": {
     "title": "Deposit Required",
@@ -286,6 +284,7 @@
     "aboutInstructor": "Your instructor"
   },
   "classList": {
+    "location": "Location",
     "title": "Upcoming classes",
     "today": "Today",
     "loading": "Loading classes…",
@@ -334,6 +333,8 @@
     "noCreditNeeded": "No extra deposit",
     "skipCredit": "Don't use credit this time",
     "requiredNoCredits": "This {{reserva}} is credit-only. Buy a pack to book.",
+    "paidWithPack": "This {{reserva}} is paid with credits from a pack.",
+    "addOnsAtVenue": "Add-ons are paid at the appointment.",
     "packsEndBefore": "The packs on sale expire before this time slot. Pick an earlier one.",
     "purchaseSuccess": "Done! Your credits are in your account.",
     "checkoutCancelled": "Purchase cancelled",
@@ -501,6 +502,8 @@
     "pedidoDeHoy": "Today's order",
     "ver": "View",
     "pagaEnCaja": "Pay at the register so they start making it.",
+    "nadaQuePagar": "You don't have to pay anything",
+    "dileTuFolio": "Tell the bar your order number when you arrive",
     "lineaPagado": "Paid: show your order code at pickup.",
     "lineaListo": "Ready for pickup!",
     "lineaPreparando": "They're making it.",
@@ -553,6 +556,8 @@
     "deTotal": "{{n}} of {{total}}",
     "errorMas": "We couldn't load more. Check your connection and try again.",
     "pagado": "PAID",
+    "apuntado": "Set for when your class ends, {{hora}}",
+    "apuntadoOtroDia": "Set for when your class ends, {{fecha}} at {{hora}}",
     "estados": {
       "PENDING_ACCEPTANCE": "To pay",
       "ACCEPTED": "Preparing",
@@ -573,6 +578,56 @@
     "vacio": "There's nothing in your account yet. When you order, you'll see it here.",
     "sinCuentaAyuda": "You don't need an account to order: your name is enough.",
     "pedirSinCuenta": "Order without an account"
+  },
+  "alLlegar": {
+    "quien": "{{negocio}} at {{telefono}}",
+    "espera": {
+      "AL_LLEGAR": {
+        "titulo": "Paid · prepared when you arrive",
+        "detalle": "Show your order number at the counter. Valid until {{hasta}}. If you can't make it, ask {{quien}} for your refund.",
+        "linea": "Paid · prepared when you arrive"
+      },
+      "PASO_LA_HORA": {
+        "titulo": "Paid",
+        "detalle": "It was valid until {{hasta}}. If you haven't picked it up yet, check with {{quien}} using your order number.",
+        "linea": "Paid · check with the business"
+      },
+      "CONFIRMANDO": {
+        "titulo": "Confirming your payment…",
+        "detalle": "This screen updates by itself.",
+        "linea": "Confirming your payment…"
+      },
+      "VENCIDO": {
+        "titulo": "Your order expired before you picked it up",
+        "detalle": "Ask {{quien}} for your refund with your order number.",
+        "linea": "Your order expired before you picked it up. Ask {{quien}} for your refund with your order number."
+      },
+      "SIN_HORA": {
+        "titulo": "Paid · not being prepared yet",
+        "detalle": "Show this screen when you pick it up.",
+        "linea": "Not being prepared yet"
+      }
+    }
+  },
+  "salida": {
+    "titulo": "Want something for after class?",
+    "listo": "It'll be ready when your class ends, {{hora}}.",
+    "pedir": "Order",
+    "llena": "The bar is already full for when your class ends. You can order there directly.",
+    "yaPediste": "You already ordered for after this class.",
+    "verMiPedido": "View my order",
+    "confirmaTuWhatsapp": "Confirm your WhatsApp",
+    "confirmaIntro": "It's all that's missing to order something for after class. The number you confirm stays on your account.",
+    "confirmaIntroPedido": "It's all that's missing for your order. The number you confirm stays on your account.",
+    "tuWhatsapp": "Your WhatsApp",
+    "deOtraCuenta": "That WhatsApp is already on another account at this business. Confirm with a different number.",
+    "deOtraCuentaPedido": "That WhatsApp is already on another account at this business. Confirm with a different number, or ask at the counter to merge your two accounts.",
+    "espera": {
+      "listo": "It'll be ready {{cuando}}",
+      "CLASE_CANCELADA": "Your class was cancelled. If you'd rather have your money back, ask at the bar.",
+      "BARRA_CERRADA": "Your class ends after the bar closes. Ask at the bar to have it made earlier or to get your money back.",
+      "otro": "Show this screen when you pick it up."
+    }
   },
   "cambiarNumero": {
     "boton": "Change my number",

@@ -8,19 +8,20 @@ import * as api from '../api/booking'
 import {
   step, venueInfo, selectedProduct, selectedDate, selectedSlot,
   selectedSpotIds, bookingResult, isLoading, apiError, manageSecret,
-  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast,
+  hasServiceStep, hasStaffStep, getStepConfig, resetBooking, showToast, toastMessage,
   creditPacks, customerCredits, selectedCreditBalance, creditPacksLoading, creditPacksLoaded,
   showPortal, portalData, customerToken, customerInfo, setCustomerSession, clearCustomerSession,
   bookingAccess, comprandoPaquete, epocaDe, entroAqui, tokenParaMandar, hayClasesProximas,
   flowType, visibleProducts,
-  selectedProducts, selectedStaffId, totalDuration, totalPrice, selectedModifiers,
-  addSelectedProduct, removeSelectedProduct,
+  selectedProducts, selectedStaffId, totalDuration, totalPrice, modifiersTotal, selectedModifiers,
+  addSelectedProduct, removeSelectedProduct, setModifiersForProduct,
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
+import { marcaOtraHora } from '../lib/fechas'
 import { lineaDePolitica } from '../lib/politica'
 import { queVioAlPagar } from '../lib/paquetes'
 import { pagoDeLaClase, saldosDeLaCita, type OpcionDePaquete } from '../lib/eleccionDePaquete'
@@ -58,7 +59,6 @@ import { UnifiedLanding } from './UnifiedLanding'
 import { IdentidadDelNegocio } from './IdentidadDelNegocio'
 import { ClasesOCitas } from './ClasesOCitas'
 import { PaymentSelector } from './PaymentSelector'
-import { TimezoneModal, getStoredTzPreference } from './TimezoneModal'
 import { VenueSidebarCard } from './VenueSidebarCard'
 import { AppointmentSummarySidebar, duracionDeSesion } from './AppointmentSummarySidebar'
 import { ServiceDetailView } from './ServiceDetailView'
@@ -75,6 +75,7 @@ import {
   intersectEligibleStaff,
   modifierDurationDelta,
   reconcileAppointmentSelection,
+  pasaPorServicios,
 } from '../lib/appointmentStaff'
 
 interface BookingFlowProps {
@@ -175,6 +176,11 @@ function contarTipos(info: PublicVenueInfo): { clases: number; citas: number } {
   return { clases, citas: info.products.length - clases }
 }
 
+/** El negocio cambió la duración o quitó un complemento con la página abierta: se lee otra vez el catálogo. Lo segundo no trae código. */
+function cambioLaCita(err: any): boolean {
+  return err?.data?.code === 'APPOINTMENT_WINDOW_CHANGED' || /^Modificador \S+ no válido/.test(err?.data?.message ?? '')
+}
+
 /** Avoqado avocado icon — inline SVG for Shadow DOM */
 function AvoqadoLogo() {
   return (
@@ -262,6 +268,22 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // estos productos, no entre los del otro estudio (con dos widgets, el primero la perdía al montarse el segundo).
   const venueDeEsteEstudio = useRef<PublicVenueInfo | null>(null)
 
+  // hz:be63b0ba:D2: con la reserva hecha (o «Gestionar» abierta), el catálogo que llega al volver a la pestaña espera aquí y se estrena al
+  // empezar otra: cambiarlo antes recorre los pasos y la regresaba al calendario, como si no hubiera reservado.
+  const catalogoEnEspera = useRef<PublicVenueInfo | null>(null)
+  function estrenarCatalogo(fresh: PublicVenueInfo) {
+    catalogoEnEspera.current = null
+    venueDeEsteEstudio.current = fresh
+    venueInfo.value = fresh
+    branding.value = fresh.branding ?? DEFAULT_BRANDING
+  }
+  /** Empieza otra reserva, con el catálogo que estaba en espera si lo hay. */
+  function empezarOtra(info: PublicVenueInfo, conservaCuenta = false) {
+    const nuevo = catalogoEnEspera.current
+    if (nuevo) estrenarCatalogo(nuevo)
+    resetBooking(nuevo ?? info, conservaCuenta)
+  }
+
   function openManage(secret: string) {
     manageOwnerRef.current = { venue: props.venue, secret }
     manageSecret.value = secret
@@ -285,7 +307,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
         window.history.replaceState(window.history.state, '', url.toString())
       }
     } catch { /* sin historial: sólo se queda la liga en la barra */ }
-    if (info) resetBooking(info)
+    // Otra reserva empieza limpia (como `empezarFlujo`): con el detalle de una clase abierto detrás, la página se quedaba vacía.
+    setClassDetailActive(false)
+    setSeatPickerActive(false)
+    setDetailViewProduct(null)
+    if (info) empezarOtra(info)
     else if (step.value === MANAGE_STEP) step.value = 0
   }
 
@@ -549,7 +575,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     setDetailViewProduct(null)
     const info = venueInfo.value
     // Una liga de «Gestionar mi reserva» abierta no se pierde (igual que el salto a citas de siempre).
-    if (info && step.value !== MANAGE_STEP) resetBooking(info, conservaCuenta)
+    if (info && step.value !== MANAGE_STEP) empezarOtra(info, conservaCuenta)
   }
 
   /**
@@ -767,17 +793,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Customer-facing TZ — initialized from the stored preference. The TimezoneModal
-  // (rendered below) updates this signal when the customer picks one. Used by
-  // ClassSessionList and the date pickers to compute today/tomorrow/HH:MM in the
-  // expected zone. Defaults to 'venue' when the customer hasn't picked yet.
-  const [tzPreference, setTzPreference] = useState<'browser' | 'venue'>(getStoredTzPreference)
-
-  function resolveDisplayTz(venueTz: string): string {
-    if (tzPreference !== 'browser' || typeof window === 'undefined') return venueTz
-    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || venueTz } catch { return venueTz }
-  }
-
   // Sync flowType signal with prop. Must run BEFORE the venue load effect so
   // resetBooking() picks up the right product filter.
   const flujoMontado = useRef(false)
@@ -843,9 +858,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     apiError.value = null
     api.getVenueInfo(props.venue)
       .then(info => {
-        venueDeEsteEstudio.current = info
-        venueInfo.value = info
-        branding.value = info.branding ?? DEFAULT_BRANDING
+        estrenarCatalogo(info)
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
@@ -1233,7 +1246,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // El primer intento de soltarlo pudo llegar antes que el apartado. El que ya va en su reserva no se toca.
           return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
         }
-        if (err?.data?.code === 'APPOINTMENT_WINDOW_CHANGED') {
+        if (cambioLaCita(err)) {
           return recoverAppointmentWindow(undefined, err?.data?.details?.expectedBaseDurationMin)
         }
         if (err?.status === 409) {
@@ -1303,9 +1316,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // and warn the customer if anything material changed. Threshold = 5 min,
   // same as Square's stale-tab heuristic.
   const lastHiddenAtRef = useRef<number | null>(null)
+  const releerNegocio = useRef<() => unknown>(() => {})
   useEffect(() => {
     if (typeof document === 'undefined') return
 
+    // Un aviso rojo a la vista (por qué no quedó su reserva) no se tapa con «el catálogo se actualizó».
+    const avisa: typeof showToast = (text, type) => { if (toastMessage.value?.type !== 'error') showToast(text, type) }
     async function refreshStaleVenue() {
       try {
         const fresh = await api.getVenueInfo(props.venue)
@@ -1322,23 +1338,51 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const staffCapabilityChanged =
           prev.appointmentWindowSemantics !== fresh.appointmentWindowSemantics ||
           JSON.stringify(prev.staffSelection) !== JSON.stringify(fresh.staffSelection)
-        if (!productsChanged && !hoursChanged && !staffCapabilityChanged) return
+        if (!productsChanged && !hoursChanged && !staffCapabilityChanged) {
+          catalogoEnEspera.current = null
+          return
+        }
+        // hz:be63b0ba:D2: ya reservó, se está mandando o revisando, o está en «Gestionar»: no se le mueve la pantalla.
+        const reservaHecha = () => !!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current
+        if (!reservaHecha() && slotHoldToken.value && !(await releaseHoldBefore(refreshStaleVenue))) return
+        if (reservaHecha()) {
+          catalogoEnEspera.current = fresh
+          return
+        }
 
-        if (slotHoldToken.value && !(await releaseHoldBefore(refreshStaleVenue))) return
-
-        venueDeEsteEstudio.current = fresh
-        venueInfo.value = fresh
-        branding.value = fresh.branding ?? DEFAULT_BRANDING
+        const antes = getStepConfig(hasServiceStep.value, hasStaffStep.value)
+        const yaEnElDia = step.value >= antes.dateStep
+        estrenarCatalogo(fresh)
 
         if (flowType.value !== 'appointments') {
+          // Con otro número de tipos de clase los pasos se recorren: se queda en el mismo.
+          if (yaEnElDia) step.value += getStepConfig(hasServiceStep.value, hasStaffStep.value).dateStep - antes.dateStep
           const freshById = new Map(fresh.products.map(product => [product.id, product]))
           const refreshedProducts = selectedProducts.value.flatMap(product => {
             const replacement = freshById.get(product.id)
             return replacement ? [replacement] : []
           })
+          const elegida = flowType.value === 'classes' ? selectedProduct.value : null, nueva = elegida && freshById.get(elegida.id)
           selectedProducts.value = refreshedProducts
           selectedProduct.value = selectedProduct.value ? (freshById.get(selectedProduct.value.id) ?? null) : null
-          showToast(
+          if (elegida && (!nueva || (elegida.layoutConfig && !nueva.layoutConfig))) {
+            // El estudio quitó justo la suya, o su mapa: al horario, no a un mapa o un formulario vacíos.
+            selectedSlot.value = null
+            selectedSpotIds.value = []
+            otroLugarEnLaClase.value = null
+            setClassDetailActive(false)
+            setSeatPickerActive(false)
+            setShowCreditSelector(false)
+            setShowPaymentSelector(false)
+            setShowNoCreditsBuyPrompt(false)
+            setPendingFormData(null)
+            step.value = getStepConfig(hasServiceStep.value, hasStaffStep.value).dateStep
+            if (!nueva) {
+              avisa(t('reservaClases.conflicto.noDisponible'), 'error')
+              return
+            }
+          }
+          avisa(
             props.locale === 'en' ? 'The catalog was updated.' : 'El catálogo se actualizó.',
             'success',
           )
@@ -1362,27 +1406,29 @@ export function BookingFlow({ props }: BookingFlowProps) {
           fresh.staffSelection?.staffByProductId ?? {},
           stillValid.map(product => product.id),
         )
-        const refreshedVisibleCount = fresh.products.filter(product => product.type !== 'CLASS').length
+        const refreshedHasService = pasaPorServicios(fresh.products.filter(product => product.type !== 'CLASS'))
+        const refreshedConfig = getStepConfig(refreshedHasService, fresh.staffSelection?.enabled === true)
         if (selectedStaffId.value && !refreshedEligibleStaff.some(staff => staff.id === selectedStaffId.value)) {
           selectedStaffId.value = null
           selectedDate.value = null
-          selectedSlot.value = null
-          const refreshedConfig = getStepConfig(refreshedVisibleCount > 1, fresh.staffSelection?.enabled === true)
-          step.value = refreshedConfig.staffStep || refreshedConfig.dateStep
-          showToast(t('staffSelection.changed'), 'error')
+          // Sin servicio nadie es elegible: primero el servicio, nunca el calendario sin él.
+          step.value = (stillValid.length === 0 && refreshedConfig.serviceStep) || refreshedConfig.staffStep || refreshedConfig.dateStep
+          avisa(t('staffSelection.changed'), 'error')
         } else {
-          const refreshedConfig = getStepConfig(refreshedVisibleCount > 1, fresh.staffSelection?.enabled === true)
           if (stillValid.length === 0) {
             selectedDate.value = null
             step.value = refreshedConfig.serviceStep || refreshedConfig.staffStep || refreshedConfig.dateStep
           } else if (fresh.staffSelection?.enabled === true && refreshedEligibleStaff.length === 0) {
             selectedDate.value = null
             step.value = refreshedConfig.staffStep
+          } else if (selectedDate.value) {
+            step.value = refreshedConfig.timeStep
+            await fetchSlots()
           } else {
-            step.value = selectedDate.value ? refreshedConfig.timeStep : refreshedConfig.dateStep
-            if (selectedDate.value) await fetchSlots()
+            // Al día sólo si ya pasó por «Elige a tu profesionista»; si no, se le pregunta como al entrar.
+            step.value = (yaEnElDia && antes.staffStep ? 0 : refreshedConfig.staffStep) || refreshedConfig.dateStep
           }
-          showToast(t('staffSelection.catalogChanged'), reconciled.changed ? 'error' : 'success')
+          avisa(t('staffSelection.catalogChanged'), reconciled.changed ? 'error' : 'success')
         }
 
         // Refresh the customer's credit balance too — they may have redeemed
@@ -1403,6 +1449,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       }
     }
 
+    releerNegocio.current = refreshStaleVenue
     function onVisibilityChange() {
       if (document.visibilityState === 'hidden') {
         lastHiddenAtRef.current = Date.now()
@@ -1423,6 +1470,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.venue, props.locale])
 
+  // hz:be63b0ba:D2: la reserva no quedó y ella ya salió del formulario: se estrena el catálogo que esperaba. En el formulario no: si la
+  // respuesta se perdió, soltar su horario haría que el reintento fuera otra cita y no la misma.
+  useEffect(() => {
+    if (catalogoEnEspera.current && !isLoading.value && step.value < config.formStep) void releerNegocio.current()
+  }, [isLoading.value, step.value])
+
   async function recoverAppointmentWindow(draft?: GuestFormData, expectedBaseDurationMin?: number): Promise<void> {
     if (draft) setGuestDraft(draft)
     const continueRecovery = async () => {
@@ -1441,14 +1494,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
           : (selectedProduct.value ? [selectedProduct.value] : [])
         const reconciled = reconcileAppointmentSelection(previousProducts, selectedModifiers.value, fresh)
 
-        venueDeEsteEstudio.current = fresh
-        venueInfo.value = fresh
-        branding.value = fresh.branding ?? DEFAULT_BRANDING
+        estrenarCatalogo(fresh)
         selectedProducts.value = reconciled.products
         selectedProduct.value = reconciled.products[0] ?? null
         selectedModifiers.value = reconciled.modifiers
         baseDurationOverrideRef.current =
-          reconciled.products.length === previousProducts.length && Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
+          reconciled.products.length === previousProducts.length && reconciled.products.every((p, i) => p.id === previousProducts[i].id) && Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
             ? { productKey: reconciled.products.map(product => product.id).join(','), duration: expectedBaseDurationMin! }
             : null
 
@@ -1467,7 +1518,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
         const freshVisible = fresh.products.filter(product => product.type !== 'CLASS')
         const freshHasStaff = fresh.staffSelection?.enabled === true
-        const freshConfig = getStepConfig(freshVisible.length > 1, freshHasStaff)
+        const freshConfig = getStepConfig(pasaPorServicios(freshVisible), freshHasStaff)
         if (reconciled.products.length === 0) {
           selectedDate.value = null
           step.value = freshConfig.serviceStep || freshConfig.staffStep || freshConfig.dateStep
@@ -1667,7 +1718,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     otraClase: () => void
     cambioDeCuenta?: boolean
   }) => {
-    const tz = resolveDisplayTz(info.timezone)
+    const tz = info.timezone
     let politica: string | null = null
     try {
       politica = lineaDePolitica(t, info.cancellationPolicy, {
@@ -1695,6 +1746,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         direccion={info.address}
         puedeEscribir={info.chat?.canMessage !== false}
         conCuenta={conCuenta}
+        cuenta={misClases.cuenta}
         onVerMisReservas={conCuenta ? () => { showPortal.value = true } : x.verGestion}
         onVerEstaReserva={x.verGestion}
         onVerPaquetes={creditPacks.value.length > 0 ? () => setShowCreditPacksModal(true) : undefined}
@@ -2143,7 +2195,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   async function resolverConflictoDeClase(err: any, slot: PublicClassSessionSlot, elegidos: string[]) {
     const vuelta = cambiosDeNegocio.current
     const info = venueInfo.value
-    const ventana = ventanaParaReleer.current ?? ventanaDesdeHoy(resolveDisplayTz(info?.timezone ?? 'America/Mexico_City'))
+    const ventana = ventanaParaReleer.current ?? ventanaDesdeHoy(info?.timezone ?? 'America/Mexico_City')
     let fresca: PublicClassSessionSlot | null | undefined
     try {
       const res = await api.getClassSessionsRange(props.venue, { dateFrom: ventana.dateFrom, dateTo: ventana.dateTo })
@@ -2360,7 +2412,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         productName: selectedProduct.value?.name,
       })
     } catch (err: any) {
-      if (err?.data?.code === 'APPOINTMENT_WINDOW_CHANGED') {
+      if (cambioLaCita(err)) {
         await recoverAppointmentWindow(data, err?.data?.details?.expectedBaseDurationMin)
       } else if (err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED' || err?.data?.code === 'APPOINTMENT_BUSY_RETRY') {
         // hz:cf6cbc51:D1 y D2: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga (se vuelve a cotizar lo que
@@ -2572,7 +2624,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // already chose how they want to pay on the form screen, skip the
     // credit-check round trip and submit directly. Cash for "Pagar al
     // llegar" → no balance ID; credits → pass the chosen balance through.
-    if (inlinePayment) {
+    // hz:dfe25992:D9: si después cambió a un servicio que sólo se paga con paquete, ese «con dinero» ya no vale: se le ofrece su crédito.
+    if (inlinePayment && !(inlinePayment.kind === 'cash' && servicioUnicoDeLaCita()?.requireCreditForBooking)) {
       if (inlinePayment.kind === 'credits') {
         // Multi-service: send all per-product balance IDs so the server can
         // redeem from each in one transaction. Single-service keeps the
@@ -2729,7 +2782,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         : product ? pagoDeLaClase(product, info.canCharge) : 'estudio'
     try {
       return lineaDePolitica(t, info.cancellationPolicy, {
-        startsAt: slot.startsAt, timeZone: resolveDisplayTz(info.timezone), pagaCon, sesiones: 1, locale: props.locale,
+        startsAt: slot.startsAt, timeZone: info.timezone, pagaCon, sesiones: 1, locale: props.locale,
         ahora: Date.now(),
       })
     } catch {
@@ -2745,11 +2798,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const seguirDesdeElDetalle = (otroLugar: string | null) => {
     otroLugarEnLaClase.value = otroLugar
     setClassDetailActive(false)
+    const ahora = getStepConfig(hasServiceStep.value, hasStaffStep.value) // si entró a su cuenta, los pasos pudieron recorrerse mientras
     if (selectedProduct.value?.layoutConfig) {
       setSeatPickerActive(true)
-      step.value = config.timeStep
+      step.value = ahora.timeStep
     } else {
-      step.value = config.formStep
+      step.value = ahora.formStep
     }
   }
   /** «Reservar» del detalle. Sin sesión, una clase que sólo se paga con paquete pide entrar primero: en la ventanita, no en «Mi cuenta». */
@@ -2790,7 +2844,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const hayDeEseServicio = (productId: string, seats: number, lista = creditPacks.value) =>
     lista.some(p => paqueteSirveParaLaReserva(p, { productId, seats, startsAt: null }))
   const planDeLaClase = (slot: PublicClassSessionSlot, producto: Product): PlanDeLaConfirmacion => {
-    const tz = resolveDisplayTz(info.timezone)
+    const tz = info.timezone
     const n = Math.max(selectedSpotIds.value.length, 1)
     const cuenta = misClases.cuenta
     // Controlador (Task 11): «Otro lugar en esta clase» sólo si la cuenta de AHORA tiene reserva en ESA clase (la marca no sabe de
@@ -2924,7 +2978,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const slot = selectedSlot.value as PublicClassSessionSlot | null
     if (!slot) return ''
     const nombre = slot.productName || selectedProduct.value?.name || ''
-    return contextoDeLaClase(nombre, slot.startsAt, resolveDisplayTz(info.timezone), idiomaDe(t))
+    return contextoDeLaClase(nombre, slot.startsAt, info.timezone, idiomaDe(t))
   }
   const tipos = contarTipos(info)
   // El interruptor sólo existe si hay las dos cosas (y clases agendadas, diseño 18-nov). Quien pega el widget con un
@@ -3000,17 +3054,22 @@ export function BookingFlow({ props }: BookingFlowProps) {
       </div>
       )}
 
-      {/* Timezone modal — shown only when browser TZ differs from venue TZ and
-          the customer hasn't picked a preference yet. Persists choice in localStorage. */}
-      <TimezoneModal
-        venueTz={info.timezone}
-        venueName={info.name}
-        onChoose={setTzPreference}
-        t={t}
-      />
-
       {/* Antes de los avisos, para que se vean con el paso. 80 px por el encabezado fijo de la página (64). */}
       <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px' }} />
+
+      {/* hz:dfe25992:D11: la cita y la clase son en persona, así que siempre se enseña la hora del negocio, sin preguntar (como
+          recomienda Calendly; con «mi zona horaria», en Square llegaban una hora antes). Se dice sólo si su reloj marca otra. */}
+      {!showLanding && (flowType.value === 'classes' || step.value >= config.dateStep)
+        // Sin hora elegida, la del día que mira: cerca del cambio de horario de Estados Unidos no es la diferencia de hoy.
+        && marcaOtraHora(info.timezone, selectedSlot.value?.startsAt ?? (selectedDate.value ? `${selectedDate.value}T18:00:00Z` : undefined)) && (
+        <p style={{
+          display: 'flex', alignItems: 'center', gap: '10px', margin: '0 0 16px', padding: '12px 14px', borderRadius: '12px',
+          background: 'var(--avq-muted, #f3f4f6)', color: 'var(--avq-fg, #111827)', fontSize: '13px', lineHeight: 1.45,
+        }}>
+          <Icono nombre="reloj" />
+          <span>{t('timezone.notice', { venue: info.name })}</span>
+        </p>
+      )}
 
       {/* Fase 0.B — bookingAccess: the server told us at sign-in whether this
           customer can book here (plan → public booking → approval). Say it up
@@ -3090,7 +3149,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       )}
 
       {/* Steps */}
-      <div class="avq-animate-in" key={`${step.value}-${showLanding}`}>
+      <div class="avq-animate-in" key={`${step.value - config.dateStep}-${showLanding}` /* desde el día: si los pasos se recorren, no borra lo escrito */}>
         {enLaEntrada && props.showIdentity && (
           <IdentidadDelNegocio info={info} puedeEscribir={puedeEscribir} t={t} />
         )}
@@ -3135,7 +3194,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             slot={selectedSlot.value as PublicClassSessionSlot}
             product={selectedProduct.value}
             miLugar={misClases.reservaDe(selectedSlot.value as PublicClassSessionSlot)}
-            timezone={resolveDisplayTz(info.timezone)}
+            timezone={info.timezone}
             politica={politicaDelDetalle}
             cubre={cubreDe(opcionesDelDetalle, (selectedSlot.value as PublicClassSessionSlot).productName)}
             puedeEscribir={puedeEscribir}
@@ -3168,7 +3227,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             <div class="avq-classes-main">
               <ClassSessionList
                 venueSlug={props.venue}
-                timezone={resolveDisplayTz(info.timezone)}
+                timezone={info.timezone}
                 venuePhone={info.phone ?? null}
                 products={info.products}
                 // No classes scheduled, but customer can pre-buy a pack so they're ready when sessions appear. Con la
@@ -3243,16 +3302,20 @@ export function BookingFlow({ props }: BookingFlowProps) {
             <ServiceDetailView
               product={detailViewProduct.product}
               mode={detailViewProduct.mode}
-              onAdd={async () => {
+              onAdd={async selections => {
                 const applyAdd = () => {
                   addSelectedProduct(detailViewProduct.product)
+                  setModifiersForProduct(detailViewProduct.product.id, selections)
                   setDetailViewProduct(null)
                 }
                 if (slotHoldToken.value && !(await releaseHoldBefore(applyAdd))) return
                 applyAdd()
               }}
-              onUpdate={async () => {
-                const applyUpdate = () => setDetailViewProduct(null)
+              onUpdate={async selections => {
+                const applyUpdate = () => {
+                  setModifiersForProduct(detailViewProduct.product.id, selections)
+                  setDetailViewProduct(null)
+                }
                 if (slotHoldToken.value && !(await releaseHoldBefore(applyUpdate))) return
                 applyUpdate()
               }}
@@ -3290,6 +3353,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             </div>
             <aside class="avq-appts-sidebar">
               <AppointmentSummarySidebar
+                timezone={info.timezone}
                 products={selectedProducts.value}
                 totalPrice={totalPrice.value}
                 totalDuration={totalDuration.value}
@@ -3398,16 +3462,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
             </div>
             <aside class="avq-appts-sidebar">
               <AppointmentSummarySidebar
+                timezone={info.timezone}
                 products={selectedProducts.value}
                 totalPrice={totalPrice.value}
                 totalDuration={totalDuration.value}
                 selectedDate={selectedDate.value}
                 selectedSlot={selectedSlot.value}
                 staffLabel={staffSummaryLabel}
-                onEditProduct={(product) => {
+                // Sin lista no hay ficha que abrir ni nada que editar: el lápiz dejaba la página en blanco (hz:dfe25992:D13).
+                onEditProduct={hasServiceStep.value ? (product) => {
                   setDetailViewProduct({ product, mode: 'edit' })
                   step.value = config.serviceStep
-                }}
+                } : undefined}
                 t={t}
               />
             </aside>
@@ -3524,7 +3590,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   canje: r.pedido.balanceId ? canjeDelPedido(c) : null,
                   pago: !r.pedido.balanceId && c.pagaCon === 'estudio' ? { forma: 'estudio', monto: montoVisible(c.precio) } : null,
                   pagaCon: c.pagaCon, sesiones: c.sesiones,
-                  verGestion: () => openManage(reserva.cancelSecret), otraClase: () => resetBooking(info),
+                  verGestion: () => openManage(reserva.cancelSecret), otraClase: () => empezarOtra(info),
                 })
               }
               return (
@@ -3913,6 +3979,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 {!revisionVisible && (
                   <aside class="avq-appts-sidebar avq-confirmacion-lateral">
                     <AppointmentSummarySidebar
+                      timezone={info.timezone}
                       products={claseLateral}
                       totalPrice={plan?.precio ?? null}
                       totalDuration={duracionDeSesion(selectedSlot.value, totalDuration.value)}
@@ -3951,6 +4018,16 @@ export function BookingFlow({ props }: BookingFlowProps) {
           const sidebarProducts = selectedProducts.value.length > 0
             ? selectedProducts.value
             : (selectedProduct.value ? [selectedProduct.value] : [])
+          // hz:dfe25992:D9: un solo servicio que exige paquete se paga con crédito aunque todavía no lo elija: aquí no se debe dinero.
+          // Con dos o más no: el SERVIDOR sí puede cobrar los otros (hz:58b8415a:D1).
+          const exigePaquete = servicioUnicoDeLaCita()?.requireCreditForBooking === true
+          const pagaConCredito = exigePaquete || inlinePayment?.kind === 'credits'
+          // El paquete paga el servicio, no los complementos: la cuenta de la llegada los trae, por persona.
+          const complementos = modifiersTotal.value * creditSeats
+          const notaDelPaquete = [
+            exigePaquete && t('creditPacks.paidWithPack', { reserva: reservaDe(t, ['APPOINTMENTS_SERVICE']) }),
+            complementos > 0 && t('creditPacks.addOnsAtVenue'),
+          ].filter(Boolean).join(' ')
           const subtotal = totalPrice.value
           const hasVariable = sidebarProducts.some(p => p.price == null)
           const variableNote = hasVariable
@@ -3965,6 +4042,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // cita until the customer commits a choice.
           const paymentPickerVisible = sidebarProducts.every(p => (p.price ?? 0) > 0 && p.requireCreditForBooking !== true)
             && saldosDeLaCita(sidebarProducts, customerCredits.value, creditSeats, slotStartsAt) !== null
+          const aPagarHoy = pagaConCredito ? 0 : cobroCita?.aPagarHoy
 
           return (
             <div class="avq-appts-layout">
@@ -3972,12 +4050,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 <PaymentStepHeader
                   locale={props.locale}
                   kind="appointment"
+                  aPagarHoy={aPagarHoy}
+                  cotizando={cargandoCobro}
                   onExpired={() => { void expireSelectedSlot() }}
                 />
                 {formStepBody}
               </div>
               <aside class="avq-appts-sidebar">
                 <AppointmentSummarySidebar
+                  timezone={info.timezone}
                   products={sidebarProducts}
                   totalPrice={totalPrice.value}
                   totalDuration={totalDuration.value}
@@ -3985,14 +4066,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   selectedSlot={selectedSlot.value}
                   staffLabel={staffSummaryLabel}
                   showTotals
-                  subtotal={inlinePayment?.kind !== 'credits' && cobroCita ? cobroCita.total : (subtotal ?? 0)}
+                  subtotal={cobroCita?.total ?? (subtotal ?? 0) * creditSeats}
                   taxes={0}
                   /* «A pagar hoy / en la cita» los calcula el SERVIDOR (hz:cf6cbc51:D1, dirección A) con lo mismo que cobra: servicios
-                   * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, las dos filas en cero.
-                   * Mientras llega, «—». */
-                  dueToday={inlinePayment?.kind === 'credits' ? 0 : cobroCita?.aPagarHoy}
-                  dueAtVenue={inlinePayment?.kind === 'credits' ? 0 : cobroCita?.aPagarEnLaCita}
-                  totalsNote={variableNote}
+                   * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, hoy cero y en la
+                   * cita sólo los complementos. Mientras llega, «—». */
+                  dueToday={aPagarHoy}
+                  dueAtVenue={pagaConCredito ? complementos : cobroCita?.aPagarEnLaCita}
+                  totalsNote={pagaConCredito ? notaDelPaquete || undefined : variableNote}
+                  pagaConCredito={pagaConCredito}
                   /* "Reserva cita" lives in the sidebar — the form's inline
                    * submit is hidden via hideSubmitButton and exposes itself
                    * via registerSubmit so the sidebar can drive submission.
@@ -4000,7 +4082,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * must commit a choice before the button enables. */
                   onNext={formSubmitFn ?? undefined}
                   nextLabel={t(reservationSubmittingRef.current ? 'form.submitting' : 'summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (inlinePayment?.kind !== 'credits' && cargandoCobro)}
+                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)}
                   t={t}
                 />
               </aside>
@@ -4029,14 +4111,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
             booking={bookingResult.value}
             venueInfo={info}
             selectedProducts={selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : [])}
-            aPagarEnLaCita={totalPrice.value}
+            // El SERVIDOR descuenta un crédito por servicio y persona. Si pagaron todos, quedan los complementos. Si no cuadra (pagaron sólo uno, o el otro
+            // es gratis) aquí no se sabe y no se dice nada, como antes: lo tiene que mandar el SERVIDOR (hz:58b8415a:D1).
+            aPagarEnLaCita={!bookingResult.value.creditRedeemed ? totalPrice.value
+              : bookingResult.value.creditsUsed === Math.max(selectedProducts.value.length, 1) * creditSeats ? modifiersTotal.value * creditSeats
+              : null}
             onReschedule={() => {
               openManage(bookingResult.value!.cancelSecret)
             }}
             onCancel={() => {
               openManage(bookingResult.value!.cancelSecret)
             }}
-            onBookAgain={() => resetBooking(info)}
+            onBookAgain={() => empezarFlujo()}
             locale={props.locale}
             t={t}
           />
@@ -4054,7 +4140,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // la revisión de Task 13 de una reserva por aprobar. (Una `PENDING` que se paga en línea se fue a Stripe y no llega aquí.)
           if (r.status === 'PENDING') {
             const idioma = idiomaDe(t)
-            const tz = resolveDisplayTz(info.timezone)
+            const tz = info.timezone
             const nada = () => {}
             return (
               <RevisionDeLaReserva
@@ -4084,7 +4170,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
               : !canjeo && c.pagaCon === 'estudio' ? { forma: 'estudio', monto: montoVisible(c.precio) } : null,
             pagaCon: r.creditBalance?.unlimited ? 'ilimitado' : canjeo && c.pagaCon !== 'ilimitado' ? 'paquete' : c.pagaCon,
             sesiones: c.sesiones,
-            verGestion: () => openManage(r.cancelSecret), otraClase: () => resetBooking(info),
+            verGestion: () => openManage(r.cancelSecret), otraClase: () => empezarOtra(info),
             cambioDeCuenta,
           })
         })()}
@@ -4097,7 +4183,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             onManageBooking={() => {
               openManage(bookingResult.value!.cancelSecret)
             }}
-            onNewBooking={() => resetBooking(info)}
+            onNewBooking={() => empezarOtra(info)}
             t={t}
           />
         )}

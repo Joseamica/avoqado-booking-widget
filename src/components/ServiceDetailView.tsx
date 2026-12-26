@@ -1,8 +1,9 @@
 import { h } from 'preact'
-import type { Product } from '../types'
+import { useState } from 'preact/hooks'
+import type { ModifierSelection, Product } from '../types'
 import type { TFunction } from '../i18n'
 import { ModifierPicker } from './ModifierPicker'
-import { selectedModifiers, setSelectedModifiers } from '../state/booking'
+import { selectedModifiers } from '../state/booking'
 import { areRequiredModifiersSatisfied } from '../state/modifierValidation'
 import { precio } from '../lib/precio'
 
@@ -13,8 +14,9 @@ function formatPriceMXN(amount: number): string {
 interface ServiceDetailViewProps {
   product: Product
   mode: 'add' | 'edit'
-  onAdd: () => void
-  onUpdate: () => void
+  /** Reciben los complementos tal como quedaron en la pantalla: guardarlos es de quien confirma. */
+  onAdd: (selections: ModifierSelection[]) => void
+  onUpdate: (selections: ModifierSelection[]) => void
   onRemove: () => void
   onBack: () => void
   t: TFunction
@@ -40,11 +42,12 @@ export function ServiceDetailView({
     : formatPriceMXN(Number(product.price))
   const durationLabel = product.duration ? t('service.duration', { min: product.duration }) : null
 
-  const canSubmit = areRequiredModifiersSatisfied(
-    product.modifierGroups,
-    product.id,
-    selectedModifiers.value,
-  )
+  // hz:dfe25992:D12: lo palomeado es un borrador de ESTE servicio. Salir sin «Añadir» ni «Actualizar» lo descarta: si no, viajaba
+  // con otro servicio y el SERVIDOR rechazaba la cita.
+  const [draft, setDraft] = useState<{ product: Product; selections: ModifierSelection[] } | null>(null)
+  const selections = draft?.product === product ? draft.selections : selectedModifiers.value
+
+  const canSubmit = areRequiredModifiersSatisfied(product.modifierGroups, product.id, selections)
 
   return (
     <div class="avq-animate-in" style={{ paddingTop: '4px' }}>
@@ -115,8 +118,8 @@ export function ServiceDetailView({
                 key={group.id}
                 productId={product.id}
                 group={group}
-                selections={selectedModifiers.value}
-                onChange={setSelectedModifiers}
+                selections={selections}
+                onChange={next => setDraft({ product, selections: next })}
                 t={t}
               />
             ))}
@@ -129,7 +132,7 @@ export function ServiceDetailView({
         <>
           <button
             type="button"
-            onClick={onAdd}
+            onClick={() => onAdd(selections)}
             disabled={!canSubmit}
             style={{
               width: '100%',
@@ -176,7 +179,7 @@ export function ServiceDetailView({
             </button>
             <button
               type="button"
-              onClick={onUpdate}
+              onClick={() => onUpdate(selections)}
               disabled={!canSubmit}
               style={{
                 flex: 1, minWidth: '140px',

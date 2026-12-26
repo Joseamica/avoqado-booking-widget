@@ -13,18 +13,18 @@ vi.mock('./api', async () => ({ ...(await vi.importActual<typeof import('./api')
 
 import { ApiError } from './api'
 import {
-  buildOrderBody, checkoutOf, cotizar, entroEnLaTienda, isDefinitive, nav, phoneToVerify, retry, salioEnLaTienda, send, storageWorks, submitOrder,
-  verifyPhone,
+  buildOrderBody, checkoutOf, cotizar, cuerpoFijo, entroEnLaTienda, isDefinitive, nav, phoneToVerify, pideRevisar, retry, salioEnLaTienda, send,
+  storageWorks, submitOrder, verifyPhone,
 } from './checkout'
-import { toQuoteItems } from './cart'
+import { setAparte, toQuoteItems } from './cart'
 import { createOrderStore, type OrderStore } from './store'
 import { loadLastOrder, loadSession, saveSession } from './session'
 import { aplicarRenovacion, borrarSesion, documentoNuevoParaPruebas, guardarSesion, leerSesion, paginaDe, registrarSalida } from '../lib/sesionDeCliente'
 import { clearCustomerSession, setCustomerSession, tokenParaMandar } from '../state/booking'
-import { pendingAttempt } from './attempt'
+import { beginAttempt, pendingAttempt } from './attempt'
 import { phoneE164 } from './phone'
 import type { CartLine, ProductLine } from './cart'
-import type { CreatedCardOrder, CreatedOrder, Quote, StoreInfo } from './types'
+import type { CreateOrderBody, CreatedCardOrder, CreatedOrder, Quote, QuoteLine, StoreInfo } from './types'
 
 const KEY_RE = /^[A-Za-z0-9_-]{32,64}$/
 const PHONE = phoneE164('52', '55 4442 2262')
@@ -425,7 +425,7 @@ describe('send (lo que ve la tienda)', () => {
 
     api.createOrder.mockResolvedValueOnce(created({ total: '190.00' }))
     if (f?.kind !== 'priceChanged') throw new Error('sin pregunta')
-    await send(store, f.body)
+    await send(store, f.body!)
     expect(api.createOrder).toHaveBeenCalledTimes(2)
     expect(sent(1).body.expectedTotal).toBe('190.00')
     expect(sent(1).key).not.toBe(sent(0).key)
@@ -678,6 +678,21 @@ describe('fase 2: pagar con tarjeta', () => {
       kind: 'error', message: 'El total no se puede pagar con tarjeta en línea (mínimo $10, máximo $50,000).', retryable: false,
     })
     expect(pendingAttempt(store.slug)).toBeNull()
+  })
+
+  it('hz:a5bfc2b4:D1: con algo cubierto y el resto debajo del mínimo, donde sólo se paga con tarjeta, dice qué hacer; en lo demás, el texto de siempre', async () => {
+    const FUERA = 'El total no se puede pagar con tarjeta en línea (mínimo $10, máximo $50,000).'
+    const dice = async (total: number, unidades: number, payAtPickup: boolean) => {
+      const { store, body } = card()
+      store.info.value = { ...store.info.value!, paymentModes: { payAtPickup, cardOnline: true } }
+      api.createOrder.mockRejectedValueOnce(new ApiError('x', 400, 'CARD_AMOUNT_OUT_OF_RANGE', { minAmount: '10.00', maxAmount: '50000.00' }))
+      const items = body.items.map(i => (unidades ? { ...i, conPaquete: unidades } : i))
+      return ((await submitOrder(store, { ...body, items, expectedTotal: total.toFixed(2) })) as { message: string }).message
+    }
+    expect(await dice(8, 1, false)).toBe(`${FUERA} Agrega algo más o quita el extra.`)
+    expect(await dice(8, 0, false)).toBe(FUERA) // nada cubierto
+    expect(await dice(60_000, 1, false)).toBe(FUERA) // se pasó del máximo
+    expect(await dice(8, 1, true)).toBe(FUERA) // también se paga al recoger
   })
 
   it('ronda 2 (Ruling 59): 400 CARD_PAYMENT_NOT_ACCEPTED ⇒ su texto sin «Reintentar», el intento se borra, /info se relee y la caja queda elegida', async () => {
@@ -1244,6 +1259,15 @@ describe('W3: pedir con beneficios', () => {
     expect(c.feedback.value).toMatchObject({ kind: 'sesionParaTerminar' }) // con la sesión de la que es (`gen`, pasada por familias)
   })
 
+  it('hz:a5bfc2b4:D1: en $0 nunca se manda con tarjeta, aunque la hubiera elegido (el SERVIDOR la rechaza); con algo que pagar, la suya', () => {
+    const { store } = nadie({ total: 0 })
+    store.info.value = { ...store.info.value!, paymentModes: { payAtPickup: true, cardOnline: true } }
+    const medio = () => buildOrderBody(store, { customer: { name: 'Ana' }, note: null, paymentMode: 'CARD_ONLINE' }).paymentMode
+    expect(medio()).toBe('PAY_AT_PICKUP')
+    store.quote.value = { ...store.quote.value!, total: 20 }
+    expect(medio()).toBe('CARD_ONLINE')
+  })
+
   it('un folio de $0 en «Nadie» (cerrado por el SERVIDOR) va directo al seguimiento', async () => {
     const { store, body } = nadie({ eleccion: { premioId: 'pr1' }, total: 0 })
     expect(body.expectedTotal).toBe('0.00')
@@ -1338,7 +1362,7 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     expect(store.info.value?.requiresAcceptance).toBe(true) // aparece el campo de WhatsApp
     expect(api.getInfo).toHaveBeenCalledTimes(1)
     expect(checkoutOf(store).feedback.value).toEqual({
-      kind: 'error', message: 'Este negocio cambió cómo recibe pedidos. Escribe tu WhatsApp para pedir.', retryable: false,
+      kind: 'error', message: 'Este negocio cambió cómo recibe pedidos: ahora pide tu WhatsApp. Revisa tus datos y pide otra vez.', retryable: false,
     })
     expect(store.cart.value).toEqual([line()])
     // Otro 400 de validación sin código (no el del teléfono) sigue siendo el error de siempre.
@@ -1722,6 +1746,41 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
       expect(c.draft.value).toEqual({ ...vacio, name: 'Ana López', note: 'sin cebolla' })
       expect(c.eleccion.value).toEqual({ cupon: 'ANA10' })
     })
+
+    it('(2) hz:a5bfc2b4:D1: «Pagarlo aparte» se va donde se van sus premios (entra otra clienta, o «Cerrar sesión»); el carrito se queda. Si vuelve ella, sigue', async () => {
+      const aparte = (s: OrderStore) => (s.cart.value[0] as { aparte?: true }).aparte
+      const abrir = () => {
+        const { store } = nadieCard({ token: jwt('c1', 1) })
+        store.cart.value = setAparte(store.cart.value, store.cart.value[0].lineId, true)
+        return store
+      }
+      const entra = (store: OrderStore, quien: any) => {
+        guardarSesion(store.slug, quien)
+        entroEnLaTienda(store, quien, 'cart')
+      }
+      const otra = abrir()
+      const eran = otra.cart.value.map(l => [l.lineId, l.quantity])
+      clearCustomerSession(otra.slug)
+      expect(aparte(otra)).toBe(true) // todavía puede volver a entrar
+      entra(otra, { ...sesionB(), token: jwt('c2', 2) })
+      expect(aparte(otra)).toBeUndefined()
+      expect(otra.cart.value.map(l => [l.lineId, l.quantity])).toEqual(eran)
+
+      const salio = abrir()
+      salioEnLaTienda(salio)
+      expect(aparte(salio)).toBeUndefined()
+
+      const vuelve = abrir()
+      clearCustomerSession(vuelve.slug)
+      entra(vuelve, { ...sesion(jwt('c1', 3)), guardadaEn: Date.now() })
+      expect(aparte(vuelve)).toBe(true)
+
+      // Sin nada aparte, el carrito ni se toca: cambiarlo borraría la cotización.
+      const { store } = nadieCard({ token: jwt('c1', 1) })
+      const antes = store.cart.value
+      salioEnLaTienda(store)
+      expect(store.cart.value).toBe(antes)
+    })
   })
 })
 
@@ -1794,6 +1853,155 @@ describe('pedir y pagar al llegar', () => {
       expect((await enVuelo).kind).toBe('ajena')
       expect(loadLastOrder(store.slug)).toBeNull()
     }
+  })
+
+  describe('hz:be9ff982:D1: con tarjeta', () => {
+    // Su ventana, distinta a propósito de la de `alLlegar`: es la que tiene que viajar.
+    const TARJETA = { valeHasta: '2026-12-05T04:00:00.000Z', abrimos: '2026-12-04T15:00:00.000Z' }
+    const cerrada = { ...alInfo, status: 'CLOSED', reason: 'OUTSIDE_HOURS', requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: false }, tarjetaAlLlegar: TARJETA } as StoreInfo
+    const dormida = { ...cerrada, status: 'OPEN', reason: null, alLlegar: { permitido: false, abrimos: null, valeHasta: null } } as StoreInfo
+    const borrador = { trackingToken: 'D'.repeat(32), checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_al', status: 'AWAITING_PAYMENT', total: '170.00', replay: false }
+    const armar = (over: StoreInfo, paymentMode: 'CARD_ONLINE' | 'PAY_AT_PICKUP', sesionAbierta = true) => {
+      const slug = `alc${++n}`
+      if (sesionAbierta) guardarSesion(slug, { ...sesion('tok-A'), guardadaEn: Date.now() } as any)
+      const store = createOrderStore(slug, { locale: 'es' })
+      store.cart.value = [line()]
+      store.quote.value = quoteOf(170)
+      store.info.value = over
+      store.go('details')
+      checkoutOf(store)
+      return { store, body: buildOrderBody(store, { customer: paymentMode === 'CARD_ONLINE' ? { name: 'Ana' } : { name: 'Ana', phone: PHONE }, note: null, paymentMode }) }
+    }
+
+    it('manda CARD_ONLINE + AL_LLEGAR + valeHastaVisto, con su sesión y sin teléfono, y abre la página de pago', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce(borrador)
+      expect((await send(store, body)).kind).toBe('created')
+      expect(sent().body).toEqual({
+        items: toQuoteItems([line()]), paymentMode: 'CARD_ONLINE', expectedTotal: '170.00', customer: { name: 'Ana' }, channel: 'LINK',
+        modalidad: 'AL_LLEGAR', abrimosVisto: TARJETA.abrimos, valeHastaVisto: TARJETA.valeHasta,
+      })
+      expect(sent().token).toBe('tok-A')
+      expect(assign).toHaveBeenCalledWith(borrador.checkoutUrl)
+    })
+
+    it('OPEN con la caja dormida: en caja va sin modalidad, tarjeta va AL_LLEGAR', () => {
+      expect(armar(dormida, 'PAY_AT_PICKUP').body).toEqual({
+        items: toQuoteItems([line()]), paymentMode: 'PAY_AT_PICKUP', expectedTotal: '170.00', customer: { name: 'Ana', phone: PHONE }, channel: 'LINK',
+      })
+      expect(armar(dormida, 'CARD_ONLINE').body).toMatchObject({ paymentMode: 'CARD_ONLINE', modalidad: 'AL_LLEGAR', valeHastaVisto: TARJETA.valeHasta })
+      // Cerrada y en caja: la de siempre, con la ventana de `alLlegar`.
+      expect(armar(cerrada, 'PAY_AT_PICKUP').body).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', modalidad: 'AL_LLEGAR', abrimosVisto: null, valeHastaVisto: VALE })
+    })
+
+    it('respuesta perdida: el reintento lleva la ventana que vio y su misma llave, aunque /info ya diga otra', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      api.createOrder.mockRejectedValueOnce(offline())
+      await send(store, body)
+      expect(checkoutOf(store).pending.value).toBe(true)
+      store.info.value = { ...cerrada, status: 'OPEN', reason: null, paymentModes: { payAtPickup: true, cardOnline: true }, alLlegar: null, tarjetaAlLlegar: null } as StoreInfo
+      const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce({ ...borrador, replay: true })
+      await retry(store)
+      expect(api.createOrder).toHaveBeenCalledTimes(2)
+      expect(sent(1)).toEqual(sent(0))
+      expect(sent(1).body.valeHastaVisto).toBe(TARJETA.valeHasta)
+      expect(assign).toHaveBeenCalledTimes(1)
+    })
+
+    it('su sesión vence a medio camino: al entrar otra vez sale el MISMO pedido (llave y cuerpo), nunca un segundo cobro', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      api.createOrder.mockRejectedValueOnce(offline()) // pudo llegar
+      await send(store, body)
+      api.createOrder.mockRejectedValueOnce(new ApiError('Tu sesión ya no es válida.', 401, 'CUSTOMER_TOKEN_INVALID'))
+      await retry(store)
+      expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'sesionParaTerminar' })
+      store.info.value = { ...cerrada, tarjetaAlLlegar: { valeHasta: '2026-12-06T04:00:00.000Z', abrimos: null } } as StoreInfo
+      guardarSesion(store.slug, { ...sesion('tok-A2'), guardadaEn: Date.now() } as any)
+      entroEnLaTienda(store, sesion('tok-A2') as any)
+      const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce({ ...borrador, replay: true })
+      await retry(store)
+      expect(api.createOrder).toHaveBeenCalledTimes(3)
+      expect(sent(2)).toEqual({ ...sent(0), token: 'tok-A2' })
+      expect(sent(2).body.valeHastaVisto).toBe(TARJETA.valeHasta)
+      expect(assign).toHaveBeenCalledTimes(1)
+    })
+
+    it('sin sesión: a entrar, sin mandar ni guardar nada (como la tarjeta de «Nadie» de hoy)', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE', false)
+      expect(await submitOrder(store, body)).toEqual({ kind: 'entrarParaPagar' })
+      expect(api.createOrder).not.toHaveBeenCalled()
+      expect(pendingAttempt(store.slug)).toBeNull()
+    })
+
+    it('409 MODALIDAD_CAMBIO: nada se creó, se relee /info y el siguiente «Pedir» lleva la ventana nueva con otra llave', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      const nueva = { valeHasta: '2026-12-06T04:00:00.000Z', abrimos: null }
+      api.createOrder.mockRejectedValueOnce(cambio())
+      api.getInfo.mockResolvedValueOnce({ ...cerrada, tarjetaAlLlegar: nueva })
+      api.getMenu.mockResolvedValueOnce({ generatedAt: '', truncated: false, categories: [] })
+      expect((await send(store, body)).kind).toBe('modalidadCambio')
+      await flush()
+      expect(pendingAttempt(store.slug)).toBeNull()
+      expect(store.infoVieja.value).toBe(false)
+      vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce(borrador)
+      await send(store, buildOrderBody(store, { customer: { name: 'Ana' }, note: null, paymentMode: 'CARD_ONLINE' }))
+      expect(sent(1).body.valeHastaVisto).toBe(nueva.valeHasta)
+      expect(sent(1).key).not.toBe(sent(0).key)
+    })
+
+    it.each(['CARD_ONLINE', 'PAY_AT_PICKUP'] as const)('ya tiene varios en espera (%s): lo mismo en los dos medios, sin cambiarle la forma de pago', async medio => {
+      const { store, body } = armar(cerrada, medio)
+      if (medio === 'PAY_AT_PICKUP') guardarSesion(store.slug, { ...sesion('tok-A'), phone: PHONE, guardadaEn: Date.now() } as any)
+      if (medio === 'PAY_AT_PICKUP') entroEnLaTienda(store, { ...sesion('tok-A'), phone: PHONE } as any)
+      checkoutOf(store).draft.value = { ...checkoutOf(store).draft.value, payment: medio }
+      expect(body.modalidad).toBe('AL_LLEGAR')
+      api.createOrder.mockRejectedValueOnce(new ApiError('Ya tienes pedidos guardados en este negocio.', 409, 'TOO_MANY_PENDING_ORDERS'))
+      const message = 'Ya tienes varios pedidos en espera o sin terminar de pagar en este negocio. Recógelos o termínalos antes de pedir otro, o pide directo en caja.'
+      expect(await send(store, body)).toEqual({ kind: 'error', message, retryable: false })
+      expect(checkoutOf(store).feedback.value).toEqual({ kind: 'error', message, retryable: false })
+      expect(checkoutOf(store).draft.value.payment).toBe(medio)
+      expect(store.cart.value).toEqual([line()])
+      expect(pendingAttempt(store.slug)).toBeNull()
+    })
+
+    /** Tres pestañas con el mismo carrito; a la segunda el SERVIDOR le contesta `segunda`. */
+    const tresPestanas = async (segunda: object) => {
+      vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
+      for (const respuesta of [borrador, { ...borrador, replay: true, checkoutUrl: '', ...segunda }, borrador]) {
+        sessionStorage.clear()
+        const pestana = createOrderStore(store.slug, { locale: 'es' })
+        pestana.cart.value = [line()]
+        pestana.quote.value = quoteOf(170)
+        pestana.info.value = cerrada
+        api.createOrder.mockResolvedValueOnce(respuesta)
+        await send(pestana, body)
+        expect(pestana.screen.value).toBe('tracking')
+      }
+      expect(sent(1).key).toBe(sent(0).key)
+    }
+    const alLlegar = { pagado: false, valeHasta: TARJETA.valeHasta, vencido: false }
+
+    it.each([
+      ['el banco sigue confirmando', { status: 'ACCEPTED', alLlegar }],
+      ['su página venció y el SERVIDOR aún no sabe si pagó', { status: 'AWAITING_PAYMENT' }],
+    ])('tres pestañas, %s: la MISMA llave las tres veces, nunca otra página de pago', async (_, segunda) => {
+      await tresPestanas(segunda)
+      expect(sent(2).key).toBe(sent(0).key)
+    })
+
+    it.each([
+      ['ya pagada', { status: 'ACCEPTED', alLlegar: { ...alLlegar, pagado: true } }],
+      ['el banco no la cobró', { status: 'REJECTED' }],
+      ['no se completó el pago', { status: 'PAYMENT_NOT_COMPLETED' }],
+    ])('tres pestañas, %s: la siguiente ya es otra compra', async (_, segunda) => {
+      await tresPestanas(segunda)
+      expect(sent(2).key).not.toBe(sent(0).key)
+    })
   })
 
   it('(b) tienda OPEN con alLlegar {permitido:false}: el cuerpo es el de hoy y la compra con tarjeta comparte llave igual que con el interruptor apagado', async () => {
@@ -2076,7 +2284,7 @@ describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () =
 
       if (f?.kind !== 'priceChanged') throw new Error('sin pregunta')
       api.createOrder.mockResolvedValueOnce(created())
-      await send(store, f.body)
+      await send(store, f.body!)
       expect(sent(1).body).toEqual({ ...body, items: [{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-5' }, body.items[1]] })
       expect(sent(1).key).not.toBe(sent(0).key)
       expect(store.cart.value).toEqual([])
@@ -2190,5 +2398,299 @@ describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () =
       const f = checkoutOf(store).feedback.value
       expect(f?.kind === 'priceChanged' && JSON.stringify(f.body)).toBe(esperado('190.00'))
     })
+  })
+})
+
+describe('lo que cubre su paquete (hz:a5bfc2b4:D1)', () => {
+  const shake = line({ lineId: 's', productId: 'p-shake', quantity: 2 })
+  const taco = line({ lineId: 't', productId: 'p-taco', quantity: 1, modifiers: [] })
+  const compra: CartLine = { kind: 'pack', lineId: 'pk', creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, quantity: 1 }
+  /** Un renglón cotizado; `cubre` = las unidades que salen de su paquete. */
+  const ql = (lineIndex: number, cubre?: number): QuoteLine => ({
+    productId: 'p', name: 'x', quantity: 1, unitPrice: 85, modifiers: [], note: null, lineTotal: 85, lineIndex,
+    ...(cubre === undefined ? {} : { conPaquete: { unidades: cubre, quedan: 9 } }),
+  })
+  const datos = { customer: { name: 'Ana López', phone: PHONE }, note: null }
+  function conCubierto(cart: CartLine[], lines: QuoteLine[], over: Partial<Quote> = {}) {
+    const { store } = setup()
+    checkoutOf(store) // la página abierta: un cambio del carrito suelta su cotización
+    store.cart.value = cart
+    store.quote.value = quoteOf(105, { lines, ...over })
+    return { store, body: buildOrderBody(store, datos) }
+  }
+
+  it('el cuerpo lleva las unidades cubiertas de la cotización que se ve, cada una en SU renglón (por `lineIndex`, con un paquete de por medio)', () => {
+    const { store, body } = conCubierto([compra, taco, shake], [ql(2, 1), ql(1)], {
+      packs: [{ lineIndex: 0, creditPackId: 'cp1', name: '10 clases', unitPrice: 1500, lineTotal: 1500, packVersion: 'v-10' }],
+    })
+    const [, t, s] = toQuoteItems(store.cart.value)
+    expect(body.items).toStrictEqual([{ creditPackId: 'cp1', quantity: 1, packVersion: 'v-10' }, t, { ...s, conPaquete: 1 }])
+  })
+
+  it('SERVIDOR viejo (no contesta `conPaquete`) o nada cubierto (0): el cuerpo es idéntico al de hoy', () => {
+    const deHoy = JSON.stringify(setup({ total: 105 }).body.items)
+    for (const lines of [[], [ql(0)], [ql(0, 0)]]) expect(JSON.stringify(conCubierto([line()], lines).body.items)).toBe(deHoy)
+  })
+
+  it('409: el cuerpo a confirmar lleva lo cubierto de la cotización NUEVA (0 ⇒ sin el campo) y conserva «aparte»; nada sale sin su toque', async () => {
+    const { store, body } = conCubierto([shake, setAparte([taco], 't', true)[0]], [ql(0, 2), ql(1)])
+    expect(body.items).toMatchObject([{ conPaquete: 2 }, { aparte: true }])
+    const [s, t] = toQuoteItems(store.cart.value)
+    // En otro lado gastó uno; al confirmar, el otro.
+    api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(190, { lines: [ql(0, 1), ql(1)] }) }))
+      .mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(275, { lines: [ql(0), ql(1)] }) }))
+    for (const [i, items] of [[{ ...s, conPaquete: 1 }, t], [s, t]].entries()) {
+      const f = checkoutOf(store).feedback.value
+      await send(store, f?.kind === 'priceChanged' ? f.body! : body)
+      expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'priceChanged', total: [190, 275][i] })
+      expect((checkoutOf(store).feedback.value as { body: CreateOrderBody }).body.items).toStrictEqual(items)
+      expect(buildOrderBody(store, datos).items).toStrictEqual(items) // «Pedir» en lugar de «Confirmar» manda lo mismo
+    }
+    expect(api.createOrder).toHaveBeenCalledTimes(2)
+    expect(sent(1).key).not.toBe(sent(0).key)
+  })
+
+  it('respuesta perdida: «Reintentar» manda el MISMO cuerpo y la misma llave aunque la cotización de ahora ya no lo cubra; al crearse, se vacía el carrito', async () => {
+    const { store, body } = conCubierto([shake], [ql(0, 2)])
+    api.createOrder.mockRejectedValueOnce(offline()).mockResolvedValueOnce(created({ replay: true }))
+    await send(store, body)
+    store.quote.value = quoteOf(190, { lines: [ql(0)] })
+    await retry(store)
+    expect(sent(0).body.items[0].conPaquete).toBe(2)
+    expect(sent(1)).toEqual(sent(0))
+    expect(store.cart.value).toEqual([])
+  })
+
+  it('para una salida, al recargar: lo cubierto no es un cambio de ella; «Pagarlo aparte» sí', () => {
+    const abrir = (cart: CartLine[]) => {
+      const store = createOrderStore(`chk${++n}`, { locale: 'es', salida: { codigo: 'RES-1', verTienda: () => {}, verSalida: () => {} } })
+      store.cart.value = cart
+      beginAttempt(store.ambito, { ...setup().body, items: [{ ...toQuoteItems([shake])[0], conPaquete: 1 }] })
+      return store
+    }
+    const store = abrir([shake])
+    expect(checkoutOf(store).cambio).toBe(false)
+    store.cart.value = setAparte(store.cart.value, 's', true)
+    expect(checkoutOf(store).cambio).toBe(true)
+    expect(checkoutOf(abrir(setAparte([shake], 's', true))).cambio).toBe(true)
+  })
+})
+
+describe('revisión de hz:a5bfc2b4:D1: entra a su cuenta a media compra', () => {
+  const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`
+  const ql = (lineTotal: number, unidades = 0): QuoteLine => ({
+    productId: 'p-flauta', name: 'Flautas', quantity: 2, unitPrice: 85, modifiers: [], note: null, lineTotal, lineIndex: 0,
+    ...(unidades ? { conPaquete: { unidades, quedan: 7 } } : {}),
+  })
+  const cubierta = (total: number, unidades = 1) => quoteOf(total, { lines: [ql(total, unidades)] })
+  const nadieConTarjeta = { ...info, requiresAcceptance: false, paymentModes: { payAtPickup: true, cardOnline: true } } as StoreInfo
+  const entra = (store: OrderStore, sub = 'c1') => {
+    const r = { ...sesion(jwt(sub)), customer: { ...sesion('x').customer, id: sub }, guardadaEn: Date.now() } as any
+    guardarSesion(store.slug, r)
+    entroEnLaTienda(store, r, 'details')
+  }
+  /** «Nadie», sin sesión, eligió tarjeta y tocó «Pedir»: la tienda la mandó a entrar. */
+  async function aEntrar() {
+    const store = createOrderStore(`mc${++n}`, { locale: 'es' })
+    store.cart.value = [line()]
+    store.quote.value = quoteOf(170)
+    store.info.value = nadieConTarjeta
+    store.go('details')
+    const c = checkoutOf(store)
+    c.draft.value = { ...c.draft.value, name: 'Ana', payment: 'CARD_ONLINE' }
+    const pedir = () => buildOrderBody(store, { customer: { name: 'Ana' }, note: null, paymentMode: 'CARD_ONLINE' })
+    expect((await send(store, pedir())).kind).toBe('entrarParaPagar')
+    expect(store.screen.value).toBe('entrar')
+    return { store, c, pedir }
+  }
+
+  it('su paquete cubre una parte: «Tus datos» con la cotización nueva y el aviso, sin mandar nada; «Pedir» ya la lleva. Mientras cotiza, ocupada', async () => {
+    const { store, c, pedir } = await aEntrar()
+    api.quote.mockResolvedValueOnce(cubierta(20))
+    entra(store)
+    expect(store.screen.value).toBe('details')
+    expect([c.busy.value, store.quote.value]).toEqual([true, null]) // nunca se puede pedir con el precio de antes de entrar
+    await flush()
+    expect(api.quote.mock.calls[0][2]).toMatchObject({ token: jwt('c1') })
+    expect(c.busy.value).toBe(false)
+    expect(c.feedback.value).toMatchObject({ kind: 'paqueteCubre', total: 20 })
+    expect(pideRevisar(c.feedback.value)).toBe(true) // el segundo toque de un doble toque no lo contesta
+    expect(api.createOrder).not.toHaveBeenCalled()
+    expect(pedir()).toMatchObject({ items: [{ conPaquete: 1 }], expectedTotal: '20.00', paymentMode: 'CARD_ONLINE' })
+  })
+
+  it('lo cubre todo: queda en $0 y para recoger, sin tarjeta', async () => {
+    const { store, c, pedir } = await aEntrar()
+    api.quote.mockResolvedValueOnce(cubierta(0, 2))
+    entra(store)
+    await flush()
+    expect(c.feedback.value).toMatchObject({ kind: 'paqueteCubre', total: 0 })
+    expect(pedir()).toMatchObject({ items: [{ conPaquete: 2 }], expectedTotal: '0.00', paymentMode: 'PAY_AT_PICKUP' })
+  })
+
+  it('no cubre nada (o un SERVIDOR viejo): «Tus datos» como hoy, con la misma cotización y sin aviso', async () => {
+    const { store, c } = await aEntrar()
+    const antes = store.quote.value
+    api.quote.mockResolvedValueOnce(quoteOf(170, { lines: [ql(170)] }))
+    entra(store)
+    await flush()
+    expect(store.quote.value).toBe(antes)
+    expect([c.feedback.value, c.busy.value, store.screen.value]).toEqual([null, false, 'details'])
+  })
+
+  it.each([
+    ['sin red', () => offline()],
+    ['5xx', () => new ApiError('x', 503)],
+  ])('no se pudo cotizar (%s): al carrito, que lo dice y reintenta; nada con el precio completo', async (_, falla) => {
+    const { store, c } = await aEntrar()
+    api.quote.mockRejectedValueOnce(falla())
+    entra(store)
+    await flush()
+    expect([store.screen.value, store.quote.value, c.busy.value]).toEqual(['cart', null, false])
+    expect(store.cart.value).toHaveLength(1)
+    expect(api.createOrder).not.toHaveBeenCalled()
+  })
+
+  it('algo ya no se puede pedir (`ok: false`): al carrito, que dice qué', async () => {
+    const { store } = await aEntrar()
+    api.quote.mockResolvedValueOnce({ ...cubierta(20), ok: false })
+    entra(store)
+    await flush()
+    expect(store.screen.value).toBe('cart')
+  })
+
+  it('con un pedido sin respuesta no se cotiza: ése sale igual', async () => {
+    const { store, c } = await aEntrar()
+    beginAttempt(store.ambito, setup().body, null)
+    entra(store)
+    await flush()
+    expect(api.quote).not.toHaveBeenCalled()
+    expect([c.busy.value, c.pending.value, store.screen.value]).toEqual([false, true, 'details'])
+  })
+
+  it('se va al carrito mientras cotiza: esa respuesta no la regresa ni pisa la cotización del carrito', async () => {
+    const { store, c } = await aEntrar()
+    let llega!: (q: Quote) => void
+    api.quote.mockReturnValueOnce(new Promise(ok => { llega = ok }))
+    entra(store)
+    store.go('cart')
+    llega(cubierta(20))
+    await flush()
+    expect([store.screen.value, store.quote.value, c.feedback.value, c.busy.value]).toEqual(['cart', null, null, false])
+  })
+
+  it('la sesión se pierde mientras cotiza: lo de su paquete no se enseña; se cotiza otra vez sin ella', async () => {
+    const { store, c } = await aEntrar()
+    let llega!: (q: Quote) => void
+    api.quote.mockReturnValueOnce(new Promise(ok => { llega = ok })).mockResolvedValueOnce(quoteOf(171))
+    entra(store)
+    await flush()
+    borrarSesion(store.slug)
+    salioEnLaTienda(store)
+    llega(cubierta(20))
+    await flush()
+    expect(api.quote.mock.calls[1][2]).toEqual({})
+    expect(store.quote.value?.total).toBe(171) // la de ahora: la de antes pudo ser con la sesión que se fue
+    expect(c.feedback.value).toBeNull()
+  })
+
+  it('M3: con «Pagarlo aparte», entra OTRA a pagar con tarjeta: lo aparte de la anterior se va y «Tus datos» queda con su cotización, no apagada', async () => {
+    const { store, c, pedir } = await aEntrar()
+    c.clienta = 'c1' // la tienda tuvo la sesión de Ana, y se cerró
+    store.cart.value = setAparte(store.cart.value, 'l1', true)
+    api.quote.mockResolvedValueOnce(quoteOf(170, { lines: [ql(170)] }))
+    entra(store, 'c2')
+    await flush()
+    expect(store.cart.value[0]).not.toHaveProperty('aparte')
+    expect(store.quote.value).toMatchObject({ ok: true, total: 170 })
+    expect(pedir().expectedTotal).toBe('170.00')
+  })
+
+  it('el aviso es de esa sesión: si se cierra, se va con ella', async () => {
+    const { store, c } = await aEntrar()
+    api.quote.mockResolvedValueOnce(cubierta(20))
+    entra(store)
+    await flush()
+    clearCustomerSession(store.slug)
+    expect(c.feedback.value).toBeNull()
+  })
+})
+
+describe('revisión de hz:a5bfc2b4:D1: el 409 que cruza $0', () => {
+  const AL = { status: 'OFFLINE', reason: 'NO_DEVICE', alLlegar: { permitido: true, abrimos: null, valeHasta: '2026-12-05T02:00:00.000Z' } }
+  const tarjeta = { paymentModes: { payAtPickup: true, cardOnline: true } }
+  async function cruza(over: object, antes: number, ahora: number, customer: { name: string; phone?: string }, paymentMode: 'CARD_ONLINE' | 'PAY_AT_PICKUP') {
+    const { store } = setup()
+    store.info.value = { ...info, ...over } as StoreInfo
+    store.quote.value = quoteOf(antes)
+    store.go('details')
+    const body = buildOrderBody(store, { customer, note: null, paymentMode })
+    api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(ahora) }))
+    await send(store, body)
+    return { store, body, f: checkoutOf(store).feedback.value }
+  }
+  const NOMBRE = { name: 'Ana López' }
+  const CON_TEL = { name: 'Ana López', phone: PHONE }
+
+  it('de pagar con tarjeta a $0: «Confirmar» lo pide para recoger (la tarjeta de $0 no existe)', async () => {
+    const { body, f } = await cruza({ requiresAcceptance: false, ...tarjeta }, 95, 0, NOMBRE, 'CARD_ONLINE')
+    expect(body.paymentMode).toBe('CARD_ONLINE')
+    expect(f).toMatchObject({ kind: 'priceChanged', total: 0, body: { paymentMode: 'PAY_AT_PICKUP', expectedTotal: '0.00' } })
+  })
+
+  it('la tarjeta «al llegar» a $0: con su WhatsApp se confirma con los campos de caja; sin él no hay «Confirmar» («Tus datos» se lo pide)', async () => {
+    const al = { ...AL, tarjetaAlLlegar: { abrimos: null, valeHasta: '2026-12-09T02:00:00.000Z' } }
+    const con = await cruza({ ...al, paymentModes: { payAtPickup: true } }, 95, 0, CON_TEL, 'CARD_ONLINE')
+    expect(con.body).toMatchObject({ paymentMode: 'CARD_ONLINE', valeHastaVisto: '2026-12-09T02:00:00.000Z' })
+    expect(con.f).toMatchObject({ body: { paymentMode: 'PAY_AT_PICKUP', modalidad: 'AL_LLEGAR', valeHastaVisto: '2026-12-05T02:00:00.000Z' } })
+    const sin = await cruza({ ...al, requiresAcceptance: false, paymentModes: { payAtPickup: true } }, 95, 0, NOMBRE, 'CARD_ONLINE')
+    expect(sin.f).toMatchObject({ kind: 'priceChanged', total: 0, body: null })
+    expect([sin.store.quote.value?.total, sin.store.screen.value]).toEqual([0, 'details'])
+  })
+
+  it('de $0 a algo que pagar donde sólo se paga con tarjeta: sin «Confirmar»; quedan el total nuevo y «Pedir»', async () => {
+    const { store, body, f } = await cruza({ paymentModes: { payAtPickup: false, cardOnline: true } }, 0, 95, CON_TEL, 'CARD_ONLINE')
+    expect(body.paymentMode).toBe('PAY_AT_PICKUP')
+    expect(f).toMatchObject({ kind: 'priceChanged', total: 95, body: null })
+    expect(cuerpoFijo(store)).toBeNull() // el medio es el que ella vea y elija, no el de antes
+    expect([store.quote.value?.total, store.screen.value]).toEqual([95, 'details'])
+  })
+
+  it('de $0 a algo que pagar donde sí se paga en caja: «Confirmar», en caja; y sin cruzar $0, el mismo cuerpo de siempre', async () => {
+    const caja = await cruza({ requiresAcceptance: false, ...tarjeta }, 0, 95, NOMBRE, 'CARD_ONLINE')
+    expect(caja.f).toMatchObject({ kind: 'priceChanged', body: { paymentMode: 'PAY_AT_PICKUP', expectedTotal: '95.00' } })
+    const igual = await cruza({ requiresAcceptance: false, ...tarjeta }, 95, 115, NOMBRE, 'CARD_ONLINE')
+    expect(igual.f).toMatchObject({ kind: 'priceChanged', body: { ...igual.body, expectedTotal: '115.00' } })
+  })
+})
+
+describe('revisión de hz:a5bfc2b4:D1: el carrito se vacía después de pedir', () => {
+  it('su pedido llevaba algo aparte y, antes de «Reintentar», entró otra clienta: al crearse, el carrito se vacía (no se pide dos veces)', async () => {
+    const { store } = setup()
+    checkoutOf(store)
+    store.cart.value = setAparte([line()], 'l1', true)
+    store.quote.value = quoteOf(170)
+    const body = buildOrderBody(store, { customer: { name: 'Ana López', phone: PHONE }, note: null })
+    api.createOrder.mockRejectedValueOnce(offline())
+    await send(store, body)
+    store.cart.value = setAparte(store.cart.value, 'l1', false) // `vaciarLoSuyo`
+    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
+    await retry(store)
+    expect(sent(1).body.items).toMatchObject([{ aparte: true }])
+    expect(store.cart.value).toEqual([])
+  })
+
+  it('las demás comparaciones sí ven lo aparte: con el carrito ya cambiado, el 409 no ofrece «Confirmar» lo de antes', async () => {
+    const { store } = setup()
+    checkoutOf(store)
+    store.cart.value = setAparte([line()], 'l1', true)
+    store.quote.value = quoteOf(170)
+    api.createOrder.mockRejectedValueOnce(offline())
+    await send(store, buildOrderBody(store, { customer: { name: 'Ana López', phone: PHONE }, note: null }))
+    store.cart.value = setAparte(store.cart.value, 'l1', false)
+    api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(190) }))
+    await retry(store)
+    expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'error' })
+    expect(store.screen.value).toBe('cart')
   })
 })

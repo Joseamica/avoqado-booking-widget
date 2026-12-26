@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval, format, isSameMonth, isSameDay,
-  isToday, addMonths, subMonths, isBefore, isAfter, getDay,
+  addMonths, subMonths, isBefore, isAfter, getDay,
 } from 'date-fns'
 import type { OperatingHours } from '../types'
 import type { TFunction } from '../i18n'
@@ -135,7 +135,7 @@ export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezo
             const notThisMonth = !isSameMonth(day, viewMonth)
             const disabled = isDisabled(day) || notThisMonth
             const isSelected = selectedDateObj ? isSameDay(day, selectedDateObj) : false
-            const isTodayDate = isToday(day)
+            const isTodayDate = isSameDay(day, today)
             const isHov = hoveredKey === key && !disabled
 
             if (notThisMonth) return <div key={key} style={{ height: '40px' }} />

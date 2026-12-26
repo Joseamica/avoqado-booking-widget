@@ -7,6 +7,7 @@ import headers from '../../public/_headers?raw'
 const script = () => /<script>([\s\S]*?)<\/script>/.exec(pagina)![1]
 
 beforeEach(() => {
+  sessionStorage.clear()
   document.title = ''
   document.body.className = ''
   document.body.innerHTML =
@@ -39,6 +40,23 @@ describe('fase 2: de regreso de Stripe', () => {
     expect(el.getAttribute('pago')).toBe('cancelado')
     expect(el.getAttribute('locale')).toBe('en')
     expect(window.location.pathname + window.location.search).toBe(`/flautas-coyoacan/pedido/${T}?app=order&locale=en`)
+  })
+  it('hz:24d26862:D3: quien abrió la tienda en inglés la ve en inglés al volver de Stripe; abrirla sin idioma la regresa a español', () => {
+    const abrir = (url: string) => {
+      document.getElementById('mount')!.innerHTML = ''
+      window.history.replaceState({}, '', url)
+      new Function(script())()
+      return document.querySelector('avoqado-order')!
+    }
+    abrir('/flautas-coyoacan?app=order&locale=en')
+    expect(abrir(`/flautas-coyoacan/pedido/${T}?app=order&pago=1`).getAttribute('locale')).toBe('en')
+    expect(document.title).toContain('Online ordering')
+    expect(abrir('/flautas-coyoacan?app=order').hasAttribute('locale')).toBe(false)
+    expect(abrir(`/flautas-coyoacan/pedido/${T}?app=order&pago=1`).hasAttribute('locale')).toBe(false)
+  })
+  it('hz:24d26862:D3: mientras baja la tienda se ve «Cargando…», no una página en blanco', () => {
+    new Function(script())()
+    expect(document.querySelector('avoqado-order')!.textContent).toBe('Cargando…')
   })
   it('?pago fuera de la página de un pedido (la carta) no se vuelve atributo ni se toca', () => {
     window.history.replaceState({}, '', '/flautas-coyoacan?app=order&pago=cancelado')
@@ -81,6 +99,17 @@ describe('W5b: la liga de seguimiento no lleva canal=qr', () => {
     new Function(script())()
     document.querySelector('avoqado-order')!.dispatchEvent(new CustomEvent('avoqado:pedido-creado', { detail: { trackingToken: T }, bubbles: true }))
     expect(window.location.pathname + window.location.search).toBe(`/flautas-coyoacan/pedido/${T}?app=order&locale=en`)
+  })
+})
+
+describe('hz:a5bfc2b4:D1: la liga de seguimiento no lleva la reserva', () => {
+  const T = 'T'.repeat(32)
+  it('al abrir, `?salida=` se queda en la barra (recargar conserva el modo); al crear el pedido se quita', () => {
+    window.history.replaceState({}, '', '/studio-a?app=order&salida=OK-1&locale=en')
+    new Function(script())()
+    expect(window.location.search).toBe('?app=order&salida=OK-1&locale=en')
+    document.querySelector('avoqado-order')!.dispatchEvent(new CustomEvent('avoqado:pedido-creado', { detail: { trackingToken: T }, bubbles: true }))
+    expect(window.location.pathname + window.location.search).toBe(`/studio-a/pedido/${T}?app=order&locale=en`)
   })
 })
 

@@ -111,6 +111,14 @@ describe('respuestas correctas', () => {
     expect(c.body).toEqual({ items: BODY.items })
   })
 
+  it('hz:a5bfc2b4:D1: sólo con sesión la cotización pide usar sus paquetes; sin ella va como siempre', async () => {
+    fetchMock.mockImplementation(async () => json(200, { success: true, data: { ok: true, lines: [], subtotal: 0, total: 0, minOrderAmount: 0, issues: [] } }))
+    await quote('flautas', BODY.items, { token: 'tok-1' })
+    await quote('flautas', BODY.items, { token: null })
+    await quote('flautas', BODY.items)
+    expect(fetchMock.mock.calls.map(([, o]) => JSON.parse(o.body))).toEqual([{ items: BODY.items, usarPaquetes: true }, { items: BODY.items }, { items: BODY.items }])
+  })
+
   it('createOrder manda la llave y el token, y devuelve el pedido plano con `replay` (201 nuevo)', async () => {
     // Cuerpo literal del servidor (onlineOrdering.public.controller.ts postOrder: 201 al crear).
     const created = {

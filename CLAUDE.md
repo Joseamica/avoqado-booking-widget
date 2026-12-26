@@ -54,7 +54,7 @@ Defines the `<avoqado-booking>` custom element. Key behavior:
 
 Preact Signals store. Steps: `0=loading, 1=service, 2=date, 3=time, 4=form, 5=confirmed, 6=manage`.
 
-`hasServiceStep` is a computed signal: service step is skipped when the venue has ≤1 product. `getStepConfig(hasService)` returns the correct step numbers depending on this.
+`hasServiceStep` is a computed signal: service step is skipped when the venue has ≤1 product, unless that product has modifiers (`pasaPorServicios`). `getStepConfig(hasService)` returns the correct step numbers depending on this.
 
 `resetBooking(venueData)` resets all signals and navigates to the first real step.
 
