@@ -1,10 +1,9 @@
 import { h } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import type { WidgetProps } from './types'
+import type { PublicVenueInfo, WidgetProps } from './types'
 import { BookingFlow } from './components/BookingFlow'
 import { Toast } from './components/ui/Toast'
 import { VenueChatModal, abreWhatsApp } from './components/VenueChatModal'
-import { getVenueInfo } from './api/booking'
 import { branding, flowType } from './state/booking'
 import { loadBrandingFont } from './lib/brandingFont'
 import { acentoLegible } from './order/components/theme'
@@ -34,37 +33,27 @@ export default function App(props: WidgetProps) {
         ? 'avq-mid'
         : 'max-w-lg'
 
-  // Lightweight venue fetch for the wa.me fallback + chat availability. Doesn't
-  // block BookingFlow — that component also fetches venue info on its own.
+  // Teléfono y chat salen de la lectura del negocio que hace `BookingFlow`: si falla y se repite, el chat regresa con ella.
   // El teléfono va con su negocio: si la página cambia el atributo `venue`, el del anterior no se usa ni un toque (codex r2 #7).
   const [telefonoDe, setTelefonoDe] = useState<{ venue: string; phone: string | null } | null>(null)
-  const venuePhone = telefonoDe?.venue === props.venue ? telefonoDe.phone : null
+  const venuePhone = telefonoDe?.venue === props.venue ? telefonoDe.phone : undefined // undefined: aún sin leer
   // Whether a "message us" affordance can actually reach the venue (server-
   // resolved: RELAY, or WA_ME_FALLBACK with a phone). Defaults to true so we
-  // fail-open when the fetch errors or an older server omits `chat` — the FAB
+  // fail-open when the read errors or an older server omits `chat` — the FAB
   // only hides when the server explicitly says the channel would dead-end.
   const [chatCanMessage, setChatCanMessage] = useState(true)
-  useEffect(() => {
-    let active = true
-    getVenueInfo(props.venue)
-      .then(v => {
-        if (!active) return
-        setTelefonoDe({ venue: props.venue, phone: v?.phone ?? null })
-        const canMessage = v?.chat?.canMessage ?? true
-        setChatCanMessage(canMessage)
-        // Mirror the verdict to the host page: book.avoqado.io renders its own
-        // "message us" pill in the light DOM and suppresses our shadow-DOM FAB
-        // (hide-chat-fab), so it can't read `chat.canMessage` itself. It listens
-        // for this on window and hides its pill + drawer row when canMessage is
-        // false. Absent listener (third-party embeds) → harmless no-op.
-        if (typeof window !== 'undefined') {
-          // porWhatsApp: con teléfono, «Escríbenos» abre WhatsApp y la página lo dice así (founder, 28-nov).
-          window.dispatchEvent(new CustomEvent('avoqado:chat-availability', { detail: { canMessage, porWhatsApp: abreWhatsApp(props.venue, v?.phone) } }))
-        }
-      })
-      .catch(() => {})
-    return () => { active = false }
-  }, [props.venue])
+  function alLeerElNegocio(info: PublicVenueInfo) {
+    setTelefonoDe({ venue: props.venue, phone: info.phone ?? null })
+    const canMessage = info.chat?.canMessage ?? true
+    setChatCanMessage(canMessage)
+    // Mirror the verdict to the host page: book.avoqado.io renders its own
+    // "message us" pill in the light DOM and suppresses our shadow-DOM FAB
+    // (hide-chat-fab), so it can't read `chat.canMessage` itself. It listens
+    // for this on window and hides its pill + drawer row when canMessage is
+    // false. Absent listener (third-party embeds) → harmless no-op.
+    // porWhatsApp: con teléfono, «Escríbenos» abre WhatsApp y la página lo dice así (founder, 28-nov).
+    window.dispatchEvent(new CustomEvent('avoqado:chat-availability', { detail: { canMessage, porWhatsApp: abreWhatsApp(props.venue, info.phone) } }))
+  }
 
   // Map widget flowType → venue-chat flowOrigin. The widget exposes
   // 'classes' | 'appointments' | 'packs' (plus internal extras); we ignore
@@ -99,7 +88,7 @@ export default function App(props: WidgetProps) {
       class="avq-root"
     >
       <div class={'mx-auto px-4 py-6 ' + widthClass}>
-        <BookingFlow props={props} />
+        <BookingFlow props={props} alLeerElNegocio={alLeerElNegocio} />
       </div>
       <Toast />
       <VenueChatModal

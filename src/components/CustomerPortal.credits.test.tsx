@@ -10,7 +10,7 @@ import { cuentasNuevasParaPruebas } from '../state/miCuenta'
 
 vi.mock('../api/booking', async importOriginal => {
   const real = await importOriginal<typeof import('../api/booking')>()
-  return { ...real, getCustomerPortal: vi.fn(), getCreditPacks: vi.fn(), updateCustomerProfile: vi.fn() }
+  return { ...real, getCustomerPortal: vi.fn(), getCreditPacks: vi.fn(), updateCustomerProfile: vi.fn(), createPackCheckout: vi.fn() }
 })
 
 const CLIENTE = { id: 'c1', firstName: 'Ana', lastName: 'Ruiz', email: null, phone: '+525544422262' }
@@ -260,4 +260,16 @@ describe('hz:cf6cbc51:D5 · «Mi cuenta» con un paquete que sirve para varias c
     expect(container.querySelector('[data-paquete="varias"]')!.textContent).toMatch(/8 clases.*Sirve para Hatha, Vinyasa y Yin/)
     expect(container.querySelector('[data-paquete="uno"]')!.textContent).toContain('8×Lagree')
   })
+})
+
+// hz:0f02ba7c:D11: «Mi cuenta» dentro de la ventana de `<avoqado-book-button>`: al volver de pagar esa ventana está cerrada.
+it.each([
+  [true, 'https://book.avoqado.io/testarudo?avq_credits=success'], [false, window.location.href],
+])('comprar desde «Mi cuenta» (en la ventana del botón: %s) dice a dónde volver', async (enVentana, successUrl) => {
+  vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([]))
+  vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE_ILIMITADO] as any)
+  vi.mocked(api.createPackCheckout).mockReset().mockRejectedValue(new Error('sin red')) // que suelte el candado de compra
+  render(<CustomerPortal venueSlug="testarudo" timezone="America/Mexico_City" t={createT('es')} onBack={() => {}} onManageBooking={() => {}} enVentana={enVentana} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Comprar' }))
+  expect(vi.mocked(api.createPackCheckout).mock.calls[0][2]).toMatchObject({ successUrl, cancelUrl: window.location.href })
 })

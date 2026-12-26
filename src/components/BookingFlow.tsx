@@ -18,7 +18,7 @@ import {
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
-import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
+import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, pagoHecho, paquetePagadoEnLaGeneral } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora } from '../lib/fechas'
@@ -51,6 +51,7 @@ import { ClassSessionList, ventanaDesdeHoy } from './ClassSessionList'
 import { EntrarModal, contextoDeLaClase } from './EntrarModal'
 import { idiomaDe } from './ListaDelHorario'
 import { Icono } from './ui/Icono'
+import { dropEarly } from '../order/components/focus'
 import { ClassDetailView, cubreDe, fechaDeLaClase, horaDeLaClase } from './ClassDetailView'
 import { ConfirmarReserva, RevisionDeLaReserva, cuandoCorto, type EstadoDeLaRevision, type PagoDeLaReserva } from './ConfirmarReserva'
 import { TuPaqueteFranja } from './TuPaqueteFranja'
@@ -80,9 +81,18 @@ import {
 
 interface BookingFlowProps {
   props: WidgetProps
+  alLeerElNegocio?: (info: PublicVenueInfo) => void
 }
 
 const MANAGE_STEP = 99
+/** Otra hora, otro servicio u otras personas es otra reserva (auditoría r3 #1); corregir el teléfono, no. */
+const pedidoDe = (startsAt?: string, personas?: number) =>
+  JSON.stringify([startsAt, selectedProduct.value?.id, selectedProducts.value.map(p => p.id), personas])
+/** hz:0f02ba7c:D2: para volver a abrir la página de pago que ya tiene, también la clase, sus lugares, los extras, con quién y con qué paga. */
+const pedidoPorPagar = (personas: number | undefined, credito: unknown) => JSON.stringify([
+  pedidoDe(selectedSlot.value?.startsAt, personas), selectedSlot.value?.classSessionId, [...selectedSpotIds.value].sort(), selectedStaffId.value,
+  selectedModifiers.value.map(m => [m.productId, m.modifierId, m.quantity].join()).sort(), credito ?? null,
+])
 /** hz:a71fa74a:D9: el widget de la página que se tocó al último (las señales del flujo son de todos los que haya). */
 let ultimoTocado: object | null = null
 /** hz:a71fa74a:D4: lo más que «Reserva cita» espera al apartado que sigue en camino; pasado eso, la reserva sale sin él (es opcional). */
@@ -254,7 +264,7 @@ function formatHoursLabel(
   return tx.closed
 }
 
-export function BookingFlow({ props }: BookingFlowProps) {
+export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const t = createT(props.locale)
   const recoveryRef = useRef<(ReturnType<typeof resolveDepositReturn> & { venue: string }) | null>(null)
   if (recoveryRef.current?.venue !== props.venue) {
@@ -292,6 +302,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   function closeManage(info: PublicVenueInfo | null, quitarLiga = true) {
     clearPendingReservation(props.venue)
+    mandadaAPagar.current = null
     recovery.saved = null
     recovery.returned = false
     manageOwnerRef.current = null
@@ -319,7 +330,69 @@ export function BookingFlow({ props }: BookingFlowProps) {
     setReturnNoticeClosed(false)
     if (recovery.saved) {
       showPortal.value = false
+      if (recovery.returned) ultimoTocado = inicioDeLaPantalla // hz:0f02ba7c:D7: viene de pagar aquí; el sitio donde está pegado carga desde arriba
       openManage(recovery.saved.cancelSecret)
+      // hz:0f02ba7c:D7: desde «Tu Reservación» también se va a pagar: si revive con «atrás», se entera de si ya pagó (como la de abajo).
+      const { liga, outcome } = recovery.saved
+      if (liga && outcome !== 'success') mandadaAPagar.current = { ...recovery.saved, liga, pedido: '', enPantalla: '', abierta: true }
+    }
+  }, [props.venue])
+
+  // hz:0f02ba7c:D1: la reserva con la que ESTA página mandó a la clienta a pagar. Si toca «atrás» y el navegador revive la página desde su
+  // memoria (`persisted`), seguía el formulario lleno con su botón activo y mandaba otra: se abre «Tu Reservación», como al recargar. Si
+  // revive por otra razón (fue a otra liga del sitio), sigue en lo que estaba haciendo aunque haya una reserva vieja guardada.
+  const mandadaAPagar = useRef<(NonNullable<ReturnType<typeof resolveDepositReturn>['saved']> & { abierta?: boolean; pedido: string; enPantalla: string; liga: string }) | null>(null)
+  /** El paquete que se ve elegido, para comparar la pantalla con la que se mandó a pagar. */
+  const creditoElegido = useRef<unknown>(null)
+  const [revividas, setRevividas] = useState(0)
+  // hz:0f02ba7c:D2: con mala señal la página de pago tarda en abrir y ésta sigue a la vista: otro toque guardaba OTRA reserva. Lo que la mandó
+  // a pagar sigue ocupado hasta irse; `soltar` corre si a los 10 s sigue aquí, si revive con «atrás» o si el widget se va a otro negocio.
+  const viaje = useRef<(() => void) | null>(null)
+  const [yendoAPagar, setYendoAPagar] = useState(false)
+  function irALaPaginaDePago(liga: string, soltar: () => void) {
+    viaje.current?.() // el navegador deja el viaje anterior por éste
+    window.location.href = liga
+    const fin = () => { clearTimeout(reloj); viaje.current = null; soltar() }
+    const reloj = setTimeout(fin, 10_000)
+    viaje.current = fin
+  }
+  useEffect(() => {
+    const abrirLaSuya = () => {
+      const suya = mandadaAPagar.current
+      if (suya?.venue !== props.venue) return
+      // Lo guardado, si es la misma, dice si ya pagó (volvió hasta aquí desde su confirmación). Si no, la que recuerda la página.
+      // Su marca se pregunta antes: si la dirección trae la vuelta de otro pago, resolveDepositReturn anota esa encima.
+      if (pagoHecho(props.venue, suya.ref)) suya.outcome = 'success'
+      const guardada = resolveDepositReturn(props.venue).saved
+      const saved = guardada?.cancelSecret === suya.cancelSecret ? guardada : suya
+      Object.assign(recoveryRef.current!, { saved, paymentUnfinished: saved.outcome !== 'success' })
+      if (suya.abierta && (showPortal.value || manageSecret.value !== suya.cancelSecret)) return // ya la vio y pasó a otra pantalla
+      if (suya.abierta) ultimoTocado = null // hz:0f02ba7c:D7: ya la había visto; viene del menú del sitio, por ejemplo, y la página no se mueve sola
+      suya.abierta = true
+      showPortal.value = false
+      setNotaDeClase('')
+      openManage(saved.cancelSecret)
+      setRevividas(n => n + 1) // la ficha se vuelve a leer: pudo pagar mientras tanto
+    }
+    const alRevivir = (e: PageTransitionEvent) => {
+      if (!e.persisted) return
+      viaje.current?.()
+      abrirLaSuya()
+    }
+    // hz:0f02ba7c:D2: «atrás» antes de que abra la página de pago, si regresa dentro de ésta (vio la ficha de un servicio), cancela el viaje
+    // (medido en Chromium) y dejaba el formulario como si no hubiera reservado. Si ya cambió algo, es otra reserva y sigue en ella.
+    const alRegresar = () => {
+      if (showPortal.value || step.value !== getStepConfig(hasServiceStep.value, hasStaffStep.value).formStep
+        || mandadaAPagar.current?.enPantalla !== pedidoPorPagar(guestDraftReader.current?.()?.partySize, creditoElegido.current)) return
+      viaje.current?.()
+      abrirLaSuya()
+    }
+    window.addEventListener('pageshow', alRevivir)
+    window.addEventListener('popstate', alRegresar)
+    return () => {
+      window.removeEventListener('pageshow', alRevivir)
+      window.removeEventListener('popstate', alRegresar)
+      viaje.current?.()
     }
   }, [props.venue])
 
@@ -564,9 +637,16 @@ export function BookingFlow({ props }: BookingFlowProps) {
     showLanding, classDetailActive, seatPickerActive, detailViewProduct?.product.id,
     showPaymentSelector, showCreditSelector, showNoCreditsBuyPrompt, !!revision,
   ].join()
-  useLayoutEffect(() => {
-    if (ultimoTocado === inicioDeLaPantalla) inicioDeLaPantalla.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
-  }, [pantalla])
+  const verDesdeSuInicio = () => {
+    const inicio = ultimoTocado === inicioDeLaPantalla ? inicioDeLaPantalla.current : null
+    // Si quedó más abajo de lo que se ve, `nearest` lo dejaría en el borde de abajo.
+    inicio?.scrollIntoView?.({ block: inicio.getBoundingClientRect().top > window.innerHeight ? 'start' : 'nearest', behavior: 'instant' })
+  }
+  useLayoutEffect(verDesdeSuInicio, [pantalla])
+  // hz:0f02ba7c:D6: con respuesta rápida, el segundo toque de un doble toque caía en un botón de la confirmación y la clienta la perdía de vista.
+  const confirmadaA = useRef(-Infinity)
+  const yaReservo = step.value === config.confirmStep
+  useLayoutEffect(() => { if (yaReservo) confirmadaA.current = performance.now() }, [yaReservo])
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
   function empezarFlujo(conservaCuenta = false) {
@@ -851,14 +931,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (contarTipos(info).clases > 0 && creditPacks.value.length > 0) setShowCreditPacksModal(true)
   }, [venueInfo.value, creditPacksLoaded.value])
 
-  // Load venue info on mount
+  // Load venue info on mount (and again with «Intentar de Nuevo», como `PortalApp`)
+  const [intento, setIntento] = useState(0)
   useEffect(() => {
     if (!props.venue) return
+    let vigente = true // al desmontar o repetir, lo que conteste la lectura de antes ya no cuenta
     isLoading.value = true
     apiError.value = null
     api.getVenueInfo(props.venue)
       .then(info => {
+        if (!vigente) return
         estrenarCatalogo(info)
+        alLeerElNegocio?.(info)
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
@@ -919,7 +1003,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // dead-end at checkout, so we hide it entirely: treat it as "no packs".
         // Free reservations are unaffected. Older backends omit canCharge
         // (undefined) → we keep the previous always-fetch behavior.
-        if (info.canCharge === false) {
+        if (info.canCharge === false || !info.publicBooking.enabled) { // hz:0e9fdf20:D1: sin reservas en línea no hay dónde enseñarlos
           creditPacks.value = []
           creditPacksLoaded.value = true
           props.hostElement.dispatchEvent(new CustomEvent('avoqado:credit-packs-loaded', {
@@ -944,6 +1028,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         }
       })
       .catch((err) => {
+        if (!vigente) return
         // Apagado se VE y se EXPLICA: cuando el server dice POR QUÉ (reservas en línea
         // deshabilitadas, el plan del negocio no las incluye…), ese mensaje se muestra tal
         // cual; el genérico "Algo salió mal" dejaba al cliente sin saber qué pasó ni a quién
@@ -951,8 +1036,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const serverMessage = typeof err?.data?.message === 'string' ? err.data.message : null
         apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage ?? t('errors.generic'))
       })
-      .finally(() => { isLoading.value = false })
-  }, [props.venue])
+      .finally(() => { if (vigente) isLoading.value = false })
+    return () => { vigente = false; isLoading.value = false }
+  }, [props.venue, intento])
 
   // Notify the hosted page (book.avoqado.io) whenever auth state changes so it
   // can swap the drawer "Iniciar sesión" CTA for a logged-in profile label.
@@ -1684,7 +1770,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         <p style={{ fontWeight: '600', color: 'var(--avq-fg, #111827)', marginBottom: '8px' }}>{apiError.value}</p>
         <button
           type="button"
-          onClick={() => { apiError.value = null; isLoading.value = false }}
+          onClick={() => setIntento(n => n + 1)}
           style={{ fontSize: '14px', color: 'var(--avq-accent, #6366f1)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }}
         >
           {t('actions.retry')}
@@ -1764,7 +1850,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
     usadas: usadas || c.sesiones, saldo: saldo ?? null, ilimitado: c.pagaCon === 'ilimitado', soloEstaClase: c.soloEstaClase, sonClases: c.sonClases,
   })
 
-  if (!info.publicBooking.enabled) {
+  const enGestion = step.value === MANAGE_STEP && manageOwnerRef.current?.venue === props.venue
+    && manageOwnerRef.current.secret === manageSecret.value
+  // hz:0e9fdf20:D1: la liga de su cita (pagar, cancelar, cambiar) abre aunque el negocio no reciba reservas en línea.
+  if (!info.publicBooking.enabled && !enGestion) {
     return (
       <div class="avq-animate-in" style={{ padding: '48px 0', textAlign: 'center' }}>
         <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'var(--avq-muted, #f8f9fb)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
@@ -1812,6 +1901,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           venueSlug={props.venue}
           timezone={info.timezone}
           venuePhone={info.phone}
+          enVentana={props.enVentana}
           t={t}
           onBack={() => {
             showPortal.value = false
@@ -1841,13 +1931,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
 
   // Manage booking screen
-  const ownedManage = manageOwnerRef.current?.venue === props.venue
-    && manageOwnerRef.current.secret === manageSecret.value
-  if (step.value === MANAGE_STEP && ownedManage) {
+  if (enGestion) {
     return (
       <div>
+        <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px' }} />
         <ManageBooking
-          key={`${props.venue}:${manageSecret.value}`}
+          key={`${props.venue}:${manageSecret.value}:${revividas}`}
           venueSlug={props.venue}
           cancelSecret={manageSecret.value!}
           timezone={info.timezone}
@@ -1855,9 +1944,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
           venueInfo={info}
           t={t}
           onBack={() => closeManage(info)}
-          depositReturn={Boolean(recovery.saved)}
+          alAbrir={verDesdeSuInicio}
+          enVentana={props.enVentana}
+          depositReturn={!!recovery.saved && recovery.saved.cancelSecret === manageSecret.value}
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
+          returnIsForAnother={!!recovery.saved && recovery.saved.cancelSecret !== manageSecret.value}
           paymentCancelled={recovery.saved?.outcome === 'cancelled' && recovery.saved?.cancelSecret === manageSecret.value}
+          ligaDePago={recovery.saved?.cancelSecret === manageSecret.value ? recovery.saved?.liga : undefined}
           // Task 14: de vuelta de Stripe, la clase ya CONFIRMED y pagada enseña «¡Tu lugar está apartado!» con lo GUARDADO (clase,
           // coach y lugares del GET); si sigue pendiente, falló o venció, «Gestionar» como hoy. Fix r1 #1: sólo para la reserva de ESA
           // vuelta (otra abierta desde «Mi cuenta» abre «Gestionar») y una sola vez (al regresar de «Mi cuenta», «Gestionar»).
@@ -2122,6 +2215,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
     }
     comprandoPaquete.add(venue)
     setBuyingPackId(packId)
+    const soltar = () => {
+      comprandoPaquete.delete(venue)
+      // Sólo quita SU indicador, no el de otro pago que ya empezó (r5 #4).
+      setBuyingPackId(actual => (actual === packId ? null : actual))
+    }
+    let seFueAPagar = false
     // Desde la cabecera la lista se cierra: que vea que su pago se está preparando, y de qué paquete (codex r4 #4).
     showToast(t('creditPacks.preparandoPago', { paquete: creditPacks.value.find(p => p.id === packId)?.name ?? '' }))
     // D656: si al responder ya es otra sesión (salió, entró otra), no se abre ese pago. La época no cambia al renovar ni al completar la ficha.
@@ -2137,7 +2236,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
       if (url.searchParams.get('packs') === '1') url.searchParams.delete('packs') // sólo el recordatorio; un ?packs= del sitio se queda (codex r4 #1)
       url.searchParams.set('avq_credits', 'success')
-      const successUrl = url.toString()
+      const successUrl = props.enVentana ? paquetePagadoEnLaGeneral(venue) : url.toString()
 
       // Fase 0.B / D655: la compra se liga a la clienta de la sesión (metadata.customerId del SERVIDOR), sin teléfono ni correo.
       // hz:cc60a312:D1 (Codex código r6 #1): desde la confirmación de una clase, el SERVIDOR coteja la hora ACTUAL de esa clase.
@@ -2151,7 +2250,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         if (cambiosDeNegocio.current === vuelta && epocaDe(venue) === epoca && tokenParaMandar(venue, token)) {
           // Quién compra, para que al volver de Stripe sólo se anuncie el saldo si sigue siendo ella (codex r5 #5).
           try { sessionStorage.setItem(COMPRA_DE, JSON.stringify({ venue, cliente: leerSesion(venue)?.customer?.id ?? null })) } catch { /* */ }
-          window.location.href = result.checkoutUrl
+          // hz:0f02ba7c:D4: el candado sigue puesto hasta que esa página abra (o 10 s): si tarda, otro toque preparaba OTRO pago.
+          irALaPaginaDePago(result.checkoutUrl, soltar)
+          seFueAPagar = true
         } else if (cambiosDeNegocio.current === vuelta) {
           // Ya no es el mismo pago: se dice, para que no se quede esperando una liga que no llegará (r3 #4). En otro negocio no se
           // dice nada: taparía el «Preparando…» de ESE negocio (r6 #2).
@@ -2180,9 +2281,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         }
       }
     } finally {
-      comprandoPaquete.delete(venue)
-      // Sólo quita SU indicador, no el de otro pago que ya empezó (r5 #4).
-      setBuyingPackId(actual => (actual === packId ? null : actual))
+      if (!seFueAPagar) soltar()
     }
   }
 
@@ -2241,6 +2340,20 @@ export function BookingFlow({ props }: BookingFlowProps) {
     aplicar()
   }
 
+  /** A pagar la reserva que ya está guardada: la primera vez y, si la página de pago no abrió, cada toque sobre la misma (D2). */
+  function pagarLaMandada(liga: string) {
+    // D7: con anticipo en línea, uno que llegó tarde no es el de su cita: al irse a pagar se suelta (el de la cita por pagar no se toca).
+    if (slotHoldToken.value) porSoltar.current.add(slotHoldToken.value)
+    apartadoEnCurso.current = null
+    slotHoldToken.value = null
+    slotHoldExpiresAt.value = null
+    setHoldReleaseFailed(false)
+    pendingHoldReleaseActionRef.current = null
+    irALaPaginaDePago(liga, () => { reservationSubmittingRef.current = false; setYendoAPagar(false) })
+    reservationSubmittingRef.current = true
+    setYendoAPagar(true) // de esta instancia: `isLoading` es de toda la página
+  }
+
   // Submit reservation. `creditPayload` accepts either a single balance ID
   // (legacy single-service path) or a list (Square multi-service redemption:
   // one ID per selected service, repeated when a balance pays several).
@@ -2253,6 +2366,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const slot = selectedSlot.value
     if (!slot || reservationSubmittingRef.current) return
     setGuestDraft(data)
+    const pedido = pedidoPorPagar(data.partySize, creditPayload)
+    const enPantalla = pedidoPorPagar(data.partySize, creditoElegido.current)
+    const suya = mandadaAPagar.current
+    if (suya?.venue === props.venue && suya.pedido === pedido) return pagarLaMandada(suya.liga) // D2: ya está guardada, nunca otra
     // Una clase no se aparta (Task 13): no hay apartado que pueda vencer.
     if (!clase && holdHasExpired()) {
       await expireSelectedSlot()
@@ -2265,6 +2382,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     }
     reservationSubmittingRef.current = true
     let expireAfterError = false
+    let seFueAPagar = false
     setSubmissionError(null)
     isLoading.value = true
     const lugaresMandados = selectedSpotIds.value
@@ -2283,10 +2401,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
       if (!clase && porSoltar.current.size > 0 && (!slotHoldToken.value || slotHoldToken.value === apartadoSinConfirmar.current)) {
         await Promise.race([soltarPendientes(), tope])
       }
-      // Otra hora, otro servicio u otras personas es otra reserva (auditoría r3 #1); corregir el teléfono, no.
-      const pedido = JSON.stringify([slot.startsAt, selectedProduct.value?.id, selectedProducts.value.map(p => p.id), data.partySize])
-      if (!clase && numeroSinApartado.current?.pedido !== pedido) {
-        numeroSinApartado.current = { pedido, id: api.nuevoNumeroDeApartado() }
+      const pedidoSinApartado = pedidoDe(slot.startsAt, data.partySize)
+      if (!clase && numeroSinApartado.current?.pedido !== pedidoSinApartado) {
+        numeroSinApartado.current = { pedido: pedidoSinApartado, id: api.nuevoNumeroDeApartado() }
       }
       const spots = lugaresMandados
       const creditBalanceId = typeof creditPayload === 'string' ? creditPayload : undefined
@@ -2294,8 +2411,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
       // If the venue requires upfront payment, the server will return checkoutUrl
       // and we'll redirect to Stripe. Tell Stripe where to send the customer back.
       // D681: las dos ligas llevan la marca de ESTA reserva, para reconocer de cuál regresa.
-      const returnRef = newReturnRef()
-      const successUrl = depositCheckoutUrl('success', returnRef)
+      // hz:0f02ba7c:D5: sale del número que viaja, porque a quien vuelve a tocar tras perder la respuesta el SERVIDOR le contesta la página de
+      // pago de su primer envío, que regresa con la marca de ése. Sólo el final: el número completo no va en una dirección.
+      const returnRef = clase ? newReturnRef() : (slotHoldToken.value ?? numeroSinApartado.current!.id).slice(-10)
+      // hz:0f02ba7c:D11: sin ella, el SERVIDOR pone la de la página general con esta reserva abierta.
+      const successUrl = props.enVentana ? undefined : depositCheckoutUrl('success', returnRef)
       const cancelUrl = depositCheckoutUrl('cancelled', returnRef)
       // Multi-service appointments: send the full ordered productIds[] when
       // the customer picked more than one service. The server sums durations
@@ -2377,14 +2497,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
       // and minted a Stripe Checkout session. Hand off to Stripe; the webhook will
       // flip the reservation to CONFIRMED on payment success.
       if (result.checkoutUrl) {
-        // D7: con anticipo en línea, uno que llegó tarde no es el de su cita: al irse a pagar se suelta (el de la cita por pagar no se toca).
-        if (slotHoldToken.value) porSoltar.current.add(slotHoldToken.value)
-        slotHoldToken.value = null
-        slotHoldExpiresAt.value = null
-        setHoldReleaseFailed(false)
-        pendingHoldReleaseActionRef.current = null
-        savePendingReservation(props.venue, { ...result, ref: returnRef })
-        window.location.href = result.checkoutUrl
+        savePendingReservation(props.venue, { ...result, ref: returnRef, liga: result.checkoutUrl })
+        mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ref: returnRef, pedido, enPantalla, liga: result.checkoutUrl }
+        pagarLaMandada(result.checkoutUrl)
+        seFueAPagar = true
         return
       }
       slotHoldToken.value = null
@@ -2494,7 +2610,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         expireAfterError = holdHasExpired()
       }
     } finally {
-      reservationSubmittingRef.current = false
+      reservationSubmittingRef.current = seFueAPagar // hasta que la página de pago abra, o 10 s (D2)
       isLoading.value = false
       if (expireAfterError) await expireSelectedSlot()
     }
@@ -2910,6 +3026,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
   const plan = claseAConfirmar ? planDeLaClase(claseAConfirmar.slot, claseAConfirmar.producto) : null
   planDeConfirmacion.current = plan
+  creditoElegido.current = plan?.elegida ?? (inlinePayment?.kind === 'credits' ? inlinePayment.balanceIdsByProduct : null)
   // Task 14: la reserva de clase que respondió es la que se enseña (de este negocio y con el mismo código); si no, la de siempre.
   const claseListaVisible = claseLista && claseLista.slug === props.venue
     && claseLista.confirmationCode === bookingResult.value?.confirmationCode ? claseLista : null
@@ -2997,7 +3114,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   )
 
   return (
-    <div style={accentOverride} onClickCapture={() => { ultimoTocado = inicioDeLaPantalla }}>
+    <div style={accentOverride} onClickCapture={e => { ultimoTocado = inicioDeLaPantalla; dropEarly(e, confirmadaA.current) }}>
       {/* Venue header — suppressed when the host page already shows the brand
           (e.g. book.avoqado.io's topnav). External embeds keep it. */}
       {!props.hideVenueHeader && (
@@ -3646,7 +3763,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 politica={plan.politica}
                 nota={notaDeClase}
                 onNota={setNotaDeClase}
-                enviando={isLoading.value}
+                enviando={isLoading.value || yendoAPagar}
                 onConfirmar={alConfirmarLaClase}
                 timeZone={info.timezone}
                 aceptaTarjeta={plan.aceptaTarjeta}
@@ -3680,7 +3797,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   selectedSlot={selectedSlot.value}
                   selectedSpotCount={selectedSpotIds.value.length}
                   onSubmit={data => { void confirmarClase(data) }}
-                  isSubmitting={isLoading.value}
+                  isSubmitting={isLoading.value || yendoAPagar}
                   t={t}
                   initialData={guestDraft}
                   registerDraft={read => { guestDraftReader.current = read }}
@@ -3810,7 +3927,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                       selectedSlot={selectedSlot.value}
                       selectedSpotCount={selectedSpotIds.value.length}
                       onSubmit={handleFormSubmit}
-                      isSubmitting={isLoading.value}
+                      isSubmitting={isLoading.value || yendoAPagar}
                       t={t}
                       initialData={guestDraft}
                       registerDraft={read => { guestDraftReader.current = read }}
@@ -4082,7 +4199,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * must commit a choice before the button enables. */
                   onNext={formSubmitFn ?? undefined}
                   nextLabel={t(reservationSubmittingRef.current ? 'form.submitting' : 'summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)}
+                  nextDisabled={isLoading.value || yendoAPagar || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)}
                   t={t}
                 />
               </aside>

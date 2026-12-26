@@ -94,7 +94,7 @@ export function walletPassUrl(slug: string, customerId: string): string {
 }
 
 export function getVenueInfo(slug: string): Promise<PublicVenueInfo> {
-  return request(`${BASE}/venues/${slug}/info`)
+  return request(`${BASE}/venues/${slug}/info`, { signal: conTope() })
 }
 
 export function getAvailability(slug: string, params: {
@@ -251,6 +251,16 @@ export function cancelReservation(
     body: JSON.stringify({ reason, expectedConfirmationCode, expectedCreditsRefunded }),
     signal,
   })
+}
+
+/** hz:0e9fdf20:D1: la liga para pagar el anticipo que pidió el personal, o `paid` si ya estaba pagado. */
+export function payRequestedDeposit(
+  slug: string,
+  cancelSecret: string,
+  body: { successUrl?: string; cancelUrl: string },
+  signal?: AbortSignal,
+): Promise<{ checkoutUrl?: string; paid?: true }> {
+  return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/deposit/checkout`, { method: 'POST', body: JSON.stringify(body), signal })
 }
 
 export function rescheduleReservation(
