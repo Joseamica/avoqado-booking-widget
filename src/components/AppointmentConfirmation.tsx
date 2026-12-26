@@ -2,6 +2,7 @@ import { h } from 'preact'
 import type { PublicBookingResult, PublicVenueInfo, Product } from '../types'
 import type { TFunction } from '../i18n'
 import { selectedModifiers } from '../state/booking'
+import { modifierDurationDelta } from '../lib/appointmentStaff'
 import { precio } from '../lib/precio'
 import { downloadIcs } from './Confirmation'
 
@@ -61,7 +62,7 @@ export function AppointmentConfirmation({
     let cursor = startDate.getTime()
     for (const product of selectedProducts) {
       times.push({ product, startsAt: new Date(cursor) })
-      cursor += (product.duration ?? 0) * 60 * 1000
+      cursor += ((product.duration ?? 0) + modifierDurationDelta([product], selectedModifiers.value)) * 60 * 1000
     }
     return times
   })()

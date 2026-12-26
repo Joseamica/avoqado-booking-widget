@@ -2448,6 +2448,21 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     expect(state.selectedSlot.value?.classSessionId).toBe('s-13')
   })
 
+  it('hz:dfe25992:D18: con mapa, el horario, la vista de semana y el detalle dicen el número del lugar («16»), no su id («r3c3»)', async () => {
+    entrar('studio-a', SES_ANA)
+    vi.mocked(api.getMisReservasDeClase).mockResolvedValue(pagina([mia('s-11', { spotIds: ['r3c3'] })]))
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...estudio, products: estudio.products.map((p: any) => ({
+      ...p, layoutConfig: { iconType: 'bike', rows: 4, cols: 5, spots: [{ id: 'r3c3', row: 3, col: 3, label: '16', enabled: true }] },
+    })) } as any)
+    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ ...VENTANA, slots: [s11] })
+    window.history.replaceState({}, '', '/studio-a/classes')
+    render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush(); await flush()
+    expect(within(fila(/Lagree.*11:00/)).getByText('Reservada · lugar 16')).toBeTruthy()
+    fireEvent.click(fila(/Lagree.*11:00/)); await flush()
+    expect(document.body.textContent).toMatch(/Ya tienes lugar en esta clase · lugar 16/i)
+    expect(document.body.textContent).not.toContain('r3c3')
+  })
+
   it('«Incluida» se decide por sesión: no después de que vence el Ilimitado, ni donde ya lo usó', async () => {
     entrar('studio-a', SES_ANA)
     // El Ilimitado vence el jueves 8 a las 14:00 de CDMX.
@@ -4961,6 +4976,32 @@ describe('hz:dfe25992:D12 · lo palomeado en un servicio sólo cuenta si se conf
     await tocar('Siguiente'); await tocar('8 de octubre de 2026')
     await tocar(/^Editar/); await tocar('Actualizar')
     expect(state.selectedDate.value).toBe('2026-10-08')
+  })
+
+  // hz:dfe25992:D17: «Siguiente» le volvía a preguntar con quién y qué día, aunque no hubiera cambiado nada.
+  it('regresa a sus servicios y no cambia nada: «Siguiente» conserva la persona y el día, y vuelve a pedir las horas', async () => {
+    await abrir()
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...state.venueInfo.value, staffSelection: { enabled: true, staffByProductId: {
+      'service-a': [{ id: 'st1', name: 'Lupita R.', photoUrl: null }], 'service-b': [{ id: 'st1', name: 'Lupita R.', photoUrl: null }] } } } as any)
+    cleanup(); render(<BookingFlow props={props()} />); await flush()
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await tocar('Añadir'); await tocar('Siguiente')
+    await tocar(/Lupita R\./); await tocar('Siguiente'); await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    await tocar('Atrás'); await tocar(/^Editar/); await tocar('Actualizar')
+    vi.mocked(api.getAvailability).mockClear()
+    await tocar('Siguiente'); await tocar('Siguiente')
+    expect(state.selectedStaffId.value).toBe('st1')
+    expect(state.selectedDate.value).toBe('2026-10-08')
+    expect(state.selectedSlot.value).toBeNull()
+    expect(api.getAvailability).toHaveBeenLastCalledWith('studio-a', expect.objectContaining({ date: '2026-10-08', staffId: 'st1' }))
+    expect(boton(/10:00/)).toBeTruthy()
+  })
+
+  it('si sí cambia un complemento, «Siguiente» vuelve a preguntar el día', async () => {
+    await abrir()
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await tocar('Añadir')
+    await tocar('Siguiente'); await tocar('8 de octubre de 2026')
+    await tocar(/^Editar/); await palomear('Aceite a'); await tocar('Actualizar'); await tocar('Siguiente')
+    expect(state.selectedDate.value).toBeNull()
   })
 
   // El negocio quitó el complemento con la página abierta: antes leía el número interno y no podía reservar hasta recargar.

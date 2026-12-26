@@ -6,9 +6,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import * as api from '../api/booking'
-import type { CustomerCreditBalance, MiReservaDeClase, Product, PublicClassSessionSlot } from '../types'
+import type { CustomerCreditBalance, LayoutConfig, MiReservaDeClase, Product, PublicClassSessionSlot } from '../types'
 import type { CustomerInfo } from '../state/booking'
 import { alCambiarLaPagina, identidadDe, leerSesion, paginaDe } from '../lib/sesionDeCliente'
+import { numerosDeLugares } from '../lib/lugares'
 import { opcionesQueCubren, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import type { CubreSesion, EstadoDeMiReserva, MiReserva, ReservaEnLaSesion } from './ListaDelHorario'
 
@@ -60,12 +61,12 @@ export interface MiLugarEnLaClase extends ReservaEnLaSesion {
 
 const PRIORIDAD: Record<EstadoDeMiReserva, number> = { reservada: 0, faltaPagar: 1, porAprobar: 2 }
 
-export function miLugarEn(reservas: MiReservaDeClase[]): MiLugarEnLaClase | null {
+export function miLugarEn(reservas: MiReservaDeClase[], mapa?: LayoutConfig | null): MiLugarEnLaClase | null {
   if (reservas.length === 0) return null
   const principal = [...reservas].sort((a, b) => PRIORIDAD[estadoDeMiReserva(a)] - PRIORIDAD[estadoDeMiReserva(b)])[0]
   const estado = estadoDeMiReserva(principal)
   // Los lugares de sus reservas en el mismo estado: dos lugares confirmados dicen «lugares 3, 4».
-  const lugares = reservas.filter(r => estadoDeMiReserva(r) === estado).flatMap(r => r.spotIds)
+  const lugares = numerosDeLugares(reservas.filter(r => estadoDeMiReserva(r) === estado).flatMap(r => r.spotIds), mapa)
   return { lugar: lugares[0] ?? null, ...(lugares.length > 1 ? { lugares } : {}), estado, principal, reservas }
 }
 
@@ -144,7 +145,7 @@ export interface MisClases {
   /** Su reserva en cada sesión. Sin lectura, `undefined` (sin marcas). */
   miReserva?: MiReserva
   /** Su lugar en esa clase (para el detalle de Task 11). */
-  reservaDe: (slot: Pick<PublicClassSessionSlot, 'classSessionId'> | null | undefined) => MiLugarEnLaClase | null
+  reservaDe: (slot: (Pick<PublicClassSessionSlot, 'classSessionId'> & { productId?: string }) | null | undefined) => MiLugarEnLaClase | null
   /** La franja de arriba del horario: el paquete de la primera clase del negocio que su saldo paga. */
   franja: { opciones: OpcionDePaquete[]; nombreClase: string } | null
   paraRevisar: ParaRevisarSiQuedo | null
@@ -348,8 +349,10 @@ export function useMisClases(
           yaUsoIlimitadoEnLaSesion: !!slot.classSessionId && usados.has(slot.classSessionId),
         })
       : []
-  const reservaDe = (slot: Pick<PublicClassSessionSlot, 'classSessionId'> | null | undefined) =>
-    slot?.classSessionId ? miLugarEn(porSesion.get(slot.classSessionId) ?? []) : null
+  const reservaDe: MisClases['reservaDe'] = slot =>
+    slot?.classSessionId
+      ? miLugarEn(porSesion.get(slot.classSessionId) ?? [], o.productos.find(p => p.id === slot.productId)?.layoutConfig)
+      : null
 
   const ventana = desde && hasta ? { dateFrom: desde, dateTo: hasta } : null
   const paraRevisar: ParaRevisarSiQuedo | null =
