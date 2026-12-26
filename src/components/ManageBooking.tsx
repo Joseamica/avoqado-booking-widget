@@ -423,8 +423,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         <p style={{ fontWeight: cambio ? '400' : '600', color: 'var(--avq-fg, #111827)', marginBottom: '4px' }}>{error ?? t('errors.reservationQueryFailed')}</p>
         {notFound && <p style={{ fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)', marginBottom: '20px' }}>{t('errors.reservationNotFoundDescription')}</p>}
         {depositReturn && financialNotice}
-        {!notFound && <Button variant="outline" disabled={querying} onClick={consultarDeNuevo}>{t('manage.checkAgain')}</Button>}
-        <Button variant="outline" onClick={onBack}>{t('actions.goBack')}</Button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '12px', marginTop: '16px' }}>
+          {!notFound && <Button variant="outline" disabled={querying} onClick={consultarDeNuevo}>{t('manage.checkAgain')}</Button>}
+          <Button variant="outline" onClick={onBack}>{t('actions.goBack')}</Button>
+        </div>
       </div>
     )
   }

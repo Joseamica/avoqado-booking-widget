@@ -1,4 +1,4 @@
-import { h } from 'preact'
+import { h, type ComponentChildren } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import type { PublicSlot } from '../types'
 import type { TFunction } from '../i18n'
@@ -10,6 +10,8 @@ interface TimeSlotPickerProps {
   onSelect: (slot: PublicSlot) => void
   timezone: string
   isLoading?: boolean
+  /** Lo que se dice sin horas, en lugar de «No hay horarios…» (hz:dfe25992:D32: la lista no llegó). */
+  sinHoras?: ComponentChildren
   t: TFunction
 }
 
@@ -54,7 +56,7 @@ function shouldShowRemaining(slot: PublicSlot): boolean {
   return slot.remaining / slot.capacity < 0.3
 }
 
-export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoading, t }: TimeSlotPickerProps) {
+export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoading, sinHoras, t }: TimeSlotPickerProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
 
   const slotsByPeriod = useMemo(() => {
@@ -83,6 +85,8 @@ export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoad
   }
 
   const hasAnySlot = slotsByPeriod.morning.length + slotsByPeriod.afternoon.length + slotsByPeriod.evening.length > 0
+
+  if (!hasAnySlot && sinHoras) return <div style={{ padding: '48px 0', textAlign: 'center' }}>{sinHoras}</div>
 
   if (!hasAnySlot) {
     return (
