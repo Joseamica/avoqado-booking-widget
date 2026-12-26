@@ -108,11 +108,39 @@ export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string, 
 /** hz:0f02ba7c:D11: a dónde vuelve quien pagó un paquete desde la ventana del botón: la página general, que enseña su aviso. */
 export const paquetePagadoEnLaGeneral = (venue: string) => `https://book.avoqado.io/${encodeURIComponent(venue)}?avq_credits=success`
 
-/** hz:8c06746c:D2: comprado en «Mi cuenta» de esta misma página: vuelve aquí con su aviso (antes volvía sin decir nada). */
+/** A dónde vuelve quien pagó un paquete en esta misma página (la lista o «Mi cuenta»), con la marca que enseña su aviso. */
 export function paquetePagadoAqui() {
   const url = new URL(window.location.href)
+  // La lista o el recordatorio (?packs=1) se reabrirían encima del aviso de pago recibido (codex r1 #4, r3 #4).
+  if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
+  if (url.searchParams.get('packs') === '1') url.searchParams.delete('packs') // sólo el recordatorio; un ?packs= del sitio se queda (codex r4 #1)
   url.searchParams.set('avq_credits', 'success')
   return url.toString()
+}
+
+const COMPRA_DE = 'avq:compraDe'
+/** Qué negocio y qué clienta se fueron a pagar un paquete en esta pestaña. */
+export function recordarCompra(venue: string, cliente: string | null) {
+  try { sessionStorage.setItem(COMPRA_DE, JSON.stringify({ venue, cliente })) } catch { /* */ }
+}
+export function compraRecordada(): { venue?: string; cliente?: string | null } | null {
+  try { return JSON.parse(sessionStorage.getItem(COMPRA_DE) ?? 'null') } catch { return null }
+}
+/**
+ * hz:8c06746c:D2: «pagó un paquete» se lee UNA vez por página. Con reservas de ese negocio lo leen ellas (enseñan el aviso y refrescan el saldo);
+ * «Mi cuenta» sola, sólo si de ella salió la compra. Quita la marca y dice qué compra fue; null = no le toca (la marca se queda para el otro).
+ */
+export function volvioDePagarPaquete(venue: string, en: 'reservas' | 'portal') {
+  const url = new URL(window.location.href)
+  if (!venue || url.searchParams.get('avq_credits') !== 'success') return null
+  const compra = compraRecordada()
+  const hay = (etiqueta: string, de?: string) => [...document.querySelectorAll(etiqueta)].some(e => e.getAttribute('venue') === de)
+  if (en === 'portal' ? compra?.venue !== venue || hay('avoqado-booking', venue)
+    : !!compra?.venue && compra.venue !== venue && hay('avoqado-portal', compra.venue)) return null
+  url.searchParams.delete('avq_credits')
+  window.history.replaceState(window.history.state, '', url.toString())
+  try { sessionStorage.removeItem(COMPRA_DE) } catch { /* */ }
+  return { compra }
 }
 
 /** D681: marca de una sola reserva para sus ligas de regreso de Stripe. No es secreta: sólo distingue una vuelta de otra. */

@@ -77,8 +77,8 @@ export const slotHoldExpiresAt = signal<number | null>(null)
 export const isLoading = signal(false)
 export const apiError = signal<string | null>(null)
 export const toastMessage = signal<{ text: string; type: 'success' | 'error' } | null>(null)
-/** hz:8c06746c:D2: el negocio donde acaba de pagar un paquete; su aviso (`AvisoDelPaquete`) se queda hasta que lo cierre o reserve. */
-export const paquetePagadoEn = signal<string | null>(null)
+/** hz:8c06746c:D2: volvió de pagar un paquete de ese negocio; `AvisoDelPaquete` lo dice en UN componente de la página hasta que lo cierre o reserve. */
+export const paquetePagadoEn = signal<{ venue: string; en: 'reservas' | 'portal' } | null>(null)
 
 // Manage booking state
 export const manageSecret = signal<string | null>(null)

@@ -11,7 +11,7 @@ import { textoDeCubre } from './ClassDetailView'
 import { CambiarNumero, comoSeLee } from './CambiarNumero'
 import * as api from '../api/booking'
 import {
-  customerToken, setCustomerSession, clearCustomerSession, venueInfo, entroAqui, lectorDe, comprandoPaquete,
+  customerToken, setCustomerSession, clearCustomerSession, venueInfo, entroAqui, lectorDe, comprandoPaquete, paquetePagadoEn,
 } from '../state/booking'
 import { cuentaDe, leerCuenta } from '../state/miCuenta'
 import { alCambiarLaPagina, epocaDe, guardadoVisible, paginaDe, soltarLaPagina, type SesionEmitida, type Superficie } from '../lib/sesionDeCliente'
@@ -25,7 +25,7 @@ import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
 import { PedirParaLaSalida } from './PedirParaLaSalida'
-import { paquetePagadoAqui, paquetePagadoEnLaGeneral } from '../lib/depositReturn'
+import { paquetePagadoAqui, paquetePagadoEnLaGeneral, recordarCompra } from '../lib/depositReturn'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -499,6 +499,7 @@ export function CustomerPortal({
   function handleLogout() {
     if (alSalir) alSalir()
     else clearCustomerSession(venueSlug)
+    paquetePagadoEn.value = null // hz:8c06746c:D2: era de quien sale, no de quien entre después
     setEmail('')
     setPassword('')
     setError(null)
@@ -574,6 +575,7 @@ export function CustomerPortal({
       }, customerToken.value)
       // D656: sólo si quien tocó sigue en «Mi cuenta» (otra sesión la vacía al instante; renovar no). Por ficha, no por token.
       if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) {
+        recordarCompra(venueSlug, cust.id)
         window.location.href = result.checkoutUrl
         abriendoElPago = true
         // La página de pago puede tardar: el candado sigue hasta que abra, reviva (aunque ya no esté en «Mi cuenta») o pasen 10 s, como en el

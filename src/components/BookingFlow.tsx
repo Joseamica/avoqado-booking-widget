@@ -18,7 +18,7 @@ import {
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
-import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, pagoHecho, paquetePagadoEnLaGeneral } from '../lib/depositReturn'
+import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, pagoHecho, paquetePagadoAqui, paquetePagadoEnLaGeneral, recordarCompra, volvioDePagarPaquete } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora } from '../lib/fechas'
@@ -29,7 +29,6 @@ import { decidirConflicto } from '../lib/conflictoDeClase'
 import { esResultadoIncierto, revisarSiQuedo, type Intento, type ReservaPropia } from '../lib/revisarSiQuedo'
 
 /** Quién compró el paquete en esta pestaña (para el regreso de Stripe). */
-const COMPRA_DE = 'avq:compraDe'
 import { Button } from './ui/Button'
 import { StepIndicator } from './StepIndicator'
 import { ServiceSelector } from './ServiceSelector'
@@ -646,11 +645,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   // hz:0f02ba7c:D6: con respuesta rápida, el segundo toque de un doble toque caía en un botón de la confirmación y la clienta la perdía de vista.
   const confirmadaA = useRef(-Infinity)
   const yaReservo = step.value === config.confirmStep
-  useLayoutEffect(() => {
-    if (!yaReservo) return
-    confirmadaA.current = performance.now()
-    paquetePagadoEn.value = null // hz:8c06746c:D2: ya usó su compra; ahora manda la confirmación de su reserva
-  }, [yaReservo])
+  useLayoutEffect(() => { if (yaReservo) confirmadaA.current = performance.now() }, [yaReservo])
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
   function empezarFlujo(conservaCuenta = false) {
@@ -1084,10 +1079,12 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const flag = url.searchParams.get('avq_credits')
     if (!flag) return
 
+    const pagado = volvioDePagarPaquete(props.venue, 'reservas')
+    if (flag === 'success' && !pagado) return // lo dice «Mi cuenta» de otro negocio en esta página (hz:8c06746c:D2)
+
     // Strip the param from the URL so the effect doesn't re-fire on hot reloads / nav.
     url.searchParams.delete('avq_credits')
-    const cleanUrl = url.toString()
-    window.history.replaceState({}, '', cleanUrl)
+    window.history.replaceState(window.history.state, '', url.toString())
 
     if (flag === 'cancel') {
       showToast(t('creditPacks.checkoutCancelled'), 'error')
@@ -1095,7 +1092,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       return
     }
 
-    if (flag !== 'success') return
+    if (!pagado) return
 
     // The contact stash was only needed to re-query the balance by contact;
     // the balance is now session-bound, so just clear it.
@@ -1106,14 +1103,13 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     // we just can't show the fresh balance without a session.
     // Codex r5 #5: y sólo si quien vuelve es quien compró (en otra pestaña pudo entrar otra persona mientras pagaba en Stripe). Si no,
     // un aviso neutro: el SERVIDOR acredita a quien pagó, no a la sesión de ahora.
-    let compra: { venue?: string; cliente?: string | null } | null = null
-    try { compra = JSON.parse(sessionStorage.getItem(COMPRA_DE) ?? 'null'); sessionStorage.removeItem(COMPRA_DE) } catch { /* */ }
+    const { compra } = pagado
     const pollToken = customerToken.value
     const esQuienCompro = !!compra?.cliente && compra.venue === props.venue && compra.cliente === (leerSesion(props.venue)?.customer?.id ?? null)
     // Codex r6 #1: el aviso es siempre el neutro. «Ya están en tu cuenta» se decidía contando compras, y a quien ya tenía otras le
     // salía antes de que llegara la nueva. El saldo se refresca solo, sin anunciarse.
     // hz:8c06746c:D2: fijo arriba, no flotante: a los 4 s ya nada decía que la compra quedó.
-    paquetePagadoEn.value = props.venue
+    paquetePagadoEn.value = { venue: props.venue, en: 'reservas' }
     if (!pollToken || !esQuienCompro) return
     const vueltaRetorno = cambiosDeNegocio.current
     const epocaRetorno = epocaDe(props.venue)
@@ -1696,6 +1692,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
 
   // Dispatch custom events on host element
   function dispatchEvent(name: string, detail: Record<string, unknown>) {
+    // hz:8c06746c:D2: ya usó su compra (respondió o «sí quedó»): ahora manda la confirmación de su reserva.
+    if (name === 'avoqado:confirmed') paquetePagadoEn.value = null
     props.hostElement.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }))
   }
 
@@ -2234,14 +2232,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     try {
       // Build success URL with a flag so we know we came back from a successful checkout.
       const url = new URL(window.location.href)
-      // Al cancelar se regresa a donde estaba (con su #packs, codex r3 #2). Al pagar no: la lista o el recordatorio (?packs=1)
-      // se reabrían encima del aviso de pago recibido (codex r1 #4, r3 #4).
+      // Al cancelar se regresa a donde estaba (con su #packs, codex r3 #2). Al pagar no (`paquetePagadoAqui`).
       url.searchParams.set('avq_credits', 'cancel')
       const cancelUrl = url.toString()
-      if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
-      if (url.searchParams.get('packs') === '1') url.searchParams.delete('packs') // sólo el recordatorio; un ?packs= del sitio se queda (codex r4 #1)
-      url.searchParams.set('avq_credits', 'success')
-      const successUrl = props.enVentana ? paquetePagadoEnLaGeneral(venue) : url.toString()
+      const successUrl = props.enVentana ? paquetePagadoEnLaGeneral(venue) : paquetePagadoAqui()
 
       // Fase 0.B / D655: la compra se liga a la clienta de la sesión (metadata.customerId del SERVIDOR), sin teléfono ni correo.
       // hz:cc60a312:D1 (Codex código r6 #1): desde la confirmación de una clase, el SERVIDOR coteja la hora ACTUAL de esa clase.
@@ -2254,7 +2248,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       if (result.checkoutUrl && montado.current) {
         if (cambiosDeNegocio.current === vuelta && epocaDe(venue) === epoca && tokenParaMandar(venue, token)) {
           // Quién compra, para que al volver de Stripe sólo se anuncie el saldo si sigue siendo ella (codex r5 #5).
-          try { sessionStorage.setItem(COMPRA_DE, JSON.stringify({ venue, cliente: leerSesion(venue)?.customer?.id ?? null })) } catch { /* */ }
+          recordarCompra(venue, leerSesion(venue)?.customer?.id ?? null)
           // hz:0f02ba7c:D4: el candado sigue puesto hasta que esa página abra (o 10 s): si tarda, otro toque preparaba OTRO pago.
           irALaPaginaDePago(result.checkoutUrl, soltar)
           seFueAPagar = true

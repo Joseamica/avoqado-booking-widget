@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CustomerPortal } from './CustomerPortal'
 import * as api from '../api/booking'
@@ -272,4 +272,23 @@ it.each([
   render(<CustomerPortal venueSlug="testarudo" timezone="America/Mexico_City" t={createT('es')} onBack={() => {}} onManageBooking={() => {}} enVentana={enVentana} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Comprar' }))
   expect(vi.mocked(api.createPackCheckout).mock.calls[0][2]).toMatchObject({ successUrl, cancelUrl: window.location.href })
+})
+
+// hz:8c06746c:D2 (codex r1 #3, #4 y #6)
+it('compra en «Mi cuenta» con la liga del recordatorio: al volver no se reabre la lista y se sabe quién compró; al salir, el aviso se va', async () => {
+  sessionStorage.clear()
+  window.history.replaceState({}, '', '/cuenta?packs=1&campaign=fall#packs')
+  vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([]))
+  vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE_ILIMITADO] as any)
+  vi.mocked(api.createPackCheckout).mockReset().mockResolvedValue({ checkoutUrl: '#pagar' } as any)
+  render(<CustomerPortal venueSlug="testarudo" timezone="America/Mexico_City" t={createT('es')} onBack={() => {}} onManageBooking={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Comprar' }))
+  const { successUrl, cancelUrl } = vi.mocked(api.createPackCheckout).mock.calls[0][2] as any
+  expect(new URL(successUrl).search + new URL(successUrl).hash).toBe('?campaign=fall&avq_credits=success')
+  expect(cancelUrl).toMatch(/packs=1.*#packs$/) // si no paga, vuelve a donde estaba
+  await waitFor(() => expect(JSON.parse(sessionStorage.getItem('avq:compraDe')!)).toMatchObject({ venue: 'testarudo' }))
+  state.paquetePagadoEn.value = { venue: 'testarudo', en: 'portal' }
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+  expect(state.paquetePagadoEn.value).toBeNull()
+  window.history.replaceState({}, '', '/')
 })

@@ -76,6 +76,9 @@ beforeEach(() => {
   })
 })
 
+/** hz:8c06746c:D2: el aviso fijo de «Recibimos tu pago» lo enseñan las reservas de studio-a. */
+const PAGADO = { venue: 'studio-a', en: 'reservas' }
+
 /** La clienta se va a otra pestaña y vuelve a los 6 minutos: la página relee el catálogo. */
 async function dejarYVolver() {
   const ver = vi.spyOn(document, 'visibilityState', 'get')
@@ -283,12 +286,12 @@ describe('BookingFlow booking repair', () => {
     if (caso === 'la reserva falla') vi.mocked(api.createReservation).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 500, data: { message: 'x' } }))
     else vi.mocked(api.createReservation).mockResolvedValueOnce({ confirmationCode: 'OK-1', cancelSecret: 'sec-ok', startsAt: detail.startsAt, endsAt: detail.endsAt, status: 'CONFIRMED', depositRequired: false, depositAmount: null } as any)
     await openAppointmentForm()
-    expect(state.paquetePagadoEn.value).toBe('studio-a') // elegir día y hora no lo quita
+    expect(state.paquetePagadoEn.value).toEqual(PAGADO) // elegir día y hora no lo quita
     fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana Prueba' } })
     fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush()
     expect(api.createReservation).toHaveBeenCalled()
-    expect(state.paquetePagadoEn.value).toBe(caso === 'reserva una cita' ? null : 'studio-a')
+    expect(state.paquetePagadoEn.value).toEqual(caso === 'reserva una cita' ? null : PAGADO)
     state.paquetePagadoEn.value = null
   })
 
@@ -1855,7 +1858,7 @@ describe('Codex r1 (paquete con cuenta): la ventana y el pago no se cruzan con o
     window.history.replaceState({}, '', '/studio-a?avq_credits=success')
     render(<BookingFlow props={{ ...props(), flowType: 'unified' }} />); await flush()
     expect(api.getCustomerCredits).not.toHaveBeenCalled()
-    expect(state.paquetePagadoEn.value).toBe('studio-a') // el aviso neutro, siempre el mismo
+    expect(state.paquetePagadoEn.value).toEqual(PAGADO) // el aviso neutro, siempre el mismo
   })
 
   it('r6 #1: vuelve de Stripe quien ya tenía otra compra ⇒ no se le dice «ya están en tu cuenta» por una compra vieja', async () => {
@@ -1866,7 +1869,7 @@ describe('Codex r1 (paquete con cuenta): la ventana y el pago no se cruzan con o
     window.history.replaceState({}, '', '/studio-a?avq_credits=success')
     render(<BookingFlow props={{ ...props(), flowType: 'unified' }} />); await flush()
     await advance(100); await flush()
-    expect(state.paquetePagadoEn.value).toBe('studio-a') // el aviso neutro, siempre el mismo
+    expect(state.paquetePagadoEn.value).toEqual(PAGADO) // el aviso neutro, siempre el mismo
   })
 
   it('r6 #1: el saldo del regreso de Stripe no se publica si en otra pestaña cerró su sesión mientras llegaba', async () => {
@@ -4024,6 +4027,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     respuestaPerdida({ spotIds: ['p3'] })
     await aConfirmar({ ...enEstudio, layoutConfig: DADO }, {}, ['3'])
     const confirmada = vi.fn()
+    state.paquetePagadoEn.value = { venue: 'studio-a', en: 'reservas' } // venía de pagar su paquete (hz:8c06746c:D2, codex r1 #7)
     anfitrion.addEventListener('avoqado:confirmed', confirmada)
     expect(screen.getByText('Lugar').nextElementSibling?.textContent).toBe('3')
     fireEvent.click(boton('Confirmar reserva')); await flush()
@@ -4033,6 +4037,7 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     expect(screen.queryByRole('button', { name: 'Atrás' })?.hasAttribute('disabled') ?? true).toBe(true)
     await advance(2000); await flush()
     expect(screen.getByRole('heading', { name: '¡Tu lugar está apartado!' })).toBeTruthy()
+    expect(state.paquetePagadoEn.value).toBeNull()
     expect(texto()).toContain('Lagree')
     expect(texto()).toContain('Jueves 8 de octubre · 15:00')
     // Task 14: la misma pantalla que una reserva que respondió (la coach con su nombre y el lugar aparte).

@@ -1,23 +1,31 @@
 import { h } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
 import type { TFunction } from '../../i18n'
-import { paquetePagadoEn, venueInfo } from '../../state/booking'
+import { paquetePagadoEn } from '../../state/booking'
 import { Icono } from './Icono'
 
 /**
  * hz:8c06746c:D2: volvió de pagar un paquete. Se queda a la vista hasta que lo cierre o reserve: el flotante duraba 4 s y después nada decía
  * que la compra quedó. Sólo afirma lo que se sabe (se recibió el pago); el saldo lo registra el SERVIDOR con el aviso del banco.
  */
-export function AvisoDelPaquete({ venue, t }: { venue: string; t: TFunction }) {
+export function AvisoDelPaquete({ venue, en, t }: { venue: string; en: 'reservas' | 'portal'; t: TFunction }) {
   const caja = useRef<HTMLDivElement>(null)
-  const visible = paquetePagadoEn.value === venue
-  // Pegado más abajo en el sitio del negocio no se vería. Otra vez al leer el negocio: el sitio carga desde arriba y lo empuja.
-  const negocio = venueInfo.value?.slug
+  const visible = paquetePagadoEn.value?.venue === venue && paquetePagadoEn.value.en === en
+  // Pegado más abajo en el sitio del negocio no se vería, y lo de arriba (otra pieza de Avoqado, fotos del sitio) lo empuja al cargar. En
+  // cuanto ella toca o se mueve, la página es suya y ya no se mueve sola (codex r1 #8).
   useEffect(() => {
-    if (!visible || !caja.current) return
+    const el = caja.current
+    if (!visible || !el) return
     // Más abajo de lo que se ve, `nearest` lo dejaría en el borde de abajo, sin las reservas (igual que `verDesdeSuInicio`).
-    caja.current.scrollIntoView?.({ block: caja.current.getBoundingClientRect().top > window.innerHeight ? 'start' : 'nearest' })
-  }, [visible, negocio])
+    const ver = () => el.scrollIntoView?.({ block: el.getBoundingClientRect().top > window.innerHeight ? 'start' : 'nearest' })
+    ver()
+    const alCrecer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(ver)
+    alCrecer?.observe(document.body)
+    const GESTOS = ['pointerdown', 'touchstart', 'wheel', 'keydown']
+    const soltar = () => { alCrecer?.disconnect(); GESTOS.forEach(g => window.removeEventListener(g, soltar, true)) }
+    GESTOS.forEach(g => window.addEventListener(g, soltar, { capture: true, passive: true }))
+    return soltar
+  }, [visible])
 
   if (!visible) return null
   return (

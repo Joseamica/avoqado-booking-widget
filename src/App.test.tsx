@@ -88,8 +88,29 @@ it.each([
   ['cancela el pago', '?avq_credits=cancel', 'estetica'], ['entra sin venir de pagar', '', 'estetica'], ['pagó en otro negocio de la misma página', '', 'otro'],
 ])('%s: sin aviso de pago recibido', async (_caso, busca, pagadoEn) => {
   window.history.replaceState({}, '', `/estetica${busca}`)
-  if (pagadoEn !== 'estetica') paquetePagadoEn.value = pagadoEn
+  if (pagadoEn !== 'estetica') paquetePagadoEn.value = { venue: pagadoEn, en: 'reservas' }
   vi.mocked(api.getVenueInfo).mockResolvedValue(negocio)
   await abrir()
   expect(screen.queryByText(RECIBIDO)).toBeNull()
+})
+
+it('en la ventana del botón «Reservar» no sale otra vez el aviso de las reservas de abajo', async () => {
+  paquetePagadoEn.value = { venue: 'estetica', en: 'reservas' }
+  vi.mocked(api.getVenueInfo).mockResolvedValue(negocio)
+  render(<App venue="estetica" locale="es" theme="light" mode="inline" flowType="appointments" enVentana hostElement={document.createElement('div')} />); await flush()
+  expect(screen.queryByText(RECIBIDO)).toBeNull()
+})
+
+it('lo de arriba crece al cargar y empuja el aviso: se vuelve a ver; si ella ya se movió, la página no se mueve sola', async () => {
+  let crece = () => {}
+  vi.stubGlobal('ResizeObserver', class { vivo = true; constructor(f: () => void) { crece = () => { if (this.vivo) f() } } observe() {} disconnect() { this.vivo = false } })
+  const ver = vi.fn(); const antes = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = ver
+  try {
+    window.history.replaceState({}, '', '/estetica?avq_credits=success')
+    vi.mocked(api.getVenueInfo).mockResolvedValue(negocio)
+    await abrir()
+    const alSalir = ver.mock.calls.length; expect(alSalir).toBeGreaterThan(0)
+    crece(); expect(ver).toHaveBeenCalledTimes(alSalir + 1)
+    fireEvent.wheel(window); crece(); expect(ver).toHaveBeenCalledTimes(alSalir + 1)
+  } finally { Element.prototype.scrollIntoView = antes }
 })

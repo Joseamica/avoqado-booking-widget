@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { createT } from '../i18n'
 import * as api from '../api/booking'
 import { venueInfo, isLoading, paquetePagadoEn, showPortal } from '../state/booking'
+import { volvioDePagarPaquete } from '../lib/depositReturn'
 import { fallaDe } from '../state/miCuenta'
 import { Button } from './ui/Button'
 import { CustomerPortal } from './CustomerPortal'
@@ -40,14 +41,9 @@ export function PortalApp({ venue, locale, theme, accentColor }: PortalAppProps)
       .finally(() => { isLoading.value = false })
   }, [venue, intento])
 
-  // hz:8c06746c:D2: volvió de pagar un paquete. Con las reservas en la misma página, lo lee el primero que abre y los dos lo enseñan.
-  useEffect(() => {
-    const url = new URL(window.location.href)
-    if (url.searchParams.get('avq_credits') !== 'success') return
-    url.searchParams.delete('avq_credits')
-    window.history.replaceState({}, '', url.toString())
-    paquetePagadoEn.value = venue
-  }, [])
+  useEffect(() => { if (volvioDePagarPaquete(venue, 'portal')) paquetePagadoEn.value = { venue, en: 'portal' } }, [venue])
+  // hz:8c06746c:D2: también mientras carga y junto al error: ya pagó.
+  const avisoDelPago = <div class="mx-auto max-w-lg px-4"><AvisoDelPaquete venue={venue} en="portal" t={t} /></div>
 
   const info = venueInfo.value
 
@@ -60,6 +56,7 @@ export function PortalApp({ venue, locale, theme, accentColor }: PortalAppProps)
   if (falla && !isLoading.value && !info) {
     return (
       <div data-avq-theme={theme} style={rootStyle} class="avq-root">
+        {avisoDelPago}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '32px 16px', textAlign: 'center' }}>
           <p role="alert" style={{ fontSize: '14px', margin: 0 }}>
             {falla === 'sinRed' ? t('entrar.sinRed') : falla === 'muchaGente' ? t('errors.muchaGente') : t('errors.generic')}
@@ -73,6 +70,7 @@ export function PortalApp({ venue, locale, theme, accentColor }: PortalAppProps)
   if (isLoading.value || !info) {
     return (
       <div data-avq-theme={theme} style={rootStyle} class="avq-root">
+        {avisoDelPago}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px 0' }}>
           <Spinner size={24} />
         </div>
@@ -83,7 +81,7 @@ export function PortalApp({ venue, locale, theme, accentColor }: PortalAppProps)
   return (
     <div data-avq-theme={theme} style={rootStyle} class="avq-root">
       <div class="mx-auto max-w-lg px-4 py-6">
-        <AvisoDelPaquete venue={venue} t={t} />
+        <AvisoDelPaquete venue={venue} en="portal" t={t} />
         <CustomerPortal
           venueSlug={venue}
           timezone={info.timezone}

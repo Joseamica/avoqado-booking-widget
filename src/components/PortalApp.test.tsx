@@ -50,14 +50,53 @@ describe('PortalApp: el negocio no se pudo leer', () => {
 })
 
 // hz:8c06746c:D2: comprar en «Mi cuenta» volvía sin decir nada.
-it('vuelve de pagar un paquete en «Mi cuenta» sola: el aviso se queda y la dirección queda limpia', async () => {
-  window.history.replaceState({}, '', '/cuenta?campaign=fall&avq_credits=success#abajo')
-  vi.mocked(api.getVenueInfo).mockResolvedValueOnce({ slug: 'mindform', name: 'Mindform', timezone: 'America/Mexico_City' } as any)
-  render(<PortalApp venue="mindform" locale="es" theme="light" />)
-  await flushAll()
-  expect(screen.getByRole('status').textContent).toContain('¡Listo! Recibimos tu pago')
-  expect(window.location.search + window.location.hash).toBe('?campaign=fall#abajo')
-  fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
-  expect(screen.queryByText(/Recibimos tu pago/)).toBeNull()
-  window.history.replaceState({}, '', '/')
+describe('PortalApp: vuelve de pagar un paquete', () => {
+  const RECIBIDO = /Recibimos tu pago/
+  const mindform = { slug: 'mindform', name: 'Mindform', timezone: 'America/Mexico_City' } as any
+  const vuelve = async (compro: string | null, venue = 'mindform') => {
+    if (compro) sessionStorage.setItem('avq:compraDe', JSON.stringify({ venue: compro, cliente: 'c1' }))
+    window.history.replaceState({ delSitio: 1 }, '', '/cuenta?campaign=fall&avq_credits=success#abajo')
+    const r = render(<PortalApp venue={venue} locale="es" theme="light" />); await flushAll(); return r
+  }
+  beforeEach(() => { sessionStorage.clear(); vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(mindform) })
+  afterEach(() => { document.querySelectorAll('avoqado-booking').forEach(e => e.remove()); window.history.replaceState({}, '', '/') })
+
+  it('el aviso se queda hasta cerrarlo; la dirección queda limpia y lo que guardó el sitio, intacto', async () => {
+    await vuelve('mindform')
+    expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
+    expect(window.location.search + window.location.hash).toBe('?campaign=fall#abajo')
+    expect(window.history.state).toEqual({ delSitio: 1 })
+    expect(sessionStorage.getItem('avq:compraDe')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
+    expect(screen.queryByText(RECIBIDO)).toBeNull()
+  })
+
+  it('si el negocio no carga, el aviso está junto al error y sigue al reintentar (codex r1 #1)', async () => {
+    vi.mocked(api.getVenueInfo).mockReset().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(mindform)
+    await vuelve('mindform')
+    expect(screen.getByText('Sin conexión. Revisa tu internet y vuelve a intentar.')).toBeTruthy()
+    expect(screen.getByText(RECIBIDO)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Intentar de Nuevo' })); await flushAll()
+    expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
+  })
+
+  it.each([['compró en otro negocio', 'otro'], ['abrió una liga de regreso sin haber comprado', null]])('%s: no lo dice y deja la marca (codex r1 #2 y #4)', async (_c, compro) => {
+    await vuelve(compro)
+    expect(screen.queryByText(RECIBIDO)).toBeNull()
+    expect(window.location.search).toContain('avq_credits=success')
+  })
+
+  it('con las reservas en la misma página lo dicen ellas, una sola vez (codex r1 #5)', async () => {
+    const reservas = document.createElement('avoqado-booking'); reservas.setAttribute('venue', 'mindform'); document.body.append(reservas)
+    await vuelve('mindform')
+    expect(screen.queryByText(RECIBIDO)).toBeNull()
+    expect(window.location.search).toContain('avq_credits=success')
+  })
+
+  it('el sitio le pone el negocio después de montarla: sale cuando ya sabe cuál es', async () => {
+    const { rerender } = await vuelve('mindform', '')
+    expect(screen.queryByText(RECIBIDO)).toBeNull()
+    rerender(<PortalApp venue="mindform" locale="es" theme="light" />); await flushAll()
+    expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
+  })
 })

@@ -90,7 +90,8 @@ export default function App(props: WidgetProps) {
       class="avq-root"
     >
       <div class={'mx-auto px-4 py-6 ' + widthClass}>
-        <AvisoDelPaquete venue={props.venue} t={createT(props.locale)} />
+        {/* En la ventana del botón no: su compra vuelve a la página general, y el aviso sería el de las reservas de abajo. */}
+        {!props.enVentana && <AvisoDelPaquete venue={props.venue} en="reservas" t={createT(props.locale)} />}
         <BookingFlow props={props} alLeerElNegocio={alLeerElNegocio} />
       </div>
       <Toast />
