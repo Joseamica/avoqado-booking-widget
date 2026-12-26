@@ -385,7 +385,7 @@ describe('BookingFlow booking repair', () => {
       await act(async () => release()); await flush()
       expect(state.selectedSlot.value).toBeNull()
       expect((screen.getByRole('button', { name: /Mi cuenta/i }) as HTMLButtonElement).disabled).toBe(false)
-      expect((screen.getByRole('button', { name: 'Atrás' }) as HTMLButtonElement).disabled).toBe(false)
+      expect(screen.queryByRole('button', { name: 'Atrás' })).toBeNull() // hz:ebce2124:D1: un solo servicio, el calendario es el primer paso
       await act(async () => (screen.getByRole('button', { name: /Mi cuenta/i }) as HTMLButtonElement).click()); await flush()
       expect(state.showPortal.value).toBe(true)
       expect(api.cancelHold).toHaveBeenCalledTimes(1)
@@ -5385,5 +5385,57 @@ describe('hz:be63b0ba:D2 · la reserva ya hecha se queda a la vista', () => {
       llega(cat([{ ...A, price: 999 }], STAFF(['service-a']))); await dejarYVolver()
       expect(state.step.value).toBe(state.getStepConfig(false, true).dateStep)
     })
+  })
+})
+
+describe('hz:ebce2124:D1 · con el día elegido, un solo «Atrás» saca del calendario', () => {
+  const dos = [venue.products[0], { ...venue.products[0], id: 'service-b', name: 'Otro servicio' }]
+  const conPersonal = { staffSelection: { enabled: true, staffByProductId: { 'service-a': [{ id: 'st1', name: 'Lupita R.', photoUrl: null }] } } }
+  const DIA = '8 de octubre de 2026'
+  const boton = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
+  const hay = (name: string | RegExp) => screen.queryByRole('button', { name }) !== null
+  const tocar = async (name: string | RegExp) => { fireEvent.click(boton(name)); await flush() }
+  async function abrir(over: Record<string, unknown>) {
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, ...over } as any)
+    render(<BookingFlow props={props()} />); await flush()
+  }
+  const elegirServicio = async () => { await tocar(/Servicio propio/); await tocar('Añadir'); await tocar('Siguiente') }
+
+  it('varios servicios: regresa a la lista, y el día elegido se conserva', async () => {
+    await abrir({ products: dos }); await elegirServicio(); await tocar(DIA)
+    await tocar('Atrás')
+    expect(boton(/Otro servicio/)).toBeTruthy()
+    expect(hay(DIA)).toBe(false)
+    expect(state.selectedDate.value).toBe('2026-10-08')
+  })
+
+  it('con personal: regresa a elegir con quién, y de ahí a la lista', async () => {
+    await abrir({ products: dos, ...conPersonal }); await elegirServicio(); await tocar('Siguiente'); await tocar(DIA)
+    await tocar('Atrás')
+    expect(document.body.textContent).toContain('Elige a tu profesionista')
+    expect(hay(DIA)).toBe(false)
+    await tocar('Atrás')
+    expect(boton(/Otro servicio/)).toBeTruthy()
+  })
+
+  it('un solo servicio con personal: regresa a elegir con quién, y ahí ya no hay «Atrás»', async () => {
+    await abrir(conPersonal); await tocar('Siguiente'); await tocar(DIA)
+    await tocar('Atrás')
+    expect(document.body.textContent).toContain('Elige a tu profesionista')
+    expect(hay('Atrás')).toBe(false)
+  })
+
+  it('un solo servicio sin personal: no hay paso anterior, así que no sale un «Atrás» que no hace nada', async () => {
+    await abrir({}); await tocar(DIA)
+    expect(hay(/10:00/)).toBe(true)
+    expect(hay('Atrás')).toBe(false)
+  })
+
+  it('desde «Tus datos» el primer «Atrás» sigue regresando al calendario y el segundo sale', async () => {
+    await abrir({ products: dos }); await elegirServicio(); await tocar(DIA); await tocar(/10:00/)
+    await tocar('Atrás')
+    expect(boton(DIA)).toBeTruthy()
+    await tocar('Atrás')
+    expect(boton(/Otro servicio/)).toBeTruthy()
   })
 })

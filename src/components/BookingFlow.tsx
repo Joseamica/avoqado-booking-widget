@@ -1986,8 +1986,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // The global back button is suppressed inside the ClassDetailView (which has
   // its own Atrás link) and on the listing itself. It still fires for the
   // appointments wizard's middle steps and the class flow's seat picker / form.
+  // hz:ebce2124:D1: en citas el día y la hora son la misma pantalla; para «Atrás» cuentan como un solo paso.
+  const pasoEnPantalla = flowType.value === 'appointments' && step.value === config.timeStep && !seatPickerActive ? config.dateStep : step.value
   const showBack = !showLanding && !classDetailActive && (
-    (step.value > (config.serviceStep || config.staffStep || config.dateStep) && step.value < config.confirmStep)
+    (pasoEnPantalla > (config.serviceStep || config.staffStep || config.dateStep) && step.value < config.confirmStep)
     || (step.value === config.timeStep && seatPickerActive)
   ) && !(flowType.value === 'classes' && step.value === config.dateStep)
 
@@ -2047,7 +2049,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       }
       if (flowType.value === 'appointments' && !(await releaseHoldBefore(continueBackFromForm))) return
       continueBackFromForm()
-    } else if (step.value === config.timeStep) {
+    } else if (pasoEnPantalla === config.timeStep) {
       if (seatPickerActive) {
         // Going back from seat picker to time slot selection
         setSeatPickerActive(false)
@@ -2056,11 +2058,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
       } else {
         step.value = config.dateStep
       }
-    } else if (step.value === config.dateStep && config.staffStep) {
+    } else if (pasoEnPantalla === config.dateStep && config.staffStep) {
       step.value = config.staffStep
     } else if (step.value === config.staffStep && hasServiceStep.value) {
       step.value = config.serviceStep
-    } else if (step.value === config.dateStep && hasServiceStep.value) step.value = config.serviceStep
+    } else if (pasoEnPantalla === config.dateStep && hasServiceStep.value) step.value = config.serviceStep
   }
 
   // Founder 18-nov («A», con WhatsApp, correo o Google): un paquete se compra CON la cuenta, nunca con un teléfono escrito a mano.
