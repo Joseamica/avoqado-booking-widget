@@ -431,8 +431,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   // sin esa razón (recién movida, por releer) los dos siguen grises y no se inventa. «Falta tu anticipo» lo dice el aviso del pago.
   const cancela = reservation.cancellation?.allowed
   const noCancelaPor = cancela === false ? reservation.cancellation?.reason : null
-  const noCambia = (sinCambioPor ?? reservation.reschedule?.reason) !== 'DEPOSIT_PENDING'
-    && (!!sinCambioPor || (reservation.reschedule?.allowed === false && !!(cancela || noCancelaPor)))
+  // Pasado el plazo tampoco la cambia aunque pague: ahí «Falta tu anticipo» ya no lo explica.
+  const noCambia = (!!sinCambioPor || (reservation.reschedule?.allowed === false && !!(cancela || noCancelaPor)))
+    && ((sinCambioPor ?? reservation.reschedule?.reason) !== 'DEPOSIT_PENDING' || (!!noCancelaPor && noCancelaPor !== 'NOT_ALLOWED'))
   const porQueNo = !noCancelaPor ? (noCambia ? 'manage.rescheduleCallVenue' : null)
     : !noCambia ? 'manage.askToCancel'
     : noCancelaPor === 'NOT_ALLOWED' ? 'manage.askToChangeOrCancel' : 'manage.tooLateOnline'
