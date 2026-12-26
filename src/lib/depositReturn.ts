@@ -17,7 +17,8 @@ type PaymentOutcome = 'success' | 'cancelled'
 /** `ref`: la marca que viaja en las ligas de regreso de ESA reserva (D681). Si regresa con otra, la vuelta es de otra reserva. */
 type SavedReservation = {
   venue: string; cancelSecret: string; confirmationCode: string; outcome?: PaymentOutcome; ref?: string
-  /** hz:0e9fdf20:D1: fue a pagar el anticipo que pidió el personal (no una reserva en línea). */
+  /** hz:0e9fdf20:D1: la abre la liga de su reserva (`?manage=`): el anticipo que pidió el personal o, desde hz:0f02ba7c:D8, una reserva en
+   *  línea que volvió por la dirección del SERVIDOR. Los textos no salen de aquí: los decide `depositRequestedByStaff`. */
   anticipo?: boolean
   /** hz:0f02ba7c:D7: su página de pago, para «Pagar» en «Tu Reservación» si regresa sin pagar. Es la única: nunca se pide otra. */
   liga?: string
@@ -65,7 +66,7 @@ export function resolveDepositReturn(venue: string) {
   const ref = url.searchParams.get('avq_ref')
   // hz:0e9fdf20:D1: un anticipo que volvió por la dirección del SERVIDOR se guardó sin marca: una vuelta con marca no es la suya.
   if (nuestra && returned && saved && (saved.ref || saved.anticipo) && ref !== (saved.ref ?? null)) saved = null
-  // hz:0e9fdf20:D1: sólo la vuelta del anticipo del personal trae `manage`: la dirección dice qué cita es aunque aquí no se guarde nada.
+  // hz:0e9fdf20:D1 y hz:0f02ba7c:D8: la vuelta que trae `manage` dice qué reserva es, aunque aquí no se guarde nada (reservó desde otro sitio).
   if (returned && manage && (ref || !nuestra)) {
     saved = { ...(saved?.cancelSecret === manage ? saved : { venue, cancelSecret: manage, confirmationCode: '', ...(ref ? { ref } : {}) }), anticipo: true }
   }

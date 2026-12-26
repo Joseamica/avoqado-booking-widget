@@ -1179,9 +1179,9 @@ describe('BookingFlow deposit return through mounted components', () => {
     const porPagar = (secreto: string) => ({
       ...detail, confirmationCode: secreto, depositStatus: 'PENDING', depositRequestedByStaff: true, depositPayable: { ok: true, motivo: null },
     }) as PublicReservationDetail
-    async function abrir(url: string) {
+    async function abrir(url: string, ficha = porPagar) {
       cleanup(); resetSignals(); vi.mocked(api.getReservation).mockClear()
-      vi.mocked(api.getReservation).mockImplementation(async (_slug, secreto) => porPagar(secreto))
+      vi.mocked(api.getReservation).mockImplementation(async (_slug, secreto) => ficha(secreto))
       window.history.replaceState({}, '', url)
       render(<BookingFlow props={props()} />); await flush()
     }
@@ -1247,6 +1247,24 @@ describe('BookingFlow deposit return through mounted components', () => {
       expect(screen.getByRole('status').textContent).toBe(texto)
       expect(window.location.search).toBe('?manage=cita-a&reservationId=r1')
       await advance(5_000); expect(vi.mocked(api.getReservation).mock.calls.length).toBeGreaterThan(1) // viene de pagar: sigue consultando
+    })
+    // hz:0f02ba7c:D8: reservó EN LÍNEA desde el sitio del negocio y el SERVIDOR no lo reconoció: vuelve igual, pero nadie le pidió un anticipo.
+    it.each([
+      ['pagó', 'success', 'Estamos confirmando el depósito'],
+      ['regresó sin pagar', 'cancelled', 'No se completó el pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],
+    ])('reserva en línea que vuelve por la dirección del SERVIDOR · %s: ve SU reserva y no se le habla de un anticipo', async (_caso, payment, texto) => {
+      let pagada = {}
+      const enLinea = (secreto: string) => ({
+        ...porPagar(secreto), status: 'PENDING', depositRequestedByStaff: false, depositPayable: { ok: false, motivo: 'NOT_REQUESTED' }, ...pagada,
+      }) as PublicReservationDetail
+      await abrir(`/studio-a?manage=cita-a&payment=${payment}&reservationId=r1`, enLinea)
+      expect(screen.getByRole('status').textContent).toBe(texto)
+      expect(screen.queryByText(/anticipo/)).toBeNull()
+      await abrir(window.location.href, enLinea) // recargar dice lo mismo
+      expect(screen.getByRole('status').textContent).toBe(texto)
+      pagada = { status: 'CONFIRMED', depositStatus: 'PAID' }
+      await advance(2_500)
+      expect(screen.getByRole('status').textContent).toBe('Pago recibido')
     })
     it('volvió de A por la dirección del SERVIDOR (guardada sin marca) y luego vuelve el pago de otra reserva: no abre A', async () => {
       await abrir('/studio-a?manage=cita-a&payment=cancelled')
