@@ -14,7 +14,7 @@ vi.mock('../api/booking', () => ({
   nuevoNumeroDeApartado: vi.fn(() => 'c' + Array.from({ length: 24 }, () => Math.floor(Math.random() * 36).toString(36)).join('')), // al azar hasta el final, como el real
   // hz:cf6cbc51:D1: sin cotización (como sin red): el resumen dice «—» y se puede reservar igual.
   cotizarCita: vi.fn(() => Promise.reject(new Error('sin cotizar'))),
-  getCustomerCredits: vi.fn(), getCustomerPortal: vi.fn(), createPackCheckout: vi.fn(), getMisReservasDeClase: vi.fn(),
+  payRequestedDeposit: vi.fn(), getCustomerCredits: vi.fn(), getCustomerPortal: vi.fn(), createPackCheckout: vi.fn(), getMisReservasDeClase: vi.fn(),
   esAndroid: () => false, // D656: «Mi cuenta» lo lee al pintarse
 }))
 // «Entra a tu cuenta» de verdad pide un código o Google; aquí sólo importa que, al entrar, guarde la sesión y avise (como el real).
@@ -1159,6 +1159,171 @@ describe('BookingFlow deposit return through mounted components', () => {
     expect(window.location.search).toContain('manage=url-secret')
     expect(screen.queryByText(/correo|WhatsApp|sin cargo|Pago recibido/i)).toBeNull()
   })
+  it.each([
+    ['guardada en el navegador', false], ['con el almacenamiento bloqueado', true],
+  ])('hz:0e9fdf20:D1: vuelve de pagar su anticipo con la liga del WhatsApp (%s): abre su cita una sola vez', async (_caso, bloqueado) => {
+    sessionStorage.setItem('avq:pendingReservation:studio-a', JSON.stringify({ venue: 'studio-a', cancelSecret: 'url-secret', confirmationCode: 'OWN-A', ref: 'r-1' }))
+    if (bloqueado) for (const m of ['getItem', 'setItem'] as const) vi.spyOn(Storage.prototype, m).mockImplementation(() => { throw new DOMException('blocked') })
+    window.history.replaceState({}, '', '/studio-a?manage=url-secret&avq_payment=success&avq_ref=r-1')
+    const p = props()
+    render(<BookingFlow props={p} />)
+    p.hostElement.dispatchEvent(new CustomEvent('_avq_show_manage', { detail: { cancelSecret: 'url-secret' } })) // index.html también la pide
+    await flush()
+    expect(screen.getAllByText('OWN-A')).toHaveLength(1)
+    expect(api.getReservation).toHaveBeenCalledTimes(1)
+    expect(api.getReservation).toHaveBeenCalledWith('studio-a', 'url-secret', expect.any(AbortSignal))
+    expect(screen.queryByText(/No pudimos recuperar esta reserva/)).toBeNull()
+    expect(window.location.search).toBe('?manage=url-secret') // recargar abre la cita sin repetir la vuelta
+  })
+  describe('hz:0e9fdf20:D1: dos ligas en la misma pestaña', () => {
+    const porPagar = (secreto: string) => ({
+      ...detail, confirmationCode: secreto, depositStatus: 'PENDING', depositRequestedByStaff: true, depositPayable: { ok: true, motivo: null },
+    }) as PublicReservationDetail
+    async function abrir(url: string) {
+      cleanup(); resetSignals(); vi.mocked(api.getReservation).mockClear()
+      vi.mocked(api.getReservation).mockImplementation(async (_slug, secreto) => porPagar(secreto))
+      window.history.replaceState({}, '', url)
+      render(<BookingFlow props={props()} />); await flush()
+    }
+    it('paga el anticipo de A y abre la liga de B: abre B, sin el aviso de A; recargar la vuelta de A sigue abriendo A', async () => {
+      savePendingReservation('studio-a', { cancelSecret: 'cita-a', confirmationCode: 'cita-a', ref: 'r-a', anticipo: true })
+      await abrir('/studio-a?manage=cita-a&avq_payment=success&avq_ref=r-a')
+      expect(screen.getByText('cita-a')).toBeTruthy()
+      await abrir('/studio-a?manage=cita-a')
+      expect(screen.getByText('cita-a')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando tu pago…')
+      await abrir('/studio-a?manage=cita-b')
+      expect(screen.getByText('cita-b')).toBeTruthy()
+      expect(vi.mocked(api.getReservation).mock.calls.map(c => c[1])).toEqual(['cita-b'])
+      expect(screen.getByRole('status').textContent).toContain('Falta tu anticipo')
+    })
+    // Desde «Mi cuenta» la dirección no trae `?manage=`. El SERVIDOR entrega la MISMA liga mientras siga abierta: regresa con la
+    // dirección que mandó el PRIMER toque.
+    async function miCuenta() {
+      const p = props()
+      window.history.replaceState({}, '', '/studio-a')
+      vi.mocked(api.getReservation).mockImplementation(async (_slug, x) => porPagar(x))
+      render(<BookingFlow props={p} />); await flush()
+      return p
+    }
+    async function abrirYPagar(p: WidgetProps, secreto: string) {
+      await act(async () => { p.hostElement.dispatchEvent(new CustomEvent('_avq_show_manage', { detail: { cancelSecret: secreto } })) }); await flush()
+      expect(screen.getByText(secreto)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Pagar anticipo · $500' })); await flush()
+      return vi.mocked(api.payRequestedDeposit).mock.calls.slice(-1)[0][2]
+    }
+    it.each([
+      ['regresó sin pagar y tocó otra vez', () => Promise.resolve({ checkoutUrl: '#pago' })],
+      ['el primer toque perdió la respuesta', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ])('paga en el segundo intento con la liga del primero (%s): abre su cita con «Estamos confirmando»', async (_caso, primero) => {
+      vi.mocked(api.payRequestedDeposit).mockImplementationOnce(primero as any).mockResolvedValue({ checkoutUrl: '#pago' })
+      const { successUrl, cancelUrl } = await abrirYPagar(await miCuenta(), 'cita-a')
+      if (sessionStorage.length) { await abrir(cancelUrl); expect(screen.getByRole('status').textContent).toContain('No se completó el pago') }
+      fireEvent.click(screen.getByRole('button', { name: 'Pagar anticipo · $500' })); await flush()
+      expect(api.payRequestedDeposit).toHaveBeenCalledTimes(2)
+      await abrir(successUrl)
+      expect(screen.getByText('cita-a')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando tu pago…')
+    })
+    it('dos citas desde «Mi cuenta»: la vuelta de una no abre la otra', async () => {
+      vi.mocked(api.payRequestedDeposit).mockResolvedValue({ checkoutUrl: '#pago' })
+      const p = await miCuenta()
+      const deA = await abrirYPagar(p, 'cita-a')
+      const deB = await abrirYPagar(p, 'cita-b')
+      await abrir(deA.successUrl)
+      expect(api.getReservation).not.toHaveBeenCalled()
+      expect(screen.getByText(/No pudimos recuperar esta reserva/)).toBeTruthy()
+      await abrir(deB.successUrl)
+      expect(screen.getByText('cita-b')).toBeTruthy()
+    })
+
+    // El dominio del sitio no coincide con el registrado: el SERVIDOR ignora nuestras direcciones y regresa a la liga de la cita.
+    it.each([
+      ['success', 'Estamos confirmando tu pago…'], ['cancelled', 'No se completó el pago. Puedes intentarlo otra vez.'],
+    ])('regresa por la dirección propia del SERVIDOR (payment=%s): es la vuelta de ESA cita, aunque haya otra guardada', async (payment, texto) => {
+      savePendingReservation('studio-a', { cancelSecret: 'otra', confirmationCode: 'otra' })
+      await abrir(`/studio-a?manage=cita-a&payment=${payment}&reservationId=r1`)
+      expect(screen.getByText('cita-a')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toBe(texto)
+      expect(window.location.search).toBe('?manage=cita-a&reservationId=r1')
+      await advance(5_000); expect(vi.mocked(api.getReservation).mock.calls.length).toBeGreaterThan(1) // viene de pagar: sigue consultando
+    })
+    it('volvió de A por la dirección del SERVIDOR (guardada sin marca) y luego vuelve el pago de otra reserva: no abre A', async () => {
+      await abrir('/studio-a?manage=cita-a&payment=cancelled')
+      expect(screen.getByText('cita-a')).toBeTruthy()
+      await abrir('/studio-a?avq_payment=success&avq_ref=de-otra&payment=success')
+      expect(api.getReservation).not.toHaveBeenCalled()
+      expect(screen.getByText(/No pudimos recuperar esta reserva/)).toBeTruthy()
+    })
+    it('la vuelta con nuestras direcciones también quita `payment`, y recargar sigue diciendo lo mismo', async () => {
+      savePendingReservation('studio-a', { cancelSecret: 'cita-a', confirmationCode: 'cita-a', ref: 'cita-a', anticipo: true })
+      await abrir('/studio-a?manage=cita-a&avq_payment=success&avq_ref=cita-a&payment=success')
+      expect(window.location.search).toBe('?manage=cita-a')
+      await abrir('/studio-a?manage=cita-a')
+      expect(screen.getByRole('status').textContent).toBe('Estamos confirmando tu pago…')
+    })
+    it.each([
+      ['sin `manage`, `payment` solo no es una vuelta', '/studio-a/appointments?payment=success&reservationId=r1', undefined],
+      ['la vuelta de una reserva en línea conserva `payment` en la dirección', '/studio-a/appointments?avq_payment=success&payment=success', 'cita-a'],
+    ])('reserva en línea, como hoy: %s', async (_caso, url, guardada) => {
+      if (guardada) savePendingReservation('studio-a', { cancelSecret: guardada, confirmationCode: guardada })
+      await abrir(url)
+      expect(Boolean(screen.queryByText('cita-a'))).toBe(Boolean(guardada))
+      expect(window.location.search).toContain('payment=success')
+      expect(screen.queryByText(/No pudimos recuperar esta reserva/)).toBeNull()
+    })
+
+    it.each([
+      ['el anticipo guardado y sin `manage` en la dirección', true, '/studio-a'],
+      ['una reserva en línea guardada, aunque la dirección traiga otra', undefined, '/studio-a?manage=cita-b'],
+    ])('como hoy, manda la guardada: %s', async (_caso, anticipo, url) => {
+      savePendingReservation('studio-a', { cancelSecret: 'cita-a', confirmationCode: 'cita-a', ref: 'r-a', anticipo })
+      await abrir(url)
+      expect(screen.getByText('cita-a')).toBeTruthy()
+    })
+  })
+  it.each([
+    ['abre la liga de su cita', '/studio-a?manage=cita-a'],
+    ['vuelve de pagar su anticipo', '/studio-a?manage=cita-a&avq_payment=success&avq_ref=cita-a'],
+  ])('hz:0e9fdf20:D1: %s con mala señal y falla la lectura del negocio: «Intentar de Nuevo» la repite las veces que haga falta y llega a SU cita', async (_caso, url) => {
+    vi.mocked(api.getVenueInfo).mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce(new TypeError('offline'))
+    window.history.replaceState({}, '', url)
+    render(<BookingFlow props={props()} />); await flush()
+    for (const lecturas of [2, 3]) {
+      expect(screen.getByText('Algo salió mal. Por favor intenta de nuevo.')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Intentar de Nuevo' })); await flush()
+      expect(api.getVenueInfo).toHaveBeenCalledTimes(lecturas)
+    }
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+    expect(api.getReservation).toHaveBeenCalledTimes(1)
+    expect(api.getReservation).toHaveBeenCalledWith('studio-a', 'cita-a', expect.any(AbortSignal))
+  })
+  // hz:0e9fdf20:D1: el sitio abre el widget en una ventana; con la primera lectura del negocio colgada, el cliente la cierra y la vuelve a abrir.
+  it.each([
+    ['se corta', (fin: any) => fin.falla(new TypeError('offline'))],
+    ['por fin contesta', (fin: any) => fin.llega({ ...venue })],
+  ])('la lectura del negocio que quedó de la ventana cerrada %s: ni tapa la nueva ni le borra lo que ya eligió', async (_caso, termina) => {
+    let fin: any
+    vi.mocked(api.getVenueInfo).mockImplementationOnce(() => new Promise((llega, falla) => { fin = { llega, falla } }))
+    const cerrada = render(<BookingFlow props={props()} />); await flush(); cerrada.unmount()
+    await openAppointmentForm()
+    const nombre = screen.getByLabelText(/Nombre/)
+    await act(async () => termina(fin)); await flush()
+    expect(screen.queryByText('Algo salió mal. Por favor intenta de nuevo.')).toBeNull()
+    expect(screen.getByLabelText(/Nombre/)).toBe(nombre)
+  })
+  it('… y si la nueva sigue cargando cuando la de antes se corta: sigue «Cargando…», no una página en blanco', async () => {
+    const lecturas: any[] = []
+    vi.mocked(api.getVenueInfo).mockImplementation(() => new Promise((llega, falla) => { lecturas.push({ llega, falla }) }))
+    const cerrada = render(<BookingFlow props={props()} />); await flush(); cerrada.unmount()
+    expect(state.isLoading.value).toBe(false) // cerrada, no deja girando a otro widget de la página
+    render(<BookingFlow props={props()} />); await flush()
+    await act(async () => lecturas[0].falla(new TypeError('offline'))); await flush()
+    expect(screen.getByText('Cargando horarios disponibles...')).toBeTruthy()
+    await act(async () => lecturas[1].llega({ ...venue })); await flush()
+    expect(screen.queryByText('Cargando horarios disponibles...')).toBeNull()
+    expect(screen.getByRole('button', { name: '8 de octubre de 2026' })).toBeTruthy()
+  })
   it('a return whose first read fails shows neutral financial notice and retries with a real click', async () => {
     sessionStorage.setItem('avq:pendingReservation:studio-a', JSON.stringify(saved)); window.history.replaceState({}, '', '?avq_payment=cancelled')
     vi.mocked(api.getReservation).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(detail)
@@ -2065,6 +2230,48 @@ describe('D684b: el widget le dice a la página si hay citas', () => {
   it('/appointments sigue como en main: sin productos abre el calendario', async () => {
     await avisoAlCargar([])
     expect(screen.getByRole('button', { name: '8 de octubre de 2026' })).toBeTruthy()
+  })
+})
+
+describe('hz:0e9fdf20:D1: el negocio no recibe reservas en línea', () => {
+  // La respuesta mínima del SERVIDOR, tal cual: sin logo, dirección, horario, `canCharge` ni nada más.
+  const minima = { name: 'Studio A', slug: 'studio-a', phone: null, timezone: 'America/Mexico_City', products: [], publicBooking: { enabled: false } }
+  const NO_DISPONIBLE = 'Reservaciones en línea no disponibles'
+  const porPagar = {
+    ...detail, depositAmount: '300', depositStatus: 'PENDING', depositRequestedByStaff: true, depositPayable: { ok: true, motivo: null },
+    reschedule: { allowed: true, kind: 'appointment', minHoursBeforeStart: 2, productId: 'service-a' },
+  }
+  async function abrir(url: string, flowType: WidgetProps['flowType'] = 'unified') {
+    window.history.replaceState({}, '', url)
+    vi.mocked(api.getVenueInfo).mockResolvedValue(minima as unknown as PublicVenueInfo)
+    vi.mocked(api.getReservation).mockResolvedValue(porPagar as unknown as PublicReservationDetail)
+    const p = { ...props(), flowType }
+    render(<BookingFlow props={p} />); await flush()
+    return p
+  }
+
+  it.each(['unified', 'appointments', 'classes'] as const)('la liga de su cita (%s) la abre con su botón de pagar; «Atrás» lleva a «no disponible»; sin errores en la consola', async flowType => {
+    const errores = vi.spyOn(console, 'error')
+    await abrir('/studio-a?manage=url-secret', flowType)
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pagar anticipo · $300' })).toBeTruthy()
+    expect(screen.queryByText(NO_DISPONIBLE)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Hacer una Nueva Reservación' })).toBeNull() // ahí no se puede
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar horario' })); await flush()
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Atrás' }).pop()!); await flush()
+    expect(screen.getByText(NO_DISPONIBLE)).toBeTruthy()
+    expect(screen.queryByText('OWN-A')).toBeNull()
+    expect(window.location.search).toBe('')
+    expect(errores).not.toHaveBeenCalled()
+  })
+
+  it('sin la liga de una cita: «no disponible», como hoy, también si pide «Mi cuenta»; y no ofrece paquetes', async () => {
+    const p = await abrir('/studio-a')
+    expect(screen.getByText(NO_DISPONIBLE)).toBeTruthy()
+    await act(async () => { p.hostElement.dispatchEvent(new CustomEvent('_avq_show_account')) }); await flush()
+    expect(screen.getByText(NO_DISPONIBLE)).toBeTruthy()
+    expect(api.getReservation).not.toHaveBeenCalled(); expect(api.getCreditPacks).not.toHaveBeenCalled()
   })
 })
 
@@ -4851,6 +5058,22 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
         fireEvent.click(boton('Gestionar')); await flush(); await flush()
         expect(screen.getByText('OTRA-1')).toBeTruthy()
         expect(texto()).not.toContain('Volviste del pago')
+      })
+
+      it('hz:0e9fdf20:D1: volvió de pagar una y abre OTRA con su anticipo por pagar desde «Mi cuenta»: la puede pagar', async () => {
+        entrar()
+        vi.mocked(api.getCustomerPortal).mockResolvedValue(portalCon([{
+          confirmationCode: 'OTRA-1', cancelSecret: 'sec-otra', status: 'CONFIRMED', startsAt: '2026-10-09T21:00:00Z',
+          endsAt: '2026-10-09T21:50:00Z', product: { id: 'class-a', name: 'Lagree' },
+        }]))
+        await volverDeStripe(pagada)
+        vi.mocked(api.getReservation).mockResolvedValue({
+          ...pagada, confirmationCode: 'OTRA-1', depositStatus: 'PENDING', depositRequestedByStaff: true, depositPayable: { ok: true, motivo: null },
+        } as PublicReservationDetail)
+        fireEvent.click(boton('Ver mis reservas')); await flush(); await flush()
+        fireEvent.click(boton('Gestionar')); await flush(); await flush()
+        expect(screen.getByRole('status').textContent).toContain('Falta tu anticipo de $325')
+        expect(boton('Pagar anticipo · $325')).toBeTruthy()
       })
 
       it('el depósito todavía pendiente: «Gestionar» como hoy, con «Estamos confirmando el depósito»', async () => {

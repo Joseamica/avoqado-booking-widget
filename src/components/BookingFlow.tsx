@@ -81,6 +81,7 @@ import {
 
 interface BookingFlowProps {
   props: WidgetProps
+  alLeerElNegocio?: (info: PublicVenueInfo) => void
 }
 
 const MANAGE_STEP = 99
@@ -263,7 +264,7 @@ function formatHoursLabel(
   return tx.closed
 }
 
-export function BookingFlow({ props }: BookingFlowProps) {
+export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const t = createT(props.locale)
   const recoveryRef = useRef<(ReturnType<typeof resolveDepositReturn> & { venue: string }) | null>(null)
   if (recoveryRef.current?.venue !== props.venue) {
@@ -922,14 +923,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (contarTipos(info).clases > 0 && creditPacks.value.length > 0) setShowCreditPacksModal(true)
   }, [venueInfo.value, creditPacksLoaded.value])
 
-  // Load venue info on mount
+  // Load venue info on mount (and again with «Intentar de Nuevo», como `PortalApp`)
+  const [intento, setIntento] = useState(0)
   useEffect(() => {
     if (!props.venue) return
+    let vigente = true // al desmontar o repetir, lo que conteste la lectura de antes ya no cuenta
     isLoading.value = true
     apiError.value = null
     api.getVenueInfo(props.venue)
       .then(info => {
+        if (!vigente) return
         estrenarCatalogo(info)
+        alLeerElNegocio?.(info)
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
@@ -990,7 +995,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // dead-end at checkout, so we hide it entirely: treat it as "no packs".
         // Free reservations are unaffected. Older backends omit canCharge
         // (undefined) → we keep the previous always-fetch behavior.
-        if (info.canCharge === false) {
+        if (info.canCharge === false || !info.publicBooking.enabled) { // hz:0e9fdf20:D1: sin reservas en línea no hay dónde enseñarlos
           creditPacks.value = []
           creditPacksLoaded.value = true
           props.hostElement.dispatchEvent(new CustomEvent('avoqado:credit-packs-loaded', {
@@ -1015,6 +1020,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         }
       })
       .catch((err) => {
+        if (!vigente) return
         // Apagado se VE y se EXPLICA: cuando el server dice POR QUÉ (reservas en línea
         // deshabilitadas, el plan del negocio no las incluye…), ese mensaje se muestra tal
         // cual; el genérico "Algo salió mal" dejaba al cliente sin saber qué pasó ni a quién
@@ -1022,8 +1028,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const serverMessage = typeof err?.data?.message === 'string' ? err.data.message : null
         apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage ?? t('errors.generic'))
       })
-      .finally(() => { isLoading.value = false })
-  }, [props.venue])
+      .finally(() => { if (vigente) isLoading.value = false })
+    return () => { vigente = false; isLoading.value = false }
+  }, [props.venue, intento])
 
   // Notify the hosted page (book.avoqado.io) whenever auth state changes so it
   // can swap the drawer "Iniciar sesión" CTA for a logged-in profile label.
@@ -1755,7 +1762,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         <p style={{ fontWeight: '600', color: 'var(--avq-fg, #111827)', marginBottom: '8px' }}>{apiError.value}</p>
         <button
           type="button"
-          onClick={() => { apiError.value = null; isLoading.value = false }}
+          onClick={() => setIntento(n => n + 1)}
           style={{ fontSize: '14px', color: 'var(--avq-accent, #6366f1)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }}
         >
           {t('actions.retry')}
@@ -1835,7 +1842,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
     usadas: usadas || c.sesiones, saldo: saldo ?? null, ilimitado: c.pagaCon === 'ilimitado', soloEstaClase: c.soloEstaClase, sonClases: c.sonClases,
   })
 
-  if (!info.publicBooking.enabled) {
+  const enGestion = step.value === MANAGE_STEP && manageOwnerRef.current?.venue === props.venue
+    && manageOwnerRef.current.secret === manageSecret.value
+  // hz:0e9fdf20:D1: la liga de su cita (pagar, cancelar, cambiar) abre aunque el negocio no reciba reservas en línea.
+  if (!info.publicBooking.enabled && !enGestion) {
     return (
       <div class="avq-animate-in" style={{ padding: '48px 0', textAlign: 'center' }}>
         <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'var(--avq-muted, #f8f9fb)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
@@ -1912,9 +1922,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
 
   // Manage booking screen
-  const ownedManage = manageOwnerRef.current?.venue === props.venue
-    && manageOwnerRef.current.secret === manageSecret.value
-  if (step.value === MANAGE_STEP && ownedManage) {
+  if (enGestion) {
     return (
       <div>
         <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px' }} />
@@ -1929,6 +1937,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           onBack={() => closeManage(info)}
           depositReturn={!!recovery.saved && recovery.saved.cancelSecret === manageSecret.value}
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
+          returnIsForAnother={!!recovery.saved && recovery.saved.cancelSecret !== manageSecret.value}
           paymentCancelled={recovery.saved?.outcome === 'cancelled' && recovery.saved?.cancelSecret === manageSecret.value}
           // Task 14: de vuelta de Stripe, la clase ya CONFIRMED y pagada enseña «¡Tu lugar está apartado!» con lo GUARDADO (clase,
           // coach y lugares del GET); si sigue pendiente, falló o venció, «Gestionar» como hoy. Fix r1 #1: sólo para la reserva de ESA
