@@ -430,7 +430,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const horariosPedidos = useRef(0) // turno de la última consulta con «Cargando…»: la de lo que está elegido
   const horariosALaVista = useRef(0) // turno de la lista que se está enseñando
   const horariosEnCamino = useRef<string | null>(null) // qué pide la que está en «Cargando…»
-  const faltaCatalogo = useRef<{ venue: string; productKey: string; duration?: number; enCamino: boolean } | null>(null) // ver traerElCatalogoNuevo
+  const recuperarCita = useRef<(() => Promise<void>) | null>(null) // lo que falló fue el catálogo: «Intentar de Nuevo» repite eso
   // hz:a71fa74a:D7 (auditoría r2 #1): el número de la reserva que sale sin apartado (mesa, evento, apartado rechazado). El SERVIDOR lo guarda
   // en la reserva y, si vuelve a tocar tras perder la respuesta, le contesta la misma.
   const numeroSinApartado = useRef<{ pedido: string; id: string } | null>(null)
@@ -1486,86 +1486,79 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   async function recoverAppointmentWindow(draft?: GuestFormData, expectedBaseDurationMin?: number): Promise<void> {
     if (draft) setGuestDraft(draft)
-    const continueRecovery = () => {
+    const flujo = flowType.value
+    const continueRecovery = async () => {
+      // hz:dfe25992:D32: si el catálogo no llega se dice (abajo): esta lista tampoco llegó. Lo pedido con la duración de antes ya no cuenta.
+      const olvidaLoPedido = () => { horariosPedidos.current = ++turnoDeHorarios.current; horariosEnCamino.current = null }
+      olvidaLoPedido()
+      setHorasFallaron(null)
+      setSlotsLoading(true)
       selectedSlot.value = null
       selectedSpotIds.value = []
+      setSlots([])
       setShowCreditSelector(false)
       setShowNoCreditsBuyPrompt(false)
       setShowPaymentSelector(false)
       setPendingFormData(null)
-      faltaCatalogo.current = { venue: props.venue, productKey: idsElegidos(), duration: expectedBaseDurationMin, enCamino: false }
-      return traerElCatalogoNuevo()
+
+      try {
+        const fresh = await api.getVenueInfo(props.venue)
+        if (flowType.value !== flujo) return // ya está en «Clases»: no se le cambia lo que eligió
+        const previousProducts = selectedProducts.value.length > 0
+          ? selectedProducts.value
+          : (selectedProduct.value ? [selectedProduct.value] : [])
+        const reconciled = reconcileAppointmentSelection(previousProducts, selectedModifiers.value, fresh)
+
+        estrenarCatalogo(fresh)
+        selectedProducts.value = reconciled.products
+        selectedProduct.value = reconciled.products[0] ?? null
+        selectedModifiers.value = reconciled.modifiers
+        baseDurationOverrideRef.current =
+          reconciled.products.length === previousProducts.length && reconciled.products.every((p, i) => p.id === previousProducts[i].id) && Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
+            ? { productKey: reconciled.products.map(product => product.id).join(','), duration: expectedBaseDurationMin! }
+            : null
+
+        const freshEligibleStaff = intersectEligibleStaff(
+          fresh.staffSelection?.staffByProductId ?? {},
+          reconciled.products.map(product => product.id),
+        )
+        if (selectedStaffId.value && !freshEligibleStaff.some(staff => staff.id === selectedStaffId.value)) {
+          selectedStaffId.value = null
+          showToast(t('staffSelection.changed'), 'error')
+        } else if (reconciled.changed) {
+          showToast(t('staffSelection.catalogChanged'), 'error')
+        } else {
+          showToast(t('errors.appointmentWindowChanged'), 'error')
+        }
+
+        const freshVisible = fresh.products.filter(product => product.type !== 'CLASS')
+        const freshHasStaff = fresh.staffSelection?.enabled === true
+        const freshConfig = getStepConfig(pasaPorServicios(freshVisible), freshHasStaff)
+        if (reconciled.products.length === 0) {
+          selectedDate.value = null
+          step.value = freshConfig.serviceStep || freshConfig.staffStep || freshConfig.dateStep
+          return
+        }
+        if (freshHasStaff && freshEligibleStaff.length === 0) {
+          selectedDate.value = null
+          step.value = freshConfig.staffStep
+          return
+        }
+        step.value = selectedDate.value ? freshConfig.timeStep : freshConfig.dateStep
+        if (selectedDate.value) await fetchSlots()
+      } catch (err: any) {
+        if (flowType.value !== flujo) return
+        olvidaLoPedido()
+        setSlots([])
+        setHorasFallaron(porQueFallaron(err, t))
+        recuperarCita.current = continueRecovery
+        step.value = config.timeStep
+      } finally {
+        if (horariosEnCamino.current === null) setSlotsLoading(false)
+      }
     }
     if (!(await releaseHoldBefore(continueRecovery))) return
     await continueRecovery()
-  }
-
-  const elegidos = () => selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : [])
-  const idsElegidos = () => elegidos().map(product => product.id).join(',')
-
-  // hz:dfe25992:D32: el SERVIDOR dijo que la cita cambió. Hasta tener el catálogo nuevo nadie pide horas: con la duración o el complemento
-  // de antes, un día con lugar saldría lleno. `fetchSlots` pasa por aquí (reintentar, otro día), y lo que ya venía deja de contar.
-  async function traerElCatalogoNuevo(): Promise<void> {
-    const falta = faltaCatalogo.current
-    if (!falta || falta.enCamino) return
-    falta.enCamino = true
-    horariosPedidos.current = ++turnoDeHorarios.current
-    horariosEnCamino.current = null
-    setSlots([])
-    setHorasFallaron(null)
-    setSlotsLoading(true)
-    try {
-      const fresh = await api.getVenueInfo(props.venue)
-      if (faltaCatalogo.current !== falta) return
-      faltaCatalogo.current = null
-      setSlotsLoading(false)
-      const previousProducts = elegidos()
-      const reconciled = reconcileAppointmentSelection(previousProducts, selectedModifiers.value, fresh)
-
-      estrenarCatalogo(fresh)
-      selectedProducts.value = reconciled.products
-      selectedProduct.value = reconciled.products[0] ?? null
-      selectedModifiers.value = reconciled.modifiers
-      baseDurationOverrideRef.current =
-        reconciled.products.map(product => product.id).join(',') === falta.productKey && Number.isInteger(falta.duration) && falta.duration! > 0
-          ? { productKey: falta.productKey, duration: falta.duration! }
-          : null
-
-      const freshEligibleStaff = intersectEligibleStaff(
-        fresh.staffSelection?.staffByProductId ?? {},
-        reconciled.products.map(product => product.id),
-      )
-      if (selectedStaffId.value && !freshEligibleStaff.some(staff => staff.id === selectedStaffId.value)) {
-        selectedStaffId.value = null
-        showToast(t('staffSelection.changed'), 'error')
-      } else if (reconciled.changed) {
-        showToast(t('staffSelection.catalogChanged'), 'error')
-      } else {
-        showToast(t('errors.appointmentWindowChanged'), 'error')
-      }
-
-      const freshVisible = fresh.products.filter(product => product.type !== 'CLASS')
-      const freshHasStaff = fresh.staffSelection?.enabled === true
-      const freshConfig = getStepConfig(pasaPorServicios(freshVisible), freshHasStaff)
-      if (reconciled.products.length === 0) {
-        selectedDate.value = null
-        step.value = freshConfig.serviceStep || freshConfig.staffStep || freshConfig.dateStep
-        return
-      }
-      if (freshHasStaff && freshEligibleStaff.length === 0) {
-        selectedDate.value = null
-        step.value = freshConfig.staffStep
-        return
-      }
-      step.value = selectedDate.value ? freshConfig.timeStep : freshConfig.dateStep
-      if (selectedDate.value) await fetchSlots()
-    } catch (err: any) {
-      if (faltaCatalogo.current !== falta) return
-      falta.enCamino = false
-      setSlotsLoading(false)
-      setHorasFallaron(porQueFallaron(err, t))
-      if (step.value === config.formStep) step.value = config.timeStep
-    }
   }
 
   // Fetch available slots for a date. `callado`: refresca sin «Cargando…», no releva a la consulta en curso (alargaría la espera) y, si
@@ -1574,7 +1567,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const date = selectedDate.value
     const info = venueInfo.value
     if (!date || !info) return
-    if (faltaCatalogo.current?.venue === props.venue && flowType.value === 'appointments') return callado ? undefined : traerElCatalogoNuevo()
     // Map UI flow type → server type filter. 'unified' sends no filter, so
     // server returns the full result as before. The mapping is intentionally
     // explicit so future flow types (e.g. 'eventos') can extend it cleanly.
@@ -1617,6 +1609,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (!callado) {
       horariosPedidos.current = turno
       horariosEnCamino.current = pide
+      recuperarCita.current = null
       setSlotsLoading(true)
       setHorasFallaron(null)
     }
@@ -3496,7 +3489,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 // Omitting onJoinWaitlist hides the CTA (DateTimePickerSquare
                 // only renders it when the handler is provided). Re-add once a
                 // real public join-waitlist API exists.
-                sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => { void fetchSlots() }} t={t} /> : undefined}
+                sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => { void (recuperarCita.current ?? fetchSlots)() }} t={t} /> : undefined}
                 locale={props.locale}
                 t={t}
               />
@@ -3579,7 +3572,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             }}
             timezone={info.timezone}
             isLoading={slotsLoading}
-            sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => { void fetchSlots() }} t={t} /> : undefined}
+            sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => { void (recuperarCita.current ?? fetchSlots)() }} t={t} /> : undefined}
             t={t}
           />
         )}

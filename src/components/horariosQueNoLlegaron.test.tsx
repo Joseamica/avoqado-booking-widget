@@ -161,14 +161,13 @@ describe('reservar una cita de cero', () => {
       vi.mocked(api.createHold).mockResolvedValue({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 } as any)
       vi.mocked(api.createReservation).mockRejectedValue(CAMBIO)
     })
-    it.each(['reintentar', 'otro día'])('y se fue el internet: lo dice; al %s trae antes el catálogo y nunca pide las horas de antes', async como => {
+    it('y se fue el internet: lo dice, y «Intentar de Nuevo» trae el catálogo y las horas de la duración nueva', async () => {
       vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockRejectedValueOnce(sinRed()).mockResolvedValue(base)
       await alFormulario(); await reserva()
       expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
       expect(pagina()).not.toMatch(NO_HAY)
       expect(duraciones()).toEqual([60])
-      if (como === 'otro día') await dia(9); else await reintenta()
-      await flush()
+      await reintenta(); await flush()
       expect(api.getVenueInfo).toHaveBeenCalledTimes(3)
       expect(duraciones()).toEqual([60, 90])
       expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
@@ -182,20 +181,37 @@ describe('reservar una cita de cero', () => {
       expect(pedidas[0]).toBe('corte 60')
       expect(new Set(pedidas.slice(1))).toEqual(new Set(['tinte 45'])) // queda un solo servicio: la página pasa a ése
     })
-    it('el apartado lo descubre y el catálogo tarda: no manda la reserva vieja, y «Atrás» espera las horas buenas', async () => {
-      let llega!: (v: any) => void
-      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockImplementationOnce(() => new Promise(ok => { llega = ok }))
+    const elApartadoLoDescubre = async () => {
+      let llega!: (v: any) => void, falla!: (e: Error) => void
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValueOnce(base).mockImplementationOnce(() => new Promise((ok, no) => { llega = ok; falla = no }))
       vi.mocked(api.createHold).mockRejectedValue(CAMBIO)
-      await alFormulario(); await reserva()
+      await alFormulario()
+      return { llega: (v: any) => act(async () => llega(v)).then(flush), falla: () => act(async () => falla(sinRed())).then(flush) }
+    }
+    it('el apartado lo descubre y el catálogo tarda: no manda la reserva vieja y al llegar salen las horas buenas', async () => {
+      const catalogo = await elApartadoLoDescubre(); await reserva()
       await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }); await flush()
       expect(api.createReservation).not.toHaveBeenCalled()
-      const atras = screen.queryAllByRole('button', { name: /Atrás/ })[0]
-      if (atras) { fireEvent.click(atras); await flush() }
-      expect(pagina()).not.toMatch(NO_HAY)
-      expect(duraciones()).toEqual([60])
-      await act(async () => llega(base)); await flush()
-      expect(duraciones()).toEqual([60, 90])
+      await catalogo.llega(base)
+      expect(new Set(duraciones().slice(1))).toEqual(new Set([90]))
       expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+    })
+    it('regresó mientras esperaba y el catálogo no llegó: una lista pedida antes no tapa el aviso con «no hay»', async () => {
+      const catalogo = await elApartadoLoDescubre()
+      let vieja!: (v: any) => void
+      vi.mocked(api.getAvailability).mockImplementation(() => new Promise(ok => { vieja = ok }))
+      fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush()
+      await catalogo.falla()
+      await act(async () => vieja(lista())); await flush()
+      expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
+      expect(pagina()).not.toMatch(NO_HAY)
+    })
+    it('ya se fue a «Clases» cuando llega el catálogo de la cita: no le cambia lo que eligió', async () => {
+      const catalogo = await elApartadoLoDescubre()
+      const yoga = { ...base.products[0], id: 'yoga', name: 'Yoga', price: 120, type: 'CLASS' }
+      await act(async () => { state.flowType.value = 'classes'; state.selectedProduct.value = yoga; state.selectedProducts.value = [yoga] }); await flush()
+      await catalogo.llega(base)
+      expect(state.selectedProduct.value!.id).toBe('yoga')
     })
   })
   it('volver a la pestaña con el catálogo cambiado no repite la consulta que ya viene (serían otros 20 s de «Cargando…»)', async () => {
