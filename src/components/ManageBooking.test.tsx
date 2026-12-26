@@ -597,8 +597,8 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
     vi.mocked(api.getAvailability).mockResolvedValue({ date: '2026-10-09', slots: [{ ...hora, available: true, classSessionId: 'cs-otra', capacity: 10, remaining: 5 }] } as any)
     vi.mocked(api.getRescheduleAvailability).mockResolvedValue({ date: '2026-10-09', slots: [{ ...hora, available: true }] })
     vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'own-hold', expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 })
-    vi.mocked(api.rescheduleAppointment).mockImplementation(confirma ?? (async () => ({ ...hora, ...contesta, confirmationCode: 'OWN-A', status: 'CONFIRMED' })))
-    vi.mocked(api.rescheduleReservation).mockResolvedValue({ ...hora, ...contesta, confirmationCode: 'NEW-C', status: 'CONFIRMED', partySize: 1, spotIds: [] })
+    vi.mocked(api.rescheduleAppointment).mockImplementation(confirma ?? (async () => ({ ...hora, confirmationCode: 'OWN-A', status: 'CONFIRMED', ...contesta })))
+    vi.mocked(api.rescheduleReservation).mockResolvedValue({ ...hora, confirmationCode: 'NEW-C', status: 'CONFIRMED', partySize: 1, spotIds: [], ...contesta })
     const view = render(<ManageBooking {...props} locale={locale} t={createT(locale)} timezone={timezone} venueInfo={{ ...venue, timezone }} />); await flush()
     fireEvent.click(screen.getByRole('button', { name: cambiarHorario })); await flush()
     fireEvent.click(screen.getByRole('button', { name: '9' })); await flush()
@@ -791,9 +791,17 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
     expect(screen.getAllByRole('button', { name: /^\d\d:\d\d$/ }).map(b => b.textContent)).toEqual(['12:00'])
   })
 
-  it('la consulta dice que ya está cancelada: no dice «Listo»', async () => {
-    await cambiar(cita, () => Promise.resolve({ ...cita, ...viernes, status: 'CANCELLED' }))
-    expect(screen.getByText('Cancelada')).toBeTruthy()
+  // Codex r5 #2: también si la hora coincide, con «No se presentó» o ya atendida «Listo» se contradice con la ficha.
+  it.each([['Cancelada', 'CANCELLED'], ['No se presentó', 'NO_SHOW'], ['Llegó', 'CHECKED_IN'], ['Completada', 'COMPLETED']])('la consulta la trae como «%s»: ya no dice «Listo»', async (letrero, status) => {
+    await cambiar(cita, () => Promise.resolve({ ...cita, ...viernes, status }))
+    expect(screen.getByText(letrero)).toBeTruthy()
+    expect(screen.queryByText(/Listo/)).toBeNull()
+  })
+
+  // Codex r6: la confirmación repetida de una clase contesta cómo está hoy, y pudo haber llegado ya. Ni un instante de «Listo».
+  it.each([['Llegó', 'CHECKED_IN'], ['Completada', 'COMPLETED']])('clase: el SERVIDOR contesta que está «%s» → sin «Listo», aunque la consulta no llegue', async (letrero, status) => {
+    await cambiar(clase, sinLlegar, { contesta: { status } })
+    expect(screen.getByText(letrero)).toBeTruthy()
     expect(screen.queryByText(/Listo/)).toBeNull()
   })
 
