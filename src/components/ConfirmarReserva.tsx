@@ -69,6 +69,8 @@ interface ConfirmarReservaProps {
   precio: number | null
   /** La regla de cancelación (`lineaDePolitica`); `null` sin política del SERVIDOR: no hay línea. */
   politica: string | null
+  /** hz:0e9fdf20:D4: qué puede perder de lo que paga con tarjeta (`lineaDelDeposito`); sólo sale junto a «Pagar $325». */
+  deposito?: string | null
   nota: string
   onNota: (nota: string) => void
   enviando: boolean
@@ -98,13 +100,19 @@ interface ConfirmarReservaProps {
   children?: ComponentChildren
 }
 
+const enPesos = (t: TFunction, monto: number) => formatoDePrecio(monto, 'MXN', t('cuenta.intl').startsWith('en') ? 'en' : 'es')
+
+/** El nombre del botón que reserva la clase: lo usan el botón y el aviso que pide volver a tocarlo. */
+export const botonDeLaClase = (t: TFunction, pago: ConfirmarReservaProps['pago'], precio: number | null) =>
+  pago !== 'tarjeta' ? t(`${K}.confirmar`) : precio != null ? t(`${K}.pagar`, { precio: enPesos(t, precio) }) : t(`${K}.pagarSinPrecio`)
+
 /**
  * «Confirma tu reserva» (diseño 27-nov, `pasos-con-aire-v7.html`, paso 4): el resumen en renglones con aire, la forma de pago (por
  * default el paquete que vence primero) y el total. Nada se reserva hasta el botón: «Confirmar reserva», o «Pagar $325» cuando la
  * clase se paga en línea sin paquete.
  */
 export function ConfirmarReserva({
-  clase, cuando, coach, lugares, opciones, elegida, onElegir, pago, precio, politica, nota, onNota, enviando, onConfirmar, t,
+  clase, cuando, coach, lugares, opciones, elegida, onElegir, pago, precio, politica, deposito, nota, onNota, enviando, onConfirmar, t,
   timeZone = 'America/Mexico_City', startsAt = null, aceptaTarjeta = false, aceptaEstudio = false, otroLugar = false, avisoIlimitado = null, cargando = false,
   sinSaldo = false, onReintentarSaldo, children,
 }: ConfirmarReservaProps) {
@@ -114,7 +122,7 @@ export function ConfirmarReserva({
   const idNota = useId()
   const idGrupo = useId()
   const n = Math.max(lugares.length, 1)
-  const plata = (monto: number) => formatoDePrecio(monto, 'MXN', t('cuenta.intl').startsWith('en') ? 'en' : 'es')
+  const plata = (monto: number) => enPesos(t, monto)
 
   const opcion = opciones.find(o => o.balanceId === elegida) ?? null
   // Sin paquete hay a lo más una forma (la de la clase): con tarjeta en línea, o en el estudio.
@@ -152,11 +160,7 @@ export function ConfirmarReserva({
   const enElEstudio = pago === 'estudio' ? precio : null
   // Cargando o sin poder leer su paquete: ni forma de pago, ni totales, ni botón que reserve.
   const espera = cargando || sinSaldo
-  const etiqueta = enviando
-    ? t(`${K}.enviando`)
-    : pago === 'tarjeta' && !sinSaldo
-      ? (precio != null ? t(`${K}.pagar`, { precio: plata(precio) }) : t(`${K}.pagarSinPrecio`))
-      : t(`${K}.confirmar`)
+  const etiqueta = enviando ? t(`${K}.enviando`) : botonDeLaClase(t, sinSaldo ? 'paquete' : pago, precio)
 
   // hz:79185340:D6: lo que la clienta no ve en ningún otro lado: reservar esta clase puede fijar o adelantar la fecha de su paquete.
   const lineaVence = opcion ? lineaDeVencimiento(t, opcion, startsAt, timeZone) : null
@@ -287,6 +291,7 @@ export function ConfirmarReserva({
       {!espera && opcion && lineaVence && <p class="avq-cf-vence">{lineaVence}</p>}
 
       <div class="avq-cf-accion">
+        {!espera && pago === 'tarjeta' && deposito && <p class="avq-cf-deposito">{deposito}</p>}
         <button
           type="button"
           class="avq-cf-btn"
@@ -475,6 +480,7 @@ const ESTILOS = `
   .avq-cf-nota textarea:focus { outline: none; border-color: var(--avq-accent, #2563eb); }
   .avq-cf-vence { margin: 16px 0 0; font-size: 15px; line-height: 1.5; font-weight: 500; color: var(--avq-fg, #111827); }
   .avq-cf-accion { margin-top: 24px; }
+  .avq-cf-deposito { margin: 0 0 8px; font-size: 14px; line-height: 1.4; color: var(--avq-muted-fg, #6b7280); }
   .avq-cf-btn {
     display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 16px;
     background: var(--avq-accent, #2563eb); color: #ffffff; border: 0; border-radius: var(--avq-btn-radius, 12px);
@@ -500,7 +506,9 @@ const ESTILOS = `
      botón va fijo abajo, alineado con el contenido (28 px), encima de la barra de la página (\`--avq-toast-offset\`; el área segura
      sólo cuando no hay barra), como el detalle y el mapa. */
   @media (max-width: 640px) {
-    .avq-confirmar { padding-bottom: 96px; }
+    .avq-confirmar { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+    /* Con la frase del depósito la barra crece hasta 3 renglones (320 px de ancho). */
+    .avq-confirmar:has(.avq-cf-deposito) { padding-bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
     .avq-revisar { padding-bottom: 180px; }
     .avq-cf-titulo { font-size: 28px; }
     .avq-rv-titulo { font-size: 26px; }

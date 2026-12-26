@@ -22,7 +22,8 @@ import { resolveDepositReturn, savePendingReservation, clearPendingReservation, 
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora } from '../lib/fechas'
-import { lineaDePolitica } from '../lib/politica'
+import { horasDelDeposito, lineaDelDeposito, lineaDePolitica } from '../lib/politica'
+import { precio } from '../lib/precio'
 import { queVioAlPagar } from '../lib/paquetes'
 import { pagoDeLaClase, saldosDeLaCita, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { decidirConflicto } from '../lib/conflictoDeClase'
@@ -52,7 +53,7 @@ import { EntrarModal, contextoDeLaClase } from './EntrarModal'
 import { idiomaDe } from './ListaDelHorario'
 import { Icono } from './ui/Icono'
 import { ClassDetailView, cubreDe, fechaDeLaClase, horaDeLaClase } from './ClassDetailView'
-import { ConfirmarReserva, RevisionDeLaReserva, cuandoCorto, type EstadoDeLaRevision, type PagoDeLaReserva } from './ConfirmarReserva'
+import { botonDeLaClase, ConfirmarReserva, RevisionDeLaReserva, cuandoCorto, type EstadoDeLaRevision, type PagoDeLaReserva } from './ConfirmarReserva'
 import { TuPaqueteFranja } from './TuPaqueteFranja'
 import { cuentaDelEstudio, useMisClases, type ParaRevisarSiQuedo, type VentanaDelHorario } from './useMisClases'
 import { UnifiedLanding } from './UnifiedLanding'
@@ -80,6 +81,7 @@ import {
 
 interface BookingFlowProps {
   props: WidgetProps
+  alLeerElNegocio?: (info: PublicVenueInfo) => void
 }
 
 const MANAGE_STEP = 99
@@ -254,7 +256,7 @@ function formatHoursLabel(
   return tx.closed
 }
 
-export function BookingFlow({ props }: BookingFlowProps) {
+export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const t = createT(props.locale)
   const recoveryRef = useRef<(ReturnType<typeof resolveDepositReturn> & { venue: string }) | null>(null)
   if (recoveryRef.current?.venue !== props.venue) {
@@ -444,9 +446,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const planDeConfirmacion = useRef<PlanDeLaConfirmacion | null>(null)
   const expiryTransition = useSignal<Promise<void> | null>(null)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
+  // hz:0e9fdf20:D4: la clase cuyo precio cambió al pagarla. El texto se arma al pintar, para nombrar siempre el botón que está a la vista.
+  const [claseConPrecioNuevo, setClaseConPrecioNuevo] = useState<string | null>(null)
   // D687: el rechazo sale UNA vez, en el aviso que se queda (sin el toast repetido); si quedó fuera de la vista, se lleva a ella.
   const submissionErrorRef = useRef<HTMLParagraphElement>(null)
-  useEffect(() => { if (submissionError) submissionErrorRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [submissionError])
+  useEffect(() => { submissionErrorRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [submissionError, claseConPrecioNuevo])
   // Square-style /appointments wizard: ServiceDetailView intermediate page.
   // When non-null, the service-step main column renders the detail view instead
   // of the list. mode='add' for products not yet picked, 'edit' for ones already
@@ -488,7 +492,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   useEffect(() => { setInlinePayment(prev => (prev?.kind === 'credits' ? null : prev)) }, [creditSeats, slotStartsAt])
   // hz:cf6cbc51:D1 (dirección A): «A pagar hoy / en la cita» los calcula el SERVIDOR con lo mismo que cobra; aquí sólo se enseña.
   // Se vuelve a pedir cuando cambian los servicios, los extras o las personas. Mientras llega, el resumen dice «—» y «Reservar
-  // cita» espera; si no llega (sin red), se puede reservar igual y la confirmación enseña lo que guardó el SERVIDOR.
+  // cita» espera; si no llega (sin red), quien hoy no paga nada reserva igual, y a quien paga en línea el 409 se lo enseña primero.
   const [cobroCita, setCobroCita] = useState<CobroDeLaCita | null>(null)
   const [cargandoCobro, setCargandoCobro] = useState(false)
   // Sube cuando el SERVIDOR dice que el importe cambió: se vuelve a cotizar la selección de AHORA (no se cree el 409, que pudo
@@ -502,10 +506,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
     : (selectedProducts.value.length > 0 ? selectedProducts.value : selectedProduct.value ? [selectedProduct.value] : [])
       .filter(p => p.type !== 'CLASS')
       .map(p => p.id)
-  const llaveDelCobro = JSON.stringify([props.venue, idsDeLaCita, selectedModifiers.value, creditSeats, recotizar])
+  // hz:0e9fdf20:D4: sin servicios que elegir, lo que se reserva es una mesa: se cotiza su depósito. Un SERVIDOR sin D4 contesta 400.
+  const esMesa = flowType.value === 'appointments' && !!venueInfo.value && visibleProducts.value.length === 0
+  const llaveDelCobro = JSON.stringify([props.venue, idsDeLaCita, esMesa, selectedModifiers.value, creditSeats, recotizar])
   useEffect(() => {
     setCobroCita(null)
-    if (idsDeLaCita.length === 0) { setCargandoCobro(false); return }
+    if (idsDeLaCita.length === 0 && !esMesa) { setCargandoCobro(false); return }
     let vigente = true
     setCargandoCobro(true)
     api.cotizarCita(props.venue, {
@@ -851,14 +857,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (contarTipos(info).clases > 0 && creditPacks.value.length > 0) setShowCreditPacksModal(true)
   }, [venueInfo.value, creditPacksLoaded.value])
 
-  // Load venue info on mount
+  // Load venue info on mount (and again with «Intentar de Nuevo», como `PortalApp`)
+  const [intento, setIntento] = useState(0)
   useEffect(() => {
     if (!props.venue) return
+    let vigente = true // al desmontar o repetir, lo que conteste la lectura de antes ya no cuenta
     isLoading.value = true
     apiError.value = null
     api.getVenueInfo(props.venue)
       .then(info => {
+        if (!vigente) return
         estrenarCatalogo(info)
+        alLeerElNegocio?.(info)
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
@@ -919,7 +929,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // dead-end at checkout, so we hide it entirely: treat it as "no packs".
         // Free reservations are unaffected. Older backends omit canCharge
         // (undefined) → we keep the previous always-fetch behavior.
-        if (info.canCharge === false) {
+        if (info.canCharge === false || !info.publicBooking.enabled) { // hz:0e9fdf20:D1: sin reservas en línea no hay dónde enseñarlos
           creditPacks.value = []
           creditPacksLoaded.value = true
           props.hostElement.dispatchEvent(new CustomEvent('avoqado:credit-packs-loaded', {
@@ -944,6 +954,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         }
       })
       .catch((err) => {
+        if (!vigente) return
         // Apagado se VE y se EXPLICA: cuando el server dice POR QUÉ (reservas en línea
         // deshabilitadas, el plan del negocio no las incluye…), ese mensaje se muestra tal
         // cual; el genérico "Algo salió mal" dejaba al cliente sin saber qué pasó ni a quién
@@ -951,8 +962,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const serverMessage = typeof err?.data?.message === 'string' ? err.data.message : null
         apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage ?? t('errors.generic'))
       })
-      .finally(() => { isLoading.value = false })
-  }, [props.venue])
+      .finally(() => { if (vigente) isLoading.value = false })
+    return () => { vigente = false; isLoading.value = false }
+  }, [props.venue, intento])
 
   // Notify the hosted page (book.avoqado.io) whenever auth state changes so it
   // can swap the drawer "Iniciar sesión" CTA for a logged-in profile label.
@@ -1316,13 +1328,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // and warn the customer if anything material changed. Threshold = 5 min,
   // same as Square's stale-tab heuristic.
   const lastHiddenAtRef = useRef<number | null>(null)
-  const releerNegocio = useRef<() => unknown>(() => {})
+  const releerNegocio = useRef<(porElPrecio?: boolean) => unknown>(() => {})
   useEffect(() => {
     if (typeof document === 'undefined') return
 
     // Un aviso rojo a la vista (por qué no quedó su reserva) no se tapa con «el catálogo se actualizó».
     const avisa: typeof showToast = (text, type) => { if (toastMessage.value?.type !== 'error') showToast(text, type) }
-    async function refreshStaleVenue() {
+    // `porElPrecio` (hz:0e9fdf20:D4): el SERVIDOR acaba de rechazar su clase porque cambió lo que paga. Se estrena aunque se esté mandando
+    // (no se apartó nada) y sin «El catálogo se actualizó»: el aviso lo pone quien lo pidió.
+    async function refreshStaleVenue(porElPrecio = false) {
       try {
         const fresh = await api.getVenueInfo(props.venue)
         const prev = venueInfo.value
@@ -1338,12 +1352,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
         const staffCapabilityChanged =
           prev.appointmentWindowSemantics !== fresh.appointmentWindowSemantics ||
           JSON.stringify(prev.staffSelection) !== JSON.stringify(fresh.staffSelection)
-        if (!productsChanged && !hoursChanged && !staffCapabilityChanged) {
+        if (!porElPrecio && !productsChanged && !hoursChanged && !staffCapabilityChanged) {
           catalogoEnEspera.current = null
           return
         }
         // hz:be63b0ba:D2: ya reservó, se está mandando o revisando, o está en «Gestionar»: no se le mueve la pantalla.
-        const reservaHecha = () => !!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current
+        const reservaHecha = () => !porElPrecio
+          && (!!bookingResult.value || step.value === MANAGE_STEP || reservationSubmittingRef.current || !!revisionRef.current)
         if (!reservaHecha() && slotHoldToken.value && !(await releaseHoldBefore(refreshStaleVenue))) return
         if (reservaHecha()) {
           catalogoEnEspera.current = fresh
@@ -1382,7 +1397,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
               return
             }
           }
-          avisa(
+          if (!porElPrecio || !selectedSlot.value) avisa(
             props.locale === 'en' ? 'The catalog was updated.' : 'El catálogo se actualizó.',
             'success',
           )
@@ -1684,7 +1699,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         <p style={{ fontWeight: '600', color: 'var(--avq-fg, #111827)', marginBottom: '8px' }}>{apiError.value}</p>
         <button
           type="button"
-          onClick={() => { apiError.value = null; isLoading.value = false }}
+          onClick={() => setIntento(n => n + 1)}
           style={{ fontSize: '14px', color: 'var(--avq-accent, #6366f1)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }}
         >
           {t('actions.retry')}
@@ -1764,7 +1779,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
     usadas: usadas || c.sesiones, saldo: saldo ?? null, ilimitado: c.pagaCon === 'ilimitado', soloEstaClase: c.soloEstaClase, sonClases: c.sonClases,
   })
 
-  if (!info.publicBooking.enabled) {
+  const enGestion = step.value === MANAGE_STEP && manageOwnerRef.current?.venue === props.venue
+    && manageOwnerRef.current.secret === manageSecret.value
+  // hz:0e9fdf20:D1: la liga de su cita (pagar, cancelar, cambiar) abre aunque el negocio no reciba reservas en línea.
+  if (!info.publicBooking.enabled && !enGestion) {
     return (
       <div class="avq-animate-in" style={{ padding: '48px 0', textAlign: 'center' }}>
         <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'var(--avq-muted, #f8f9fb)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
@@ -1841,9 +1859,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
 
   // Manage booking screen
-  const ownedManage = manageOwnerRef.current?.venue === props.venue
-    && manageOwnerRef.current.secret === manageSecret.value
-  if (step.value === MANAGE_STEP && ownedManage) {
+  if (enGestion) {
     return (
       <div>
         <ManageBooking
@@ -1857,6 +1873,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           onBack={() => closeManage(info)}
           depositReturn={Boolean(recovery.saved)}
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
+          returnIsForAnother={!!recovery.saved && recovery.saved.cancelSecret !== manageSecret.value}
           paymentCancelled={recovery.saved?.outcome === 'cancelled' && recovery.saved?.cancelSecret === manageSecret.value}
           // Task 14: de vuelta de Stripe, la clase ya CONFIRMED y pagada enseña «¡Tu lugar está apartado!» con lo GUARDADO (clase,
           // coach y lugares del GET); si sigue pendiente, falló o venció, «Gestionar» como hoy. Fix r1 #1: sólo para la reserva de ESA
@@ -2266,6 +2283,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     reservationSubmittingRef.current = true
     let expireAfterError = false
     setSubmissionError(null)
+    setClaseConPrecioNuevo(null)
     isLoading.value = true
     const lugaresMandados = selectedSpotIds.value
     try {
@@ -2350,8 +2368,17 @@ export function BookingFlow({ props }: BookingFlowProps) {
         creditItemBalanceIds: creditBalanceIds,
         modifierSelections: selectedModifiers.value.length > 0 ? selectedModifiers.value : undefined,
         // hz:cf6cbc51:D1: el «A pagar hoy» que vio; si el SERVIDOR ya calcula otro, no guarda y contesta 409.
-        ...(!clase && cobroCita && !creditBalanceId && !creditBalanceIds?.length
-          ? { aPagarHoyEsperado: cobroCita.aPagarHoy, aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita }
+        // Sin cotización manda 0, el «—» que vio (hz:0e9fdf20:D4): si sí había que pagar hoy, el 409 se lo enseña antes de pagar.
+        // Una mesa no manda lo de la cita: su resumen no lo enseña.
+        ...(!slot.classSessionId && !creditBalanceId && !creditBalanceIds?.length ? {
+          aPagarHoyEsperado: cobroCita?.aPagarHoy ?? 0,
+          ...(cobroCita && !esMesa ? { aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita } : {}),
+        } : {}),
+        // Una clase que se paga con tarjeta manda el precio que leyó en el botón (con los precios escondidos, nada); una que decía
+        // «Pagas en el estudio» o «Clase sin costo», 0: si ya se paga en línea, el 409 se lo enseña antes de ir a pagar.
+        ...(clase?.comoSePago.pagaCon === 'estudio' || clase?.comoSePago.pagaCon === 'gratis' ? { aPagarHoyEsperado: 0 }
+          : clase?.comoSePago.pagaCon === 'tarjeta' && clase.comoSePago.precio != null
+          ? { aPagarHoyEsperado: Math.round(clase.comoSePago.precio * 100) / 100 }
           : {}),
         // Compatibilidad r1 #1: esta página cobra por servicio aunque no haya podido cotizar; sin la marca, el SERVIDOR la tomaría
         // por la página publicada y le aplicaría la regla vieja (sólo el primer servicio).
@@ -2414,6 +2441,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
     } catch (err: any) {
       if (cambioLaCita(err)) {
         await recoverAppointmentWindow(data, err?.data?.details?.expectedBaseDurationMin)
+      } else if (clase && err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED') {
+        // hz:0e9fdf20:D4: no se apartó nada. Ve el precio nuevo en el botón y en la frase, y sólo paga si lo vuelve a tocar.
+        await releerNegocio.current(true)
+        setClaseConPrecioNuevo(clase.classSessionId)
       } else if (err?.data?.code === 'APPOINTMENT_AMOUNT_CHANGED' || err?.data?.code === 'APPOINTMENT_BUSY_RETRY') {
         // hz:cf6cbc51:D1 y D2: la cita NO se guardó y su horario sigue apartado. Cambió lo que se paga (se vuelve a cotizar lo que
         // está elegido ahora) o hubo mucho movimiento: se dice en el idioma de la página (el aviso que se queda, D687) y la clienta
@@ -2425,7 +2456,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         if (err.data.code === 'APPOINTMENT_AMOUNT_CHANGED') {
           setCobroPorVer(true)
           setRecotizar(n => n + 1)
-          setSubmissionError(t('errors.appointmentAmountChanged', { boton }))
+          setSubmissionError(t('errors.appointmentAmountChanged', { reserva: reservaDe(t, ['APPOINTMENTS_SERVICE']), boton }))
         } else setSubmissionError(t('errors.appointmentBusyRetry', { boton }))
         expireAfterError = holdHasExpired()
       } else if (err?.data?.code === 'CUSTOMER_APPROVAL_PENDING' || err?.data?.code === 'CUSTOMER_APPROVAL_REJECTED') {
@@ -2909,7 +2940,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
     }
   }
   const plan = claseAConfirmar ? planDeLaClase(claseAConfirmar.slot, claseAConfirmar.producto) : null
+  // hz:0e9fdf20:D4: junto a los dos botones que cobran en línea; `null` = precios escondidos.
+  const loQuePuedePerder = (monto: number | null) =>
+    lineaDelDeposito(t, horasDelDeposito(info.cancellationPolicy), monto === null ? null : precio(monto, 'MXN', props.locale))
   planDeConfirmacion.current = plan
+  const avisoRojo = plan && claseAConfirmar?.slot.classSessionId === claseConPrecioNuevo
+    ? t('errors.appointmentAmountChanged', { reserva: reservaDe(t, ['CLASS']), boton: botonDeLaClase(t, plan.pago, plan.precio) })
+    : submissionError
   // Task 14: la reserva de clase que respondió es la que se enseña (de este negocio y con el mismo código); si no, la de siempre.
   const claseListaVisible = claseLista && claseLista.slug === props.venue
     && claseLista.confirmationCode === bookingResult.value?.confirmationCode ? claseLista : null
@@ -3112,7 +3149,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       )}
 
       {/* 80 px: el encabezado fijo de la página (64) tapaba el aviso al llevarlo a la vista. */}
-      {submissionError && <p ref={submissionErrorRef} role="alert" style={{ scrollMarginTop: '80px' }}>{submissionError}</p>}
+      {avisoRojo && <p ref={submissionErrorRef} role="alert" style={{ scrollMarginTop: '80px' }}>{avisoRojo}</p>}
       {/* En clases, el botón de «Confirma tu reserva» y la revisión ya dicen lo que pasa. */}
       {reservationSubmittingRef.current && flowType.value !== 'classes' && <p role="status">{t('form.submitting')}</p>}
 
@@ -3644,6 +3681,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 pago={plan.pago}
                 precio={plan.precio}
                 politica={plan.politica}
+                deposito={loQuePuedePerder(plan.precio)}
                 nota={notaDeClase}
                 onNota={setNotaDeClase}
                 enviando={isLoading.value}
@@ -4042,7 +4080,12 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // cita until the customer commits a choice.
           const paymentPickerVisible = sidebarProducts.every(p => (p.price ?? 0) > 0 && p.requireCreditForBooking !== true)
             && saldosDeLaCita(sidebarProducts, customerCredits.value, creditSeats, slotStartsAt) !== null
-          const aPagarHoy = pagaConCredito ? 0 : cobroCita?.aPagarHoy
+          // De una mesa sólo se sabe su depósito (lo que consuma no): si hoy no se cobra, el resumen de siempre, nunca «$0» ni «gratis».
+          const cobro = esMesa && !cobroCita?.aPagarHoy ? null : cobroCita
+          const aPagarHoy = pagaConCredito ? 0 : cobro?.aPagarHoy
+          const nota = pagaConCredito
+            ? notaDelPaquete
+            : [variableNote, aPagarHoy && loQuePuedePerder(aPagarHoy)].filter(Boolean).join(' ')
 
           return (
             <div class="avq-appts-layout">
@@ -4050,8 +4093,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 <PaymentStepHeader
                   locale={props.locale}
                   kind="appointment"
-                  aPagarHoy={aPagarHoy}
-                  cotizando={cargandoCobro}
+                  aPagarHoy={pagaConCredito ? 0 : cobroCita?.aPagarHoy}
+                  cotizando={cargandoCobro && !esMesa}
                   onExpired={() => { void expireSelectedSlot() }}
                 />
                 {formStepBody}
@@ -4066,14 +4109,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   selectedSlot={selectedSlot.value}
                   staffLabel={staffSummaryLabel}
                   showTotals
-                  subtotal={cobroCita?.total ?? (subtotal ?? 0) * creditSeats}
+                  subtotal={cobro?.total ?? (subtotal ?? 0) * creditSeats}
                   taxes={0}
                   /* «A pagar hoy / en la cita» los calcula el SERVIDOR (hz:cf6cbc51:D1, dirección A) con lo mismo que cobra: servicios
                    * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, hoy cero y en la
                    * cita sólo los complementos. Mientras llega, «—». */
                   dueToday={aPagarHoy}
-                  dueAtVenue={pagaConCredito ? complementos : cobroCita?.aPagarEnLaCita}
-                  totalsNote={pagaConCredito ? notaDelPaquete || undefined : variableNote}
+                  dueAtVenue={pagaConCredito ? complementos : esMesa ? undefined : cobro?.aPagarEnLaCita}
+                  totalsNote={nota || undefined}
                   pagaConCredito={pagaConCredito}
                   /* "Reserva cita" lives in the sidebar — the form's inline
                    * submit is hidden via hideSubmitButton and exposes itself
@@ -4082,7 +4125,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * must commit a choice before the button enables. */
                   onNext={formSubmitFn ?? undefined}
                   nextLabel={t(reservationSubmittingRef.current ? 'form.submitting' : 'summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)}
+                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro && (!esMesa || cobroPorVer))}
                   t={t}
                 />
               </aside>
