@@ -20,8 +20,6 @@ type SavedReservation = {
   /** hz:0e9fdf20:D1: la abre la liga de su reserva (`?manage=`): el anticipo que pidió el personal o, desde hz:0f02ba7c:D8, una reserva en
    *  línea que volvió por la dirección del SERVIDOR. Los textos no salen de aquí: los decide `depositRequestedByStaff`. */
   anticipo?: boolean
-  /** hz:0f02ba7c:D7: su página de pago, para «Pagar» en «Tu Reservación» si regresa sin pagar. Es la única: nunca se pide otra. */
-  liga?: string
 }
 
 function readSaved(key: string, venue: string): SavedReservation | null {
@@ -34,12 +32,12 @@ function readSaved(key: string, venue: string): SavedReservation | null {
 
 export function savePendingReservation(
   venue: string,
-  result: Pick<PublicBookingResult, 'cancelSecret' | 'confirmationCode'> & Pick<SavedReservation, 'outcome' | 'ref' | 'anticipo' | 'liga'>,
+  result: Pick<PublicBookingResult, 'cancelSecret' | 'confirmationCode'> & Pick<SavedReservation, 'outcome' | 'ref' | 'anticipo'>,
 ) {
   try {
     const outcome = result.outcome === 'success' || result.outcome === 'cancelled' ? { outcome: result.outcome } : {}
     const ref = typeof result.ref === 'string' && result.ref.length > 0 ? { ref: result.ref } : {}
-    sessionStorage.setItem(reservationKey(venue), JSON.stringify({ venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ...outcome, ...ref, ...(result.anticipo ? { anticipo: true } : {}), ...(result.liga ? { liga: result.liga } : {}) }))
+    sessionStorage.setItem(reservationKey(venue), JSON.stringify({ venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ...outcome, ...ref, ...(result.anticipo ? { anticipo: true } : {}) }))
     if (readSaved(legacyKey, venue)) sessionStorage.removeItem(legacyKey)
   } catch { /* blocked storage: the return screen explains it */ }
 }

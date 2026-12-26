@@ -56,7 +56,7 @@ import { dropEarly } from '../order/components/focus'
 import { ClassDetailView, cubreDe, fechaDeLaClase, horaDeLaClase } from './ClassDetailView'
 import { botonDeLaClase, ConfirmarReserva, RevisionDeLaReserva, cuandoCorto, type EstadoDeLaRevision, type PagoDeLaReserva } from './ConfirmarReserva'
 import { TuPaqueteFranja } from './TuPaqueteFranja'
-import { cuentaDelEstudio, useMisClases, type ParaRevisarSiQuedo, type VentanaDelHorario } from './useMisClases'
+import { cuentaDelEstudio, useMisClases, type VentanaDelHorario } from './useMisClases'
 import { UnifiedLanding } from './UnifiedLanding'
 import { IdentidadDelNegocio } from './IdentidadDelNegocio'
 import { ClasesOCitas } from './ClasesOCitas'
@@ -174,12 +174,6 @@ interface PlanDeLaConfirmacion {
 function nombreDelCoach(slot: Pick<PublicClassSessionSlot, 'instructor'> | null | undefined): string | null {
   const i = slot?.instructor
   return i ? `${i.firstName ?? ''} ${i.lastName ?? ''}`.trim() || null : null
-}
-
-/** Los códigos que ya tenía en ESA clase según la última lectura BUENA del horario (`null` si no la hubo). */
-function codigosAntes(pr: ParaRevisarSiQuedo | null, classSessionId: string): ReadonlySet<string> | null {
-  if (!pr?.ultima) return null
-  return new Set(pr.ultima.filter(r => r.classSessionId === classSessionId).map(r => r.confirmationCode))
 }
 
 /** Cuántos productos de clase y de cita tiene el negocio. La portada abre en lo que tenga más (diseño 27-nov). */
@@ -336,8 +330,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       if (recovery.returned) ultimoTocado = inicioDeLaPantalla // hz:0f02ba7c:D7: viene de pagar aquí; el sitio donde está pegado carga desde arriba
       openManage(recovery.saved.cancelSecret)
       // hz:0f02ba7c:D7: desde «Tu Reservación» también se va a pagar: si revive con «atrás», se entera de si ya pagó (como la de abajo).
-      const { liga, outcome } = recovery.saved
-      if (liga && outcome !== 'success') mandadaAPagar.current = { ...recovery.saved, liga, pedido: '', enPantalla: '', abierta: true }
+      if (recovery.saved.outcome !== 'success') mandadaAPagar.current = { ...recovery.saved, liga: '', pedido: '', enPantalla: '', abierta: true }
     }
   }, [props.venue])
 
@@ -1966,7 +1959,6 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
           returnIsForAnother={!!recovery.saved && recovery.saved.cancelSecret !== manageSecret.value}
           paymentCancelled={recovery.saved?.outcome === 'cancelled' && recovery.saved?.cancelSecret === manageSecret.value}
-          ligaDePago={recovery.saved?.cancelSecret === manageSecret.value ? recovery.saved?.liga : undefined}
           // Task 14: de vuelta de Stripe, la clase ya CONFIRMED y pagada enseña «¡Tu lugar está apartado!» con lo GUARDADO (clase,
           // coach y lugares del GET); si sigue pendiente, falló o venció, «Gestionar» como hoy. Fix r1 #1: sólo para la reserva de ESA
           // vuelta (otra abierta desde «Mi cuenta» abre «Gestionar») y una sola vez (al regresar de «Mi cuenta», «Gestionar»).
@@ -2443,6 +2435,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       // hz:0f02ba7c:D5: sale del número que viaja, porque a quien vuelve a tocar tras perder la respuesta el SERVIDOR le contesta la página de
       // pago de su primer envío, que regresa con la marca de ése. Sólo el final: el número completo no va en una dirección.
       const returnRef = numero.slice(-10)
+      if (clase?.intento) clase.intento.envio = returnRef // la revisión busca la de ESTE envío
       // hz:0f02ba7c:D11: sin ella, el SERVIDOR pone la de la página general con esta reserva abierta.
       const successUrl = props.enVentana ? undefined : depositCheckoutUrl('success', returnRef)
       const cancelUrl = depositCheckoutUrl('cancelled', returnRef)
@@ -2533,7 +2526,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       // and minted a Stripe Checkout session. Hand off to Stripe; the webhook will
       // flip the reservation to CONFIRMED on payment success.
       if (result.checkoutUrl) {
-        savePendingReservation(props.venue, { ...result, ref: returnRef, liga: result.checkoutUrl })
+        savePendingReservation(props.venue, { ...result, ref: returnRef })
         mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ref: returnRef, pedido, enPantalla, importe, liga: result.checkoutUrl }
         pagarLaMandada(result.checkoutUrl)
         seFueAPagar = true
@@ -2675,15 +2668,12 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     if (!p.intento) return ponerRevision(p, 'invitada') // hz:0f02ba7c:D5: puede intentar sin miedo: su número la reconoce
     if (!sigueSiendoEl(p.intento)) return ponerRevision(p, 'cambio-de-cuenta')
     if (!p.leer) return ponerRevision(p, 'no-disponible')
-    // Fix r1 #2: sin saber qué tenía antes en la clase (su lectura falló) y sin lugares que la distingan, cualquier reserva suya de esa
-    // clase pasaría por «la nueva»: nunca un «¡Tu lugar está apartado!» que puede ser de una reserva vieja.
-    if (p.intento.antes === null && p.intento.spotIds.length === 0) return ponerRevision(p, 'no-disponible')
     ponerRevision(p, 'revisando')
     await revisarElPedido(p)
   }
 
   /**
-   * Dos lecturas de sus reservas en esa clase (`revisarSiQuedo`). Si apareció, se lee la reserva para saber cómo quedó (pagada,
+   * Dos lecturas de sus reservas (`revisarSiQuedo`). Si apareció la de este envío, se lee la reserva para saber cómo quedó (pagada,
    * por pagar o por aprobar); si la cuenta cambió en cualquier punto, no se enseña nada.
    */
   async function revisarElPedido(p: PedidoDeClase) {
@@ -2739,17 +2729,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   /** «Intentar de nuevo», o «Pagar» si ya quedó: manda otra vez el MISMO pedido con su número, sólo con su toque. Si ya es otra cuenta, no. */
   async function intentarDeNuevo() {
     const p = revisionRef.current?.pedido
-    const yaQuedo = revisionRef.current?.estado === 'quedo-falta-pagar'
     if (!p || reservationSubmittingRef.current || confirmandoRef.current) return
     if (p.intento && !sigueSiendoEl(p.intento)) return ponerRevision(p, 'cambio-de-cuenta')
     const pr = misClases.paraRevisar
     const nuevo: PedidoDeClase = p.intento
-      ? {
-        ...p,
-        // Lo que ya tiene ahora (las revisiones lo releyeron): una reserva que aparezca después es de este intento. La que ya quedó también.
-        intento: yaQuedo ? p.intento : { ...p.intento, antes: codigosAntes(pr, p.classSessionId) },
-        leer: pr && pr.identidad === p.intento.identidad ? pr.leer : null,
-      }
+      ? { ...p, leer: pr && pr.identidad === p.intento.identidad ? pr.leer : null }
       : p
     confirmandoRef.current = true
     try {
@@ -3089,7 +3073,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   }
   /**
    * Manda la reserva de la clase con la forma de pago que se ve (el paquete elegido o ninguno). El intento se fija aquí, ANTES del
-   * POST (r5 #5): cuenta, estudio, instancia, clase, lugares y lo que ya tenía en esa clase. Sin lectura extra: sale al tocar.
+   * POST (r5 #5): cuenta, estudio e instancia. Sin lectura extra: sale al tocar.
    */
   async function confirmarClase(data: GuestFormData) {
     const p = planDeConfirmacion.current
@@ -3107,14 +3091,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const cuenta = cuentaDelEstudio(props.venue)
     const pr = misClases.paraRevisar
     const intento: Intento | null = cuenta
-      ? {
-        slug: props.venue,
-        identidad: cuenta.identidad,
-        instancia: misClases.instancia,
-        classSessionId: slot.classSessionId,
-        spotIds: [...selectedSpotIds.value],
-        antes: codigosAntes(pr, slot.classSessionId),
-      }
+      ? { slug: props.venue, identidad: cuenta.identidad, instancia: misClases.instancia }
       : null
     const pedido: PedidoDeClase = {
       slug: props.venue,

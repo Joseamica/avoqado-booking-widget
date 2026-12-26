@@ -31,8 +31,6 @@ interface ManageBookingProps {
   returnIsForAnother?: boolean
   /** hz:0f02ba7c:D7: ya se leyó y se ve. Mientras carga es corta, y al crecer el navegador sostiene lo de abajo: su aviso y «Pagar» quedaban fuera de la vista. */
   alAbrir?: () => void
-  /** hz:0f02ba7c:D7: la página de pago de ESTA reserva en línea, si esta pestaña la guardó al reservar. */
-  ligaDePago?: string
   /** hz:0f02ba7c:D11: dentro de la ventana de `<avoqado-book-button>` (ver `WidgetProps`). */
   enVentana?: boolean
   /**
@@ -77,7 +75,7 @@ const statusConfig: Record<string, { bg: string; text: string }> = {
 /** Reservada en línea, sin pagar y con su lugar apartado todavía. */
 const esperaSuPago = (r: PublicReservationDetail | null) => r?.status === 'PENDING' && r.depositStatus === 'PENDING'
 
-export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es', venueInfo, t, onBack, depositReturn = false, paymentUnfinished = false, paymentCancelled = false, returnIsForAnother = false, ligaDePago, enVentana = false, alAbrir, confirmacionDeClase, confirmacionYaVista = false, onConfirmacionVista }: ManageBookingProps) {
+export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es', venueInfo, t, onBack, depositReturn = false, paymentUnfinished = false, paymentCancelled = false, returnIsForAnother = false, enVentana = false, alAbrir, confirmacionDeClase, confirmacionYaVista = false, onConfirmacionVista }: ManageBookingProps) {
   const [reservation, setReservation] = useState<PublicReservationDetail | null>(null)
   // Se lee al abrir (no después): marcarla vista mientras se ve no la quita de la pantalla; al volver de «Mi cuenta», «Gestionar».
   const yaVista = useRef(confirmacionYaVista)
@@ -98,6 +96,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const [cambioDelPago, setCambioDelPago] = useState(false)
   // hz:0e9fdf20:D1: pidiendo la liga del anticipo. La petición en camino frena el segundo toque y se corta al salir de la cita.
   const [abriendoPago, setAbriendoPago] = useState(false)
+  /** hz:0f02ba7c:D5: al ir a pagarla, el SERVIDOR contestó que ya está pagada: aunque la reserva todavía no lo diga, no se le pide otra vez. */
+  const [yaPagada, setYaPagada] = useState(false)
   const pagoRef = useRef<AbortController | null>(null)
   // Codex r6 #1: el folio que la clienta veía AL ABRIR «Cancelar Reservación». Si la ficha se relee con el cuadro abierto y la liga ya
   // abre otra clase, se sigue mandando éste y el SERVIDOR contesta «Tu reserva cambió» en vez de cancelar la nueva.
@@ -190,6 +190,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setMovida(null)
     setReintentando(false)
     setSinConfirmar(false)
+    setYaPagada(false)
     startRound(true)
     return () => { stopReads(); clearTimeout(relojDeCancelarRef.current); soltarPago(); sourceRef.current = { ...sourceRef.current } }
   }, [venueSlug, cancelSecret])
@@ -225,22 +226,23 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     const ref = confirmationCode
     const reloj = setTimeout(() => tope.abort(), 20_000)
     try {
-      // hz:0f02ba7c:D7: la reserva en línea va a la misma liga con que nació, y sólo si al releerla sigue esperando su pago.
-      const pago = !delPersonal
-        ? { checkoutUrl: esperaSuPago(await api.getReservation(source.venueSlug, source.cancelSecret, tope.signal)) ? ligaDePago : undefined }
-        : await api.payRequestedDeposit(source.venueSlug, source.cancelSecret, {
-          successUrl: enVentana ? undefined : depositCheckoutUrl('success', ref, source.cancelSecret),
-          cancelUrl: depositCheckoutUrl('cancelled', ref, source.cancelSecret),
-        }, tope.signal)
+      // hz:0f02ba7c:D5: a la reservada en línea le contesta la página con que nació, que regresa a donde se reservó y con la marca de su envío.
+      const pago = await api.payRequestedDeposit(source.venueSlug, source.cancelSecret, {
+        successUrl: enVentana ? undefined : depositCheckoutUrl('success', ref, source.cancelSecret),
+        cancelUrl: depositCheckoutUrl('cancelled', ref, source.cancelSecret),
+      }, tope.signal)
       if (source !== sourceRef.current) return
       if (pago.checkoutUrl) {
-        if (delPersonal) savePendingReservation(source.venueSlug, { cancelSecret: source.cancelSecret, confirmationCode, ref, anticipo: true })
+        savePendingReservation(source.venueSlug, {
+          cancelSecret: source.cancelSecret, confirmationCode, ...(delPersonal ? { ref, anticipo: true } : { ref: pago.envio ?? undefined }),
+        })
         window.location.href = pago.checkoutUrl
         // Sigue apagado hasta que el navegador salga; si no salió, vuelve a servir (el SERVIDOR entrega la misma liga).
         setTimeout(() => { if (pagoRef.current === tope) soltarPago() }, 10_000)
         return
       }
       soltarPago()
+      if (!delPersonal) setYaPagada(true)
       releerConAviso(null)
     } catch (err) {
       if (source !== sourceRef.current) return
@@ -384,7 +386,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     avisoRef.current?.focus()
   }, [movida, cambio, loading])
 
-  const returnedPaid = depositReturn && !paymentUnfinished && !returnIsForAnother
+  const returnedPaid = yaPagada || (depositReturn && !paymentUnfinished && !returnIsForAnother)
   const awaitingPayment = esperaSuPago(reservation) && !returnedPaid
 
   const anticipo = delPersonal ? avisoDelAnticipo(reservation!, returnedPaid) : null
@@ -461,7 +463,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   // Mientras no sabemos cómo quedó la cancelación no se enseñan el estado y el saldo de antes, que podrían ya no valer.
   // r17 #1: mientras se cancela (también el primer intento) no se sabe cómo quedó: ni estado ni saldo de antes.
   const revisando = cancelling || reintentando || sinConfirmar
-  const porPagar = (delPersonal ? !!reservation.depositPayable?.ok && noticeKey !== 'deposit.advanceConfirming' : awaitingPayment && !!ligaDePago)
+  const porPagar = !!reservation.depositPayable?.ok && (delPersonal ? noticeKey !== 'deposit.advanceConfirming' : awaitingPayment)
     && !isCancelled && !revisando
   const puedePagar = porPagar && !showCancel && !showReschedule
   // hz:0e9fdf20:D4: qué puede perder, mientras su reserva siga viva y tenga algo pagado (o por pagar aquí); también al ir a cancelar.

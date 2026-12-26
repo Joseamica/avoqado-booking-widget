@@ -660,6 +660,8 @@ export interface MiReservaDeClase {
   depositStatus: string | null
   /** Se pagó con un saldo Ilimitado. */
   usedUnlimited: boolean
+  /** La marca del envío con que se reservó (hz:0f02ba7c:D5); `null` sin número. Sin el campo: un SERVIDOR de antes. */
+  envio?: string | null
 }
 /** Una página (100, la impone el SERVIDOR; `nextCursor` = hay más). */
 export interface PaginaDeMisReservasDeClase {
