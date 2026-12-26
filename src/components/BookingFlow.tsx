@@ -18,7 +18,7 @@ import {
   slotHoldToken, slotHoldExpiresAt, otroLugarEnLaClase, esOtroLugarEnLaClase,
   branding, DEFAULT_BRANDING,
 } from '../state/booking'
-import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef } from '../lib/depositReturn'
+import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, newReturnRef, pagoHecho } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora } from '../lib/fechas'
@@ -292,6 +292,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   function closeManage(info: PublicVenueInfo | null, quitarLiga = true) {
     clearPendingReservation(props.venue)
+    mandadaAPagar.current = null
     recovery.saved = null
     recovery.returned = false
     manageOwnerRef.current = null
@@ -321,6 +322,32 @@ export function BookingFlow({ props }: BookingFlowProps) {
       showPortal.value = false
       openManage(recovery.saved.cancelSecret)
     }
+  }, [props.venue])
+
+  // hz:0f02ba7c:D1: la reserva con la que ESTA página mandó a la clienta a pagar. Si toca «atrás» y el navegador revive la página desde su
+  // memoria (`persisted`), seguía el formulario lleno con su botón activo y mandaba otra: se abre «Tu Reservación», como al recargar. Si
+  // revive por otra razón (fue a otra liga del sitio), sigue en lo que estaba haciendo aunque haya una reserva vieja guardada.
+  const mandadaAPagar = useRef<(NonNullable<ReturnType<typeof resolveDepositReturn>['saved']> & { abierta?: boolean }) | null>(null)
+  const [revividas, setRevividas] = useState(0)
+  useEffect(() => {
+    const alRevivir = (e: PageTransitionEvent) => {
+      const suya = mandadaAPagar.current
+      if (!e.persisted || suya?.venue !== props.venue) return
+      // Lo guardado, si es la misma, dice si ya pagó (volvió hasta aquí desde su confirmación). Si no, la que recuerda la página.
+      // Su marca se pregunta antes: si la dirección trae la vuelta de otro pago, resolveDepositReturn anota esa encima.
+      if (pagoHecho(props.venue, suya.ref)) suya.outcome = 'success'
+      const guardada = resolveDepositReturn(props.venue).saved
+      const saved = guardada?.cancelSecret === suya.cancelSecret ? guardada : suya
+      Object.assign(recoveryRef.current!, { saved, paymentUnfinished: saved.outcome !== 'success' })
+      if (suya.abierta && (showPortal.value || manageSecret.value !== suya.cancelSecret)) return // ya la vio y pasó a otra pantalla
+      suya.abierta = true
+      showPortal.value = false
+      setNotaDeClase('')
+      openManage(saved.cancelSecret)
+      setRevividas(n => n + 1) // la ficha se vuelve a leer: pudo pagar mientras tanto
+    }
+    window.addEventListener('pageshow', alRevivir)
+    return () => window.removeEventListener('pageshow', alRevivir)
   }, [props.venue])
 
   const [slots, setSlots] = useState<PublicSlot[]>([])
@@ -1846,8 +1873,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   if (step.value === MANAGE_STEP && ownedManage) {
     return (
       <div>
+        <div ref={inicioDeLaPantalla} style={{ scrollMarginTop: '80px' }} />
         <ManageBooking
-          key={`${props.venue}:${manageSecret.value}`}
+          key={`${props.venue}:${manageSecret.value}:${revividas}`}
           venueSlug={props.venue}
           cancelSecret={manageSecret.value!}
           timezone={info.timezone}
@@ -1855,7 +1883,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           venueInfo={info}
           t={t}
           onBack={() => closeManage(info)}
-          depositReturn={Boolean(recovery.saved)}
+          depositReturn={!!recovery.saved && recovery.saved.cancelSecret === manageSecret.value}
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
           paymentCancelled={recovery.saved?.outcome === 'cancelled' && recovery.saved?.cancelSecret === manageSecret.value}
           // Task 14: de vuelta de Stripe, la clase ya CONFIRMED y pagada enseña «¡Tu lugar está apartado!» con lo GUARDADO (clase,
@@ -2384,6 +2412,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         setHoldReleaseFailed(false)
         pendingHoldReleaseActionRef.current = null
         savePendingReservation(props.venue, { ...result, ref: returnRef })
+        mandadaAPagar.current = { venue: props.venue, cancelSecret: result.cancelSecret, confirmationCode: result.confirmationCode, ref: returnRef }
         window.location.href = result.checkoutUrl
         return
       }
