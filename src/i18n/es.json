@@ -134,6 +134,7 @@
     "unlimitedCancelFree": "Cancelar no te cuesta nada: tu Ilimitado queda igual.",
     "unlimitedKept": "Tu Ilimitado queda igual.",
     "changedTo": "Tu reserva se cambió a la clase del {{date}} a las {{time}}",
+    "movedTo": "Listo: tu reserva quedó para el {{date}} a las {{time}}",
     "reservationChangedNow": "Tu reserva cambió: ahora es {{className}} ({{date}}, {{time}}). Revisa y vuelve a intentarlo.",
     "reservationChangedCancelled": "Tu reserva cambió: ya está cancelada.",
     "refundChanged": "Cambió lo que te devolvemos si cancelas ahora (ya empezó la clase o pasó el plazo). Revisa y vuelve a intentarlo.",
