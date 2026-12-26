@@ -1578,6 +1578,67 @@ describe('hz:0f02ba7c:D3 · «atrás» desde la página de pago: «Comprar» vue
     expect(apagados()).toEqual([false, false])
   })
 
+  // hz:0f02ba7c:D4 (auditoría r1 #1): en «Mi cuenta», la página de pago que tarda o nunca abre.
+  describe('mientras la página de pago abre', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+    afterEach(() => { vi.useRealTimers() })
+    const pasan = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); await flushAll() })
+    async function compraConReloj() {
+      anaAdentro()
+      vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL())
+      vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE, OTRO] as any)
+      vi.mocked(api.createPackCheckout).mockResolvedValue({ checkoutUrl: '#pago' })
+      const vista = renderPortal()
+      await flushAll(); await pasan(50)
+      expect(botones()).toHaveLength(2)
+      fireEvent.click(botones()[0])
+      await flushAll()
+      expect(window.location.hash).toBe('#pago')
+      return vista
+    }
+
+    it('🔴 si a los 10 s no abrió, los «Comprar» vuelven (antes, girando sin fin)', async () => {
+      await compraConReloj()
+      await pasan(9_000)
+      expect(apagados()).toEqual([true, true])
+      await pasan(1_500)
+      expect(apagados()).toEqual([false, false])
+      fireEvent.click(botones()[1])
+      await flushAll()
+      expect(api.createPackCheckout).toHaveBeenCalledTimes(2)
+    })
+
+    it('🔴 sale de «Mi cuenta» y vuelve a entrar: antes de los 10 s no prepara otro pago y lo dice; después, sí', async () => {
+      const vista = await compraConReloj()
+      vista.unmount()
+      expect(state.comprandoPaquete.has('testarudo')).toBe(true) // también frena a la lista del horario
+      renderPortal()
+      await flushAll(); await pasan(50)
+      fireEvent.click(botones()[1])
+      await flushAll()
+      expect(api.createPackCheckout).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('alert').textContent).toContain('Ya estamos preparando un pago')
+      await pasan(10_000)
+      fireEvent.click(botones()[1])
+      await flushAll()
+      expect(api.createPackCheckout).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('revive con «atrás» y compra otra vez: el reloj de la primera no suelta la segunda', async () => {
+      await compraConReloj()
+      await pasan(4_000)
+      await revive(true)
+      expect(apagados()).toEqual([false, false])
+      fireEvent.click(botones()[1])
+      await flushAll()
+      await pasan(7_000) // 11 s de la primera, 7 de la segunda
+      expect(apagados()).toEqual([true, true])
+      await pasan(3_500)
+      expect(apagados()).toEqual([false, false])
+    })
+  })
+
   it('`pageshow` sin `persisted` no cambia nada; al desmontar, el aviso se quita', async () => {
     const vista = await seFueAPagar()
     await revive(false)

@@ -240,9 +240,13 @@ export function CustomerPortal({
   // volver» (arriba) suele ir ya en camino: se espera ésa, porque pedir otra igual hace fila en el navegador y tarda el doble. Sólo si se fue
   // girando y ya con respuesta: ni una compra que empieza mientras se relee ni una que sigue en camino recuperan el botón antes de tiempo.
   const [revivida, setRevivida] = useState(false)
+  // hz:0f02ba7c:D4: ya se va a pagar pero la página de pago tarda: el candado sigue hasta que abra, reviva o pasen 10 s (como en el horario).
+  const viaje = useRef<(() => void) | null>(null)
   useEffect(() => {
     const alRevivir = (e: PageTransitionEvent) => {
-      if (!e.persisted || !checkoutLoading || comprandoPaquete.has(venueSlug)) return
+      if (!e.persisted) return
+      viaje.current?.()
+      if (!checkoutLoading || comprandoPaquete.has(venueSlug)) return
       if (!cuentaDe(venueSlug, sup).peek().leyendo) void releer.current()
       setRevivida(true)
     }
@@ -544,10 +548,12 @@ export function CustomerPortal({
     const packId = pack.id
     const cust = data?.customer
     // D656: el candado no espera al repintado y es de toda la página (dos toques, otro botón u otro portal = un solo pago preparado).
-    if (!cust || comprandoPaquete.has(venueSlug)) return
+    if (!cust) return
+    if (comprandoPaquete.has(venueSlug)) return setFallaCompra({ packId, msg: t('creditPacks.otroPagoEnCurso'), customerId: cust.id })
     comprandoPaquete.add(venueSlug)
     setFallaCompra(null)
     setCheckoutLoading(packId)
+    let seFueAPagar = false
     try {
       // Fase 0.B: the portal is always a logged-in surface — bind the purchase
       // to the session customer (server metadata.customerId), not to the contact.
@@ -561,7 +567,14 @@ export function CustomerPortal({
         shown: queVioAlPagar(pack),
       }, customerToken.value)
       // D656: sólo si quien tocó sigue en «Mi cuenta» (otra sesión la vacía al instante; renovar no). Por ficha, no por token.
-      if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) return void (window.location.href = result.checkoutUrl)
+      if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) {
+        window.location.href = result.checkoutUrl
+        seFueAPagar = true
+        const soltar = () => { clearTimeout(reloj); viaje.current = null; comprandoPaquete.delete(venueSlug) }
+        const reloj = setTimeout(() => { soltar(); setCheckoutLoading(null) }, 10_000)
+        viaje.current = soltar
+        return
+      }
       setCheckoutLoading(null)
     } catch (err: any) {
       if (err?.status !== 401) setFallaCompra({ packId, msg: err?.data?.message ?? t('errors.generic'), customerId: cust.id })
@@ -569,7 +582,7 @@ export function CustomerPortal({
       if (err?.data?.code === 'KIOSK_PACK_CHANGED') void loadPacks()
       setCheckoutLoading(null)
     } finally {
-      comprandoPaquete.delete(venueSlug)
+      if (!seFueAPagar) comprandoPaquete.delete(venueSlug)
     }
   }
 
