@@ -4139,6 +4139,34 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
       expect(numeros()[1]).toBe(numeros()[0])
     })
 
+    // Codex r3 #2: «otro lugar» lo había pedido Ana; con esa marca, el primer lugar de Bea y su «otro lugar» eran el mismo pedido.
+    it('Ana pide otro lugar, entra Bea y reserva el suyo; el «otro lugar» de Bea lleva otro número', async () => {
+      guardadas = [mia({ confirmationCode: 'ANA', cancelSecret: 'sec-ana' })]
+      let deBea: MiReservaDeClase[] = []
+      vi.mocked(api.getMisReservasDeClase).mockImplementation(async (_s: string, _p: unknown, token: string) => {
+        if (lecturasSinRed) throw sinRed()
+        return pagina(token === 'tok-ana' ? guardadas : deBea)
+      })
+      entrar()
+      await abrirClase(enEstudio)
+      fireEvent.click(boton('Reservar otro lugar para alguien')); await flush(); await flush()
+      await act(async () => { entrar(SES_BEA) }); await flush(); await flush()
+      vi.mocked(api.createReservation).mockImplementationOnce(async () => { lecturasSinRed = true; throw sinRed() })
+      fireEvent.click(elBoton()); await flush(); await revisar()
+      expect(screen.getByText('Sin conexión')).toBeTruthy()
+      lecturasSinRed = false
+      deBea = [mia({ confirmationCode: 'BEA', cancelSecret: 'sec-bea' })]
+      fireEvent.click(boton('Atrás')); await flush(); await flush()
+      await act(async () => { entrar(SES_BEA) }); await flush(); await flush()
+      if (screen.queryByRole('button', { name: /Lagree.*15:00/ })) { fireEvent.click(boton(/Lagree.*15:00/)); await flush() }
+      await dejarYVolver()
+      fireEvent.click(boton('Reservar otro lugar para alguien')); await flush(); await flush()
+      vi.mocked(api.createReservation).mockResolvedValueOnce(CONFIRMADA)
+      fireEvent.click(elBoton()); await flush()
+      expect(numeros()).toHaveLength(2)
+      expect(numeros()[1]).not.toBe(numeros()[0])
+    })
+
     // Codex r2 #3: la página de pago no abrió y ella sigue aquí. La liga recordada sólo sirve para lo mismo que se le mandó a pagar.
     describe('la página de pago no abrió (10 s) y vuelve a tocar', () => {
       const callar = (e: Event) => { if (e.isTrusted) e.stopImmediatePropagation() }
@@ -4157,6 +4185,18 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
         vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true, products: [{ ...enLinea, price: 400 } as any] })
         await dejarYVolver()
         fireEvent.click(boton('Pagar $400')); await flush()
+        expect(window.location.hash).toBe('')
+        expect(api.createReservation).toHaveBeenCalledTimes(1)
+        expect(screen.getByText('Tu Reservación')).toBeTruthy()
+      })
+
+      // Codex r3 #3: el precio es el mismo; lo que cambió es que ahora se paga allá (y la duración: sola, la forma de pago no refresca la página).
+      it('el estudio la pasó a «Pagas en el estudio»: «Confirmar reserva» no abre la página de pago; abre su reserva', async () => {
+        guardadas = [mia({ cancelSecret: PAGA.cancelSecret, status: 'PENDING', depositStatus: 'PENDING' })]
+        await aConfirmar(enLinea); datosDeInvitada(); await noAbrio()
+        vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, canCharge: true, products: [{ ...enEstudio, duration: 55 } as any] })
+        await dejarYVolver()
+        fireEvent.click(boton('Confirmar reserva')); await flush()
         expect(window.location.hash).toBe('')
         expect(api.createReservation).toHaveBeenCalledTimes(1)
         expect(screen.getByText('Tu Reservación')).toBeTruthy()

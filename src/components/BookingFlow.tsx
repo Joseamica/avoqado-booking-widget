@@ -1749,6 +1749,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   // Task 12 con Task 13: si en «Confirma tu reserva» la sesión se cierra (un 401 al leer su paquete, o salió en otra pestaña), se le
   // dice en la ventanita encima de la clase, como un 401 al confirmar. No mientras se envía o se revisa (esos ya dicen lo suyo).
   const cuentaEnConfirmacion = enConfirmacionDeClase ? (misClases.cuenta?.identidad ?? null) : null
+  // hz:0f02ba7c:D5: «otro lugar» es de quien lo pidió; si entró otra cuenta, el suyo es el primero.
+  const quienPidioOtroLugar = useRef<string | null>(null)
+  useEffect(() => {
+    if (cuentaEnConfirmacion && quienPidioOtroLugar.current && cuentaEnConfirmacion !== quienPidioOtroLugar.current) otroLugarEnLaClase.value = null
+  }, [cuentaEnConfirmacion])
   const cuentaPrevia = useRef<string | null>(null)
   useEffect(() => {
     const antes = cuentaPrevia.current
@@ -2383,7 +2388,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     setGuestDraft(data)
     // hz:0f02ba7c:D5: en una clase, otra cuenta es otra reserva.
     const pedido = JSON.stringify([pedidoPorPagar(data.partySize, creditPayload), clase?.intento?.identidad])
-    const importe = JSON.stringify([cobroCita?.aPagarHoy, cobroCita?.aPagarEnLaCita, clase?.comoSePago.precio])
+    const importe = JSON.stringify([cobroCita?.aPagarHoy, cobroCita?.aPagarEnLaCita, clase?.comoSePago.precio, clase?.comoSePago.pagaCon])
     const enPantalla = pedidoPorPagar(data.partySize, creditoElegido.current)
     const suya = mandadaAPagar.current
     if (suya?.venue === props.venue && suya.pedido === pedido) { // D2: ya está guardada, nunca otra
@@ -2952,6 +2957,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   /** «Reservar» (o «Reservar otro lugar para alguien», con el `classSessionId` de ESA clase): al mapa o al formulario. */
   const seguirDesdeElDetalle = (otroLugar: string | null) => {
     otroLugarEnLaClase.value = otroLugar
+    quienPidioOtroLugar.current = misClases.cuenta?.identidad ?? null
     setClassDetailActive(false)
     const ahora = getStepConfig(hasServiceStep.value, hasStaffStep.value) // si entró a su cuenta, los pasos pudieron recorrerse mientras
     if (selectedProduct.value?.layoutConfig) {
