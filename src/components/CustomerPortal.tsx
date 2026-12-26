@@ -241,21 +241,22 @@ export function CustomerPortal({
   // girando y ya con respuesta: ni una compra que empieza mientras se relee ni una que sigue en camino recuperan el botón antes de tiempo.
   const [revivida, setRevivida] = useState(false)
   // hz:0f02ba7c:D4: el paquete que se fue a pagar. Si la página de pago tardó más de 10 s, «Comprar» ya había vuelto: al revivir se apaga otra vez.
-  const seFueAPagar = useRef<string | null>(null)
+  const seFueAPagar = useRef<{ packId: string; soltar: () => void } | null>(null)
   useEffect(() => {
     const alRevivir = (e: PageTransitionEvent) => {
       if (!e.persisted) return
       setFallaCompra(null)
-      const ido = checkoutLoading ?? seFueAPagar.current
+      const ido = seFueAPagar.current
+      ido?.soltar()
       if (!ido || comprandoPaquete.has(venueSlug)) return
       seFueAPagar.current = null
-      setCheckoutLoading(ido)
+      setCheckoutLoading(ido.packId)
       if (!cuentaDe(venueSlug, sup).peek().leyendo) void releer.current()
       setRevivida(true)
     }
     window.addEventListener('pageshow', alRevivir)
     return () => window.removeEventListener('pageshow', alRevivir)
-  }, [venueSlug, sup, checkoutLoading])
+  }, [venueSlug, sup])
   useEffect(() => {
     if (!revivida || cuenta.leyendo) return
     setCheckoutLoading(null)
@@ -573,13 +574,20 @@ export function CustomerPortal({
       if (cuentaDe(venueSlug, sup).peek().data?.customer?.id === cust.id) {
         window.location.href = result.checkoutUrl
         abriendoElPago = true
-        seFueAPagar.current = packId
         // La página de pago puede tardar: el candado sigue hasta que abra, reviva (aunque ya no esté en «Mi cuenta») o pasen 10 s, como en el
-        // horario. `capture`: va antes que `alRevivir`, que lo necesita suelto.
-        const soltar = () => { clearTimeout(reloj); window.removeEventListener('pageshow', alVolver, true); comprandoPaquete.delete(venueSlug) }
+        // horario. Una sola vez: después, el candado puede ser de otra compra.
+        let suelto = false
+        const soltar = () => {
+          if (suelto) return
+          suelto = true
+          clearTimeout(reloj)
+          window.removeEventListener('pageshow', alVolver)
+          comprandoPaquete.delete(venueSlug)
+        }
         const alVolver = (e: PageTransitionEvent) => { if (e.persisted) soltar() }
         const reloj = setTimeout(() => { soltar(); setCheckoutLoading(null) }, 10_000)
-        window.addEventListener('pageshow', alVolver, true)
+        window.addEventListener('pageshow', alVolver)
+        seFueAPagar.current = { packId, soltar }
         return
       }
       setCheckoutLoading(null)
