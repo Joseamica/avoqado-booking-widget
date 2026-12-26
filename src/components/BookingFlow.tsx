@@ -635,9 +635,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     showLanding, classDetailActive, seatPickerActive, detailViewProduct?.product.id,
     showPaymentSelector, showCreditSelector, showNoCreditsBuyPrompt, !!revision,
   ].join()
-  useLayoutEffect(() => {
+  const verDesdeSuInicio = () => {
     if (ultimoTocado === inicioDeLaPantalla) inicioDeLaPantalla.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
-  }, [pantalla])
+  }
+  useLayoutEffect(verDesdeSuInicio, [pantalla])
   // hz:0f02ba7c:D6: con respuesta rápida, el segundo toque de un doble toque caía en un botón de la confirmación y la clienta la perdía de vista.
   const confirmadaA = useRef(-Infinity)
   const yaReservo = step.value === config.confirmStep
@@ -1938,6 +1939,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           venueInfo={info}
           t={t}
           onBack={() => closeManage(info)}
+          alAbrir={verDesdeSuInicio}
           depositReturn={!!recovery.saved && recovery.saved.cancelSecret === manageSecret.value}
           paymentUnfinished={recovery.paymentUnfinished && recovery.saved?.cancelSecret === manageSecret.value}
           returnIsForAnother={!!recovery.saved && recovery.saved.cancelSecret !== manageSecret.value}

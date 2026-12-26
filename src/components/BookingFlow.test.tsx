@@ -2521,7 +2521,10 @@ describe('hz:0f02ba7c:D1 · «atrás» desde la página de pago, con la página 
     await seFueAPagar()
     const llevaLaVista = vi.fn(), antes = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = llevaLaVista
-    try { await revive(); abrioSuReserva(); expect(llevaLaVista).toHaveBeenCalled() } finally { Element.prototype.scrollIntoView = antes }
+    // hz:0f02ba7c:D7: y otra vez ya leída: mientras carga es corta, y al crecer el navegador sostenía lo de abajo (medido en Chromium y en la tablet).
+    const conLaFicha: boolean[] = []
+    llevaLaVista.mockImplementation(() => { conLaFicha.push(!!screen.queryByText('Tu Reservación')) })
+    try { await revive(); abrioSuReserva(); expect(conLaFicha).toContain(true) } finally { Element.prototype.scrollIntoView = antes }
   })
 
   it('volvió sin pagar, abrió «Mi cuenta» y con «adelante» sí pagó: al cerrar «Mi cuenta» ya no dice que falta su pago', async () => {

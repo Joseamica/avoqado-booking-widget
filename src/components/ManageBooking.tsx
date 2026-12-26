@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import type { ComponentChildren } from 'preact'
-import { useState, useEffect, useRef } from 'preact/hooks'
+import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import type { PublicReservationDetail, PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import { Spinner } from './ui/Spinner'
@@ -28,6 +28,8 @@ interface ManageBookingProps {
   paymentCancelled?: boolean
   /** hz:0e9fdf20:D1: la vuelta del pago es de OTRA cita; ésta se abrió después, desde «Mi cuenta». */
   returnIsForAnother?: boolean
+  /** hz:0f02ba7c:D7: ya se leyó y se ve. Mientras carga es corta, y al crecer el navegador sostiene lo de abajo: su aviso y «Pagar» quedaban fuera de la vista. */
+  alAbrir?: () => void
   /** hz:0f02ba7c:D7: la página de pago de ESTA reserva en línea, si esta pestaña la guardó al reservar. */
   ligaDePago?: string
   /**
@@ -71,7 +73,7 @@ const statusConfig: Record<string, { bg: string; text: string }> = {
 /** Reservada en línea, sin pagar y con su lugar apartado todavía. */
 const esperaSuPago = (r: PublicReservationDetail | null) => r?.status === 'PENDING' && r.depositStatus === 'PENDING'
 
-export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es', venueInfo, t, onBack, depositReturn = false, paymentUnfinished = false, paymentCancelled = false, returnIsForAnother = false, ligaDePago, confirmacionDeClase, confirmacionYaVista = false, onConfirmacionVista }: ManageBookingProps) {
+export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es', venueInfo, t, onBack, depositReturn = false, paymentUnfinished = false, paymentCancelled = false, returnIsForAnother = false, ligaDePago, alAbrir, confirmacionDeClase, confirmacionYaVista = false, onConfirmacionVista }: ManageBookingProps) {
   const [reservation, setReservation] = useState<PublicReservationDetail | null>(null)
   // Se lee al abrir (no después): marcarla vista mientras se ve no la quita de la pantalla; al volver de «Mi cuenta», «Gestionar».
   const yaVista = useRef(confirmacionYaVista)
@@ -358,6 +360,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     && reservation.status === 'CONFIRMED' && reservation.depositStatus === 'PAID'
   )
   useEffect(() => { if (conConfirmacion) onConfirmacionVista?.() }, [conConfirmacion])
+  useLayoutEffect(() => { if (!loading) alAbrir?.() }, [loading])
 
   const returnedPaid = depositReturn && !paymentUnfinished && !returnIsForAnother
   const awaitingPayment = esperaSuPago(reservation) && !returnedPaid
