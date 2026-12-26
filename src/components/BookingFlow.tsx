@@ -430,6 +430,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const horariosPedidos = useRef(0) // turno de la última consulta con «Cargando…»: la de lo que está elegido
   const horariosALaVista = useRef(0) // turno de la lista que se está enseñando
   const horariosEnCamino = useRef<string | null>(null) // qué pide la que está en «Cargando…»
+  const faltaCatalogo = useRef<{ venue: string; productKey: string; duration?: number; enCamino: boolean } | null>(null) // ver traerElCatalogoNuevo
   // hz:a71fa74a:D7 (auditoría r2 #1): el número de la reserva que sale sin apartado (mesa, evento, apartado rechazado). El SERVIDOR lo guarda
   // en la reserva y, si vuelve a tocar tras perder la respuesta, le contesta la misma.
   const numeroSinApartado = useRef<{ pedido: string; id: string } | null>(null)
@@ -956,7 +957,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // cual; el genérico "Algo salió mal" dejaba al cliente sin saber qué pasó ni a quién
         // pedírselo. 404 conserva su copy propio ("negocio no encontrado").
         const serverMessage = typeof err?.data?.message === 'string' ? err.data.message : null
-        apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage ?? t('errors.generic'))
+        apiError.value = err.status === 404 ? t('errors.venueNotFound') : (serverMessage || t('errors.generic'))
       })
       .finally(() => { isLoading.value = false })
   }, [props.venue, carga])
@@ -1485,66 +1486,86 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   async function recoverAppointmentWindow(draft?: GuestFormData, expectedBaseDurationMin?: number): Promise<void> {
     if (draft) setGuestDraft(draft)
-    const continueRecovery = async () => {
-      try {
-        // hz:dfe25992:D32: primero el catálogo. Si no llega, se queda en su formulario con sus datos (abajo): regresarla a las horas las
-        // pediría con la duración o el complemento de antes, y un día con lugar saldría lleno.
-        const fresh = await api.getVenueInfo(props.venue)
-        selectedSlot.value = null
-        selectedSpotIds.value = []
-        setSlots([])
-        setShowCreditSelector(false)
-        setShowNoCreditsBuyPrompt(false)
-        setShowPaymentSelector(false)
-        setPendingFormData(null)
-        const previousProducts = selectedProducts.value.length > 0
-          ? selectedProducts.value
-          : (selectedProduct.value ? [selectedProduct.value] : [])
-        const reconciled = reconcileAppointmentSelection(previousProducts, selectedModifiers.value, fresh)
-
-        estrenarCatalogo(fresh)
-        selectedProducts.value = reconciled.products
-        selectedProduct.value = reconciled.products[0] ?? null
-        selectedModifiers.value = reconciled.modifiers
-        baseDurationOverrideRef.current =
-          reconciled.products.length === previousProducts.length && reconciled.products.every((p, i) => p.id === previousProducts[i].id) && Number.isInteger(expectedBaseDurationMin) && expectedBaseDurationMin! > 0
-            ? { productKey: reconciled.products.map(product => product.id).join(','), duration: expectedBaseDurationMin! }
-            : null
-
-        const freshEligibleStaff = intersectEligibleStaff(
-          fresh.staffSelection?.staffByProductId ?? {},
-          reconciled.products.map(product => product.id),
-        )
-        if (selectedStaffId.value && !freshEligibleStaff.some(staff => staff.id === selectedStaffId.value)) {
-          selectedStaffId.value = null
-          showToast(t('staffSelection.changed'), 'error')
-        } else if (reconciled.changed) {
-          showToast(t('staffSelection.catalogChanged'), 'error')
-        } else {
-          showToast(t('errors.appointmentWindowChanged'), 'error')
-        }
-
-        const freshVisible = fresh.products.filter(product => product.type !== 'CLASS')
-        const freshHasStaff = fresh.staffSelection?.enabled === true
-        const freshConfig = getStepConfig(pasaPorServicios(freshVisible), freshHasStaff)
-        if (reconciled.products.length === 0) {
-          selectedDate.value = null
-          step.value = freshConfig.serviceStep || freshConfig.staffStep || freshConfig.dateStep
-          return
-        }
-        if (freshHasStaff && freshEligibleStaff.length === 0) {
-          selectedDate.value = null
-          step.value = freshConfig.staffStep
-          return
-        }
-        step.value = selectedDate.value ? freshConfig.timeStep : freshConfig.dateStep
-        if (selectedDate.value) await fetchSlots()
-      } catch (err: any) {
-        if (step.value === config.formStep) setSubmissionError(porQueFallaron(err, t)) // «Reserva cita» lo vuelve a intentar
-      }
+    const continueRecovery = () => {
+      selectedSlot.value = null
+      selectedSpotIds.value = []
+      setShowCreditSelector(false)
+      setShowNoCreditsBuyPrompt(false)
+      setShowPaymentSelector(false)
+      setPendingFormData(null)
+      faltaCatalogo.current = { venue: props.venue, productKey: idsElegidos(), duration: expectedBaseDurationMin, enCamino: false }
+      return traerElCatalogoNuevo()
     }
     if (!(await releaseHoldBefore(continueRecovery))) return
     await continueRecovery()
+  }
+
+  const elegidos = () => selectedProducts.value.length > 0 ? selectedProducts.value : (selectedProduct.value ? [selectedProduct.value] : [])
+  const idsElegidos = () => elegidos().map(product => product.id).join(',')
+
+  // hz:dfe25992:D32: el SERVIDOR dijo que la cita cambió. Hasta tener el catálogo nuevo nadie pide horas: con la duración o el complemento
+  // de antes, un día con lugar saldría lleno. `fetchSlots` pasa por aquí (reintentar, otro día), y lo que ya venía deja de contar.
+  async function traerElCatalogoNuevo(): Promise<void> {
+    const falta = faltaCatalogo.current
+    if (!falta || falta.enCamino) return
+    falta.enCamino = true
+    horariosPedidos.current = ++turnoDeHorarios.current
+    horariosEnCamino.current = null
+    setSlots([])
+    setHorasFallaron(null)
+    setSlotsLoading(true)
+    try {
+      const fresh = await api.getVenueInfo(props.venue)
+      if (faltaCatalogo.current !== falta) return
+      faltaCatalogo.current = null
+      setSlotsLoading(false)
+      const previousProducts = elegidos()
+      const reconciled = reconcileAppointmentSelection(previousProducts, selectedModifiers.value, fresh)
+
+      estrenarCatalogo(fresh)
+      selectedProducts.value = reconciled.products
+      selectedProduct.value = reconciled.products[0] ?? null
+      selectedModifiers.value = reconciled.modifiers
+      baseDurationOverrideRef.current =
+        reconciled.products.map(product => product.id).join(',') === falta.productKey && Number.isInteger(falta.duration) && falta.duration! > 0
+          ? { productKey: falta.productKey, duration: falta.duration! }
+          : null
+
+      const freshEligibleStaff = intersectEligibleStaff(
+        fresh.staffSelection?.staffByProductId ?? {},
+        reconciled.products.map(product => product.id),
+      )
+      if (selectedStaffId.value && !freshEligibleStaff.some(staff => staff.id === selectedStaffId.value)) {
+        selectedStaffId.value = null
+        showToast(t('staffSelection.changed'), 'error')
+      } else if (reconciled.changed) {
+        showToast(t('staffSelection.catalogChanged'), 'error')
+      } else {
+        showToast(t('errors.appointmentWindowChanged'), 'error')
+      }
+
+      const freshVisible = fresh.products.filter(product => product.type !== 'CLASS')
+      const freshHasStaff = fresh.staffSelection?.enabled === true
+      const freshConfig = getStepConfig(pasaPorServicios(freshVisible), freshHasStaff)
+      if (reconciled.products.length === 0) {
+        selectedDate.value = null
+        step.value = freshConfig.serviceStep || freshConfig.staffStep || freshConfig.dateStep
+        return
+      }
+      if (freshHasStaff && freshEligibleStaff.length === 0) {
+        selectedDate.value = null
+        step.value = freshConfig.staffStep
+        return
+      }
+      step.value = selectedDate.value ? freshConfig.timeStep : freshConfig.dateStep
+      if (selectedDate.value) await fetchSlots()
+    } catch (err: any) {
+      if (faltaCatalogo.current !== falta) return
+      falta.enCamino = false
+      setSlotsLoading(false)
+      setHorasFallaron(porQueFallaron(err, t))
+      if (step.value === config.formStep) step.value = config.timeStep
+    }
   }
 
   // Fetch available slots for a date. `callado`: refresca sin «Cargando…», no releva a la consulta en curso (alargaría la espera) y, si
@@ -1553,6 +1574,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const date = selectedDate.value
     const info = venueInfo.value
     if (!date || !info) return
+    if (faltaCatalogo.current?.venue === props.venue && flowType.value === 'appointments') return callado ? undefined : traerElCatalogoNuevo()
     // Map UI flow type → server type filter. 'unified' sends no filter, so
     // server returns the full result as before. The mapping is intentionally
     // explicit so future flow types (e.g. 'eventos') can extend it cleanly.
