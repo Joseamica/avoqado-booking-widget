@@ -401,6 +401,24 @@ describe('el aviso del anticipo dice la verdad', () => {
     }
   })
 
+  // Auditoría de pantallas #4 (hz:0e9fdf20:D4): lo que pagó al reservar también puede estar devuelto o ya haber empezado.
+  it.each([
+    ['clase devuelta', 'class', 'DEPOSIT_REFUNDED', { refundStatus: 'SUCCEEDED' }],
+    ['clase que ya empezó', 'class', 'ALREADY_STARTED', {}],
+    ['cita que ya empezó', 'appointment', 'ALREADY_STARTED', {}],
+  ] as const)('%s, sin anticipo del personal: «Para cambiarla, llama al negocio», nunca el botón gris', async (_caso, kind, reason, cambios) => {
+    for (const [locale, texto] of [['es', 'Para cambiarla, llama al negocio'], ['en', 'To change it, call the business']] as const) {
+      const t = createT(locale)
+      const { container } = await abrir(cita({
+        ...PAGADO, depositRequestedByStaff: false, ...cambios, reschedule: { allowed: false, kind, minHoursBeforeStart: 2, productId: 'p', reason },
+      }), { locale, t })
+      expect(screen.getByText(texto)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: t('manage.rescheduleButton') })).toBeNull()
+      expect(container.textContent).not.toMatch(/anticipo|DEPOSIT_|ALREADY_/i)
+      cleanup()
+    }
+  })
+
   it.each([
     ['por pagar', {}, false], ['volvió de pagar y falta el aviso', {}, false], ['pagado', PAGADO, true],
     ['depósito en línea pendiente, como hoy', { depositRequestedByStaff: false }, true],

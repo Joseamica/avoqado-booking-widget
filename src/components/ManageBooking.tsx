@@ -433,7 +433,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const esClase = reservation.reschedule?.kind === 'class'
   // hz:0e9fdf20:D1: por qué no la puede cambiar aquí (null: como siempre, con el botón). El SERVIDOR no da el horario de clases con las
   // reservas en línea apagadas: todos los días saldrían vacíos.
-  const sinCambioPor = (delPersonal && !reservation.reschedule?.allowed ? reservation.reschedule?.reason : null)
+  // «Falta tu anticipo» lo dice su propio aviso, que sólo sale si lo pidió el personal.
+  const motivo = reservation.reschedule?.allowed ? null : reservation.reschedule?.reason
+  const sinCambioPor = (delPersonal || motivo !== 'DEPOSIT_PENDING' ? motivo : null)
     ?? (esClase && venueInfo.publicBooking.enabled === false ? 'ONLINE_OFF' : null)
   const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
 

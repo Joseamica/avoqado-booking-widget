@@ -489,7 +489,7 @@ export interface PublicReservationDetail {
     kind?: 'class' | 'appointment'
     minHoursBeforeStart: number | null
     productId: string | null
-    /** hz:0e9fdf20:D1, sólo en una clase: `DEPOSIT_PENDING`, `DEPOSIT_REFUNDED` u otro que esta página no conozca. */
+    /** hz:0e9fdf20:D1 y D4: `ALREADY_STARTED`; sólo en una clase `DEPOSIT_PENDING` o `DEPOSIT_REFUNDED`; u otro que esta página no conozca. */
     reason?: string | null
   }
   modifiers?: {
