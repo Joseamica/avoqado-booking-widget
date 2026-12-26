@@ -74,6 +74,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const [error, setError] = useState<string | null>(null)
   const [showCancel, setShowCancel] = useState(false)
   const [showReschedule, setShowReschedule] = useState(false)
+  // hz:dfe25992:D31: el cambio de horario quedó: se le dice arriba de la ficha, hasta que haga otra cosa.
+  const [movida, setMovida] = useState(false)
+  const avisoRef = useRef<HTMLDivElement>(null)
   const [cancelReason, setCancelReason] = useState('')
   const [cancelling, setCancelling] = useState(false)
   // hz:ea4f509b:D2: aviso de que la reserva cambió mientras la clienta tenía esta página abierta (se relee la vigente).
@@ -162,6 +165,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setCancelReason('')
     setCancelling(false)
     setCambio(null)
+    setMovida(false)
     setReintentando(false)
     setSinConfirmar(false)
     startRound(true)
@@ -192,6 +196,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     setCancelling(true)
     setError(null)
     setCambio(null)
+    setMovida(false)
     setReintentando(huboSinRespuesta)
     // hz:ea4f509b:D2: la reserva que la clienta VE al tocar; los reintentos repiten la MISMA cancelación, con el mismo código.
     const codigoVisto = folioAlAbrirRef.current ?? reservation?.confirmationCode
@@ -279,6 +284,8 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     && reservation.status === 'CONFIRMED' && reservation.depositStatus === 'PAID'
   )
   useEffect(() => { if (conConfirmacion) onConfirmacionVista?.() }, [conConfirmacion])
+  // hz:dfe25992:D31: al cerrarse el cuadro, en el celular se quedaba hasta abajo y no veía ni la hora nueva ni el aviso.
+  useEffect(() => { if (movida) avisoRef.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' }) }, [movida])
 
   const returnedPaid = depositReturn && !paymentUnfinished
   const awaitingPayment = reservation?.status === 'PENDING' && reservation.depositStatus === 'PENDING' && !returnedPaid
@@ -338,6 +345,11 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const dateStr = fecha.charAt(0).toLocaleUpperCase() + fecha.slice(1)
   const timeStr = `${startDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })} - ${endDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}`
 
+  const cuando = {
+    date: startDate.toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: timezone }),
+    time: startDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone }),
+  }
+
   const sc = statusConfig[reservation.status] ?? statusConfig.COMPLETED
 
   // Mientras no sabemos cómo quedó la cancelación no se enseñan el estado y el saldo de antes, que podrían ya no valer.
@@ -351,6 +363,26 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         {t('manage.title')}
       </h2>
 
+      {/* hz:dfe25992:D31: en una clase, en cuanto la ficha trae `changedFrom` lo dice el aviso de abajo: nunca los dos. */}
+      {movida && !isCancelled && !reservation.changedFrom && (
+        <div
+          ref={avisoRef}
+          role="status"
+          style={{
+            marginBottom: '16px', padding: '12px 14px',
+            borderRadius: '12px',
+            background: 'var(--avq-success-bg)',
+            border: '1px solid var(--avq-success-border)',
+            color: 'var(--avq-success-fg)', fontSize: '13px', fontWeight: '500',
+            display: 'flex', alignItems: 'center', gap: '10px',
+          }}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--avq-success-accent)" stroke-width="2" aria-hidden="true">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+          </svg>
+          {t('manage.movedTo', cuando)}
+        </div>
+      )}
       {!revisando && financialNotice}
       {error && <p role="alert">{error}</p>}
       {cambio && <p role="alert">{cambio}</p>}
@@ -386,6 +418,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
       {/* hz:ea4f509b:D2: la liga de una reserva que se cambió de clase abre la vigente (ésta): se dice a qué clase pasó. */}
       {reservation.changedFrom && (
         <div
+          ref={avisoRef}
           role="status"
           style={{
             marginBottom: '16px', padding: '12px 14px', borderRadius: '12px',
@@ -393,10 +426,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
             color: 'var(--avq-fg, #111827)', fontSize: '13px', fontWeight: '500',
           }}
         >
-          {t('manage.changedTo', {
-            date: new Date(reservation.startsAt).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: timezone }),
-            time: new Date(reservation.startsAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone }),
-          })}
+          {t('manage.changedTo', cuando)}
         </div>
       )}
 
@@ -516,7 +546,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                         variant="outline"
                         fullWidth
                         disabled={cancelling}
-                        onClick={() => { setShowCancel(false); stopReads(); setQuerying(false); setCambio(null); setShowReschedule(true) }}
+                        onClick={() => { setShowCancel(false); stopReads(); setQuerying(false); setCambio(null); setMovida(false); setShowReschedule(true) }}
                       >
                         {t('manage.rescheduleButton', { defaultValue: 'Cambiar horario' })}
                       </Button>
@@ -561,9 +591,12 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
             reservation={reservation}
             venueInfo={venueInfo}
             t={t}
-            onSuccess={() => {
+            onSuccess={({ confirmationCode, status, startsAt, endsAt }) => {
               if (renderSource !== sourceRef.current) return
               setShowReschedule(false)
+              // hz:dfe25992:D31: como al cancelar, lo que contestó el SERVIDOR manda sobre la ficha de antes aunque la consulta siguiente falle.
+              setReservation(r => (r ? { ...r, confirmationCode, status, startsAt, endsAt } : r))
+              setMovida(true)
               // Cambio de clase: la reserva de ahora es otra, y esta misma liga ya la abre (con el aviso de a qué clase pasó).
               startRound()
             }}
@@ -594,7 +627,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
                 variant="outline"
                 fullWidth
                 // r11 #1: la clienta eligió otra cosa: el aviso de la cancelación sin respuesta ya no aplica
-                onClick={() => { stopReads(); setQuerying(false); setCambio(null); setShowReschedule(true) }}
+                onClick={() => { stopReads(); setQuerying(false); setCambio(null); setMovida(false); setShowReschedule(true) }}
                 disabled={!reservation.reschedule.allowed}
                 title={!reservation.reschedule.allowed && reservation.reschedule.minHoursBeforeStart != null
                   ? t('manage.rescheduleDisabledTooltip', {

@@ -17,7 +17,8 @@ interface RescheduleFlowProps {
   reservation: PublicReservationDetail
   venueInfo: PublicVenueInfo
   t: TFunction
-  onSuccess: () => void
+  /** hz:dfe25992:D31: con lo que contestó el SERVIDOR (cómo quedó la reserva), para enseñarla sin esperar a consultarla. */
+  onSuccess: (r: Pick<PublicReservationDetail, 'confirmationCode' | 'status' | 'startsAt' | 'endsAt'>) => void
   /** hz:ea4f509b:D2: la reserva ya había cambiado (409 RESERVATION_CHANGED, no se tocó nada): la gestión avisa y relee la vigente. */
   onChanged: (err: unknown) => void
   /** Dirección A (7-dic): tras el reenvío corto sigue sin saberse si el cambio quedó: la gestión relee la reserva y lo dice. */
@@ -171,8 +172,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     }
     try {
       // r13: un solo envío, con plazo. Si la clienta lo repite tras perder la respuesta, la misma llave contesta la nueva que ya se hizo.
-      await api.rescheduleReservation(venueSlug, cancelSecret, cuerpo)
-      onSuccess()
+      onSuccess(await api.rescheduleReservation(venueSlug, cancelSecret, cuerpo))
     } catch (err: any) {
       // No se sabe (sin respuesta, plazo vencido, 5xx o 429): sale de «Aplicando cambio…» y la gestión relee la reserva y lo dice.
       if (esRespuestaDudosa(err)) return onDudosa()
@@ -354,8 +354,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
     setSubmitting(true)
     setError(null)
     try {
-      await api.rescheduleAppointment(venueSlug, cancelSecret, { startsAt: selectedSlot.startsAt, holdId: holdId ?? undefined })
-      onSuccess()
+      onSuccess(await api.rescheduleAppointment(venueSlug, cancelSecret, { startsAt: selectedSlot.startsAt, holdId: holdId ?? undefined }))
     } catch (err: any) {
       // Hold expired or slot taken → release + send back to pick again.
       if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})

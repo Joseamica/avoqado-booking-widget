@@ -573,6 +573,121 @@ describe('cambiar de clase sin respuesta', () => {
   })
 })
 
+// hz:dfe25992:D31: el SERVIDOR ya contestó que sí, con la hora nueva, y la página tiraba esa respuesta: la ficha seguía con la hora de
+// antes hasta volver a consultar (3 s con internet lento; para siempre si esa consulta fallaba) y nunca decía que el cambio quedó.
+describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la consulta', () => {
+  const scroll = vi.fn()
+  beforeEach(() => { vi.setSystemTime(new Date('2026-10-06T18:00:00Z')); Element.prototype.scrollIntoView = scroll })
+  afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView })
+
+  const cita = { ...detail(null), product: { id: 'p-corte', name: 'Corte', price: 250 },
+    reschedule: { allowed: true, kind: 'appointment', minHoursBeforeStart: 2, productId: 'p-corte' } } as PublicReservationDetail
+  const clase = { ...detail(null), product: { id: 'p-yoga', name: 'Yoga', price: null }, classSessionId: 'cs-actual',
+    reschedule: { allowed: true, kind: 'class', minHoursBeforeStart: 2, productId: 'p-yoga' } } as unknown as PublicReservationDetail
+  const viernes = { startsAt: '2026-10-09T22:00:00Z', endsAt: '2026-10-09T23:00:00Z' }
+  // El texto completo: en Chrome la hora ya termina en punto, y con otro al final se leía «p.m..».
+  const LISTO = 'Listo: tu reserva quedó para el vie 9 de oct a las 04:00 p.m.'
+  const sinLlegar = () => new Promise<PublicReservationDetail>(() => {})
+
+  /** Abre la liga, elige el día 9 a `hora` y confirma. `consulta`: lo que pasa con la lectura de después. */
+  async function cambiar(reserva: PublicReservationDetail, consulta: () => Promise<PublicReservationDetail>,
+    { locale = 'es' as 'es' | 'en', hora = viernes, timezone = venue.timezone } = {}) {
+    const [cambiarHorario, confirmar] = locale === 'es' ? ['Cambiar horario', 'Confirmar cambio'] : ['Change time', 'Confirm change']
+    vi.mocked(api.getReservation).mockResolvedValueOnce(reserva).mockImplementation(consulta)
+    vi.mocked(api.getAvailability).mockResolvedValue({ date: '2026-10-09', slots: [{ ...hora, available: true, classSessionId: 'cs-otra', capacity: 10, remaining: 5 }] } as any)
+    vi.mocked(api.getRescheduleAvailability).mockResolvedValue({ date: '2026-10-09', slots: [{ ...hora, available: true }] })
+    vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'own-hold', expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 })
+    vi.mocked(api.rescheduleAppointment).mockResolvedValue({ ...hora, confirmationCode: 'OWN-A', status: 'CONFIRMED' })
+    vi.mocked(api.rescheduleReservation).mockResolvedValue({ ...hora, confirmationCode: 'NEW-C', status: 'CONFIRMED', partySize: 1, spotIds: [] })
+    const view = render(<ManageBooking {...props} locale={locale} t={createT(locale)} timezone={timezone} venueInfo={{ ...venue, timezone }} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: cambiarHorario })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: '9' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /^\d\d:\d\d$/ })); await flush()
+    if (reserva.reschedule!.kind === 'appointment') { fireEvent.click(screen.getByRole('button', { name: confirmar })); await flush() }
+    return view
+  }
+  /** La ficha dice el horario nuevo y ya no el de antes (jueves 8, 10 a.m.). */
+  function ensenaElNuevo(folio: string) {
+    expect(screen.getByText('Viernes, 9 de octubre de 2026')).toBeTruthy()
+    expect(screen.getByText('04:00 p.m. - 05:00 p.m.')).toBeTruthy()
+    expect(screen.getByText(folio)).toBeTruthy()
+    expect(screen.getByText('Confirmada')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/8 de oct|10:00/)
+  }
+
+  it('cita, con la consulta sin llegar: la hora nueva y el aviso, nunca la hora de antes', async () => {
+    await cambiar(cita, sinLlegar)
+    ensenaElNuevo('OWN-A')
+    expect(screen.getByRole('status').textContent).toBe(LISTO)
+    expect(api.getReservation).toHaveBeenCalledTimes(2)
+  })
+
+  it('la consulta falla: la hora nueva y el aviso siguen', async () => {
+    await cambiar(cita, () => Promise.reject(new TypeError('Failed to fetch')))
+    expect(screen.getByRole('alert').textContent).toBe('No pudimos consultar la reserva')
+    ensenaElNuevo('OWN-A')
+    expect(screen.getByRole('status').textContent).toBe(LISTO)
+  })
+
+  it('clase: la reserva nueva y el aviso al momento; al llegar la consulta queda sólo «se cambió a la clase del…»', async () => {
+    const consulta = deferred<PublicReservationDetail>()
+    await cambiar({ ...clase, status: 'PENDING' }, () => consulta.promise)
+    ensenaElNuevo('NEW-C')
+    expect(screen.getByRole('status').textContent).toBe(LISTO)
+    consulta.resolve({ ...clase, ...viernes, confirmationCode: 'NEW-C', changedFrom: { confirmationCode: 'OWN-A' } }); await flush()
+    expect(screen.getAllByRole('status').map(s => s.textContent)).toEqual(['Tu reserva se cambió a la clase del vie 9 de oct a las 04:00 p.m.'])
+  })
+
+  it('la lleva al aviso, una sola vez: el cuadro se cierra con ella hasta abajo', async () => {
+    const consulta = deferred<PublicReservationDetail>()
+    await cambiar(cita, () => consulta.promise)
+    expect(scroll.mock.contexts).toEqual([screen.getByRole('status')])
+    expect(scroll.mock.calls).toEqual([[{ block: 'center', behavior: 'instant' }]])
+    consulta.resolve({ ...cita, ...viernes }); await flush()
+    expect(screen.getByRole('status').textContent).toBe(LISTO)
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+
+  it('segundo cambio de clase (la ficha ya decía «se cambió…»): sigue ese solo aviso, con la hora nueva, y la lleva a él', async () => {
+    await cambiar({ ...clase, changedFrom: { confirmationCode: 'OLD-A' } }, sinLlegar)
+    const aviso = screen.getByRole('status')
+    expect(aviso.textContent).toBe('Tu reserva se cambió a la clase del vie 9 de oct a las 04:00 p.m.')
+    expect(scroll.mock.contexts).toEqual([aviso])
+  })
+
+  const vencido = { ...cita, cancellation: { ...cita.cancellation!, creditsUsed: 1, creditsLostToExpiry: 1 } }
+  const boton = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  it.each<[string, PublicReservationDetail, (view: { rerender: (ui: any) => void }) => void]>([
+    ['abre «Cambiar horario» otra vez', cita, () => boton('Cambiar horario')],
+    ['lo abre desde el cuadro de cancelar', vencido, () => { boton('Cancelar Reservación'); boton('Cambiar horario') }],
+    ['cancela', cita, () => { boton('Cancelar Reservación'); boton('Confirmar Cancelación') }],
+    ['la página abre otra reserva', cita, view => view.rerender(<ManageBooking {...props} cancelSecret="local-b" />)],
+  ])('el aviso se va si %s', async (_caso, reserva, hace) => {
+    vi.mocked(api.cancelReservation).mockReturnValue(new Promise(() => {}))
+    const view = await cambiar(reserva, () => Promise.resolve({ ...reserva, ...viernes }))
+    expect(screen.getByText(LISTO)).toBeTruthy()
+    hace(view); await flush()
+    expect(screen.queryByText(LISTO)).toBeNull()
+  })
+
+  it('la consulta dice que ya está cancelada: no dice «Listo»', async () => {
+    await cambiar(cita, () => Promise.resolve({ ...cita, ...viernes, status: 'CANCELLED' }))
+    expect(screen.getByText('Cancelada')).toBeTruthy()
+    expect(screen.queryByText(/Listo/)).toBeNull()
+  })
+
+  it('en inglés', async () => {
+    await cambiar(cita, sinLlegar, { locale: 'en' })
+    expect(screen.getByRole('status').textContent).toBe('Done: your reservation is now on Fri, Oct 9 at 04:00 PM.')
+  })
+
+  it('con el teléfono en otra zona, el día y la hora son los del negocio', async () => {
+    // 11:30 p.m. del viernes en Tijuana; en el teléfono (CDMX) ya son las 12:30 a.m. del sábado.
+    await cambiar(cita, sinLlegar, { timezone: 'America/Tijuana', hora: { startsAt: '2026-10-10T06:30:00Z', endsAt: '2026-10-10T07:30:00Z' } })
+    expect(screen.getByRole('status').textContent).toBe('Listo: tu reserva quedó para el vie 9 de oct a las 11:30 p.m.')
+  })
+})
+
 describe('liga de una reserva cambiada de clase', () => {
   it('enseña la reserva vigente con el aviso de a qué clase pasó, y se puede gestionar', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({
