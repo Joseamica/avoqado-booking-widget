@@ -38,9 +38,10 @@ interface ManageBookingProps {
   onConfirmacionVista?: () => void
 }
 
-/** hz:ea4f509b:D2: el 409 RESERVATION_CHANGED trae la reserva vigente (no se tocó nada); el texto dice a qué cambió. */
-function avisoDeReservaCambiada(err: unknown, t: TFunction, locale: 'en' | 'es', timezone: string): string {
-  const d = (err as { data?: { details?: { status?: string; startsAt?: string; className?: string | null } } })?.data?.details ?? {}
+type ReservaDeHoy = { status?: string; startsAt?: string; className?: string | null }
+
+/** hz:ea4f509b:D2: la reserva cambió mientras la clienta la veía (409 RESERVATION_CHANGED, no se tocó nada); el texto dice a qué cambió. */
+function avisoDeReservaCambiada(d: ReservaDeHoy, t: TFunction, locale: 'en' | 'es', timezone: string): string {
   if (d.status === 'CANCELLED') return t('manage.reservationChangedCancelled')
   if (!d.className || !d.startsAt) return t('manage.reservationChangedGeneric')
   const inicio = new Date(d.startsAt)
@@ -108,7 +109,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     stopRef.current = null
   }
 
-  function startRound(initial = false) {
+  function startRound(initial = false, avisoAlLeer?: (fresh: PublicReservationDetail) => string) {
     stopReads()
     const generation = generationRef.current
     const source = sourceRef.current
@@ -136,7 +137,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         ])
         if (!current()) return
         setReservation(fresh)
-        if (!initial) setCambio(null) // el aviso era de la lectura anterior (hz:dfe25992:D31)
+        // hz:dfe25992:D31: el aviso nunca contradice a la ficha: el de una lectura anterior se quita, y «Tu reserva cambió» dice la hora de ésta.
+        if (avisoAlLeer) setCambio(avisoAlLeer(fresh))
+        else if (!initial) setCambio(null)
         setLoading(false)
         if (fresh.depositStatus === 'PENDING' && attempts < 12) {
           next = setTimeout(read, 2500)
@@ -173,18 +176,21 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     return () => { stopReads(); clearTimeout(relojDeCancelarRef.current); sourceRef.current = { ...sourceRef.current } }
   }, [venueSlug, cancelSecret])
 
+  /** El 409 trae la reserva de hoy; si la vuelven a mover antes de releerla, manda lo que se leyó (el nombre de la clase es el mismo). */
   function avisarCambio(err: unknown) {
-    releerConAviso(avisoDeReservaCambiada(err, t, locale, timezone))
+    const deHoy = (err as { data?: { details?: ReservaDeHoy } })?.data?.details ?? {}
+    const aviso = ({ status, startsAt }: ReservaDeHoy) => avisoDeReservaCambiada({ ...deHoy, status, startsAt }, t, locale, timezone)
+    releerConAviso(aviso(deHoy), aviso)
   }
 
-  /** Cierra lo abierto, olvida la reserva de antes y relee la vigente con el aviso arriba. */
-  function releerConAviso(aviso: string) {
+  /** Cierra lo abierto, olvida la reserva de antes y relee la vigente con el aviso arriba (`alLeer`: como queda con lo que se leyó). */
+  function releerConAviso(aviso: string, alLeer?: (fresh: PublicReservationDetail) => string) {
     setShowCancel(false)
     setShowReschedule(false)
     setCambio(aviso)
     // Codex r6 #4: la de antes ya no vale: se olvida y se relee la vigente. Si releer falla, la pantalla dice que cambió (sin botones).
     setReservation(null)
-    startRound(true)
+    startRound(true, alLeer)
   }
 
   async function handleCancel() {

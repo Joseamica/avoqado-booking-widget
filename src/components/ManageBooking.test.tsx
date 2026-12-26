@@ -703,6 +703,7 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
     expect(screen.queryByText(LISTO)).toBeNull()
   })
 
+  const NO_SUPIMOS = 'No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.'
   // Como la clase (hz:ea4f509b:D2): la cita decía «Ese horario ya no está disponible» con la hora de antes, y el cambio sí había quedado.
   // La consulta puede adelantarse al SERVIDOR (Codex r2 #1): enseña la de antes con el aviso, sin soltarle la hora que está confirmando.
   it.each([
@@ -711,7 +712,8 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
   ])('cita: si %s al confirmar, no dice que la hora se fue ni «Listo»: enseña la reserva como está y, al consultar de nuevo, como quedó', async (_, error) => {
     let quedo = cita
     await cambiar(cita, async () => quedo, { confirma: () => Promise.reject(error) })
-    expect(screen.getByRole('alert').textContent).toBe('No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.')
+    expect(api.getReservation).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert').textContent).toBe(NO_SUPIMOS)
     expect(screen.getByText('10:00 a.m. - 11:00 a.m.')).toBeTruthy()
     expect(avisos()).toEqual([])
     expect(api.rescheduleAppointment).toHaveBeenCalledTimes(1)
@@ -723,6 +725,14 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
     expect(avisos()).toEqual([])
   })
 
+  it('cita: se pierde la respuesta pero el cambio sí quedó: la ficha enseña lo que releyó, con el mismo aviso', async () => {
+    await cambiar(cita, async () => ({ ...cita, ...viernes }), { confirma: () => Promise.reject(new TypeError('Failed to fetch')) })
+    ensenaElNuevo('OWN-A')
+    expect(screen.getByRole('alert').textContent).toBe(NO_SUPIMOS)
+    expect(avisos()).toEqual([])
+  })
+
+  const sueltos = () => vi.mocked(api.cancelHold).mock.calls.map(c => c[1])
   // Codex r2 #2 y #3: desde que se manda la confirmación, la hora apartada es del SERVIDOR.
   it('cita: si el apartado vence mientras se confirma, ni dice que se agotó el tiempo ni suelta la hora: espera la respuesta', async () => {
     const respuesta = deferred<Awaited<ReturnType<typeof api.rescheduleAppointment>>>()
@@ -736,18 +746,27 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
     expect(api.cancelHold).not.toHaveBeenCalled()
   })
 
-  it('cita: si el SERVIDOR dice que no, lo dice y suelta la hora; la siguiente que aparta también se suelta al volver o al vencer', async () => {
+  it.each<[string, () => unknown]>([
+    ['al vencer', async () => {
+      await advance(9 * 60_000)
+      expect(sueltos()).not.toContain('otro-hold')
+      await advance(2 * 60_000)
+      expect(screen.getByRole('alert').textContent).toBe('Se agotó el tiempo para confirmar. Elige el horario de nuevo.')
+    }],
+    ['si elige otro horario', () => boton('Elegir otro horario')],
+    ['si cierra el cambio', () => boton('Atrás')],
+  ])('cita: si el SERVIDOR dice que no, lo dice y suelta la hora; la siguiente que aparta es suya y se suelta %s', async (_, sale) => {
     const no = 'Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'
     await cambiar(cita, sinLlegar, { confirma: () => Promise.reject(Object.assign(new Error('x'), { status: 409, data: { message: no } })) })
     expect(screen.getByRole('alert').textContent).toBe(no)
-    const sueltos = () => new Set(vi.mocked(api.cancelHold).mock.calls.map(c => c[1]))
-    expect(sueltos()).toEqual(new Set(['own-hold']))
+    expect(sueltos()).toContain('own-hold')
     vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'otro-hold', expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 })
     fireEvent.click(screen.getByRole('button', { name: '9' })); await flush()
     fireEvent.click(screen.getByRole('button', { name: /16:00/ })); await flush()
-    await advance(11 * 60_000)
-    expect(screen.getByRole('alert').textContent).toBe('Se agotó el tiempo para confirmar. Elige el horario de nuevo.')
-    expect(sueltos()).toEqual(new Set(['own-hold', 'otro-hold']))
+    expect(screen.getByText(/^Horario reservado por/)).toBeTruthy()
+    expect(sueltos()).not.toContain('otro-hold')
+    await sale(); await flush()
+    expect(sueltos()).toContain('otro-hold')
   })
 
   // Codex r1 #2 con los ids que manda el SERVIDOR: la clase que se quita de la lista es en la que quedó, no la de antes.
@@ -856,6 +875,21 @@ describe('liga de una reserva cambiada de clase', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Consultar de nuevo' })); await flush()
     expect(screen.getByText('Tu reserva se cambió a la clase del sáb 10 de oct a las 09:00 a.m.')).toBeTruthy()
     expect(document.body.textContent).not.toContain('10:00')
+  })
+
+  // Codex r3 #2: el aviso traía la hora del rechazo y la ficha la de la lectura siguiente.
+  it('si el negocio la mueve otra vez justo antes de releer, el aviso dice la hora que enseña la ficha', async () => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce(detail(null, 'CONFIRMED'))
+      .mockResolvedValue({ ...detail(null, 'CONFIRMED'), confirmationCode: 'NEW-D', startsAt: '2026-10-10T17:00:00Z' })
+    vi.mocked(api.cancelReservation).mockRejectedValue(Object.assign(new Error('La reserva cambió'), {
+      status: 409,
+      data: { code: 'RESERVATION_CHANGED', message: 'La reserva cambió', details: { confirmationCode: 'NEW-C', status: 'CONFIRMED', startsAt: '2026-10-10T16:00:00Z', className: 'Yoga' } },
+    }))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getByRole('alert').textContent).toBe('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 11:00 a.m.). Revisa y vuelve a intentarlo.')
+    expect(screen.getByText('NEW-D')).toBeTruthy()
   })
 
   // Con hz:cf6cbc51:D1: un 409 RESERVATION_CHANGED es final aunque antes hubo una respuesta perdida. No se repite: aviso con la vigente.
