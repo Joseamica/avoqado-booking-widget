@@ -71,6 +71,8 @@ export function esOtroLugarEnLaClase(): boolean {
  *  different services can be picked independently. Cleared on resetBooking,
  *  on removeSelectedProduct (for that product), and on replaceSelectedProduct. */
 export const selectedModifiers = signal<ModifierSelection[]>([])
+/** La reserva se está mandando. Es de la página, no del formulario: mientras va no se acaba ni se suelta su hora, aunque quiten el que la mandó. */
+export const reservationSubmittingRef = { current: false }
 export const bookingResult = signal<PublicBookingResult | null>(null)
 
 /** Hold token + expiry for the Square-style "Tienes 9:56 min para confirmar" timer.

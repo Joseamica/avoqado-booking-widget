@@ -60,6 +60,7 @@ function resetSignals() {
   state.bookingAccess.value = null; state.showPortal.value = false; state.toastMessage.value = null
   state.branding.value = state.DEFAULT_BRANDING; state.flowType.value = 'unified'
   state.comprandoPaquete.clear() // D656: una compra que una prueba dejó colgada no frena a la siguiente
+  state.reservationSubmittingRef.current = false // … ni una reserva
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-06T18:00:00Z')); vi.resetAllMocks()

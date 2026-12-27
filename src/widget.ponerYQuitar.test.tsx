@@ -224,6 +224,119 @@ describe('el sitio agrega, cambia o quita formularios con la página abierta', (
     else expect(avisos).toEqual([expect.objectContaining({ confirmationCode: 'NEW-A', productName: 'Consulta' })])
   })
 
+  /** «Reservar» en el sitio de la clínica, hasta sus datos. `fuera` cierra la ventana. */
+  const conBoton = async () => {
+    const boton = document.createElement('avoqado-book-button')
+    boton.setAttribute('venue', 'clinica')
+    await act(async () => { document.body.appendChild(boton) }); await flush()
+    const abre = async () => { fireEvent.click(boton.shadowRoot!.querySelector('button')!); await flush() }
+    const fuera = async () => { fireEvent.click([...boton.shadowRoot!.querySelectorAll('div')].find(d => d.style.backdropFilter)!); await flush() }
+    await abre(); await toca(boton, DIA); await toca(boton, /10:00/); await datos(boton)
+    return { boton, abre, fuera }
+  }
+  const mandadas = () => vi.mocked(api.createReservation).mock.calls.map(([slug, r]) => [slug, (r as any).holdId])
+
+  it('toca fuera de la ventana mientras se espera su apartado: su cita se manda igual, con su hora (r7 #3)', async () => {
+    const apartado = tarda<any>()
+    vi.mocked(api.createHold).mockReturnValue(apartado.promesa)
+    const { boton, fuera } = await conBoton()
+    await toca(boton, 'Reserva cita'); await fuera()
+    await apartado.llega({ holdId: 'apartado-1', expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 })
+    expect(mandadas()).toEqual([['clinica', 'apartado-1']])
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    expect([state.step.value, state.selectedSlot.value]).toEqual([0, null]) // y al acabar, la que siga empieza limpia
+  })
+
+  it('… y si la vuelve a abrir antes de la respuesta, ve cómo quedó', async () => {
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValue(respuesta.promesa)
+    const { boton, abre, fuera } = await conBoton()
+    await toca(boton, 'Reserva cita'); await fuera(); await abre()
+    await respuesta.llega(HECHA)
+    expect(lee(boton)).toContain('Gracias por tu reserva')
+    expect(mandadas()).toHaveLength(1)
+  })
+
+  it('… y si no quedó, su hora se suelta', async () => {
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValue(respuesta.promesa.then(e => { throw e }))
+    const { boton, fuera } = await conBoton()
+    await toca(boton, 'Reserva cita'); await fuera()
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    await respuesta.llega(Object.assign(new Error('no'), { status: 422, data: { message: 'No se pudo' } }))
+    expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['clinica', 'apartado-1']])
+  })
+
+  it('cambia de negocio mientras se espera el apartado: la cita del primero se manda, y el segundo empieza limpio', async () => {
+    const apartado = tarda<any>()
+    vi.mocked(api.createHold).mockReturnValue(apartado.promesa)
+    const el = await poner('clinica')
+    await toca(el, DIA); await toca(el, /10:00/); await datos(el); await toca(el, 'Reserva cita')
+    await cambia(el, 'fonda')
+    await apartado.llega({ holdId: 'apartado-1', expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 })
+    expect(mandadas()).toEqual([['clinica', 'apartado-1']])
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    expect(lee(el)).toContain('La Fonda')
+    expect(lee(el)).not.toMatch(/confirmada|Gracias por tu reserva/)
+    expect(en(el).getByRole('button', { name: DIA })).toBeTruthy()
+  })
+
+  it('la manda desde uno, el sitio agrega otro y quita los dos: la hora que se está reservando no se suelta (r7 #7)', async () => {
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValue(respuesta.promesa)
+    const a = await poner('clinica')
+    await toca(a, DIA); await toca(a, /10:00/); await datos(a); await toca(a, 'Reserva cita')
+    const b = await poner('clinica')
+    await quita(a); await quita(b)
+    await respuesta.llega(HECHA)
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    expect([state.step.value, state.bookingResult.value]).toEqual([0, null])
+  })
+
+  it('dos iguales desde el principio, y sus fichas llegan una después de la otra: en los dos se puede reservar (r7 #6)', async () => {
+    const una = tarda<PublicVenueInfo>(), otra = tarda<PublicVenueInfo>()
+    vi.mocked(api.getVenueInfo).mockReturnValueOnce(una.promesa).mockReturnValueOnce(una.promesa).mockReturnValue(otra.promesa)
+    const primero = await poner('fonda'), segundo = await poner('fonda')
+    await una.llega(structuredClone(mesas)); await otra.llega(structuredClone(mesas))
+    for (const el of [primero, segundo]) expect(en(el).getByRole('button', { name: DIA })).toBeTruthy()
+  })
+
+  it('«Intentar de Nuevo» con la liga de su reserva abre «Tu Reservación», no el calendario (r7 #4)', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({
+      ...HECHA, duration: 60, partySize: 4, guestName: 'Ana', product: null, assignedStaff: null, table: null, specialRequests: null,
+      depositAmount: null, depositStatus: null, cancellation: { allowed: true }, reschedule: { allowed: true, kind: 'appointment' },
+    } as unknown as PublicReservationDetail)
+    window.history.replaceState({}, '', '/clinica?manage=secreto-1')
+    vi.mocked(api.getVenueInfo).mockRejectedValue(new TypeError('sin red'))
+    const el = await poner('clinica')
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => structuredClone(fichas[slug]))
+    await toca(el, 'Intentar de Nuevo'); await flush()
+    expect(lee(el)).toContain('Tu Reservación')
+    expect(api.getReservation).toHaveBeenCalledWith('clinica', 'secreto-1', expect.anything())
+  })
+
+  it('vuelve a la pestaña, el sitio cambia de negocio y la ficha del primero llega al último: no se mete en la del segundo (r7 #1)', async () => {
+    const el = await poner('fonda')
+    const vieja = tarda<PublicVenueInfo>()
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => (slug === 'fonda' ? vieja.promesa : structuredClone(fichas[slug])))
+    const seVe = (v: 'hidden' | 'visible') => { vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(v); document.dispatchEvent(new Event('visibilitychange')) }
+    seVe('hidden'); vi.setSystemTime('2026-10-06T18:06:00Z'); seVe('visible')
+    await cambia(el, 'clinica')
+    await vieja.llega({ ...structuredClone(mesas), phone: '55 9999 9999' })
+    expect([state.venueInfo.value?.name, state.venueInfo.value?.phone]).toEqual(['La Clínica', '55 2222 2222'])
+  })
+
+  it('Atrás del navegador mientras se manda una cita por aprobar: ve «Solicitud recibida» y su hora no se suelta (r7 #5)', async () => {
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValue(respuesta.promesa)
+    const el = await poner('estudio', { 'flow-type': 'appointments' })
+    await toca(el, DIA); await toca(el, /10:00/); await datos(el); await toca(el, 'Reserva cita')
+    await act(async () => { el.setAttribute('flow-type', 'classes') }); await flush()
+    await respuesta.llega({ ...HECHA, status: 'PENDING' })
+    expect(lee(el)).toContain('Solicitud recibida')
+    expect(api.cancelHold).not.toHaveBeenCalled()
+  })
+
   it('cambia de negocio con una hora apartada: se suelta en el negocio que la tenía', async () => {
     const el = await poner('clinica')
     await toca(el, DIA); await toca(el, /10:00/)
