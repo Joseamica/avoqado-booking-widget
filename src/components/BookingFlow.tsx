@@ -624,10 +624,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   // reserva) pregunta al volver si sigue abierta la misma pantalla; si no, no la mueve.
   const aperturas = useRef(0)
   const [, pinta] = useState(0)
+  const enviaDesde = useRef(0) // en qué apertura se mandó la reserva en camino; mientras no conteste no sale otra, tampoco en otro negocio
   const recuerdaPantalla = () => { const esta = aperturas.current; return () => esta === aperturas.current }
   const abreOtraPantalla = () => {
     pinta(++aperturas.current)
-    reservationSubmittingRef.current = false // la que iba en camino es de la anterior: aquí se ve «Cargando…», no su formulario
     turnoDeCatalogo.current++ // un aviso de duración de la anterior tampoco cuenta
     pendingHoldReleaseActionRef.current = null
     setHoldReleaseFailed(false)
@@ -771,8 +771,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const sigueAqui = recuerdaPantalla()
     try {
       await api.cancelHold(props.venue, numero)
-      if (!sinContestar.current.has(numero)) porSoltar.current.delete(numero)
       soltados.current++
+      if (!sinContestar.current.has(numero)) porSoltar.current.delete(numero)
       if (sigueAqui() && flowType.value === 'appointments' && (step.value === config.timeStep || step.value === config.dateStep)) void fetchSlots(true)
     } catch { /* sigue en `porSoltar` */ }
     await sinContestar.current.get(numero) // al contestar, su respuesta lo suelta otra vez
@@ -1738,7 +1738,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       const { slots: lista } = await api.getAvailability(props.venue, consulta)
       if (yaNoToca()) return
       // hz:341cde6e:D1: ninguna libre, pero una puede ser la suya, sin soltar o soltada después de preguntar: se suelta y se pregunta otra vez antes de decir «no hay».
-      if (!callado && flow === 'appointments' && (porSoltar.current.size > 0 || soltados.current !== sueltosAntes) && !lista.some(s => s.available)) {
+      if (flow === 'appointments' && (porSoltar.current.size > 0 || soltados.current !== sueltosAntes) && !lista.some(s => s.available)) {
+        if (callado) return // no prueba nada: se queda lo que se ve. Cada una que se suelta pregunta otra vez (aquí no se suelta: daría vueltas)
         await Promise.race([soltarPendientes(), new Promise(listo => setTimeout(listo, ESPERA_DEL_APARTADO_MS))])
         if (yaNoToca()) return
         if (porSoltar.current.size > 0) throw new Error('sigue apartada')
@@ -1825,7 +1826,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cuentaEnConfirmacion, enConfirmacionDeClase])
 
-  if (isLoading.value && !reservationSubmittingRef.current) {
+  if (isLoading.value && !(reservationSubmittingRef.current && enviaDesde.current === aperturas.current)) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '64px 0', gap: '12px' }}>
         <Spinner size={28} />
@@ -2454,6 +2455,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       return
     }
     reservationSubmittingRef.current = true
+    enviaDesde.current = aperturas.current
     let expireAfterError = false
     let seFueAPagar = false
     setSubmissionError(null)
@@ -2696,10 +2698,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         expireAfterError = holdHasExpired()
       }
     } finally {
-      if (sigueAqui()) { // si no, los dos son ya de otra pantalla
-        reservationSubmittingRef.current = seFueAPagar // hasta que la página de pago abra, o 10 s (D2)
-        isLoading.value = false
-      }
+      reservationSubmittingRef.current = seFueAPagar // hasta que la página de pago abra, o 10 s (D2)
+      if (sigueAqui()) isLoading.value = false
+      else pinta(n => n + 1) // «Cargando…» es de la otra; sólo se vuelve a prender su botón
       if (expireAfterError) await expireSelectedSlot()
     }
   }
