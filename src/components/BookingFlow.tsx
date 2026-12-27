@@ -459,7 +459,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const [submissionError, setSubmissionError] = useState<string | null>(null)
   // D687: el rechazo sale UNA vez, en el aviso que se queda (sin el toast repetido); si quedó fuera de la vista, se lleva a ella.
   const submissionErrorRef = useRef<HTMLParagraphElement>(null)
-  useEffect(() => { if (submissionError) submissionErrorRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [submissionError])
   // Square-style /appointments wizard: ServiceDetailView intermediate page.
   // When non-null, the service-step main column renders the detail view instead
   // of the list. mode='add' for products not yet picked, 'edit' for ones already
@@ -569,7 +568,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // Se guarda lo que mandó: el reintento repite ESE intento (misma llave, mismos datos) y mientras tanto no se edita; con otros datos, el
   // SERVIDOR le contestaría la cita de antes como si fuera la nueva, o con otro número haría dos.
   const enDuda = useRef<{ slot: typeof selectedSlot.value; data: GuestFormData; creditos?: string | string[] } | null>(null)
-  const noSabeSiQuedo = () => !!enDuda.current && enDuda.current.slot === selectedSlot.value
+  const noSabeSiQuedo = () => {
+    if (enDuda.current && enDuda.current.slot !== selectedSlot.value) enDuda.current = null // se fue de esa hora: si la vuelve a elegir, es otra reserva
+    return !!enDuda.current
+  }
+  /** Lo que ve en el formulario es lo que se mandó: se cierra desde que toca «Reserva cita» y hasta saber si quedó. */
+  const [consultandoCreditos, setConsultandoCreditos] = useState(false)
+  const datosCerrados = () => enviandoEsta() || consultandoCreditos || noSabeSiQuedo()
+  const avisoDelEnvio = submissionError ?? (noSabeSiQuedo() && !enviandoEsta() ? t('errors.appointmentUnknown', { boton: t('summary.reserveAppointment') }) : null)
+  useEffect(() => { if (avisoDelEnvio) submissionErrorRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [avisoDelEnvio])
   const soltando = useRef<{ token: string; fin: Promise<boolean> } | null>(null)
 
   // Step config — hoisted ABOVE every useEffect so closures that reference
@@ -2090,6 +2097,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     }
     if (step.value === config.formStep) {
       const continueBackFromForm = () => {
+        enDuda.current = null // se regresó: lo que elija ahora es otra reserva
         // If product has layout, go back to seat picker
         if (selectedProduct.value?.layoutConfig && selectedSlot.value?.classSessionId) {
           setSeatPickerActive(true)
@@ -2602,7 +2610,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // sigue puesto y no hay botones.
         await trasUnResultadoIncierto(clase)
       } else {
-        setSubmissionError(incierto ? t('errors.appointmentUnknown', { boton: t('summary.reserveAppointment') }) : (err.data?.message ?? t('errors.generic')))
+        setSubmissionError(incierto ? null : (err.data?.message ?? t('errors.generic')))
         if (incierto) { setShowCreditSelector(false); setShowPaymentSelector(false) } // de vuelta al formulario: se repite tal cual
         if (clase) refrescarMisClases.current() // hz:cf6cbc51:D5: su saldo pudo gastarse en otro celular; no se le ofrece lo que ya no tiene
         expireAfterError = holdHasExpired()
@@ -2775,6 +2783,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const gratis = selectedProduct.value?.price != null && Number(selectedProduct.value.price) === 0
     const algunoExigePaquete = requiresCredit || selectedProducts.value.some(p => p.requireCreditForBooking === true)
     if (productId && sessionToken && (!gratis || algunoExigePaquete)) {
+      setConsultandoCreditos(true)
       try {
         const credits = await api.getCustomerCredits(
           props.venue,
@@ -2787,7 +2796,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
             classSessionId: slotPedido?.classSessionId || undefined,
           },
           sessionToken,
-        )
+        ).finally(() => setConsultandoCreditos(false))
         customerCredits.value = credits
 
 
@@ -3228,7 +3237,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       )}
 
       {/* 80 px: el encabezado fijo de la página (64) tapaba el aviso al llevarlo a la vista. */}
-      {submissionError && <p ref={submissionErrorRef} role="alert" style={{ scrollMarginTop: '80px' }}>{submissionError}</p>}
+      {avisoDelEnvio && <p ref={submissionErrorRef} role="alert" style={{ scrollMarginTop: '80px' }}>{avisoDelEnvio}</p>}
       {/* En clases, el botón de «Confirma tu reserva» y la revisión ya dicen lo que pasa. */}
       {reservationSubmittingRef.current && flowType.value !== 'classes' && <p role="status">{t('form.submitting')}</p>}
 
@@ -3891,7 +3900,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 ) : flowType.value === 'classes' && cuerpoDeLaConfirmacion ? (
                   cuerpoDeLaConfirmacion
                 ) : (
-                  <fieldset disabled={flowType.value === 'appointments' && noSabeSiQuedo()} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, opacity: noSabeSiQuedo() ? 0.55 : 1 }}>
+                  <fieldset disabled={flowType.value === 'appointments' && datosCerrados()} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, opacity: noSabeSiQuedo() ? 0.55 : 1 }}>
                     {flowType.value === 'appointments' && selectedProduct.value && (
                       <PaymentChoiceInline
                         products={selectedProducts.value.length > 0 ? selectedProducts.value : [selectedProduct.value]}
@@ -4204,7 +4213,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * must commit a choice before the button enables. */
                   onNext={formSubmitFn ?? undefined}
                   nextLabel={t(reservationSubmittingRef.current ? 'form.submitting' : 'summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || !formSubmitFn || (!noSabeSiQuedo() && (holdHasExpired() || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)))}
+                  nextDisabled={isLoading.value || consultandoCreditos || !formSubmitFn || (!noSabeSiQuedo() && (holdHasExpired() || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)))}
                   t={t}
                 />
               </aside>
