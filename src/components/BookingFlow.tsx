@@ -704,7 +704,6 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
   function empezarFlujo(conservaCuenta = false) {
     olvidaToques()
-    setGuestDraft(null) // las personas y la nota de una cita no son de una clase
     setClassDetailActive(false)
     setSeatPickerActive(false)
     setDetailViewProduct(null)

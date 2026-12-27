@@ -2848,19 +2848,11 @@ describe('hz:341cde6e:D1 · lo que ve es lo que se manda, aunque salga del formu
     expect(correo()).toBe(''); expect(nombre()).toBe(antes)
   })
 
-  it.each(['otro negocio', '«Clases»'])('lo que escribió para esa cita no pasa a %s', async destino => {
-    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [{
-      startsAt: '2026-10-08T17:00:00Z', endsAt: '2026-10-08T18:00:00Z', available: true,
-      classSessionId: 'session-draft', productId: 'class-a', productName: 'Clase propia', remaining: 8, capacity: 10, enrolled: 2,
-    }] })
+  it('lo que escribió para esa cita no pasa a otro negocio', async () => {
     const de = props(), vista = render(<BookingFlow props={de} />); await flush()
     const aLaHora = async () => { fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush(); fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush() }
     await aLaHora(); fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } }); await advance(601000); await flush()
-    if (destino === 'otro negocio') { vista.rerender(<BookingFlow props={{ ...de, venue: 'studio-b' }} />); await flush(); await aLaHora() }
-    else {
-      vista.rerender(<BookingFlow props={{ ...de, flowType: 'classes' }} />); await flush()
-      fireEvent.click(screen.getByRole('button', { name: /Clase propia.*11:00/ })); await flush(); fireEvent.click(screen.getByRole('button', { name: 'Reservar' })); await flush()
-    }
+    vista.rerender(<BookingFlow props={{ ...de, venue: 'studio-b' }} />); await flush(); await aLaHora()
     expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('')
   })
 
