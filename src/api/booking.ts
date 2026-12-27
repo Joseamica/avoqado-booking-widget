@@ -253,13 +253,16 @@ export function cancelReservation(
   })
 }
 
-/** hz:0e9fdf20:D1: la liga para pagar el anticipo que pidió el personal, o `paid` si ya estaba pagado. */
+/**
+ * hz:0e9fdf20:D1: la liga para pagar el anticipo que pidió el personal, o `paid` si ya estaba pagado. hz:0f02ba7c:D5: o la página de pago con
+ * que nació una reserva en línea; `envio` es la marca con que regresa.
+ */
 export function payRequestedDeposit(
   slug: string,
   cancelSecret: string,
-  body: { successUrl: string; cancelUrl: string },
+  body: { successUrl?: string; cancelUrl: string },
   signal?: AbortSignal,
-): Promise<{ checkoutUrl?: string; paid?: true }> {
+): Promise<{ checkoutUrl?: string; paid?: true; envio?: string | null }> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/deposit/checkout`, { method: 'POST', body: JSON.stringify(body), signal })
 }
 

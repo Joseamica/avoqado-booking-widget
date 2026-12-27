@@ -89,7 +89,8 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
   // logged-in customers paying with credits to silently redeem TWO credits
   // per single-service appointment. Caught in QA: Carla redeemed 2 credits
   // from her Iyashi pack for one session.
-  const [partySize, setPartySize] = useState(String(initialData?.partySize ?? 1))
+  // hz:0e9fdf20:D4: escondido (clases) es uno: las personas de una cita que no salió apartaban y cobraban de más sin verse.
+  const [partySize, setPartySize] = useState(String((!hidePartySize && initialData?.partySize) || 1))
   const [requests, setRequests] = useState(initialData?.specialRequests ?? '')
   useEffect(() => { onPartySizeChange?.(Number(partySize) || 1) }, [partySize])
   const [errors, setErrors] = useState<Record<string, string>>({})

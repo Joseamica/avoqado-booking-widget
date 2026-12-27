@@ -54,7 +54,7 @@ describe('pagar el anticipo', () => {
     expect(api.payRequestedDeposit).toHaveBeenCalledTimes(1)
     const [slug, secreto, body] = vi.mocked(api.payRequestedDeposit).mock.calls[0]
     expect([slug, secreto]).toEqual(['studio-a', 'local-a'])
-    const ida = new URL(body.successUrl).searchParams, atras = new URL(body.cancelUrl).searchParams
+    const ida = new URL(body.successUrl!).searchParams, atras = new URL(body.cancelUrl).searchParams
     expect([ida.get('avq_payment'), atras.get('avq_payment')]).toEqual(['success', 'cancelled'])
     expect([ida.get('manage'), atras.get('manage')]).toEqual(['local-a', 'local-a'])
     const ref = ida.get('avq_ref')
@@ -69,7 +69,16 @@ describe('pagar el anticipo', () => {
     await abrir()
     fireEvent.click(pagar()); await flush()
     const body = vi.mocked(api.payRequestedDeposit).mock.calls[0][2]
-    expect(body.successUrl + body.cancelUrl).not.toContain('local-a')
+    expect(body.successUrl! + body.cancelUrl).not.toContain('local-a')
+  })
+
+  it('hz:0f02ba7c:D11 · desde la ventana del botón «Reservar»: al pagar no manda dirección (el SERVIDOR la regresa a su cita)', async () => {
+    vi.mocked(api.payRequestedDeposit).mockResolvedValue({ checkoutUrl: '#pago' })
+    await abrir(cita(), { enVentana: true })
+    fireEvent.click(pagar()); await flush()
+    const body = vi.mocked(api.payRequestedDeposit).mock.calls[0][2]
+    expect(body.successUrl).toBeUndefined()
+    expect(new URL(body.cancelUrl).searchParams.get('avq_payment')).toBe('cancelled')
   })
 
   it('con el almacenamiento del navegador bloqueado también va a pagar', async () => {
@@ -230,14 +239,16 @@ describe('el aviso del anticipo dice la verdad', () => {
     ['sin anticipo pedido', NO_SE_PAGA('NOT_REQUESTED'), {}, null, null],
     ['un motivo que esta página no conoce', NO_SE_PAGA('MOTIVO_NUEVO'), {}, null, null],
     ['un motivo que es nombre de JavaScript', NO_SE_PAGA('constructor'), {}, null, null],
-    ['devuelto', { depositStatus: 'REFUNDED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'Te devolvimos tu anticipo de $300.', 'Deposit refunded'],
+    ['devuelto', { depositStatus: 'REFUNDED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'Te devolvimos tu anticipo.', 'Deposit refunded'],
     ['devolución en proceso', { ...PAGADO, refundStatus: 'PENDING' }, {}, 'La devolución de tu anticipo está en proceso.', 'Deposit refund in progress'],
     ['devolución rechazada', { ...PAGADO, refundStatus: 'FAILED' }, {}, 'No pudimos devolver tu anticipo; contacta al negocio', 'We could not refund your deposit; please contact the business'],
     ['en disputa', { ...PAGADO, depositStatus: 'DISPUTED' }, {}, 'Anticipo en disputa', 'Deposit disputed'],
-    ['retenido', { ...PAGADO, depositStatus: 'FORFEITED' }, {}, 'El negocio se quedó con tu anticipo de $300.', 'Deposit retained'],
+    ['retenido', { ...PAGADO, depositStatus: 'FORFEITED' }, {}, 'El negocio se quedó con tu anticipo.', 'The business kept your deposit.'],
     ['un estado que esta página no conoce', { ...PAGADO, depositStatus: 'NUEVO' }, {}, 'Aún no pudimos confirmar el estado del anticipo', 'We could not confirm the deposit status yet'],
     ['pagado y cancelada: ya no hay «resto»', { ...PAGADO, status: 'CANCELLED' }, {}, 'Pago recibido', 'Payment received'],
     ['pagado y no asistió', { ...PAGADO, status: 'NO_SHOW' }, {}, 'Pago recibido', 'Payment received'],
+    ['pagado, cancelada y sin decidir', { ...PAGADO, status: 'CANCELLED', depositPendingDecision: true }, {}, 'El negocio todavía no decide qué pasa con tu anticipo.', 'The business hasn’t decided yet what happens with your deposit.'],
+    ['pagado, no asistió y sin decidir', { ...PAGADO, status: 'NO_SHOW', depositPendingDecision: true }, {}, 'El negocio todavía no decide qué pasa con tu anticipo.', 'The business hasn’t decided yet what happens with your deposit.'],
     ['pagado y terminada', { ...PAGADO, status: 'COMPLETED' }, {}, 'Pago recibido', 'Payment received'],
   ] as const)('%s', async (_caso, cambios, regreso, es, en) => {
     for (const [locale, texto] of [['es', es], ['en', en]] as const) {
@@ -251,20 +262,33 @@ describe('el aviso del anticipo dice la verdad', () => {
   })
 
   const CLASE = { reschedule: { allowed: true, kind: 'class' as const, minHoursBeforeStart: 2, productId: 'p' } }
+  // hz:0e9fdf20:D4: la misma frase que leyó al reservar; con el ajuste apagado también puede perderlo si no asiste.
+  const CON_24 = ['Si cancelas con menos de 24 h o no asistes, el negocio puede quedarse con los $300.', 'If you cancel less than 24 h before or don’t show up, the business may keep your MX$300.'] as const
+  // Ya pagado, sin cifra: el negocio pudo devolverle una parte desde su propio Stripe.
+  const PAGADO_24 = [CON_24[0].replace('los $300', 'tu pago'), CON_24[1].replace('your MX$300', 'your payment')] as const
+  const SI_NO_ASISTE = ['Si no asistes, el negocio puede quedarse con los $300.', 'If you don’t show up, the business may keep your MX$300.'] as const
   it.each([
-    ['24 h', { depositForfeitHours: 24 }, 'Si cancelas con menos de 24 h de anticipación o no asistes, el negocio se queda con el anticipo.', 'If you cancel less than 24 h in advance or don’t show up, the business keeps the deposit.'],
-    ['0 h', { depositForfeitHours: 0 }, 'Si no asistes, el negocio se queda con el anticipo.', 'If you don’t show up, the business keeps the deposit.'],
-    ['siempre se devuelve', { depositForfeitHours: null }, 'Si la cita se cancela, se te devuelve el anticipo.', 'If the appointment is cancelled, your deposit is refunded.'],
-    ['siempre se devuelve, una clase', { depositForfeitHours: null, ...CLASE }, 'Si tu clase se cancela, se te devuelve el anticipo.', 'If your class is cancelled, your deposit is refunded.'],
+    ['24 h', { depositForfeitHours: 24 }, ...CON_24],
+    ['0 h', { depositForfeitHours: 0 }, ...SI_NO_ASISTE],
+    ['el ajuste apagado', { depositForfeitHours: null }, ...SI_NO_ASISTE],
+    ['el ajuste apagado, una clase', { depositForfeitHours: null, ...CLASE }, ...SI_NO_ASISTE],
     ['un SERVIDOR anterior no la manda', {}, null, null],
     ['sin botón de pagar', { depositForfeitHours: 24, ...NO_SE_PAGA('HAS_BILL') }, null, null],
+    ['ya pagado', { depositForfeitHours: 24, ...PAGADO }, ...PAGADO_24],
+    ['ya pagado, la cita sin confirmar', { depositForfeitHours: 24, ...PAGADO, status: 'PENDING' }, ...PAGADO_24],
   ])('política de devolución junto al botón: %s', async (_caso, cambios, es, en) => {
     for (const [locale, texto] of [['es', es], ['en', en]] as const) {
       const { container } = await abrir(cita(cambios), { locale, t: createT(locale) })
       if (texto) expect(screen.getByText(texto)).toBeTruthy()
-      else expect(container.textContent).not.toMatch(/se queda con|se te devuelve|keeps the deposit|is refunded/)
+      else expect(container.textContent).not.toMatch(/quedarse con|may keep/)
       cleanup()
     }
+  })
+
+  it('con el cuadro de cancelar abierto se va el botón de pagar, pero sigue leyendo qué puede perder', async () => {
+    await abrir(cita({ depositForfeitHours: 24 }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush(); sinBoton()
+    expect(screen.getByText(CON_24[0])).toBeTruthy()
   })
 
   it.each([
@@ -384,6 +408,24 @@ describe('el aviso del anticipo dice la verdad', () => {
       expect(Boolean(boton)).toBe(sale === 'boton')
       if (boton) { expect(boton.disabled).toBe(true); expect(boton.title).toBe(t('manage.rescheduleDisabledTooltip', { hours: 2 })) }
       expect(container.textContent).not.toMatch(/DEPOSIT_|OTRO_MOTIVO|Falta tu anticipo/)
+      cleanup()
+    }
+  })
+
+  // Auditoría de pantallas #4 (hz:0e9fdf20:D4): lo que pagó al reservar también puede estar devuelto o ya haber empezado.
+  it.each([
+    ['clase devuelta', 'class', 'DEPOSIT_REFUNDED', { refundStatus: 'SUCCEEDED' }],
+    ['clase que ya empezó', 'class', 'ALREADY_STARTED', {}],
+    ['cita que ya empezó', 'appointment', 'ALREADY_STARTED', {}],
+  ] as const)('%s, sin anticipo del personal: «Para cambiarla, llama al negocio», nunca el botón gris', async (_caso, kind, reason, cambios) => {
+    for (const [locale, texto] of [['es', 'Para cambiarla, llama al negocio'], ['en', 'To change it, call the business']] as const) {
+      const t = createT(locale)
+      const { container } = await abrir(cita({
+        ...PAGADO, depositRequestedByStaff: false, ...cambios, reschedule: { allowed: false, kind, minHoursBeforeStart: 2, productId: 'p', reason },
+      }), { locale, t })
+      expect(screen.getByText(texto)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: t('manage.rescheduleButton') })).toBeNull()
+      expect(container.textContent).not.toMatch(/anticipo|DEPOSIT_|ALREADY_/i)
       cleanup()
     }
   })

@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { esResultadoIncierto, reservaNueva, revisarSiQuedo, type Intento, type ReservaPropia } from './revisarSiQuedo'
+import { esResultadoIncierto, revisarSiQuedo, type Intento, type ReservaPropia } from './revisarSiQuedo'
 
-const reserva = (classSessionId: string, codigo: string, extra: Partial<ReservaPropia> = {}): ReservaPropia => ({
-  classSessionId, confirmationCode: codigo, cancelSecret: `sec-${codigo}`, spotIds: [], status: 'CONFIRMED', depositStatus: null, ...extra,
+const ENVIO = 'marca-de-e'
+const reserva = (envio: string | null | undefined, codigo: string): ReservaPropia => ({
+  envio, confirmationCode: codigo, cancelSecret: `sec-${codigo}`, status: 'CONFIRMED', depositStatus: null,
 })
-const intento = (extra: Partial<Intento> = {}): Intento => ({
-  slug: 'studio-a', identidad: 'c1|tel', instancia: 'avq-1', classSessionId: 's-15', spotIds: [], antes: new Set(['VIEJA']), ...extra,
-})
+const intento = (): Intento => ({ slug: 'studio-a', identidad: 'c1|tel', instancia: 'avq-1', envio: ENVIO })
 const conStatus = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status })
 const sinRed = () => new TypeError('Failed to fetch')
 /** `dormir` falso: anota cuánto pidió esperar y no espera de verdad. */
@@ -15,66 +14,44 @@ const reloj = () => {
   return { esperas, dormir: async (ms: number) => { esperas.push(ms) } }
 }
 
-describe('reservaNueva', () => {
-  it('sólo cuenta una reserva de ESA clase cuyo código no estaba antes', () => {
-    const i = intento()
-    expect(reservaNueva(i, [reserva('s-15', 'VIEJA')])).toBeNull()
-    expect(reservaNueva(i, [reserva('s-15', 'VIEJA'), reserva('s-15', 'NUEVA')])?.confirmationCode).toBe('NUEVA')
-  })
-
-  it('una reserva nueva en OTRA clase no cuenta (r6 #1)', () => {
-    expect(reservaNueva(intento(), [reserva('s-11', 'NUEVA')])).toBeNull()
-  })
-
-  it('con lugares elegidos, una nueva de esa clase con otros lugares no cuenta; con los mismos (en otro orden) sí', () => {
-    const i = intento({ spotIds: ['p1', 'p3'] })
-    expect(reservaNueva(i, [reserva('s-15', 'OTRA', { spotIds: ['p2'] })])).toBeNull()
-    expect(reservaNueva(i, [reserva('s-15', 'MIA', { spotIds: ['p3', 'p1'] })])?.confirmationCode).toBe('MIA')
-  })
-
-  it('sin lectura de antes (`antes: null`), cualquier reserva de esa clase cuenta', () => {
-    expect(reservaNueva(intento({ antes: null }), [reserva('s-15', 'VIEJA')])?.confirmationCode).toBe('VIEJA')
-  })
-})
-
 describe('revisarSiQuedo', () => {
   it('espera [2000, 5000] por default, y aparece un código nuevo en la segunda lectura ⇒ quedó', async () => {
     const { esperas, dormir } = reloj()
     const leer = vi.fn()
-      .mockResolvedValueOnce([reserva('s-15', 'VIEJA')])
-      .mockResolvedValueOnce([reserva('s-15', 'VIEJA'), reserva('s-15', 'NUEVA')])
+      .mockResolvedValueOnce([reserva(null, 'VIEJA')])
+      .mockResolvedValueOnce([reserva(null, 'VIEJA'), reserva(ENVIO, 'NUEVA')])
     const r = await revisarSiQuedo({ intento: intento(), leer, sigueSiendoEl: () => true, dormir })
-    expect(r).toEqual({ estado: 'quedo', reserva: reserva('s-15', 'NUEVA') })
+    expect(r).toEqual({ estado: 'quedo', reserva: reserva(ENVIO, 'NUEVA') })
     expect(esperas).toEqual([2000, 5000])
     expect(leer).toHaveBeenCalledTimes(2)
   })
 
   it('la encuentra en la primera lectura ⇒ quedó sin una segunda', async () => {
     const { esperas, dormir } = reloj()
-    const leer = vi.fn().mockResolvedValue([reserva('s-15', 'NUEVA')])
+    const leer = vi.fn().mockResolvedValue([reserva(ENVIO, 'NUEVA')])
     const r = await revisarSiQuedo({ intento: intento(), leer, sigueSiendoEl: () => true, dormir })
     expect(r.estado).toBe('quedo')
     expect(leer).toHaveBeenCalledTimes(1)
     expect(esperas).toEqual([2000])
   })
 
-  it('un código que ya estaba en `antes` no cuenta: dos lecturas bien y sin nada nuevo ⇒ no quedó', async () => {
+  // hz:0f02ba7c:D5 (Codex r3 #5): la de otra pestaña es de la misma clase, sin haber estado antes, y no es de este envío.
+  it('las de otro envío (otra pestaña, recepción) no cuentan ⇒ no quedó', async () => {
     const { dormir } = reloj()
-    const leer = vi.fn().mockResolvedValue([reserva('s-15', 'VIEJA'), reserva('s-11', 'DE-OTRA-CLASE')])
+    const leer = vi.fn().mockResolvedValue([reserva('otra-marca', 'OTRA-PESTAÑA'), reserva(null, 'DE-RECEPCION')])
     expect(await revisarSiQuedo({ intento: intento(), leer, sigueSiendoEl: () => true, dormir })).toEqual({ estado: 'no-quedo' })
     expect(leer).toHaveBeenCalledTimes(2)
   })
 
-  it('con lugares elegidos, la nueva con otros lugares no cuenta ⇒ no quedó', async () => {
+  it('un SERVIDOR que no dice de qué envío es cada una: tiene reservas y no se sabe cuál ⇒ no disponible, nunca «no quedó»', async () => {
     const { dormir } = reloj()
-    const leer = vi.fn().mockResolvedValue([reserva('s-15', 'OTRA', { spotIds: ['p2'] })])
-    const r = await revisarSiQuedo({ intento: intento({ spotIds: ['p3'] }), leer, sigueSiendoEl: () => true, dormir })
-    expect(r).toEqual({ estado: 'no-quedo' })
+    const leer = vi.fn().mockResolvedValue([reserva(undefined, 'NUEVA')])
+    expect(await revisarSiQuedo({ intento: intento(), leer, sigueSiendoEl: () => true, dormir })).toEqual({ estado: 'no-disponible' })
   })
 
   it.each([429, 408, 500, 503])('un %i en la primera lectura es falla pasajera: hace la segunda (r6 #3)', async status => {
     const { dormir } = reloj()
-    const leer = vi.fn().mockRejectedValueOnce(conStatus(status)).mockResolvedValueOnce([reserva('s-15', 'NUEVA')])
+    const leer = vi.fn().mockRejectedValueOnce(conStatus(status)).mockResolvedValueOnce([reserva(ENVIO, 'NUEVA')])
     const r = await revisarSiQuedo({ intento: intento(), leer, sigueSiendoEl: () => true, dormir })
     expect(r.estado).toBe('quedo')
     expect(leer).toHaveBeenCalledTimes(2)
@@ -115,7 +92,7 @@ describe('revisarSiQuedo', () => {
     let viva = true
     const leer = vi.fn()
       .mockImplementationOnce(async () => { viva = false; return [] })
-      .mockResolvedValueOnce([reserva('s-15', 'NUEVA')])
+      .mockResolvedValueOnce([reserva(ENVIO, 'NUEVA')])
     expect(await revisarSiQuedo({ intento: intento(), leer, sigueSiendoEl: () => viva, dormir })).toEqual({ estado: 'cambio-de-cuenta' })
     expect(leer).toHaveBeenCalledTimes(1)
   })
@@ -123,7 +100,7 @@ describe('revisarSiQuedo', () => {
   it('la cuenta cambió durante la lectura que sí la encontró ⇒ cambio de cuenta, sin enseñar la reserva', async () => {
     const { dormir } = reloj()
     let viva = true
-    const leer = vi.fn().mockImplementation(async () => { viva = false; return [reserva('s-15', 'NUEVA')] })
+    const leer = vi.fn().mockImplementation(async () => { viva = false; return [reserva(ENVIO, 'NUEVA')] })
     expect(await revisarSiQuedo({ intento: intento(), leer, sigueSiendoEl: () => viva, dormir })).toEqual({ estado: 'cambio-de-cuenta' })
   })
 

@@ -25,6 +25,7 @@ import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
 import { PedirParaLaSalida } from './PedirParaLaSalida'
+import { paquetePagadoEnLaGeneral } from '../lib/depositReturn'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -34,6 +35,8 @@ interface CustomerPortalProps {
   t: TFunction
   onBack: () => void
   onManageBooking: (cancelSecret: string) => void
+  /** hz:0f02ba7c:D11: dentro de la ventana de `<avoqado-book-button>` (ver `WidgetProps`). */
+  enVentana?: boolean
   /** W4: la superficie que monta «Mi cuenta». `pedidos` = dentro de la tienda: manda con la sesión de la tienda; sin contraseña, perfil ni paquetes. */
   superficie?: Superficie
   /** W4: abrir el seguimiento de un pedido. Por omisión, su liga. */
@@ -132,7 +135,7 @@ function useTokenDe(slug: string, sup: Superficie): string | null {
 
 export function CustomerPortal({
   venueSlug, timezone, venuePhone, t, onBack, onManageBooking, superficie = 'reservas', onVerPedido, pedidoDeHoy, alEntrar, alSalir, negocio,
-  alCambiarAtras,
+  alCambiarAtras, enVentana = false,
 }: CustomerPortalProps) {
   const sup = superficie
   const enTienda = sup === 'pedidos'
@@ -564,7 +567,7 @@ export function CustomerPortal({
       const result = await api.createPackCheckout(venueSlug, packId, {
         email: cust.email || undefined,
         phone: cust.phone || undefined,
-        successUrl: window.location.href,
+        successUrl: enVentana ? paquetePagadoEnLaGeneral(venueSlug) : window.location.href,
         cancelUrl: window.location.href,
         // hz:79185340:D6: lo que vio en ESA tarjeta; si el paquete ya es otro, el SERVIDOR no cobra (409).
         shown: queVioAlPagar(pack),
