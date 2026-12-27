@@ -680,6 +680,31 @@ describe('reservar una cita de cero', () => {
         await reserva(); expect(reservas).toHaveLength(2)
         const [una, otra] = vi.mocked(api.createReservation).mock.calls.map(c => (c[1] as any).holdId); expect(otra).toBe(una)
       })
+      const cuerpos = () => vi.mocked(api.createReservation).mock.calls.map(c => ({ ...(c[1] as any), successUrl: 0, cancelUrl: 0 }))
+      const cerrado = () => (screen.getByLabelText(/Nombre/).closest('fieldset') as HTMLFieldSetElement | null)?.disabled ?? false
+      it('en duda sus datos se quedan como los mandó: el reintento es idéntico, aunque cambien el nombre o las personas', async () => {
+        const reservas = await enDudaYVence(); expect(cerrado()).toBe(true); expect(pagina()).toMatch(/No supimos si tu reserva quedó/)
+        fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Bea' } }); fireEvent.input(screen.getByLabelText(/personas/i), { target: { value: '2' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush(); expect(reservas).toHaveLength(2)
+        const [una, otra] = cuerpos(); expect(una.guestName).toBe('Ana'); expect(otra).toEqual(una)
+      })
+      it('sin apartado (429) y «personas» vacío: el reintento lleva el mismo número aunque el formulario se vuelva a armar', async () => {
+        let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
+        const apartados = await enElFormulario(); await luego(() => apartados[0].no(contesto(429, 'RATE_LIMIT_EXCEEDED')))
+        const reservas = pendientes<any>(vi.mocked(api.createReservation)); fireEvent.input(screen.getByLabelText(/personas/i), { target: { value: '' } })
+        await reserva(); await luego(() => reservas[0].no(sinRed()))
+        await act(async () => { state.showPortal.value = true }); await flush(); await act(async () => { await vi.advanceTimersByTimeAsync(660_000) })
+        await act(async () => { state.showPortal.value = false }); await flush()
+        fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush(); await flush(); expect(reservas).toHaveLength(2)
+        const [una, otra] = cuerpos(); expect(una.holdIdSinConfirmar).toBeTruthy(); expect(otra).toEqual(una)
+      })
+      it('un 429 o un 400 no aclaran si quedó: sus datos siguen cerrados, y «Atrás» sigue siendo la salida', async () => {
+        const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '1'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+        const reservas = pendientes<any>(vi.mocked(api.createReservation)); await reserva(); await luego(() => reservas[0].no(sinRed())); expect(cerrado()).toBe(true)
+        await reserva(); await luego(() => reservas[1].no(contesto(429, 'RATE_LIMIT_EXCEEDED'))); expect(cerrado()).toBe(true)
+        await reserva(); await luego(() => reservas[2].no(contesto(400, 'x'))); expect(cerrado()).toBe(true)
+        vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined); await atras(); expect(state.step.value).toBeLessThan(4); await elige10(); expect(cerrado()).toBe(false)
+      })
       it('el SERVIDOR dice que no quedó y que ya venció: entonces sí vuelve al calendario', async () => {
         const reservas = await enDudaYVence(); await reserva(); await luego(() => reservas[1].no(contesto(409, 'x')))
         expect(state.selectedSlot.value).toBeNull(); expect(state.step.value).toBeLessThan(4)
