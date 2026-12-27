@@ -294,6 +294,7 @@ describe('el aviso del anticipo dice la verdad', () => {
   it.each([
     ['clase, sin reservas en línea', CLASE, false, false],
     ['clase, con reservas en línea', CLASE, true, true],
+    ['clase que además debe el anticipo, sin reservas en línea', { ...CLASE, reschedule: { ...CLASE.reschedule, allowed: false, reason: 'DEPOSIT_PENDING' } }, false, false],
     ['cita, sin reservas en línea', { reschedule: { ...CLASE.reschedule, kind: 'appointment' as const } }, false, true],
   ])('«Cambiar horario» en una %s', async (_caso, cambios, enLinea, boton) => {
     const vencido = { cancellation: { ...cita().cancellation!, creditsUsed: 1, creditsLostToExpiry: 1 } }
@@ -398,15 +399,13 @@ describe('el aviso del anticipo dice la verdad', () => {
   })
 
   it.each([
-    ['DEPOSIT_PENDING', null], ['DEPOSIT_REFUNDED', 'renglon'], ['OTRO_MOTIVO', 'renglon'], [undefined, 'boton'], [null, 'boton'],
+    ['DEPOSIT_PENDING', null], ['DEPOSIT_REFUNDED', 'renglon'], ['OTRO_MOTIVO', 'renglon'], [undefined, 'renglon'], [null, 'renglon'],
   ])('clase que no se puede cambiar por %s → sale: %s', async (reason, sale) => {
     for (const [locale, texto] of [['es', 'Para cambiarla, llama al negocio'], ['en', 'To change it, call the business']] as const) {
       const t = createT(locale)
       const { container } = await abrir(cita({ ...PAGADO, reschedule: { allowed: false, minHoursBeforeStart: 2, productId: 'p', reason } }), { locale, t })
       expect(Boolean(screen.queryByText(texto))).toBe(sale === 'renglon')
-      const boton = screen.queryByRole('button', { name: t('manage.rescheduleButton') }) as HTMLButtonElement | null
-      expect(Boolean(boton)).toBe(sale === 'boton')
-      if (boton) { expect(boton.disabled).toBe(true); expect(boton.title).toBe(t('manage.rescheduleDisabledTooltip', { hours: 2 })) }
+      expect(screen.queryByRole('button', { name: t('manage.rescheduleButton') })).toBeNull()
       expect(container.textContent).not.toMatch(/DEPOSIT_|OTRO_MOTIVO|Falta tu anticipo/)
       cleanup()
     }
