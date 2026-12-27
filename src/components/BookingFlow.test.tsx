@@ -2159,7 +2159,7 @@ describe('hz:341cde6e:D1 · lo que ve es lo que se manda, aunque salga del formu
   })
 
   it('sin saber si quedó, entra a su cuenta y regresa: sigue viendo los datos que mandó, no los de su cuenta', async () => {
-    state.clearCustomerSession('studio-a'); await openAppointmentForm()
+    state.clearCustomerSession('studio-a'); vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {})); await openAppointmentForm()
     fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } }); fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } }); await flush()
     vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch')); fireEvent.click(reservar()); await flush(); expect(pagina()).toMatch(/No supimos/)
     const nombre = () => (screen.getByLabelText(/Nombre/) as HTMLInputElement).value, correo = () => (screen.getByLabelText(/Correo/) as HTMLInputElement).value, antes = nombre()
