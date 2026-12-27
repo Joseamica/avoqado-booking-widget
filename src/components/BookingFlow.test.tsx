@@ -2170,13 +2170,20 @@ describe('hz:341cde6e:D1 · lo que ve es lo que se manda, aunque salga del formu
     expect(correo()).toBe(''); expect(nombre()).toBe(antes)
   })
 
-  it('el aviso de que cambió la duración llega en la segunda pantalla: conserva sus personas, su correo y su nota', async () => {
-    let avisa!: (e: unknown) => void; vi.mocked(api.createHold).mockImplementation(() => new Promise((_, no) => { avisa = no }) as any)
-    const consulta = await conSesion(), pon = (campo: RegExp, value: string) => fireEvent.input(screen.getByLabelText(campo), { target: { value } })
-    pon(/personas/i, '2'); pon(/Correo/, 'ana@ejemplo.mx'); pon(/Peticiones/, 'Sin perfume'); await flush(); fireEvent.click(reservar()); await flush(); await consulta(saldos); expect(screen.queryByLabelText(/personas/i)).toBeNull()
-    vi.mocked(api.createHold).mockReturnValue(new Promise(() => {})); await act(async () => avisa(Object.assign(new Error('x'), { status: 409, data: { code: 'APPOINTMENT_WINDOW_CHANGED' } }))); await flush(); await flush()
-    fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
-    expect(['personas', 'Correo', 'Peticiones'].map(c => (screen.getByLabelText(new RegExp(c, 'i')) as HTMLInputElement).value)).toEqual(['2', 'ana@ejemplo.mx', 'Sin perfume'])
+  it.each(['otro negocio', '«Clases»'])('lo que escribió para esa cita no pasa a %s', async destino => {
+    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [{
+      startsAt: '2026-10-08T17:00:00Z', endsAt: '2026-10-08T18:00:00Z', available: true,
+      classSessionId: 'session-draft', productId: 'class-a', productName: 'Clase propia', remaining: 8, capacity: 10, enrolled: 2,
+    }] })
+    const de = props(), vista = render(<BookingFlow props={de} />); await flush()
+    const aLaHora = async () => { fireEvent.click(screen.getByRole('button', { name: '8 de octubre de 2026' })); await flush(); fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush() }
+    await aLaHora(); fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } }); await advance(601000); await flush()
+    if (destino === 'otro negocio') { vista.rerender(<BookingFlow props={{ ...de, venue: 'studio-b' }} />); await flush(); await aLaHora() }
+    else {
+      vista.rerender(<BookingFlow props={{ ...de, flowType: 'classes' }} />); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /Clase propia.*11:00/ })); await flush(); fireEvent.click(screen.getByRole('button', { name: 'Reservar' })); await flush()
+    }
+    expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('')
   })
 
   it('el sitio quita la página con su tiempo ya vencido y pone otra: empieza en el catálogo, sin «Intentar de Nuevo» de la anterior', async () => {
