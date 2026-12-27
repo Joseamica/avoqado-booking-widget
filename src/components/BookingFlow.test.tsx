@@ -2768,6 +2768,72 @@ describe('D679 · pagar una cita con un Ilimitado (Codex pantallas r1 #1 y #2)',
   })
 })
 
+describe('hz:341cde6e:D1 · lo que ve es lo que se manda, aunque salga del formulario o se pierda la respuesta', () => {
+  const saldos = { customer: { id: 'c1' }, purchases: [{
+    id: 'p-5', creditPack: { name: 'Paquete 5' }, status: 'ACTIVE',
+    itemBalances: [{ id: 'b-5', productId: 'service-a', product: { id: 'service-a', name: 'Servicio propio', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }],
+  }] }
+  const reservar = () => screen.getByRole('button', { name: 'Reserva cita' }) as HTMLButtonElement
+  const cerrado = () => (screen.getByLabelText(/personas/i).closest('fieldset') as HTMLFieldSetElement).disabled
+  const pagina = () => document.body.textContent ?? ''
+  const miCuenta = async () => {
+    await act(async () => { state.showPortal.value = true }); await flush(); expect(screen.queryByLabelText(/personas/i)).toBeNull()
+    await act(async () => { state.showPortal.value = false }); await flush()
+  }
+  /** Con sesión, sin que hayan llegado sus paquetes; `consulta` contesta la que hace «Reserva cita». */
+  async function conSesion() {
+    anaConCreditos([]); vi.mocked(api.getCustomerCredits).mockReset().mockReturnValue(new Promise(() => {}))
+    await openAppointmentForm(); let llega!: (x: unknown) => void
+    vi.mocked(api.getCustomerCredits).mockReset().mockImplementationOnce(() => new Promise(si => { llega = si }) as any).mockReturnValue(new Promise(() => {}))
+    return (x: unknown) => act(async () => { llega(x) }).then(flush)
+  }
+  afterEach(() => { state.clearCustomerSession('studio-a'); state.showPortal.value = false })
+
+  it('mientras se consultan sus paquetes se va a «Mi cuenta» y regresa: ese toque ya no reserva, y puede seguir editando', async () => {
+    const consulta = await conSesion()
+    fireEvent.input(screen.getByLabelText(/personas/i), { target: { value: '2' } }); await flush(); fireEvent.click(reservar()); await flush(); expect(cerrado()).toBe(true)
+    await miCuenta(); expect(cerrado()).toBe(false)
+    await consulta({ customer: { id: 'c1' }, purchases: [] })
+    expect(api.createReservation).not.toHaveBeenCalled(); expect(cerrado()).toBe(false); expect(reservar().disabled).toBe(false)
+  })
+
+  it('mientras se consultan sus paquetes toca «Atrás» y elige otra vez: no se reserva sola', async () => {
+    const consulta = await conSesion(); fireEvent.click(reservar()); await flush()
+    fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+    await consulta({ customer: { id: 'c1' }, purchases: [] })
+    expect(api.createReservation).not.toHaveBeenCalled(); expect(cerrado()).toBe(false)
+  })
+
+  it('tocó «Atrás» y no se pudo soltar su hora: lo último que tocó fue «Atrás», así que no se reserva', async () => {
+    const consulta = await conSesion(); fireEvent.click(reservar()); await flush(); expect(state.slotHoldToken.value).toBeTruthy()
+    vi.mocked(api.cancelHold).mockRejectedValue(new TypeError('Failed to fetch'))
+    fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush(); expect(screen.getByLabelText(/personas/i)).toBeTruthy()
+    await consulta({ customer: { id: 'c1' }, purchases: [] })
+    expect(api.createReservation).not.toHaveBeenCalled(); expect(cerrado()).toBe(false)
+  })
+
+  it('eligió su paquete en la segunda pantalla y se pierde la respuesta: ve que va con su paquete, y así se repite', async () => {
+    const consulta = await conSesion(); fireEvent.click(reservar()); await flush(); await consulta(saldos)
+    vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+    fireEvent.click(screen.getByText(/^Usar 1 crédito/).closest('button')!); await flush()
+    expect(pagina()).toMatch(/No supimos si tu reserva quedó/); expect(pagina()).toMatch(/A pagar en la cita\$0/); expect(pagina()).toMatch(/se paga con créditos de un paquete/)
+    expect(screen.queryByRole('button', { name: /Pagar al llegar/ })).toBeNull()
+    await miCuenta(); fireEvent.click(reservar()); await flush()
+    const [primero, segundo] = vi.mocked(api.createReservation).mock.calls.map(c => c[1])
+    const sinLigas = ({ successUrl, cancelUrl, ...x }: any) => x
+    expect(primero.creditItemBalanceId).toBe('b-5'); expect(sinLigas(segundo)).toEqual(sinLigas(primero))
+  })
+
+  it('el reintento la reconoce: «Gracias», sin el aviso de que no se supo', async () => {
+    const consulta = await conSesion(); fireEvent.click(reservar()); await flush()
+    vi.mocked(api.createReservation).mockRejectedValueOnce(new TypeError('Failed to fetch')); await consulta({ customer: { id: 'c1' }, purchases: [] })
+    vi.mocked(api.createReservation).mockResolvedValue({ confirmationCode: 'QA1', cancelSecret: 's', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', status: 'CONFIRMED', depositRequired: false, depositAmount: null } as any)
+    expect(pagina()).toMatch(/No supimos/); fireEvent.click(reservar()); await flush()
+    expect(state.bookingResult.value).toBeTruthy(); expect(pagina()).not.toMatch(/No supimos/)
+  })
+})
+
 describe('hz:cf6cbc51:D5 · una cita con un saldo que sirve para varios servicios', () => {
   const facial = { ...venue.products[0], id: 'service-b', name: 'Facial' }
   // Su primer servicio (`productId`) no está en la cita: manda `covers`.
