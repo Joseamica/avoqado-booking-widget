@@ -40,7 +40,7 @@ async function corre(semilla: number) {
   // Al puro azar casi nunca se juntan los casos más delicados: cuatro de cada cinco veces arranca ya en uno.
   const arranque = uno(['suelto', 'en duda', 'última hora', 'carrera', 'atrás']), laUltima = arranque === 'última hora' || arranque === 'carrera'
   const dura: Record<string, number> = { corte: laUltima ? 30 : 60, tinte: 30, unas: 45 }, cupo = laUltima ? 1 : uno([1, 1, 5])
-  const apartados = new Map<string, { slug: string; startsAt: string }>(), citas: { numero: string; slug: string; startsAt: string }[] = []
+  const apartados = new Map<string, { slug: string; startsAt: string; vence: number }>(), citas: { numero: string; slug: string; startsAt: string }[] = []
   const camino: { que: string; llega: () => boolean; contesta: (como: 'bien' | 'perdida' | 'no llegó' | 'tope') => void }[] = []
   const slugs = { a: ['corte', 'tinte'], b: ['unas'] } as Record<string, string[]>
   let otroNegocio = '', enviando = 0, cerrada = 0, aperturas = 0
@@ -64,7 +64,7 @@ async function corre(semilla: number) {
   })
   const conCita = (slug: string, startsAt: string) => citas.filter(c => c.slug === slug && c.startsAt === startsAt).length
   const libre = (slug: string, startsAt: string, suyo?: string) =>
-    [...apartados].filter(([id, x]) => id !== suyo && x.slug === slug && x.startsAt === startsAt).length + conCita(slug, startsAt) < cupo
+    [...apartados].filter(([id, x]) => id !== suyo && x.vence > Date.now() && x.slug === slug && x.startsAt === startsAt).length + conCita(slug, startsAt) < cupo
   const total = (ids: string[]) => ids.reduce((t, id) => t + dura[id], 0)
   const exige = (slug: string, ids: string[], startsAt: string, endsAt: string, suyo?: string) => {
     if (Date.parse(endsAt) - Date.parse(startsAt) !== min(total(ids))) throw falla(409, 'APPOINTMENT_WINDOW_CHANGED')
@@ -93,8 +93,9 @@ async function corre(semilla: number) {
   })
   vi.mocked(api.createHold).mockImplementation((slug, x: any) => pide(`aparta ${x.holdId.slice(-2)}`, () => {
     if (!x.productIds.every((id: string) => slugs[slug].includes(id))) otroNegocio = `apartó ${x.productIds} en ${slug}`
-    exige(slug, x.productIds, x.startsAt, x.endsAt); apartados.set(x.holdId, { slug, startsAt: x.startsAt })
-    return { holdId: x.holdId, expiresAt: '2026-10-07T18:00:00Z', ttlSeconds: 600 } as any
+    exige(slug, x.productIds, x.startsAt, x.endsAt); const vence = Date.now() + (n() < 0.3 ? 15_000 : 86_400_000)
+    apartados.set(x.holdId, { slug, startsAt: x.startsAt, vence })
+    return { holdId: x.holdId, expiresAt: new Date(vence).toISOString(), ttlSeconds: 600 } as any
   }))
   vi.mocked(api.cancelHold).mockImplementation((_, id) => pide(`suelta ${id.slice(-2)}`, () => { apartados.delete(id) }))
   vi.mocked(api.createReservation).mockImplementation((slug, x: any) => {
@@ -105,6 +106,7 @@ async function corre(semilla: number) {
     const r = pide(`reserva ${suyo.slice(-2)}`, () => {
       const ya = citas.find(c => c.numero === suyo)
       if (!ya) {
+        if (x.holdId && !((apartados.get(x.holdId)?.vence ?? 0) > Date.now())) throw falla(409, 'SLOT_HOLD_INVALID')
         exige(slug, x.productIds, x.startsAt, x.endsAt, suyo); apartados.delete(suyo)
         citas.push({ numero: suyo, slug, startsAt: x.startsAt })
       }
@@ -134,8 +136,8 @@ async function corre(semilla: number) {
     await act(async () => { state.selectedProduct.value = p[0]; state.selectedProducts.value = p; state.step.value = 3 }); await flush()
   }
   /** Contesta algo y ella no tocó nada: si no supo si su cita quedó, su hora sigue ahí (o el reintento sería otra cita); y si está en servicios, ahí se queda. */
-  const sinTocar = async (pasa: () => void) => {
-    const ella = enDuda, enServicios = yaAbrio() && slugs[negocio].length > 1 && state.step.value === 1; await act(async () => pasa()); await flush()
+  const sinTocar = async (pasa: () => unknown) => {
+    const ella = enDuda, enServicios = yaAbrio() && slugs[negocio].length > 1 && state.step.value === 1; await act(async () => { await pasa() }); await flush()
     if (enServicios && state.step.value !== 1 && !state.bookingResult.value) mal('una respuesta la sacó de servicios')
     if (ella && enDuda === ella && !state.bookingResult.value && state.selectedSlot.value !== ella) mal('le quitó la hora de una cita que quizá quedó')
   }
@@ -147,7 +149,7 @@ async function corre(semilla: number) {
     const como = c.que.startsWith('catálogo') && !yaAbrio() ? 'bien' : azar // si no abre, la página de hoy no ofrece reintentar
     pasos.push(`[${c.que}: ${como}]`); await sinTocar(() => c.contesta(como))
   }
-  const pasa = async (s: number) => { pasos.push(`${s} s`); await act(async () => { await vi.advanceTimersByTimeAsync(s * 1000) }); await flush() }
+  const pasa = async (s: number) => { pasos.push(`${s} s`); await sinTocar(async () => { await vi.advanceTimersByTimeAsync(s * 1000) }) }
   /** Vuelve la red: todo lo pendiente contesta (en cualquier orden) y, si la página ofrece «Intentar de Nuevo», lo toca. */
   const seCalma = async () => {
     buena = true
@@ -223,7 +225,7 @@ async function corre(semilla: number) {
       const x = n()
       if (x < 0.5) { tocoElla = false; await contesta(uno(['bien', 'bien', 'bien', 'bien', 'perdida', 'no llegó', 'tope'])) }
       else if (x < 0.56) { tocoElla = false; const id = uno(slugs[negocio]); dura[id] = uno([20, 30, 45, 60]); pasos.push(`EL NEGOCIO PONE ${id} EN ${dura[id]}`) }
-      else if (x < 0.62) { tocoElla = false; await pasa(uno([1, 6])) }
+      else if (x < 0.62) { tocoElla = false; await pasa(uno([1, 6, 16])) }
       else if (x < 0.8) { if (state.selectedSlot.value) { tocoElla = false; await reserva() } else tocoElla = false }
       else if (x < 0.84) await toca(/Atrás/, 'Atrás')
       else if (x < 0.9) await toca(uno(['8 de octubre de 2026', '9 de octubre de 2026']))
