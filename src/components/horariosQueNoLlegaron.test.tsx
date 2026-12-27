@@ -705,6 +705,18 @@ describe('reservar una cita de cero', () => {
         await reserva(); await luego(() => reservas[2].no(contesto(400, 'x'))); expect(cerrado()).toBe(true)
         vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined); await atras(); expect(state.step.value).toBeLessThan(4); await elige10(); expect(cerrado()).toBe(false)
       })
+      it('sus datos se cierran desde que toca «Reserva cita», no hasta que falla: lo que ve es lo que se mandó', async () => {
+        const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '1'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+        expect(cerrado()).toBe(false); const reservas = pendientes<any>(vi.mocked(api.createReservation)); await reserva(); expect(cerrado()).toBe(true)
+        await luego(() => reservas[0].no(contesto(400, 'x'))); expect(cerrado()).toBe(false) // contestó que no: puede corregir
+      })
+      it('regresa con «Atrás» y elige la MISMA hora: es otra reserva, sin el aviso de la anterior ni datos cerrados', async () => {
+        const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '1'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+        const reservas = pendientes<any>(vi.mocked(api.createReservation)), suya = state.selectedSlot.value; await reserva(); await luego(() => reservas[0].no(sinRed()))
+        expect(pagina()).toMatch(/No supimos si tu reserva quedó/); vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined)
+        await atras(); expect(pagina()).not.toMatch(/No supimos/); await elige10(); await act(async () => { state.selectedSlot.value = suya }); await flush()
+        expect(pagina()).not.toMatch(/No supimos/); expect(cerrado()).toBe(false)
+      })
       it('el SERVIDOR dice que no quedó y que ya venció: entonces sí vuelve al calendario', async () => {
         const reservas = await enDudaYVence(); await reserva(); await luego(() => reservas[1].no(contesto(409, 'x')))
         expect(state.selectedSlot.value).toBeNull(); expect(state.step.value).toBeLessThan(4)
