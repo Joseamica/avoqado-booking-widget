@@ -2128,6 +2128,7 @@ describe('hz:341cde6e:D1 · lo que ve es lo que se manda, aunque salga del formu
   })
 
   it('tocó «Atrás» y no se pudo soltar su hora: lo último que tocó fue «Atrás», así que no se reserva', async () => {
+    vi.mocked(api.createHold).mockResolvedValue({ holdId: 'suyo', expiresAt: new Date(Date.now() + 600_000).toISOString(), ttlSeconds: 600 })
     const consulta = await conSesion(); fireEvent.click(reservar()); await flush(); expect(state.slotHoldToken.value).toBeTruthy()
     vi.mocked(api.cancelHold).mockRejectedValue(new TypeError('Failed to fetch'))
     fireEvent.click(screen.getAllByRole('button', { name: /Atrás/ })[0]); await flush(); expect(screen.getByLabelText(/personas/i)).toBeTruthy()
