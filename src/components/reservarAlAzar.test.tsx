@@ -37,13 +37,13 @@ function azar(semilla: number) { // mulberry32
 
 async function corre(semilla: number) {
   const { n, uno } = azar(semilla), pasos: string[] = []
-  // Al puro azar casi nunca se juntan los casos más delicados: tres de cada cuatro veces arranca ya en uno.
-  const arranque = uno(['suelto', 'en duda', 'última hora', 'carrera']), laUltima = arranque === 'última hora' || arranque === 'carrera'
+  // Al puro azar casi nunca se juntan los casos más delicados: cuatro de cada cinco veces arranca ya en uno.
+  const arranque = uno(['suelto', 'en duda', 'última hora', 'carrera', 'atrás']), laUltima = arranque === 'última hora' || arranque === 'carrera'
   const dura: Record<string, number> = { corte: laUltima ? 30 : 60, tinte: 30, unas: 45 }, cupo = laUltima ? 1 : uno([1, 1, 5])
   const apartados = new Map<string, { slug: string; startsAt: string }>(), citas: { numero: string; slug: string; startsAt: string }[] = []
   const camino: { que: string; llega: () => boolean; contesta: (como: 'bien' | 'perdida' | 'no llegó' | 'tope') => void }[] = []
   const slugs = { a: ['corte', 'tinte'], b: ['unas'] } as Record<string, string[]>
-  let otroNegocio = '', enviando = 0, cerrada = 0
+  let otroNegocio = '', enviando = 0, cerrada = 0, aperturas = 0
   let negocio = 'a', numero = 0, enDuda: unknown = null, dejo: unknown = null, buena = false
   const mal = (que: string): never => { throw new Error(`semilla ${semilla} · ${que}\n${pasos.join(' → ')}`) }
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { for (let j = 0; j < 8; j++) await Promise.resolve() }) }
@@ -101,7 +101,7 @@ async function corre(semilla: number) {
     const suyo = x.holdId ?? x.holdIdSinConfirmar, slot = state.selectedSlot.value
     if (slug !== negocio || !x.productIds.every((id: string) => slugs[slug].includes(id))) mal(`mandó ${x.productIds} a ${slug} estando en ${negocio}`)
     if (enviando) otroNegocio = 'mandó dos reservas a la vez'
-    enviando++; const pagina = cerrada, contesto = () => { if (pagina === cerrada) enviando-- }
+    enviando++; const pagina = cerrada, apertura = aperturas, contesto = () => { if (pagina === cerrada) enviando-- }
     const r = pide(`reserva ${suyo.slice(-2)}`, () => {
       const ya = citas.find(c => c.numero === suyo)
       if (!ya) {
@@ -111,7 +111,8 @@ async function corre(semilla: number) {
       return { confirmationCode: 'QA1', cancelSecret: 's', startsAt: x.startsAt, endsAt: x.endsAt, status: 'CONFIRMED', depositRequired: false, depositAmount: null } as any
     })
     // Sin respuesta no se sabe si quedó. Lo aclara una respuesta del SERVIDOR sobre ESE número; «mucho movimiento» no aclara nada.
-    r.then(() => { contesto(); enDuda = null }, e => { contesto(); if (slug !== negocio) return; if (!e.status) enDuda = slot === dejo ? null : slot; else if (e.status === 409) enDuda = null })
+    r.then(() => { contesto(); enDuda = null }, e => { contesto(); if (apertura !== aperturas) return; // salió a otro negocio: aunque regrese, empieza de cero
+      if (!e.status) enDuda = slot === dejo ? null : slot; else if (e.status === 409) enDuda = null })
     return r
   })
 
@@ -132,13 +133,18 @@ async function corre(semilla: number) {
     pasos.push(`elige ${id}`); const p = state.venueInfo.value!.products.filter(x => x.id === id)
     await act(async () => { state.selectedProduct.value = p[0]; state.selectedProducts.value = p; state.step.value = 3 }); await flush()
   }
+  /** No supo si su cita quedó y ella no tocó nada: su hora sigue ahí, o el reintento sería otra cita. */
+  const sinTocar = async (pasa: () => void) => {
+    const ella = enDuda; await act(async () => pasa()); await flush()
+    if (ella && enDuda === ella && !state.bookingResult.value && state.selectedSlot.value !== ella) mal('le quitó la hora de una cita que quizá quedó')
+  }
   const contesta = async (azar: 'bien' | 'perdida' | 'no llegó' | 'tope') => {
     if (!camino.length) return
     const j = Math.floor(n() * camino.length)
     if (!buena && n() < 0.25 && camino[j].llega()) { pasos.push(`[${camino[j].que}: llegó, sin contestar]`); return }
     const [c] = camino.splice(j, 1)
     const como = c.que.startsWith('catálogo') && !yaAbrio() ? 'bien' : azar // si no abre, la página de hoy no ofrece reintentar
-    pasos.push(`[${c.que}: ${como}]`); await act(async () => c.contesta(como)); await flush()
+    pasos.push(`[${c.que}: ${como}]`); await sinTocar(() => c.contesta(como))
   }
   const pasa = async (s: number) => { pasos.push(`${s} s`); await act(async () => { await vi.advanceTimersByTimeAsync(s * 1000) }); await flush() }
   /** Vuelve la red: todo lo pendiente contesta (en cualquier orden) y, si la página ofrece «Intentar de Nuevo», lo toca. */
@@ -165,7 +171,7 @@ async function corre(semilla: number) {
   /** Contesta lo que va en camino de ese tipo (lo último que salió). */
   const llega = async (que: RegExp, como: 'bien' | 'perdida' | 'no llegó' | 'tope') => {
     const j = camino.map(c => que.test(c.que)).lastIndexOf(true); if (j < 0) return
-    const [c] = camino.splice(j, 1); pasos.push(`[${c.que}: ${como}]`); await act(async () => c.contesta(como)); await flush()
+    const [c] = camino.splice(j, 1); pasos.push(`[${c.que}: ${como}]`); await sinTocar(() => c.contesta(como))
   }
   await elige('corte'); await toca(laUltima ? '9 de octubre de 2026' : '8 de octubre de 2026')
   while (camino.length) await contesta('bien')
@@ -176,6 +182,14 @@ async function corre(semilla: number) {
     for (let i = 0; i < 6 && !boton(/^10:00/); i++) await llega(/^(horas|suelta)/, 'bien')
     await toca(/^10:00/, 'hora'); if (n() < 0.8) { await llega(/^aparta .*1$/, 'bien'); if (n() < 0.5) await llega(/^catálogo/, 'bien') }
     for (let i = 0; i < 16; i++) await contesta(uno(['bien', 'bien', 'perdida', 'no llegó']))
+  } else if (arranque === 'atrás') { // dos «Atrás», el segundo sin contestar cuando ya eligió otra vez
+    await toca(/Atrás/, 'Atrás'); await llega(/^horas/, 'bien'); await toca(/^10:00/, 'hora'); if (n() < 0.8) await llega(/^aparta/, 'bien')
+    if (n() < 0.8) { dura.corte = uno([20, 30, 45]); pasos.push(`EL NEGOCIO PONE corte EN ${dura.corte}`) }
+    await toca(uno([/Atrás/, /Atrás/, '9 de octubre de 2026']), 'Atrás'); if (n() < 0.3) await reserva()
+    if (n() < 0.8) { await llega(/^aparta .*1$/, 'bien'); await llega(/^catálogo/, 'bien'); await llega(/^horas/, 'bien') }
+    await toca(uno([/^10:00/, /^12:00/]), 'hora'); if (n() < 0.5) await llega(/^aparta/, uno(['bien', 'perdida', 'no llegó']))
+    await reserva(); await pasa(6); await llega(/^reserva/, uno(['perdida', 'no llegó']))
+    for (let i = 0; i < 6; i++) await contesta(uno(['bien', 'bien', 'perdida', 'no llegó']))
   } else if (arranque === 'última hora') {
     await llega(/^aparta/, 'bien'); dura.corte = 20; pasos.push('EL NEGOCIO PONE corte EN 20')
     await reserva(); await llega(/^reserva/, 'bien'); if (n() < 0.5) await llega(/^suelta/, uno(['bien', 'no llegó'])); await llega(/^catálogo/, 'bien')
@@ -195,7 +209,7 @@ async function corre(semilla: number) {
     if (cambiaDeNegocio >= 0 && (i === cambiaDeNegocio || i === regresa)) {
       if (n() < 0.5 && yaAbrio() && state.selectedSlot.value) { await reserva(); await pasa(6) } // con su reserva en camino
       while (camino.some(c => c.que.startsWith('catálogo'))) await llega(/^catálogo/, 'bien') // que un catálogo atrasado no pise al de ahora lo arregla otro cambio
-      negocio = negocio === 'a' ? 'b' : 'a'; enDuda = null; pasos.push(`ABRE EL NEGOCIO ${negocio.toUpperCase()}`)
+      negocio = negocio === 'a' ? 'b' : 'a'; aperturas++; enDuda = null; pasos.push(`ABRE EL NEGOCIO ${negocio.toUpperCase()}`)
       if (n() < 0.7) vista.rerender(<BookingFlow {...props(negocio)} />)
       else { vista.unmount(); cerrada++; enviando = 0; vista = render(<BookingFlow {...props(negocio)} />) }
       await flush()
@@ -233,7 +247,8 @@ async function corre(semilla: number) {
     }
     await seCalma()
   }
-  const cabe = Object.values(ABRE).flat().some(([s, c]) => Math.min(...slugs[negocio].map(id => dura[id])) <= c && conCita(negocio, s) < cupo)
+  const elegido = state.selectedProducts.value.length ? state.selectedProducts.value.map(p => p.id) : [slugs[negocio][0]]
+  const cabe = Object.values(ABRE).flat().some(([s, c]) => total(elegido) <= c && conCita(negocio, s) < cupo)
   if (!state.bookingResult.value && cabe) mal('con buena red no pudo terminar')
 }
 
