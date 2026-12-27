@@ -420,11 +420,11 @@ describe('reservar una cita de cero', () => {
       await luego(() => apartados[0].no(cambio(30))); await volver()
       await terminaCon(20)
     })
-    it('una lista pedida antes del aviso no tapa «Intentar de Nuevo» con «no hay»', async () => {
+    it.each([['vacía', []], ['con horas de la duración de antes', [LAS_10]]])('una lista pedida antes del aviso, %s, no tapa «Intentar de Nuevo»', async (_, horas) => {
       const apartados = await enElFormulario()
       const listas = pendientes(vi.mocked(api.getAvailability)); await atras()
       vi.mocked(api.getVenueInfo).mockReset().mockRejectedValue(sinRed())
-      await luego(() => apartados[0].no(cambio(30))); await luego(() => listas[0].ok(lista()))
+      await luego(() => apartados[0].no(cambio(30))); await luego(() => listas[0].ok(lista(...horas)))
       expect(screen.getByRole('alert').textContent).toContain(NO_LLEGO)
       expect(pagina()).not.toMatch(NO_HAY)
     })
@@ -498,6 +498,13 @@ describe('reservar una cita de cero', () => {
       await luego(() => apartados[0].no(cambio(30))); await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }); await flush()
       expect(vi.mocked(api.createReservation).mock.calls[0][1]).toMatchObject({ holdIdSinConfirmar: primera.holdIdSinConfirmar, startsAt: primera.startsAt, duration: 15 })
     })
+    it.each([429, 401, 400])('no supo si quedó, el reintento contesta %i (no dice nada de la primera) y llega el aviso anterior: sigue siendo la misma cita', async status => {
+      const { apartados, primera } = await sinSaberSiQuedo()
+      vi.mocked(api.createReservation).mockReset().mockRejectedValue(contesto(status, 'x'))
+      fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush(); await flush()
+      await luego(() => apartados[0].no(cambio(30)))
+      await reintentaLaMisma(primera)
+    })
     it('no supo si su reserva quedó y vuelve a la pestaña con el catálogo cambiado: tampoco le suelta su hora', async () => {
       const { primera } = await sinSaberSiQuedo()
       vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); await volver()
@@ -537,6 +544,18 @@ describe('reservar una cita de cero', () => {
       vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); vi.mocked(api.createReservation).mockRejectedValue(cambio(30)); await reserva(); await flush()
       expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
     })
+    it('se soltó con la lista ya en camino: la vacía es de antes de soltarla, así que pregunta otra vez', async () => {
+      await enElFormulario(); await atras(); apartaBien(); await elige10()
+      let suelta!: () => void
+      vi.mocked(api.cancelHold).mockReset().mockImplementation(() => new Promise<void>(ok => { suelta = ok }))
+      const listas = pendientes<any>(vi.mocked(api.getAvailability))
+      vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); vi.mocked(api.createReservation).mockRejectedValue(cambio(30)); await reserva(); await flush()
+      await luego(() => suelta()); expect(listas).toHaveLength(2)
+      await luego(() => listas[1].no(sinRed())); await luego(() => listas[0].ok(lista()))
+      expect(pagina()).not.toMatch(NO_HAY)
+      await luego(() => listas[2].ok(lista(h10(30))))
+      expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+    })
     it('ya soltó la suya y de verdad está lleno: dice que no hay, sin quedarse cargando', async () => {
       await enElFormulario(); await atras(); apartaBien(); await elige10()
       vi.mocked(api.cancelHold).mockReset().mockRejectedValueOnce(sinRed()).mockResolvedValue(undefined)
@@ -562,6 +581,79 @@ describe('reservar una cita de cero', () => {
       expect(vi.mocked(api.getVenueInfo).mock.calls.map(c => c[0])).toEqual(['studio-b'])
       expect(state.selectedProduct.value?.id).toBe('unas')
       expect(state.selectedSlot.value).toBeTruthy()
+    })
+    /** Va en B («Uñas») con su hora elegida mientras algo de A sigue en camino. */
+    const pasaAB = async (antes: () => Promise<void>, aparta = true) => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(carta(60)); vi.mocked(api.getAvailability).mockResolvedValue(lista(LAS_10))
+      const apartados = pendientes<any>(vi.mocked(api.createHold)), sueltos = pendientes<void>(vi.mocked(api.cancelHold))
+      const p: WidgetProps = { venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'appointments', hostElement: document.createElement('div') }
+      const b = { ...base, slug: 'studio-b', products: [servicio('unas', 'Uñas', 45)] }
+      const { rerender } = render(<BookingFlow props={p} />); await flush(); await elegir('corte'); await alCalendario(); await dia(8); await elige10()
+      if (aparta) await luego(() => apartados[0].ok({ holdId: 'c' + '7'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      await antes(); vi.mocked(api.getAvailability).mockClear()
+      const catalogo = pendientes<any>(vi.mocked(api.getVenueInfo))
+      rerender(<BookingFlow props={{ ...p, venue: 'studio-b' }} />); await flush()
+      return { sueltos, apartados, abreB: () => luego(() => catalogo[0].ok(b)), enB: async () => {
+        if (!state.selectedDate.value) await dia(8)
+        if (!state.selectedSlot.value) await elige10()
+        await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }); await flush()
+        expect(api.createReservation).not.toHaveBeenCalled()
+        expect(vi.mocked(api.getVenueInfo).mock.calls.map(c => c[0])).toEqual(['studio-b'])
+        expect(state.selectedProduct.value?.id).toBe('unas'); expect(state.selectedSlot.value).toBeTruthy()
+        expect(screen.getByLabelText(/Nombre/)).toBeTruthy(); expect(screen.queryByRole('button', { name: 'Intentar de Nuevo' })).toBeNull()
+        expect(new Set(vi.mocked(api.getAvailability).mock.calls.map(c => c[0]))).toEqual(new Set(['studio-b']))
+      } }
+    }
+    it('tocó «Atrás» en A y abre B mientras se suelta su apartado: al soltarse no le mueve la pantalla a B', async () => {
+      const { sueltos, abreB, enB } = await pasaAB(atras); await abreB()
+      await luego(() => sueltos.forEach(s => s.ok())); await enB()
+    })
+    it('tocó «Atrás» en A, abre B, y falla soltar el de A: B no ofrece soltarlo', async () => {
+      const { sueltos, abreB, enB } = await pasaAB(atras); await abreB(); await dia(8); await elige10()
+      await luego(() => sueltos.forEach(s => s.no(sinRed()))); expect(state.toastMessage.value).toBeNull(); await enB()
+    })
+    it('cambió de hora en A y abre B: al soltarse el de A no busca horas de A', async () => {
+      const { sueltos, abreB, enB } = await pasaAB(atras, false); await abreB(); await dia(8)
+      await luego(() => sueltos.forEach(s => s.ok())); await enB()
+    })
+    it('la reserva de A falla mientras carga B: sigue cargando, sin botones de A que tocar', async () => {
+      const reservas = pendientes<any>(vi.mocked(api.createReservation))
+      const { abreB, enB } = await pasaAB(reserva); await luego(() => reservas[0].no(sinRed()))
+      expect(screen.queryByRole('button', { name: /Atrás/ })).toBeNull(); vi.mocked(api.createReservation).mockClear(); await abreB(); await enB()
+    })
+    it.each(['bien', 'mal'])('el apartado de A contesta (%s) cuando ya abrió B: no le mueve la pantalla, y si quedó se suelta en A', async como => {
+      const { apartados, abreB, enB } = await pasaAB(async () => {}, false)
+      expect(api.createHold).toHaveBeenCalledTimes(1) // mientras carga B no aparta ahí lo que eligió en A
+      if (como === 'bien') { await luego(() => apartados[0].ok({ holdId: 'c' + '7'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' })); expect(vi.mocked(api.cancelHold).mock.calls).toContainEqual(['studio-a', 'c' + '7'.repeat(24)]) }
+      await abreB(); if (como === 'mal') await luego(() => apartados.forEach(a => a.no(contesto(409, 'x'))))
+      expect(screen.getByRole('button', { name: '8 de octubre de 2026' })).toBeTruthy(); await enB()
+    })
+    it('la reserva de A contesta que esa hora ya no está cuando va en B: la hora de B se queda', async () => {
+      const reservas = pendientes<any>(vi.mocked(api.createReservation))
+      const { abreB, enB } = await pasaAB(reserva); await abreB(); await dia(8); await elige10(); const suya = state.selectedSlot.value
+      await luego(() => reservas[0].no(contesto(409, 'x'))); vi.mocked(api.createReservation).mockClear()
+      expect(state.selectedSlot.value).toBe(suya); await enB()
+    })
+    it('no se pudo soltar en A y abre B: el «Intentar de Nuevo» de A no sale en B', async () => {
+      const { abreB, enB } = await pasaAB(async () => { vi.mocked(api.cancelHold).mockReset().mockRejectedValue(sinRed()); await atras() })
+      await abreB()
+      expect(screen.queryByRole('button', { name: 'Intentar de Nuevo' })).toBeNull(); await enB()
+    })
+    it('mandó su reserva en A, esperaba a que se soltara el apartado anterior y abre B: no le llega nada de A', async () => {
+      vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(carta(60)); vi.mocked(api.getAvailability).mockResolvedValue(lista(LAS_10, { ...LAS_10, startsAt: '2026-10-08T18:00:00Z', endsAt: '2026-10-08T19:00:00Z' }))
+      let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
+      const apartados = pendientes<any>(vi.mocked(api.createHold)); vi.mocked(api.cancelHold).mockReset().mockRejectedValue(sinRed())
+      const p: WidgetProps = { venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'appointments', hostElement: document.createElement('div') }
+      const { rerender } = render(<BookingFlow props={p} />); await flush(); await elegir('corte'); await alCalendario(); await dia(8); await elige10(); await atras()
+      fireEvent.click(screen.getByRole('button', { name: /12:00/ })); await flush(); await luego(() => apartados[0].no(sinRed())); await luego(() => apartados[1].no(sinRed()))
+      pendientes(vi.mocked(api.cancelHold)) // ahora soltarlo se cuelga: la reserva espera ahí
+      vi.mocked(api.createReservation).mockReset().mockImplementation(() => new Promise(() => {})); await reserva(); expect(api.cancelHold).toHaveBeenCalledTimes(1)
+      vi.mocked(api.getVenueInfo).mockReset().mockImplementation(async slug => (slug === 'studio-b' ? { ...base, slug: 'studio-b', products: [servicio('unas', 'Uñas', 45)] } : con(30)))
+      rerender(<BookingFlow props={{ ...p, venue: 'studio-b' }} />); await flush(); await dia(8); await elige10()
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }); await flush()
+      expect(api.createReservation).not.toHaveBeenCalled()
+      expect(vi.mocked(api.getVenueInfo).mock.calls.map(c => c[0])).toEqual(['studio-b'])
+      expect(state.selectedProduct.value?.id).toBe('unas'); expect(state.selectedSlot.value).toBeTruthy()
     })
     it('sólo cambió la duración: el aviso que se queda es el de la duración; si cambió algo más, dice que revise', async () => {
       const apartados = await enElFormulario(); vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); await luego(() => apartados[0].no(cambio(30)))
