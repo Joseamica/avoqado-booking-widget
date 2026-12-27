@@ -543,6 +543,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const pendingHoldReleaseActionRef = useRef<(() => void | Promise<void>) | null>(null)
   // De lo que tocó mientras se soltaba su hora sólo cuenta lo último, y nada si la página ya la llevó a otra parte.
   const ultimoToque = useRef(0)
+  const olvidaToques = () => { ultimoToque.current++; pendingHoldReleaseActionRef.current = null }
   // hz:341cde6e:D1: el SERVIDOR avisó que la duración cambió: el catálogo de esta página ya no vale. Mientras esté viejo no se busca ni se
   // aparta; de ahí sólo se sale con uno nuevo (`renovarCatalogo`). `turnoDeCatalogo` sube con cada aviso y al cambiar de negocio o
   // cerrarse la página: lo que se pidió con un turno anterior ya no cuenta.
@@ -560,8 +561,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const abreOtraPantalla = () => {
     pinta(++aperturas.current)
     turnoDeCatalogo.current++ // un aviso de duración de la anterior tampoco cuenta
-    ultimoToque.current++
-    pendingHoldReleaseActionRef.current = null
+    olvidaToques()
     setHoldReleaseFailed(false)
   }
   useLayoutEffect(() => abreOtraPantalla, [props.venue])
@@ -610,7 +610,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
   function empezarFlujo(conservaCuenta = false) {
-    ultimoToque.current++
+    olvidaToques()
     setClassDetailActive(false)
     setSeatPickerActive(false)
     setDetailViewProduct(null)
@@ -678,7 +678,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         slotHoldToken.value = null
         slotHoldExpiresAt.value = null
       }
-      setHoldReleaseFailed(false)
+      if (!slotHoldToken.value) setHoldReleaseFailed(false) // si ya tiene otro, el aviso es de ése
       return true
     } catch {
       if (!sigueAqui() || (eraElSuyo && slotHoldToken.value !== token)) return false // vence solo, o ya se está soltando callado
@@ -735,7 +735,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   async function expireSelectedSlot(): Promise<void> {
     // An in-flight create owns its hold until the server answers. A successful
     // response clears the expiry; only an error may replay local expiration.
-    if (reservationSubmittingRef.current || pendingHoldReleaseActionRef.current || !selectedSlot.value || !holdHasExpired()) return
+    // Sin saber si su cita quedó, el reloj no le quita la hora: con otro apartado, el reintento sería otra cita. El SERVIDOR reconoce su
+    // número aunque haya vencido; si no quedó, contesta 409 y ahí sí vuelve a elegir.
+    if (reservationSubmittingRef.current || pendingHoldReleaseActionRef.current || !selectedSlot.value || !holdHasExpired() || noSabeSiQuedo()) return
     if (expiryTransition.value) return expiryTransition.value
     const transition = (async () => {
       const continueAfterExpiry = () => {
@@ -1564,8 +1566,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     slotHoldToken.value = null
     slotHoldExpiresAt.value = null
     setHoldReleaseFailed(false)
-    pendingHoldReleaseActionRef.current = null
-    ultimoToque.current++
+    olvidaToques()
     if (apartado) void soltar(apartado) // callado: si no se puede, se reintenta antes del siguiente
     horariosPedidos.current = ++turnoDeHorarios.current // lo que se pidió con la duración de antes ya no cuenta
     horariosEnCamino.current = null
@@ -2345,7 +2346,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (!clase && soltando.current && soltando.current.token === slotHoldToken.value) return
     setGuestDraft(data)
     // Una clase no se aparta (Task 13): no hay apartado que pueda vencer.
-    if (!clase && holdHasExpired()) {
+    if (!clase && holdHasExpired() && !noSabeSiQuedo()) {
       await expireSelectedSlot()
       return
     }
@@ -4167,6 +4168,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   aPagarHoy={aPagarHoy}
                   cotizando={cargandoCobro}
                   onExpired={() => { void expireSelectedSlot() }}
+                  enDuda={noSabeSiQuedo()}
                 />
                 {formStepBody}
               </div>
@@ -4196,7 +4198,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * must commit a choice before the button enables. */
                   onNext={formSubmitFn ?? undefined}
                   nextLabel={t(reservationSubmittingRef.current ? 'form.submitting' : 'summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || holdHasExpired() || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)}
+                  nextDisabled={isLoading.value || (holdHasExpired() && !noSabeSiQuedo()) || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)}
                   t={t}
                 />
               </aside>
