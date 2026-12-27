@@ -150,6 +150,7 @@ export function createReservation(
   return request(`${BASE}/venues/${slug}/reservations`, {
     method: 'POST',
     body: JSON.stringify(data),
+    signal: conTope(), // hz:ebce2124:D2: también sin sesión. Pide el SERVIDOR de hz:0f02ba7c:D5: repetirla lleva el mismo número y es la misma
   }, { slug, token })
 }
 
