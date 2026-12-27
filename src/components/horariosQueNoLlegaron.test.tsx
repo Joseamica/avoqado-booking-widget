@@ -695,6 +695,13 @@ describe('reservar una cita de cero', () => {
       await intenta(); expect(reservas).toHaveLength(1)
       await luego(() => reservas[0].no(sinRed())); await intenta(); expect(reservas).toHaveLength(2)
     })
+    it('su reserva en A sigue en camino, pasa a B y B le cambia la duración: se trae el catálogo de B, no se queda con el de antes', async () => {
+      pendientes<any>(vi.mocked(api.createReservation)); const { apartados, abreB } = await pasaAB(reserva); await abreB(); await dia(8); await elige10()
+      const catalogos = pendientes<any>(vi.mocked(api.getVenueInfo)); await luego(() => apartados[apartados.length - 1].no(cambio(30)))
+      expect(vi.mocked(api.getVenueInfo).mock.calls.map(c => c[0])).toEqual(['studio-b'])
+      await luego(() => catalogos[0].ok({ ...base, slug: 'studio-b', products: [servicio('unas', 'Uñas', 30)] }))
+      expect(state.selectedProduct.value?.duration).toBe(30); expect(state.selectedSlot.value).toBeNull()
+    })
     it('su reserva en A esperaba a soltar otro apartado y ya pasó a B, que sigue cargando: no se manda', async () => {
       const { sueltos } = await pasaAB(async () => { await atras(); await reservaPorSoltar() }, false)
       await luego(() => sueltos.forEach(s => s.ok())); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush()
