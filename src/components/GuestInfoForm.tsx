@@ -99,10 +99,11 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
   // closes over fresh state, but the function identity itself is stable.
   const submitRef = useRef<(() => void) | null>(null)
   const draftRef = useRef<GuestFormData>({ guestPhone: '', guestName: '' })
+  // Con su cuenta abierta, el teléfono y el correo de la cuenta no se editan aquí: se manda el que se ve, no uno escrito antes de entrar.
   draftRef.current = {
-    guestPhone: phone,
+    guestPhone: loggedInCustomer?.phone || phone,
     guestName: name,
-    guestEmail: email || undefined,
+    guestEmail: loggedInCustomer?.email || email || undefined,
     partySize: partySize ? Number(partySize) : undefined,
     specialRequests: requests || undefined,
   }
