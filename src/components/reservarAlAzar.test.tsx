@@ -189,7 +189,7 @@ async function corre(semilla: number) {
     await toca(uno([/Atrás/, /Atrás/, '9 de octubre de 2026']), 'Atrás'); if (n() < 0.3) await reserva()
     if (n() < 0.8) { await llega(/^aparta .*1$/, 'bien'); await llega(/^catálogo/, 'bien'); await llega(/^horas/, 'bien') }
     if (n() < 0.3 && state.step.value === 3 && !state.selectedSlot.value) {
-      for (let i = 0; i < 3 && state.step.value !== 1; i++) await toca(/Atrás/, 'Atrás')
+      for (let i = 0; i < 3 && (state.step.value as number) !== 1; i++) await toca(/Atrás/, 'Atrás')
       for (let i = 0; i < 3; i++) await llega(/^suelta/, uno(['bien', 'bien', 'no llegó']))
       await elige(uno(['corte', 'tinte'])); await toca('8 de octubre de 2026'); await llega(/^horas/, 'bien')
     }
