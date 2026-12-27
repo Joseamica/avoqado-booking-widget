@@ -216,7 +216,6 @@ async function corre(semilla: number) {
   if (!state.bookingResult.value) revisa()
   // Con buena red siempre puede terminar: a lo más se entera de un cambio de duración y vuelve a elegir.
   for (let i = 0; i < 8 && !state.bookingResult.value; i++) {
-    if (i === 4) apartados.clear() // un apartado huérfano (se pidió, se soltó antes de llegar y se perdió todo lo demás) vence solo en minutos
     await pasa(1)
     if (!(await reserva())) {
       if (state.step.value === 1) await elige(slugs[negocio][0])
