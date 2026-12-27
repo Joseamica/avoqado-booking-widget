@@ -593,7 +593,7 @@ describe('reservar una cita de cero', () => {
       await atras(); await act(async () => { await vi.advanceTimersByTimeAsync(3_000) }); await flush()
       expect(vi.mocked(api.getAvailability).mock.calls.length).toBeLessThan(6); expect(vi.mocked(api.cancelHold).mock.calls.length).toBeLessThan(6)
     })
-    it.each(['la segunda sí llega, y falla la consulta de después', 'la segunda no llega'])('soltó dos veces el mismo apartado y sólo ha contestado la primera; %s: no dice que no hay', async caso => {
+    it.each(['la segunda sí llega, y falla la consulta de después', 'la segunda no llega', 'la segunda no llegó y el SERVIDOR lo sigue contando'])('soltó dos veces el mismo apartado y sólo ha contestado la primera; %s: no dice que no hay', async caso => {
       let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
       const apartados = await enElFormulario(); await atras(); await elegir('tinte'); await dia(8); await elige10()
       const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()), listas = pendientes<any>(vi.mocked(api.getAvailability))
@@ -601,10 +601,12 @@ describe('reservar una cita de cero', () => {
       const delSuyo = () => vi.mocked(api.cancelHold).mock.calls.map((c, i) => (c[1].endsWith('2') ? i : -1)).filter(i => i >= 0)
       expect(delSuyo()).toHaveLength(1); expect(listas).toHaveLength(1)
       await luego(() => apartados[1].ok({ holdId: 'c' + '2'.padStart(24, '0'), expiresAt: '2026-10-06T19:10:00Z' })); expect(delSuyo()).toHaveLength(2)
-      const [primera, segunda] = delSuyo(); await luego(() => sueltas[primera].ok())
-      await luego(() => listas.forEach(l => l.ok(lista()))) // el SERVIDOR todavía lo cuenta
+      const [primera, segunda] = delSuyo()
+      const cuenta = caso.endsWith('contando'); if (cuenta) await luego(() => sueltas.forEach((x, i) => { if (i !== primera && i !== segunda) x.ok() }))
+      await luego(() => sueltas[primera].ok())
+      if (!cuenta) await luego(() => listas.forEach(l => l.ok(lista()))) // el SERVIDOR todavía lo cuenta
       await luego(() => { if (caso.startsWith('la segunda sí')) sueltas[segunda].ok(); else sueltas[segunda].no(sinRed()) })
-      for (let i = 0; i < 4; i++) await luego(() => { sueltas.forEach(x => x.no(sinRed())); listas.forEach(l => l.no(sinRed())) })
+      for (let i = 0; i < 4; i++) await luego(() => { sueltas.forEach(x => x.no(sinRed())); listas.forEach(l => (cuenta ? l.ok(lista()) : l.no(sinRed()))) })
       expect(pagina()).not.toMatch(NO_HAY); expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()
     })
     it('su pedido llegó al SERVIDOR después de soltarlo: dijo que no hay, contesta, lo suelta, y si falla esa consulta ofrece intentar de nuevo', async () => {
@@ -613,6 +615,22 @@ describe('reservar una cita de cero', () => {
       expect(pagina()).toMatch(NO_HAY); vi.mocked(api.getAvailability).mockRejectedValue(sinRed())
       await luego(() => apartados[0].ok({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
       expect(pagina()).not.toMatch(NO_HAY); expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()
+    })
+    it('el SERVIDOR crea su apartado después de soltarlo, dice que no hay, y se pierde la respuesta al soltarlo otra vez: ofrece intentar de nuevo', async () => {
+      const apartados = await enElFormulario(); vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined); await atras()
+      vi.mocked(api.getAvailability).mockResolvedValue(lista()); await dia(9); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush()
+      expect(pagina()).toMatch(NO_HAY); vi.mocked(api.cancelHold).mockRejectedValue(sinRed())
+      await luego(() => apartados[0].ok({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      expect(pagina()).not.toMatch(NO_HAY)
+      vi.mocked(api.cancelHold).mockResolvedValue(undefined); vi.mocked(api.getAvailability).mockImplementation(async (_, c) => lista(h10(c.duration ?? 60)))
+      fireEvent.click(screen.getByRole('button', { name: 'Intentar de Nuevo' })); await flush(); await flush()
+      expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+    })
+    it('mientras se suelta su hora toca otro día y regresa al suyo: cuenta el último toque, no se queda en «no hay» sin preguntar', async () => {
+      const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      const sueltas = pendientes<void>(vi.mocked(api.cancelHold)); await luego(() => { state.step.value = 3 })
+      await dia(9); await dia(8); await luego(() => sueltas.forEach(x => x.ok()))
+      expect(state.selectedDate.value).toBe('2026-10-08'); expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
     })
     it('su apartado se soltó aunque su pedido no conteste, y ese día sí está lleno: dice que no hay, no que revise su internet', async () => {
       await enElFormulario(); vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined); await atras()
@@ -701,6 +719,12 @@ describe('reservar una cita de cero', () => {
       expect(vi.mocked(api.getVenueInfo).mock.calls.map(c => c[0])).toEqual(['studio-b'])
       await luego(() => catalogos[0].ok({ ...base, slug: 'studio-b', products: [servicio('unas', 'Uñas', 30)] }))
       expect(state.selectedProduct.value?.duration).toBe(30); expect(state.selectedSlot.value).toBeNull()
+    })
+    it('no se pudo soltar su apartado de A y ya va en B, que ese día sí está lleno: B sigue diciendo que no hay', async () => {
+      const { sueltos, abreB } = await pasaAB(atras, false); expect(sueltos).toHaveLength(1)
+      vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined); vi.mocked(api.getAvailability).mockResolvedValue(lista())
+      await abreB(); await dia(8); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush(); expect(pagina()).toMatch(NO_HAY)
+      await luego(() => sueltos[0].no(sinRed())); expect(pagina()).toMatch(NO_HAY)
     })
     it('su reserva en A esperaba a soltar otro apartado y ya pasó a B, que sigue cargando: no se manda', async () => {
       const { sueltos } = await pasaAB(async () => { await atras(); await reservaPorSoltar() }, false)

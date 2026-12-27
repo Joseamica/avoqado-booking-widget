@@ -37,11 +37,11 @@ function azar(semilla: number) { // mulberry32
 
 async function corre(semilla: number) {
   const { n, uno } = azar(semilla), pasos: string[] = []
-  // Al puro azar casi nunca se juntan los dos casos más delicados: un tercio de las veces arranca ya en cada uno.
-  const arranque = uno(['suelto', 'en duda', 'última hora'])
-  const dura: Record<string, number> = { corte: arranque === 'última hora' ? 30 : 60, tinte: 30, unas: 45 }, cupo = arranque === 'última hora' ? 1 : uno([1, 1, 5])
+  // Al puro azar casi nunca se juntan los casos más delicados: tres de cada cuatro veces arranca ya en uno.
+  const arranque = uno(['suelto', 'en duda', 'última hora', 'carrera']), laUltima = arranque === 'última hora' || arranque === 'carrera'
+  const dura: Record<string, number> = { corte: laUltima ? 30 : 60, tinte: 30, unas: 45 }, cupo = laUltima ? 1 : uno([1, 1, 5])
   const apartados = new Map<string, { slug: string; startsAt: string }>(), citas: { numero: string; slug: string; startsAt: string }[] = []
-  const camino: { que: string; contesta: (como: 'bien' | 'perdida' | 'no llegó' | 'tope') => void }[] = []
+  const camino: { que: string; llega: () => boolean; contesta: (como: 'bien' | 'perdida' | 'no llegó' | 'tope') => void }[] = []
   const slugs = { a: ['corte', 'tinte'], b: ['unas'] } as Record<string, string[]>
   let otroNegocio = '', enviando = 0, cerrada = 0
   let negocio = 'a', numero = 0, enDuda: unknown = null, dejo: unknown = null, buena = false
@@ -60,7 +60,7 @@ async function corre(semilla: number) {
       if (como !== 'bien') return no(new TypeError('Failed to fetch'))
       if ('e' in x) no(x.e as Error); else ok(x.v as T)
     }
-    if (buena) contesta('bien'); else camino.push({ que, contesta })
+    if (buena) contesta('bien'); else camino.push({ que, contesta, llega: () => !r && !!ya() })
   })
   const conCita = (slug: string, startsAt: string) => citas.filter(c => c.slug === slug && c.startsAt === startsAt).length
   const libre = (slug: string, startsAt: string, suyo?: string) =>
@@ -134,7 +134,9 @@ async function corre(semilla: number) {
   }
   const contesta = async (azar: 'bien' | 'perdida' | 'no llegó' | 'tope') => {
     if (!camino.length) return
-    const [c] = camino.splice(Math.floor(n() * camino.length), 1)
+    const j = Math.floor(n() * camino.length)
+    if (!buena && n() < 0.25 && camino[j].llega()) { pasos.push(`[${camino[j].que}: llegó, sin contestar]`); return }
+    const [c] = camino.splice(j, 1)
     const como = c.que.startsWith('catálogo') && !yaAbrio() ? 'bien' : azar // si no abre, la página de hoy no ofrece reintentar
     pasos.push(`[${c.que}: ${como}]`); await act(async () => c.contesta(como)); await flush()
   }
@@ -153,6 +155,7 @@ async function corre(semilla: number) {
     const p = pagina()
     if (/Cargando horarios/.test(p) || (negocio === 'a' && /Reservando/.test(p))) mal('se quedó cargando')
     if (!NO_HAY.test(p) || !state.selectedDate.value || boton(/^(10|12):00/)) return
+    if (cambiaDeNegocio >= 0) return // puede ser lo que apartó antes de cambiar de negocio: hasta que venza, «no hay» es lo que dice el SERVIDOR
     const ids = state.selectedProducts.value.map(x => x.id)
     if (state.totalDuration.value === total(ids) && ABRE[state.selectedDate.value].some(([s, cabe]) => total(ids) <= cabe && conCita(negocio, s) < cupo)) mal('dice «no hay» y sí hay')
   }
@@ -164,10 +167,16 @@ async function corre(semilla: number) {
     const j = camino.map(c => que.test(c.que)).lastIndexOf(true); if (j < 0) return
     const [c] = camino.splice(j, 1); pasos.push(`[${c.que}: ${como}]`); await act(async () => c.contesta(como)); await flush()
   }
-  await elige('corte'); await toca(arranque === 'última hora' ? '9 de octubre de 2026' : '8 de octubre de 2026')
+  await elige('corte'); await toca(laUltima ? '9 de octubre de 2026' : '8 de octubre de 2026')
   while (camino.length) await contesta('bien')
   await toca(/^10:00/, '10:00')
-  if (arranque === 'última hora') {
+  if (arranque === 'carrera') { // dos apartados suyos para la única hora, y el SERVIDOR los crea, los suelta y contesta en cualquier orden
+    dura.corte = 20; pasos.push('EL NEGOCIO PONE corte EN 20')
+    await toca(/Atrás/, 'Atrás'); await act(async () => { state.step.value = 1 }); await flush(); await elige('tinte'); await toca('9 de octubre de 2026')
+    for (let i = 0; i < 6 && !boton(/^10:00/); i++) await llega(/^(horas|suelta)/, 'bien')
+    await toca(/^10:00/, 'hora'); if (n() < 0.8) { await llega(/^aparta .*1$/, 'bien'); if (n() < 0.5) await llega(/^catálogo/, 'bien') }
+    for (let i = 0; i < 16; i++) await contesta(uno(['bien', 'bien', 'perdida', 'no llegó']))
+  } else if (arranque === 'última hora') {
     await llega(/^aparta/, 'bien'); dura.corte = 20; pasos.push('EL NEGOCIO PONE corte EN 20')
     await reserva(); await llega(/^reserva/, 'bien'); if (n() < 0.5) await llega(/^suelta/, uno(['bien', 'no llegó'])); await llega(/^catálogo/, 'bien')
   } else if (arranque === 'en duda' || n() < 0.6) { // la mitad delicada: un apartado viejo sigue en camino y ella ya va en otra hora o en otro servicio
@@ -179,7 +188,7 @@ async function corre(semilla: number) {
     if (arranque === 'en duda') { await reserva(); await pasa(6); await llega(/^reserva/, uno(['perdida', 'no llegó'])); if (n() < 0.5) { await reserva(); await pasa(6); await llega(/^reserva/, 'tope') } }
   }
   const cambiaDeNegocio = n() < 0.3 ? 2 + Math.floor(n() * 16) : -1, regresa = n() < 0.5 ? cambiaDeNegocio + 1 + Math.floor(n() * 6) : -1
-  let termino = false
+  let termino = arranque === 'carrera' && n() < 0.8
   for (let i = 0; i < 26 && !termino; i++) {
     const ella = enDuda, antes = state.selectedSlot.value
     let tocoElla = true
@@ -216,7 +225,7 @@ async function corre(semilla: number) {
   if (!state.bookingResult.value) revisa()
   // Con buena red siempre puede terminar: a lo más se entera de un cambio de duración y vuelve a elegir.
   for (let i = 0; i < 8 && !state.bookingResult.value; i++) {
-    if (i === 4 && cerrada) apartados.clear() // cerró la página sin poder soltar el suyo: la nueva no lo sabe, y vence solo en el SERVIDOR
+    if (i === 4 && cambiaDeNegocio >= 0) apartados.clear() // lo que apartó antes de cambiar no lo suelta nadie (ya era así): vence solo en el SERVIDOR
     await pasa(1)
     if (!(await reserva())) {
       if (state.step.value === 1) await elige(slugs[negocio][0])
