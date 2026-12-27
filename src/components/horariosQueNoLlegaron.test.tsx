@@ -505,6 +505,26 @@ describe('reservar una cita de cero', () => {
       await luego(() => apartados[0].no(cambio(30)))
       await reintentaLaMisma(primera)
     })
+    it.each(['su apartado sigue en camino', 'sólo falta soltar el de antes'])('su reserva espera (%s), y mientras vuelve a elegir hora: ésa ya no sale sola', async caso => {
+      let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
+      const apartados = await enElFormulario(), sueltas = pendientes<void>(vi.mocked(api.cancelHold)), reservas = pendientes<any>(vi.mocked(api.createReservation))
+      await atras(); await elige10(); await luego(() => apartados[1].no(sinRed()))
+      if (caso.startsWith('sólo')) for (let i = 0; i < 3; i++) await luego(() => { apartados[0].no(sinRed()); sueltas.forEach(x => x.no(sinRed())) })
+      await atras(); await reserva()
+      const suyo = vi.mocked(api.cancelHold).mock.calls.findIndex(c => c[1].endsWith('2')); expect(reservas).toHaveLength(0)
+      await luego(() => sueltas[suyo].ok()); await elige10(); const suya = state.selectedSlot.value; expect(suya).toBeTruthy()
+      await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush()
+      expect(reservas).toHaveLength(0); expect(state.selectedSlot.value).toBe(suya)
+      await reserva(); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush(); expect(reservas).toHaveLength(1) // la manda ella
+    })
+    it('su reserva espera a soltar el de antes y cierra la página: ya no se manda', async () => {
+      let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
+      const apartados = await enElFormulario(), sueltas = pendientes<void>(vi.mocked(api.cancelHold)), reservas = pendientes<any>(vi.mocked(api.createReservation))
+      await atras(); await elige10(); await luego(() => apartados[1].no(sinRed()))
+      for (let i = 0; i < 3; i++) await luego(() => { apartados[0].no(sinRed()); sueltas.forEach(x => x.no(sinRed())) })
+      await reserva(); expect(reservas).toHaveLength(0); cleanup()
+      await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush(); expect(reservas).toHaveLength(0)
+    })
     it('no supo si su reserva quedó y vuelve a la pestaña con el catálogo cambiado: tampoco le suelta su hora', async () => {
       const { primera } = await sinSaberSiQuedo()
       vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); await volver()
@@ -626,6 +646,9 @@ describe('reservar una cita de cero', () => {
       expect(state.selectedSlot.value).toBeTruthy()
     })
     /** Va en B («Uñas») con su hora elegida mientras algo de A sigue en camino. */
+    const reservaPorSoltar = async () => {
+      vi.mocked(api.createHold).mockReset().mockRejectedValue(sinRed()); await elige10(); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush(); await reserva()
+    }
     const pasaAB = async (antes: () => Promise<void>, aparta = true) => {
       vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(carta(60)); vi.mocked(api.getAvailability).mockResolvedValue(lista(LAS_10))
       const apartados = pendientes<any>(vi.mocked(api.createHold)), sueltos = pendientes<void>(vi.mocked(api.cancelHold))
@@ -671,6 +694,11 @@ describe('reservar una cita de cero', () => {
       await vuelveA(); await elegir('corte'); await alCalendario(); await dia(8); await elige10()
       await intenta(); expect(reservas).toHaveLength(1)
       await luego(() => reservas[0].no(sinRed())); await intenta(); expect(reservas).toHaveLength(2)
+    })
+    it('su reserva en A esperaba a soltar otro apartado y ya pasó a B, que sigue cargando: no se manda', async () => {
+      const { sueltos } = await pasaAB(async () => { await atras(); await reservaPorSoltar() }, false)
+      await luego(() => sueltos.forEach(s => s.ok())); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush()
+      expect(api.createReservation).not.toHaveBeenCalled()
     })
     it('la reserva de A falla mientras carga B: sigue cargando, sin botones de A que tocar', async () => {
       const reservas = pendientes<any>(vi.mocked(api.createReservation))
