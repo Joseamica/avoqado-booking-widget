@@ -516,6 +516,7 @@ describe('reservar una cita de cero', () => {
       vi.mocked(api.createReservation).mockRejectedValue(cambio(25))
       fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush(); await flush()
       expect(state.selectedSlot.value).toBeNull()
+      expect(state.toastMessage.value?.text ?? '').toMatch(/duración/)
       await terminaCon(25)
     })
     /** Era la última hora del día y no se pudo soltar: mientras siga apartada, el SERVIDOR contesta que no queda ninguna. */
