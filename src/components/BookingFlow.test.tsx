@@ -2117,6 +2117,16 @@ describe('hz:cf6cbc51:D5 · una cita con un saldo que sirve para varios servicio
   afterEach(() => state.clearCustomerSession('studio-a'))
 
   describe('PaymentChoiceInline y el botón «Reserva cita» contestan lo mismo', () => {
+    it('mientras se consultan sus paquetes, sus datos y el botón se cierran: no cambia lo que ya mandó (hz:341cde6e:D1)', async () => {
+      anaConCreditos([compartido(1)]); await citaDeDosServicios()
+      let llega!: (x: unknown) => void; vi.mocked(api.getCustomerCredits).mockImplementationOnce(() => new Promise(si => { llega = si }) as any)
+      vi.mocked(api.createReservation).mockReturnValue(new Promise(() => {}))
+      const cerrado = () => (screen.getByLabelText(/personas/i).closest('fieldset') as HTMLFieldSetElement).disabled
+      expect(cerrado()).toBe(false); fireEvent.click(reservar()); await flush()
+      expect(cerrado()).toBe(true); expect(reservar().disabled).toBe(true); expect(api.createReservation).not.toHaveBeenCalled()
+      await act(async () => llega({ customer: { id: 'c1' }, purchases: [] })); await flush()
+      expect(api.createReservation).toHaveBeenCalledTimes(1); expect(cerrado()).toBe(true)
+    })
     it('1 crédito y 2 servicios: sin opción de paquete y botón prendido', async () => {
       anaConCreditos([compartido(1)])
       await citaDeDosServicios()

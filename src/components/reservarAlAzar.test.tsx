@@ -103,6 +103,8 @@ async function corre(semilla: number) {
     const suyo = x.holdId ?? x.holdIdSinConfirmar, slot = state.selectedSlot.value
     if (slug !== negocio || !x.productIds.every((id: string) => slugs[slug].includes(id))) otroNegocio = `mandó ${x.productIds} a ${slug} estando en ${negocio}`
     if (enviando) otroNegocio = 'mandó dos reservas a la vez'
+    const seVe = (campo: RegExp) => (screen.queryByLabelText(campo) as HTMLInputElement | null)?.value
+    if (seVe(/Nombre/) !== undefined && (seVe(/Nombre/) !== x.guestName || (seVe(/personas/i) || '1') !== String(x.partySize ?? 1))) otroNegocio = `ve ${seVe(/Nombre/)} ${seVe(/personas/i)} y mandó ${x.guestName} ${x.partySize}`
     const persona = `${x.guestName} ${x.partySize}`; if (enDuda && enDuda === slot && intentos.get(suyo) !== persona) otroNegocio = `en duda, mandó otro número u otros datos: ${persona}` // `mal` aquí se lo tragaría la página
     intentos.set(suyo, persona)
     enviando++; const pagina = cerrada, apertura = aperturas, contesto = () => { if (pagina === cerrada) enviando-- }
@@ -127,11 +129,16 @@ async function corre(semilla: number) {
   const pagina = () => document.body.textContent ?? ''
   /** Al abrir B, hasta que llega su catálogo sigue a la vista lo de A: eso ya era así y no se manda nada. */
   const yaAbrio = () => state.venueInfo.value?.slug === negocio && (!state.isLoading.value || !!boton(/^(Atrás|Reserva)/) || /Reservando/.test(pagina()))
+  /** Un campo cerrado no se deja escribir, igual que en el navegador. */
+  const escribe = async (cambiaSusDatos = true) => {
+    const pon = (campo: RegExp, value: string) => { const x = screen.queryByLabelText(campo) as HTMLInputElement | null; if (x && !x.closest('fieldset')?.disabled) fireEvent.input(x, { target: { value } }) }
+    if (cambiaSusDatos) pon(/personas/i, uno(['1', '2', '']))
+    pon(/Nombre/, uno(['Ana', 'Bea'])); pon(/Teléfono/, '5512345678'); await flush()
+  }
   const reserva = async (cambiaSusDatos = true) => {
     const nombre = screen.queryByLabelText(/Nombre/)
     if (!nombre) return false
-    const personas = screen.queryByLabelText(/personas/i); if (personas && cambiaSusDatos) fireEvent.input(personas, { target: { value: uno(['1', '2', '']) } })
-    fireEvent.input(nombre, { target: { value: uno(['Ana', 'Bea']) } }); fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+    await escribe(cambiaSusDatos)
     return toca('Reserva cita', 'RESERVA')
   }
   const elige = async (id: string) => {
@@ -229,7 +236,8 @@ async function corre(semilla: number) {
       const x = n()
       if (x < 0.5) { tocoElla = false; await contesta(uno(['bien', 'bien', 'bien', 'bien', 'perdida', 'no llegó', 'tope'])) }
       else if (x < 0.56) { tocoElla = false; const id = uno(slugs[negocio]); dura[id] = uno([20, 30, 45, 60]); pasos.push(`EL NEGOCIO PONE ${id} EN ${dura[id]}`) }
-      else if (x < 0.62) { tocoElla = false; await pasa(uno([1, 6, 16])) }
+      else if (x < 0.6) { tocoElla = false; await pasa(uno([1, 6, 16])) }
+      else if (x < 0.64) { tocoElla = false; if (yaAbrio()) await escribe() }
       else if (x < 0.8) { if (state.selectedSlot.value) { tocoElla = false; await reserva() } else tocoElla = false }
       else if (x < 0.84) await toca(/Atrás/, 'Atrás')
       else if (x < 0.9) await toca(uno(['8 de octubre de 2026', '9 de octubre de 2026']))
