@@ -569,7 +569,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // Se guarda lo que mandó: el reintento repite ESE intento (misma llave, mismos datos) y mientras tanto no se edita; con otros datos, el
   // SERVIDOR le contestaría la cita de antes como si fuera la nueva, o con otro número haría dos. En duda, el botón y los totales salen de
   // aquí y no del formulario, que nace otra vez si ella va y vuelve de «Mi cuenta».
-  const enDuda = useRef<{ slot: typeof selectedSlot.value; data: GuestFormData; creditos?: string | string[]; cobro: CobroDeLaCita | null } | null>(null)
+  const enDuda = useRef<{ slot: typeof selectedSlot.value; data: GuestFormData; creditos?: string | string[]; cobro: CobroDeLaCita | null; cuenta: typeof customerInfo.value } | null>(null)
   const noSabeSiQuedo = () => {
     if (enDuda.current && enDuda.current.slot !== selectedSlot.value) enDuda.current = null // se fue de esa hora: si la vuelve a elegir, es otra reserva
     return !!enDuda.current
@@ -939,7 +939,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // Skip the initial booking-state reset when a manage deep-link is active
         // (see the auto-skip effect above) so the ?manage=<secret> screen isn't
         // wiped back to the catalog while the venue info loads.
-        if (step.value !== MANAGE_STEP) resetBooking(info, true)
+        if (step.value !== MANAGE_STEP) {
+          olvidaToques() // al montarse pudo vencer el horario de la página anterior: su «Intentar de Nuevo» no es de ésta
+          setHoldReleaseFailed(false)
+          resetBooking(info, true)
+        }
         // Notify the hosted page (book.avoqado.io) so it can populate the
         // appointments drawer with venue contact info. Plain hosts that don't
         // listen ignore it harmlessly.
@@ -2534,7 +2538,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       if (!clase && !sigueAqui()) return
       // Sin respuesta no se sabe; eso lo aclara un 409 (el SERVIDOR busca antes si ya quedó), no un «mucho movimiento» ni una sesión cerrada.
       const incierto = !clase && esResultadoIncierto(err) && err?.data?.code !== 'APPOINTMENT_BUSY_RETRY'
-      if (incierto) enDuda.current = { slot, data, creditos: creditPayload, cobro }
+      if (incierto) enDuda.current = { slot, data, creditos: creditPayload, cobro, cuenta: noSabeSiQuedo() ? enDuda.current!.cuenta : customerInfo.value }
       else if (err?.status === 409) enDuda.current = null
       if (cambioLaCita(err)) {
         // Otro aviso pudo llegar mientras ésta contestaba; si cambió de negocio, ya no es de esta página.
@@ -2748,6 +2752,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
 
   async function handleFormSubmit(data: GuestFormData) {
+    setGuestDraft(data) // en las pantallas de paquete el formulario no está: si vuelve a elegir hora, ahí sigue lo que escribió
     // Square /appointments inline picker short-circuit: if the customer
     // already chose how they want to pay on the form screen, skip the
     // credit-check round trip and submit directly. Cash for "Pagar al
@@ -3952,7 +3957,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                       t={t}
                       initialData={guestDraft}
                       registerDraft={read => { guestDraftReader.current = read }}
-                      loggedInCustomer={customerInfo.value}
+                      loggedInCustomer={noSabeSiQuedo() ? enDuda.current!.cuenta : customerInfo.value}
                       /* On the Square /appointments wizard the submit lives in
                        * the sticky sidebar as "Reserva cita" — hide the inline
                        * one and expose the form's submit fn to the parent.
@@ -4160,15 +4165,18 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // Con dos o más no: el SERVIDOR sí puede cobrar los otros (hz:58b8415a:D1).
           const exigePaquete = servicioUnicoDeLaCita()?.requireCreditForBooking === true
           const intento = noSabeSiQuedo() ? enDuda.current : null
-          const conPaquete = intento ? !!intento.creditos?.length : inlinePayment?.kind === 'credits'
+          // Un solo saldo paga un servicio: si la cita trae más, el resto lo calcula el SERVIDOR y aquí no se promete ninguna cifra.
+          const unaParte = !!intento && typeof intento.creditos === 'string' && sidebarProducts.length > 1
+          const conPaquete = intento ? !!intento.creditos?.length && !unaParte : inlinePayment?.kind === 'credits'
           const pagaConCredito = exigePaquete || conPaquete
-          const cobro = intento ? intento.cobro : cobroCita
+          const cobro = unaParte ? null : intento ? intento.cobro : cobroCita
           // El paquete paga el servicio, no los complementos: la cuenta de la llegada los trae, por persona.
           const complementos = modifiersTotal.value * creditSeats
           const notaDelPaquete = [
             (exigePaquete || (intento && conPaquete)) && t('creditPacks.paidWithPack', { reserva: reservaDe(t, ['APPOINTMENTS_SERVICE']) }),
             complementos > 0 && t('creditPacks.addOnsAtVenue'),
           ].filter(Boolean).join(' ')
+          const notaDeUnaParte = unaParte ? t('creditPacks.partWithPack') : undefined
           const subtotal = totalPrice.value
           const hasVariable = sidebarProducts.some(p => p.price == null)
           const variableNote = hasVariable
@@ -4215,7 +4223,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * cita sólo los complementos. Mientras llega, «—». */
                   dueToday={aPagarHoy}
                   dueAtVenue={pagaConCredito ? complementos : cobro?.aPagarEnLaCita}
-                  totalsNote={pagaConCredito ? notaDelPaquete || undefined : variableNote}
+                  totalsNote={pagaConCredito ? notaDelPaquete || undefined : notaDeUnaParte ?? variableNote}
                   pagaConCredito={pagaConCredito}
                   /* "Reserva cita" lives in the sidebar — the form's inline
                    * submit is hidden via hideSubmitButton and exposes itself

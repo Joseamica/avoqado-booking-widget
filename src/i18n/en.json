@@ -337,6 +337,7 @@
     "requiredNoCredits": "This {{reserva}} is credit-only. Buy a pack to book.",
     "paidWithPack": "This {{reserva}} is paid with credits from a pack.",
     "addOnsAtVenue": "Add-ons are paid at the appointment.",
+    "partWithPack": "Your pack pays for one of the services in this appointment.",
     "packsEndBefore": "The packs on sale expire before this time slot. Pick an earlier one.",
     "purchaseSuccess": "Done! Your credits are in your account.",
     "checkoutCancelled": "Purchase cancelled",
