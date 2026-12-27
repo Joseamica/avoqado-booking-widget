@@ -2477,13 +2477,13 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         if (!sigueAqui()) return
         const sinRespuesta = apartadoEnCurso.current === enCurso
         apartadoEnCurso.current = null // si llega después con otro número, se suelta
-        if (selectedSlot.value?.startsAt !== slot.startsAt) return // el apartado contestó que ese horario ya no está: ya se le dijo
+        if (selectedSlot.value !== slot) return // el apartado contestó que ese horario ya no está (ya se le dijo), o volvió a elegir
         if (sinRespuesta && !slotHoldToken.value) slotHoldToken.value = apartadoSinConfirmar.current = enCurso.id // D7
       }
       // D7: uno suyo que no se pudo soltar chocaría con esta reserva; con apartado confirmado ya se sabe que no estorba.
       if (!clase && porSoltar.current.size > 0 && (!slotHoldToken.value || slotHoldToken.value === apartadoSinConfirmar.current)) {
         await Promise.race([soltarPendientes(), tope])
-        if (!sigueAqui()) return
+        if (!sigueAqui() || selectedSlot.value !== slot) return
       }
       // hz:341cde6e:D1: el aviso llegó mientras se esperaba el apartado: con esta duración ya no se manda.
       if (!clase && turno !== turnoDeCatalogo.current && !noSabeSiQuedo()) {
