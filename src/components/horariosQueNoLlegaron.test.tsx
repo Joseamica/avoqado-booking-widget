@@ -563,6 +563,7 @@ describe('reservar una cita de cero', () => {
       await atras(); await elige10(); await atras(); expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
       const calladas = pendientes<any>(vi.mocked(api.getAvailability))
       await luego(() => sueltas.slice(0, -1).forEach(x => x())); const antes = calladas.length; expect(antes).toBeGreaterThan(0) // el otro sigue puesto
+      const ordenes = sueltas.length; await luego(() => calladas[0].ok(lista())); expect(sueltas).toHaveLength(ordenes) // la callada no manda soltar
       await luego(() => sueltas[sueltas.length - 1]()); expect(calladas.length).toBeGreaterThan(antes)
       await luego(() => calladas.slice(antes).forEach(x => x.no(sinRed()))); await luego(() => calladas.slice(0, antes).forEach(x => x.ok(lista())))
       expect(screen.queryByRole('button', { name: /10:00/ })).toBeTruthy()
@@ -571,6 +572,32 @@ describe('reservar una cita de cero', () => {
       await enElFormulario(); vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined); vi.mocked(api.getAvailability).mockClear().mockResolvedValue(lista())
       await atras(); await act(async () => { await vi.advanceTimersByTimeAsync(3_000) }); await flush()
       expect(vi.mocked(api.getAvailability).mock.calls.length).toBeLessThan(6); expect(vi.mocked(api.cancelHold).mock.calls.length).toBeLessThan(6)
+    })
+    it.each(['la segunda sí llega, y falla la consulta de después', 'la segunda no llega'])('soltó dos veces el mismo apartado y sólo ha contestado la primera; %s: no dice que no hay', async caso => {
+      let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
+      const apartados = await enElFormulario(); await atras(); await elegir('tinte'); await dia(8); await elige10()
+      const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()), listas = pendientes<any>(vi.mocked(api.getAvailability))
+      vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); await luego(() => apartados[0].no(cambio(30)))
+      const delSuyo = () => vi.mocked(api.cancelHold).mock.calls.map((c, i) => (c[1].endsWith('2') ? i : -1)).filter(i => i >= 0)
+      expect(delSuyo()).toHaveLength(1); expect(listas).toHaveLength(1)
+      await luego(() => apartados[1].ok({ holdId: 'c' + '2'.padStart(24, '0'), expiresAt: '2026-10-06T19:10:00Z' })); expect(delSuyo()).toHaveLength(2)
+      const [primera, segunda] = delSuyo(); await luego(() => sueltas[primera].ok())
+      await luego(() => listas.forEach(l => l.ok(lista()))) // el SERVIDOR todavía lo cuenta
+      await luego(() => { if (caso.startsWith('la segunda sí')) sueltas[segunda].ok(); else sueltas[segunda].no(sinRed()) })
+      for (let i = 0; i < 4; i++) await luego(() => { sueltas.forEach(x => x.no(sinRed())); listas.forEach(l => l.no(sinRed())) })
+      expect(pagina()).not.toMatch(NO_HAY); expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()
+    })
+    it('su pedido llegó al SERVIDOR después de soltarlo: dijo que no hay, contesta, lo suelta, y si falla esa consulta ofrece intentar de nuevo', async () => {
+      const apartados = await enElFormulario(); vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined); await atras()
+      vi.mocked(api.getAvailability).mockResolvedValue(lista()); await dia(9); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush()
+      expect(pagina()).toMatch(NO_HAY); vi.mocked(api.getAvailability).mockRejectedValue(sinRed())
+      await luego(() => apartados[0].ok({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      expect(pagina()).not.toMatch(NO_HAY); expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()
+    })
+    it('su apartado se soltó aunque su pedido no conteste, y ese día sí está lleno: dice que no hay, no que revise su internet', async () => {
+      await enElFormulario(); vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined); await atras()
+      vi.mocked(api.getAvailability).mockResolvedValue(lista()); await dia(9); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush()
+      expect(pagina()).toMatch(NO_HAY); expect(screen.queryByRole('button', { name: 'Intentar de Nuevo' })).toBeNull()
     })
     it('ya soltó la suya y de verdad está lleno: dice que no hay, sin quedarse cargando', async () => {
       await enElFormulario(); await atras(); apartaBien(); await elige10()

@@ -429,7 +429,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const apartadoSinConfirmar = useRef<string | null>(null)
   // hz:a71fa74a:D7 (auditoría r1 #1 y #4): los que ya no quiere y el SERVIDOR no ha dicho que soltó; se reintentan antes del siguiente.
   // Mientras su pedido no conteste (`sinContestar`) siguen aquí aunque se hayan soltado: soltarlo pudo llegar antes que el apartado.
-  const porSoltar = useRef(new Set<string>())
+  // Cada uno lleva su ÚLTIMA orden de soltarlo: que conteste una anterior no dice nada de ésta.
+  const porSoltar = useRef(new Map<string, { suelto: boolean }>())
   const soltados = useRef(0) // cuántos se han soltado: una lista pedida antes de soltar el suyo todavía lo cuenta como ocupado
   const sinContestar = useRef(new Map<string, Promise<unknown>>())
   const turnoDeHorarios = useRef(0)
@@ -552,6 +553,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const aperturas = useRef(0)
   const [, pinta] = useState(0)
   const enviaDesde = useRef(0) // en qué apertura se mandó la reserva en camino; mientras no conteste no sale otra, tampoco en otro negocio
+  const enviandoEsta = () => reservationSubmittingRef.current && enviaDesde.current === aperturas.current
   const recuerdaPantalla = () => { const esta = aperturas.current; return () => esta === aperturas.current }
   const abreOtraPantalla = () => {
     pinta(++aperturas.current)
@@ -687,17 +689,20 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   /** Suelta callado un apartado que ya no quiere. Al quedar suelto, los horarios a la vista se vuelven a pedir: su hora ya es libre. */
   async function soltar(numero: string): Promise<void> {
-    porSoltar.current.add(numero)
+    const orden = { suelto: false }
+    porSoltar.current.set(numero, orden)
     const sigueAqui = recuerdaPantalla()
     try {
       await api.cancelHold(props.venue, numero)
       soltados.current++
-      if (!sinContestar.current.has(numero)) porSoltar.current.delete(numero)
+      orden.suelto = true
+      if (!sinContestar.current.has(numero) && porSoltar.current.get(numero) === orden) porSoltar.current.delete(numero)
       if (sigueAqui() && flowType.value === 'appointments' && (step.value === config.timeStep || step.value === config.dateStep)) void fetchSlots(true)
     } catch { /* sigue en `porSoltar` */ }
     await sinContestar.current.get(numero) // al contestar, su respuesta lo suelta otra vez
   }
-  const soltarPendientes = () => Promise.all([...porSoltar.current].map(soltar))
+  const soltarPendientes = () => Promise.all([...porSoltar.current.keys()].map(soltar))
+  const faltaSoltar = () => [...porSoltar.current.values()].some(orden => !orden.suelto)
 
   async function releaseHoldBefore(continueAction: () => void | Promise<void>): Promise<boolean> {
     const sigueAqui = recuerdaPantalla()
@@ -1271,7 +1276,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const clave = JSON.stringify([props.venue, pedido])
     const anterior = apartadoEnCurso.current
     if (anterior?.clave === clave) return
-    if (anterior) porSoltar.current.add(anterior.id)
+    if (anterior) porSoltar.current.set(anterior.id, { suelto: false })
     const habiaOtro = porSoltar.current.size > 0
     const sueltos = soltarPendientes()
     const este = { id: api.nuevoNumeroDeApartado(), clave, fin: Promise.resolve() as Promise<unknown> }
@@ -1300,7 +1305,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         if (cambioLaCita(err)) {
           if (turno !== turnoDeCatalogo.current) return
           catalogoYaNoVale()
-          return enSuCita() && !reservationSubmittingRef.current && !noSabeSiQuedo() ? renovarCatalogo() : undefined
+          return enSuCita() && !enviandoEsta() && !noSabeSiQuedo() ? renovarCatalogo() : undefined
         }
         // El primer intento de soltarlo pudo llegar antes que el apartado. El que ya va en su reserva no se toca.
         if (apartadoEnCurso.current !== este) return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
@@ -1341,7 +1346,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   useEffect(() => {
     if (flowType.value !== 'appointments') return // la señal, como el apartado
     const handler = () => {
-      const suyos = new Set([slotHoldToken.value ?? apartadoEnCurso.current?.id, ...porSoltar.current])
+      const suyos = new Set([slotHoldToken.value ?? apartadoEnCurso.current?.id, ...porSoltar.current.keys()])
       // sendBeacon doesn't natively support DELETE — but our server's route
       // file accepts the cancel via DELETE only. Fall back to fetch with
       // keepalive:true which has the same fire-and-forget semantics during
@@ -1652,11 +1657,11 @@ export function BookingFlow({ props }: BookingFlowProps) {
       const { slots: lista } = await api.getAvailability(props.venue, consulta)
       if (yaNoToca()) return
       // hz:341cde6e:D1: ninguna libre, pero una puede ser la suya, sin soltar o soltada después de preguntar: se suelta y se pregunta otra vez antes de decir «no hay».
-      if (flow === 'appointments' && (porSoltar.current.size > 0 || soltados.current !== sueltosAntes) && !lista.some(s => s.available)) {
+      if (flow === 'appointments' && (faltaSoltar() || soltados.current !== sueltosAntes) && !lista.some(s => s.available)) {
         if (callado) return // no prueba nada: se queda lo que se ve. Cada una que se suelta pregunta otra vez (aquí no se suelta: daría vueltas)
         await Promise.race([soltarPendientes(), new Promise(listo => setTimeout(listo, ESPERA_DEL_APARTADO_MS))])
         if (yaNoToca()) return
-        if (porSoltar.current.size > 0) throw new Error('sigue apartada')
+        if (faltaSoltar()) throw new Error('sigue apartada')
         horariosEnCamino.current = null
         return fetchSlots()
       }
@@ -1664,9 +1669,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
       setSlots(lista)
       setHorasFallaron(null)
     } catch (err: any) {
-      if (callado || yaNoToca()) return
+      if (yaNoToca()) return
+      setHorasFallaron(antes => (callado && antes) || porQueFallaron(err, t)) // con horas a la vista no se nota; sin ninguna, «no hay» ya no se puede asegurar
+      if (callado) return
       setSlots([])
-      setHorasFallaron(porQueFallaron(err, t))
     }
     horariosEnCamino.current = null
     setSlotsLoading(false)
@@ -1740,7 +1746,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cuentaEnConfirmacion, enConfirmacionDeClase])
 
-  if (isLoading.value && !(reservationSubmittingRef.current && enviaDesde.current === aperturas.current)) {
+  if (isLoading.value && !enviandoEsta()) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '64px 0', gap: '12px' }}>
         <Spinner size={28} />
@@ -2463,7 +2469,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       // flip the reservation to CONFIRMED on payment success.
       if (result.checkoutUrl) {
         // D7: con anticipo en línea, uno que llegó tarde no es el de su cita: al irse a pagar se suelta (el de la cita por pagar no se toca).
-        if (slotHoldToken.value) porSoltar.current.add(slotHoldToken.value)
+        if (slotHoldToken.value) porSoltar.current.set(slotHoldToken.value, { suelto: false })
         slotHoldToken.value = null
         slotHoldExpiresAt.value = null
         setHoldReleaseFailed(false)
