@@ -562,7 +562,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     turnoDeCatalogo.current++ // un aviso de duración de la anterior tampoco cuenta
     olvidaToques()
     setHoldReleaseFailed(false)
-    setShowCreditSelector(false); setShowPaymentSelector(false); setShowNoCreditsBuyPrompt(false); setPendingFormData(null) // eran del otro
+    setShowCreditSelector(false); setShowPaymentSelector(false); setShowNoCreditsBuyPrompt(false); setPendingFormData(null); setGuestDraft(null) // eran del otro
   }
   useLayoutEffect(() => abreOtraPantalla, [props.venue])
   // El horario de la cita que se mandó y no se supo si quedó: su apartado es lo que hace que el reintento sea la misma cita y no otra.
@@ -623,6 +623,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
   function empezarFlujo(conservaCuenta = false) {
     olvidaToques()
+    setGuestDraft(null) // las personas y la nota de una cita no son de una clase
     setClassDetailActive(false)
     setSeatPickerActive(false)
     setDetailViewProduct(null)
@@ -2752,7 +2753,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
 
   async function handleFormSubmit(data: GuestFormData) {
-    setGuestDraft(data) // en las pantallas de paquete el formulario no está: si vuelve a elegir hora, ahí sigue lo que escribió
     // Square /appointments inline picker short-circuit: if the customer
     // already chose how they want to pay on the form screen, skip the
     // credit-check round trip and submit directly. Cash for "Pagar al
