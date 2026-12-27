@@ -566,8 +566,10 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
   useLayoutEffect(() => abreOtraPantalla, [props.venue])
   // El horario de la cita que se mandó y no se supo si quedó: su apartado es lo que hace que el reintento sea la misma cita y no otra.
-  const enDuda = useRef<typeof selectedSlot.value>(null)
-  const noSabeSiQuedo = () => !!enDuda.current && enDuda.current === selectedSlot.value
+  // Se guarda lo que mandó: el reintento repite ESE intento (misma llave, mismos datos) y mientras tanto no se edita; con otros datos, el
+  // SERVIDOR le contestaría la cita de antes como si fuera la nueva, o con otro número haría dos.
+  const enDuda = useRef<{ slot: typeof selectedSlot.value; data: GuestFormData; creditos?: string | string[] } | null>(null)
+  const noSabeSiQuedo = () => !!enDuda.current && enDuda.current.slot === selectedSlot.value
   const soltando = useRef<{ token: string; fin: Promise<boolean> } | null>(null)
 
   // Step config — hoisted ABOVE every useEffect so closures that reference
@@ -2342,6 +2344,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (!slot || reservationSubmittingRef.current) return
     // Ya tocó «Atrás» y esta hora se está soltando: reservarla sería mandar un apartado que ya no existe.
     if (!clase && soltando.current && soltando.current.token === slotHoldToken.value) return
+    if (!clase && noSabeSiQuedo()) ({ data, creditos: creditPayload } = enDuda.current!)
     setGuestDraft(data)
     // Una clase no se aparta (Task 13): no hay apartado que pueda vencer.
     if (!clase && holdHasExpired() && !noSabeSiQuedo()) {
@@ -2515,7 +2518,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     } catch (err: any) {
       if (!clase && !sigueAqui()) return
       // Sin respuesta no se sabe; eso lo aclara un 409 (el SERVIDOR busca antes si ya quedó), no un «mucho movimiento» ni una sesión cerrada.
-      if (!clase && esResultadoIncierto(err)) enDuda.current = slot
+      const incierto = !clase && esResultadoIncierto(err) && err?.data?.code !== 'APPOINTMENT_BUSY_RETRY'
+      if (incierto) enDuda.current = { slot, data, creditos: creditPayload }
       else if (err?.status === 409) enDuda.current = null
       if (cambioLaCita(err)) {
         // Otro aviso pudo llegar mientras ésta contestaba; si cambió de negocio, ya no es de esta página.
@@ -2596,7 +2600,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         // sigue puesto y no hay botones.
         await trasUnResultadoIncierto(clase)
       } else {
-        setSubmissionError(err.data?.message ?? t('errors.generic'))
+        setSubmissionError(incierto ? t('errors.appointmentUnknown', { boton: t('summary.reserveAppointment') }) : (err.data?.message ?? t('errors.generic')))
+        if (incierto) { setShowCreditSelector(false); setShowPaymentSelector(false) } // de vuelta al formulario: se repite tal cual
         if (clase) refrescarMisClases.current() // hz:cf6cbc51:D5: su saldo pudo gastarse en otro celular; no se le ofrece lo que ya no tiene
         expireAfterError = holdHasExpired()
       }
@@ -2728,6 +2733,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
 
   async function handleFormSubmit(data: GuestFormData) {
+    if (noSabeSiQuedo()) return submitReservation(data)
     // Square /appointments inline picker short-circuit: if the customer
     // already chose how they want to pay on the form screen, skip the
     // credit-check round trip and submit directly. Cash for "Pagar al
@@ -3883,7 +3889,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                 ) : flowType.value === 'classes' && cuerpoDeLaConfirmacion ? (
                   cuerpoDeLaConfirmacion
                 ) : (
-                  <>
+                  <fieldset disabled={flowType.value === 'appointments' && noSabeSiQuedo()} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, opacity: noSabeSiQuedo() ? 0.55 : 1 }}>
                     {flowType.value === 'appointments' && selectedProduct.value && (
                       <PaymentChoiceInline
                         products={selectedProducts.value.length > 0 ? selectedProducts.value : [selectedProduct.value]}
@@ -3946,7 +3952,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                       hidePartySize={flowType.value === 'classes'}
                       onPartySizeChange={setFormPartySize}
                     />
-                  </>
+                  </fieldset>
                 )
               )}
 
@@ -4196,7 +4202,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * must commit a choice before the button enables. */
                   onNext={formSubmitFn ?? undefined}
                   nextLabel={t(reservationSubmittingRef.current ? 'form.submitting' : 'summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || (holdHasExpired() && !noSabeSiQuedo()) || !formSubmitFn || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)}
+                  nextDisabled={isLoading.value || !formSubmitFn || (!noSabeSiQuedo() && (holdHasExpired() || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)))}
                   t={t}
                 />
               </aside>
