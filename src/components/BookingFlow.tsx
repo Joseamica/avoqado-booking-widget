@@ -592,7 +592,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   // The unified landing (Square-style two-CTA picker) shows whenever the
   // customer enters via /<slug> with no flow segment. Picking a CTA flips
   // flowType in-memory + rewrites the URL so a refresh keeps the choice.
-  const [showLanding, setShowLanding] = useState(props.flowType === undefined || props.flowType === 'unified')
+  // Si otro formulario del mismo negocio ya lleva la reserva, éste entra en ella donde va: sin portada y sin reiniciarla.
+  const yaEmpezo = () => step.value !== 0 && venueInfo.value?.slug === props.venue
+  const [showLanding, setShowLanding] = useState((props.flowType ?? 'unified') === 'unified' && !(yaEmpezo() && flowType.value !== 'unified'))
 
   // hz:a71fa74a:D9: al cambiar de pantalla la página se quedaba donde estaba y, en el celular, la nueva empezaba arriba de lo que se ve:
   // los datos quedaban escondidos y «Reserva cita» parecía no servir. Se lleva la vista a su inicio; `nearest` no mueve nada si ya se ve.
@@ -839,13 +841,15 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const flujoMontado = useRef(false)
   useEffect(() => {
     const nuevo = props.flowType ?? 'unified'
+    const seSuma = !flujoMontado.current && yaEmpezo()
+    if (seSuma && nuevo === 'unified') { flujoMontado.current = true; return }
     const cambio = flowType.value !== nuevo
     flowType.value = nuevo
     setShowLanding(nuevo === 'unified')
     // r2 B9: la página propia cambió `flow-type` (su liga, o atrás/adelante del navegador) a un flujo que el widget no tenía:
     // empieza limpio, igual que al tocar «Clases | Citas». Al montar no: la carga del negocio hace su propio reset. Si el
     // interruptor ya cambió el flujo por dentro, esto llega con el mismo flujo y no vuelve a empezar.
-    if (flujoMontado.current && cambio && nuevo !== 'unified') {
+    if ((flujoMontado.current || seSuma) && cambio && nuevo !== 'unified') {
       const apartado = slotHoldToken.value
       empezarFlujo()
       if (apartado) void releaseHold(apartado)
@@ -862,7 +866,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const portadaEligio = useRef(false)
   useEffect(() => {
     const info = venueInfo.value
-    if (!info) return
+    if (!info || !venueDeEsteEstudio.current) return // la ficha a la vista puede ser todavía la del negocio de antes
     const { clases, citas } = contarTipos(info)
     if (showLanding) {
       if (clases > 0) {
@@ -887,7 +891,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const paquetesDeLaLiga = useRef(typeof window !== 'undefined' && window.location.hash === '#packs')
   useEffect(() => {
     const info = venueInfo.value
-    if (!paquetesDeLaLiga.current || !info || !creditPacksLoaded.value) return
+    if (!paquetesDeLaLiga.current || !info || !venueDeEsteEstudio.current || !creditPacksLoaded.value) return
     paquetesDeLaLiga.current = false
     if (contarTipos(info).clases > 0 && creditPacks.value.length > 0) setShowCreditPacksModal(true)
   }, [venueInfo.value, creditPacksLoaded.value])
@@ -897,7 +901,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (!props.venue) return
     let sigue = true
     enLaPagina++
-    const yaEmpezo = () => step.value !== 0 && venueInfo.value?.slug === props.venue
     if (!yaEmpezo()) isLoading.value = true // si ya empezó, a la clienta no se le tapa lo que está llenando
     apiError.value = null
     api.getVenueInfo(props.venue)

@@ -28,13 +28,14 @@ const mesas = { ...base, slug: 'fonda', name: 'La Fonda', type: 'RESTAURANT', ph
 const consulta = { id: 'consulta', name: 'Consulta', type: 'APPOINTMENTS_SERVICE', price: 100, duration: 60, eventCapacity: 20, modifierGroups: [] }
 const citas = { ...base, slug: 'clinica', name: 'La Clínica', type: 'CLINIC', phone: '55 2222 2222', products: [consulta] } as unknown as PublicVenueInfo
 const sinMesas = { ...mesas, slug: 'bar', name: 'El Bar', phone: '55 3333 3333', tableBooking: undefined, publicBooking: { ...base.publicBooking, enabled: false } } as PublicVenueInfo
-const fichas: Record<string, PublicVenueInfo> = { fonda: mesas, clinica: citas, bar: sinMesas }
+const estudio = { ...citas, slug: 'estudio', name: 'El Estudio', products: [consulta, { ...consulta, id: 'yoga', name: 'Yoga', type: 'CLASS' }] } as unknown as PublicVenueInfo
+const fichas: Record<string, PublicVenueInfo> = { fonda: mesas, clinica: citas, bar: sinMesas, estudio }
 const HECHA = { confirmationCode: 'NEW-A', cancelSecret: 'new-a', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', status: 'CONFIRMED' }
 
 const flush = () => act(async () => { for (let i = 0; i < 40; i++) await Promise.resolve() })
 const poner = async (venue: string, attrs: Record<string, string> = {}) => {
   const el = document.createElement('avoqado-booking')
-  for (const [k, v] of Object.entries({ venue, 'flow-type': 'appointments', ...attrs })) el.setAttribute(k, v)
+  for (const [k, v] of Object.entries({ venue, ...attrs })) el.setAttribute(k, v)
   await act(async () => { document.body.appendChild(el) }); await flush()
   return el
 }
@@ -62,8 +63,9 @@ const tarda = <T,>() => { let llega!: (v: T) => void; return { promesa: new Prom
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime('2026-10-06T18:00:00Z')
   sessionStorage.clear(); localStorage.clear(); window.history.replaceState({}, '', '/sitio')
-  vi.mocked(api.getVenueInfo).mockImplementation(async slug => fichas[slug])
+  vi.mocked(api.getVenueInfo).mockImplementation(async slug => structuredClone(fichas[slug])) // cada respuesta es una ficha nueva, como en la red
   vi.mocked(api.getCreditPacks).mockResolvedValue([])
+  vi.mocked(api.getClassSessionsRange).mockResolvedValue({ slots: [{ startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', productId: 'yoga', productName: 'Yoga', available: true, classSessionId: 'c1', capacity: 10, remaining: 5 }] } as any)
   vi.mocked(api.getAvailability).mockResolvedValue({ date: '2026-10-08', slots: [{ startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', available: true }] })
   vi.mocked(api.createReservation).mockResolvedValue(HECHA as any)
   vi.mocked(api.createHold).mockResolvedValue({ holdId: 'apartado-1', expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 })
@@ -81,6 +83,28 @@ describe('el sitio agrega, cambia o quita formularios con la página abierta', (
     expect([lee(primero), lee(segundo)].map(x => /Mesa para (\d)/.exec(x)?.[1])).toEqual(['6', '6'])
     await datos(primero); await toca(primero, 'Reservar mesa')
     expect(vi.mocked(api.createReservation).mock.calls.map(([slug, r]) => [slug, r.partySize])).toEqual([['fonda', 6]])
+  })
+
+  it('el sitio agrega otro sólo de clases: los dos pasan a clases desde el principio, no a media cita', async () => {
+    const primero = await poner('estudio', { 'flow-type': 'appointments' })
+    await toca(primero, DIA); await toca(primero, '10:00')
+    expect(state.slotHoldToken.value).toBe('apartado-1')
+    const segundo = await poner('estudio', { 'flow-type': 'classes' })
+    expect([state.flowType.value, state.selectedProducts.value, state.selectedSlot.value]).toEqual(['classes', [], null])
+    expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['estudio', 'apartado-1']])
+    expect(lee(segundo)).not.toMatch(/Consulta|Tus datos/)
+  })
+
+  it.each([
+    ['le cambia el negocio', async (el: Element) => { await cambia(el, 'fonda'); return el }],
+    ['lo quita y pone otro', async (el: Element) => { await quita(el); return poner('fonda') }],
+  ])('de un estudio de clases a un restaurante (%s): pregunta cuántas personas, no enseña clases', async (_caso, pasa) => {
+    const antes = await poner('estudio')
+    expect(lee(antes)).toContain('Próximas clases')
+    const el = await pasa(antes)
+    expect(lee(el)).not.toMatch(/clases/i)
+    await elige(el, 4); await toca(el, DIA); await toca(el, '10:00')
+    expect(lee(el)).toContain('Mesa para 4')
   })
 
   it('… y si estaba escribiendo sus datos, no se le borran', async () => {
@@ -151,7 +175,7 @@ describe('el sitio agrega, cambia o quita formularios con la página abierta', (
     await quita(el)
     vi.mocked(api.getVenueInfo).mockRejectedValue(new TypeError('sin red'))
     const otro = await poner('clinica')
-    vi.mocked(api.getVenueInfo).mockImplementation(async slug => fichas[slug])
+    vi.mocked(api.getVenueInfo).mockImplementation(async slug => structuredClone(fichas[slug])) // cada respuesta es una ficha nueva, como en la red
     await toca(otro, 'Intentar de Nuevo')
     expect(lee(otro)).not.toContain('Gracias por tu reserva')
     expect(en(otro).getByRole('button', { name: DIA })).toBeTruthy()
