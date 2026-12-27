@@ -133,9 +133,10 @@ async function corre(semilla: number) {
     pasos.push(`elige ${id}`); const p = state.venueInfo.value!.products.filter(x => x.id === id)
     await act(async () => { state.selectedProduct.value = p[0]; state.selectedProducts.value = p; state.step.value = 3 }); await flush()
   }
-  /** No supo si su cita quedó y ella no tocó nada: su hora sigue ahí, o el reintento sería otra cita. */
+  /** Contesta algo y ella no tocó nada: si no supo si su cita quedó, su hora sigue ahí (o el reintento sería otra cita); y si está en servicios, ahí se queda. */
   const sinTocar = async (pasa: () => void) => {
-    const ella = enDuda; await act(async () => pasa()); await flush()
+    const ella = enDuda, enServicios = yaAbrio() && slugs[negocio].length > 1 && state.step.value === 1; await act(async () => pasa()); await flush()
+    if (enServicios && state.step.value !== 1 && !state.bookingResult.value) mal('una respuesta la sacó de servicios')
     if (ella && enDuda === ella && !state.bookingResult.value && state.selectedSlot.value !== ella) mal('le quitó la hora de una cita que quizá quedó')
   }
   const contesta = async (azar: 'bien' | 'perdida' | 'no llegó' | 'tope') => {
@@ -187,6 +188,11 @@ async function corre(semilla: number) {
     if (n() < 0.8) { dura.corte = uno([20, 30, 45]); pasos.push(`EL NEGOCIO PONE corte EN ${dura.corte}`) }
     await toca(uno([/Atrás/, /Atrás/, '9 de octubre de 2026']), 'Atrás'); if (n() < 0.3) await reserva()
     if (n() < 0.8) { await llega(/^aparta .*1$/, 'bien'); await llega(/^catálogo/, 'bien'); await llega(/^horas/, 'bien') }
+    if (n() < 0.3 && state.step.value === 3 && !state.selectedSlot.value) {
+      for (let i = 0; i < 3 && state.step.value !== 1; i++) await toca(/Atrás/, 'Atrás')
+      for (let i = 0; i < 3; i++) await llega(/^suelta/, uno(['bien', 'bien', 'no llegó']))
+      await elige(uno(['corte', 'tinte'])); await toca('8 de octubre de 2026'); await llega(/^horas/, 'bien')
+    }
     await toca(uno([/^10:00/, /^12:00/]), 'hora'); if (n() < 0.5) await llega(/^aparta/, uno(['bien', 'perdida', 'no llegó']))
     await reserva(); await pasa(6); await llega(/^reserva/, uno(['perdida', 'no llegó']))
     for (let i = 0; i < 6; i++) await contesta(uno(['bien', 'bien', 'perdida', 'no llegó']))

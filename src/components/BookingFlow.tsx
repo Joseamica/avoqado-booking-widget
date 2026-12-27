@@ -541,7 +541,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const showCreditPacksModal = packsAbierta.value
   const setShowCreditPacksModal = (v: boolean) => { packsAbierta.value = v }
   const pendingHoldReleaseActionRef = useRef<(() => void | Promise<void>) | null>(null)
-  const ultimoToque = useRef(0) // de los toques que esperan a que se suelte su hora, sólo cuenta el último
+  // De lo que tocó mientras se soltaba su hora sólo cuenta lo último, y nada si la página ya la llevó a otra parte.
+  const ultimoToque = useRef(0)
   // hz:341cde6e:D1: el SERVIDOR avisó que la duración cambió: el catálogo de esta página ya no vale. Mientras esté viejo no se busca ni se
   // aparta; de ahí sólo se sale con uno nuevo (`renovarCatalogo`). `turnoDeCatalogo` sube con cada aviso y al cambiar de negocio o
   // cerrarse la página: lo que se pidió con un turno anterior ya no cuenta.
@@ -559,6 +560,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const abreOtraPantalla = () => {
     pinta(++aperturas.current)
     turnoDeCatalogo.current++ // un aviso de duración de la anterior tampoco cuenta
+    ultimoToque.current++
     pendingHoldReleaseActionRef.current = null
     setHoldReleaseFailed(false)
   }
@@ -608,6 +610,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
 
   /** El flujo nuevo empieza limpio: sin el detalle, el mapa o el servicio que quedaron abiertos del otro (r2 B9). */
   function empezarFlujo(conservaCuenta = false) {
+    ultimoToque.current++
     setClassDetailActive(false)
     setSeatPickerActive(false)
     setDetailViewProduct(null)
@@ -708,10 +711,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
   const faltaSoltar = () => [...porSoltar.current.values()].some(orden => !orden.suelto)
 
   async function releaseHoldBefore(continueAction: () => void | Promise<void>): Promise<boolean> {
-    const sigueAqui = recuerdaPantalla(), toque = ++ultimoToque.current, hora = selectedSlot.value
+    const toque = ++ultimoToque.current
     const suelto = await releaseHold()
-    // Lo que tocó antes («Atrás», otro día) ya no cuenta si después tocó otra cosa o ya eligió otra hora: se la quitaría.
-    if (!sigueAqui() || toque !== ultimoToque.current || (selectedSlot.value && selectedSlot.value !== hora)) return false
+    if (toque !== ultimoToque.current) return false
     if (suelto) {
       pendingHoldReleaseActionRef.current = null
       return true
@@ -1563,6 +1565,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
     slotHoldExpiresAt.value = null
     setHoldReleaseFailed(false)
     pendingHoldReleaseActionRef.current = null
+    ultimoToque.current++
     if (apartado) void soltar(apartado) // callado: si no se puede, se reintenta antes del siguiente
     horariosPedidos.current = ++turnoDeHorarios.current // lo que se pidió con la duración de antes ya no cuenta
     horariosEnCamino.current = null
@@ -2355,6 +2358,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     enviaDesde.current = aperturas.current
     let expireAfterError = false
     setSubmissionError(null)
+    setHoldReleaseFailed(false) // si no se pudo soltar y mejor la reservó, el «Atrás» pendiente ya no cuenta
+    pendingHoldReleaseActionRef.current = null
     isLoading.value = true
     const lugaresMandados = selectedSpotIds.value
     const turno = turnoDeCatalogo.current, sigueAqui = recuerdaPantalla()

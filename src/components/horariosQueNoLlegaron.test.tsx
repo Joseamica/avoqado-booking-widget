@@ -48,9 +48,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('reservar una cita de cero', () => {
+  let alFlujo: (flowType: 'classes' | 'appointments') => Promise<void>
   const abre = async () => {
     const props: WidgetProps = { venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'appointments', hostElement: document.createElement('div') }
-    render(<BookingFlow props={props} />); await flush()
+    const vista = render(<BookingFlow props={props} />); await flush()
+    alFlujo = async flowType => { vista.rerender(<BookingFlow props={{ ...props, flowType }} />); await flush() }
   }
   const dia = async (n: number) => { fireEvent.click(screen.getByRole('button', { name: `${n} de octubre de 2026` })); await flush() }
 
@@ -638,6 +640,37 @@ describe('reservar una cita de cero', () => {
       expect(state.selectedSlot.value).toBe(suya); await reserva(); await flush(); expect(reservas).toHaveLength(2)
       const numero = (i: number) => { const r = vi.mocked(api.createReservation).mock.calls[i][1] as any; return r.holdId ?? r.holdIdSinConfirmar }
       expect(numero(1)).toBe(numero(0)) // la misma cita, no otra
+    })
+    describe('tocó «Atrás», tarda, y el aviso de duración ya la regresó al calendario', () => {
+      const conAtrasPendiente = async () => {
+        let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
+        const apartados = await enElFormulario(); await atras(); await elige10(); await luego(() => apartados[1].ok({ holdId: 'c' + '2'.padStart(24, '0'), expiresAt: '2026-10-06T19:10:00Z' }))
+        const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()); await atras()
+        vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); await luego(() => apartados[0].no(cambio(30))); expect(state.selectedSlot.value).toBeNull()
+        return { apartados, sueltas }
+      }
+      it.each([['llega', true], ['falla', false]])('se fue a otra pantalla y ese «Atrás» %s: se queda donde está', async (_, llega) => {
+        const { sueltas } = await conAtrasPendiente(); await luego(() => { state.step.value = 1 })
+        await luego(() => sueltas.forEach(x => (llega ? x.ok() : x.no(sinRed())))); expect(state.step.value).toBe(1); expect(screen.queryByRole('alert')).toBeNull()
+      })
+      it('ese «Atrás» falla, elige otra hora y la deja vencer: regresa al calendario, no se queda en 0:00', async () => {
+        const { apartados, sueltas } = await conAtrasPendiente(); await luego(() => sueltas.forEach(x => x.no(sinRed()))); await elige10()
+        await luego(() => apartados[apartados.length - 1].ok({ holdId: 'c' + '3'.padStart(24, '0'), expiresAt: new Date(Date.now() + 60_000).toISOString() }))
+        expect(state.selectedSlot.value).not.toBeNull(); vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined)
+        await act(async () => { await vi.advanceTimersByTimeAsync(63_000) }); await flush(); expect(state.selectedSlot.value).toBeNull(); expect(state.step.value).toBeLessThan(4)
+      })
+    })
+    it('tocó «Atrás», tarda, y la página lo pasa a «Clases» con su liga: el «Atrás» no le cambia la pantalla', async () => {
+      const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '1'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()); await atras()
+      vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [] } as any); await alFlujo('classes')
+      const paso = state.step.value; await luego(() => sueltas.forEach(x => x.ok())); expect(state.step.value).toBe(paso); expect(state.flowType.value).toBe('classes')
+    })
+    it('no se pudo soltar su hora al tocar «Atrás» y mejor la reserva: el aviso se va, y con su reserva en camino ya no se la puede quitar', async () => {
+      const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '1'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      vi.mocked(api.cancelHold).mockReset().mockRejectedValue(sinRed()); await atras(); expect(screen.getByRole('alert')).toBeTruthy()
+      const reservas = pendientes<any>(vi.mocked(api.createReservation)); await reserva(); expect(reservas).toHaveLength(1)
+      expect(screen.queryByRole('button', { name: 'Intentar de Nuevo' })).toBeNull()
     })
     it('tocó «Atrás» y, mientras se suelta su hora, toca «Reserva cita»: no manda la hora que ya soltó y llega al calendario', async () => {
       const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
