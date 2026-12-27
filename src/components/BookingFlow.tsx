@@ -499,7 +499,6 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const apartadoSinConfirmar = useRef<string | null>(null)
   // hz:a71fa74a:D7 (auditoría r1 #1 y #4): los que ya no quiere y el SERVIDOR no ha dicho que soltó; se reintentan antes del siguiente.
   // Mientras su pedido no conteste (`sinContestar`) siguen aquí aunque se hayan soltado: soltarlo pudo llegar antes que el apartado.
-  const toqueDeDia = useRef(0)
   // Cada uno lleva su ÚLTIMA orden de soltarlo: que conteste una anterior no dice nada de ésta (pudo llegar antes que el apartado).
   const porSoltar = useRef(new Map<string, { suelto: boolean }>())
   const soltados = useRef(0) // cuántos se han soltado: una lista pedida antes de soltar el suyo todavía lo cuenta como ocupado
@@ -616,6 +615,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const showCreditPacksModal = packsAbierta.value
   const setShowCreditPacksModal = (v: boolean) => { packsAbierta.value = v }
   const pendingHoldReleaseActionRef = useRef<(() => void | Promise<void>) | null>(null)
+  const ultimoToque = useRef(0) // de los toques que esperan a que se suelte su hora, sólo cuenta el último
   // hz:341cde6e:D1: el SERVIDOR avisó que la duración cambió: el catálogo de esta página ya no vale. Mientras esté viejo no se busca ni se
   // aparta; de ahí sólo se sale con uno nuevo (`renovarCatalogo`). `turnoDeCatalogo` sube con cada aviso y al cambiar de negocio o
   // cerrarse la página: lo que se pidió con un turno anterior ya no cuenta.
@@ -749,7 +749,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   }
 
   async function soltarEste(token: string): Promise<boolean> {
-    const sigueAqui = recuerdaPantalla()
+    const sigueAqui = recuerdaPantalla(), eraElSuyo = slotHoldToken.value === token
     try {
       await api.cancelHold(props.venue, token)
       if (slotHoldToken.value === token) {
@@ -759,7 +759,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       setHoldReleaseFailed(false)
       return true
     } catch {
-      if (!sigueAqui()) return false // vence solo
+      if (!sigueAqui() || (eraElSuyo && slotHoldToken.value !== token)) return false // vence solo, o ya se está soltando callado
       // A late hold response can arrive after navigation. Retain its token so
       // the user can retry instead of silently orphaning it server-side.
       if (!slotHoldToken.value) slotHoldToken.value = token
@@ -781,7 +781,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       if (!sinContestar.current.has(numero) && porSoltar.current.get(numero) === orden) porSoltar.current.delete(numero)
       if (sigueAqui() && flowType.value === 'appointments' && (step.value === config.timeStep || step.value === config.dateStep)) void fetchSlots(true)
     } catch (err) { // sigue en `porSoltar`: si no hay horas a la vista, «no hay» ya no se puede asegurar
-      if (sigueAqui()) setHorasFallaron(antes => antes || porQueFallaron(err, t))
+      if (sigueAqui() && porSoltar.current.get(numero) === orden) setHorasFallaron(antes => antes || porQueFallaron(err, t))
     }
     await sinContestar.current.get(numero) // al contestar, su respuesta lo suelta otra vez
   }
@@ -789,9 +789,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const faltaSoltar = () => [...porSoltar.current.values()].some(orden => !orden.suelto)
 
   async function releaseHoldBefore(continueAction: () => void | Promise<void>): Promise<boolean> {
-    const sigueAqui = recuerdaPantalla()
+    const sigueAqui = recuerdaPantalla(), toque = ++ultimoToque.current, hora = selectedSlot.value
     const suelto = await releaseHold()
-    if (!sigueAqui()) return false
+    // Lo que tocó antes («Atrás», otro día) ya no cuenta si después tocó otra cosa o ya eligió otra hora: se la quitaría.
+    if (!sigueAqui() || toque !== ultimoToque.current || (selectedSlot.value && selectedSlot.value !== hora)) return false
     if (suelto) {
       pendingHoldReleaseActionRef.current = null
       return true
@@ -2462,6 +2463,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   ) {
     const slot = selectedSlot.value
     if (!slot || reservationSubmittingRef.current) return
+    // Ya tocó «Atrás» y esta hora se está soltando: reservarla sería mandar un apartado que ya no existe.
+    if (!clase && soltando.current && soltando.current.token === slotHoldToken.value) return
     setGuestDraft(data)
     // hz:0f02ba7c:D5: en una clase, otra cuenta es otra reserva.
     const pedido = JSON.stringify([pedidoPorPagar(data.partySize, creditPayload), clase?.intento?.identidad])
@@ -3667,9 +3670,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
               <DateTimePickerSquare
                 selectedDate={selectedDate.value}
                 onSelectDate={async (date) => {
-                  const toque = ++toqueDeDia.current
                   const applyDateSelection = () => {
-                    if (toque !== toqueDeDia.current) return // tocó otro día mientras se soltaba su hora: cuenta el último
                     if (date !== selectedDate.value) { // ni las horas ni la falla de otro día se quedan bajo la fecha nueva
                       setSlots([])
                       setHorasFallaron(null)
