@@ -55,4 +55,9 @@ describe('depositNotice (hz:cf6cbc51:D3)', () => {
     expect(depositNotice('PAID', false, false, null)).toBe('deposit.paid')
     expect(depositNotice('REFUNDED', false, false, 'SUCCEEDED')).toBe('deposit.refunded')
   })
+  // hz:0e9fdf20:D5: el negocio no devolvió nada. Un SERVIDOR anterior no manda `refundStatus`: ahí se queda lo de siempre.
+  it('devuelto sin una devolución del negocio: se lo regresó su banco', () => {
+    expect(depositNotice('REFUNDED', false, false, null)).toBe('deposit.refundedByBank')
+    expect(depositNotice('REFUNDED', false, false)).toBe('deposit.refunded')
+  })
 })

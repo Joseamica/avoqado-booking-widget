@@ -67,7 +67,7 @@ describe('financial source of truth and one bounded read round', () => {
     ['PAID', 'CANCELLED', 'Pago recibido'], ['PENDING', 'CONFIRMED', 'Aún no se confirma'],
     ['PENDING', 'PENDING', 'Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],
     ['REFUNDED', 'CONFIRMED', 'Depósito reembolsado'], ['FORFEITED', 'CONFIRMED', 'El negocio se quedó con tu depósito.'],
-    ['EXPIRED', 'CONFIRMED', 'El plazo del depósito expiró'], ['DISPUTED', 'CONFIRMED', 'Depósito en disputa'],
+    ['EXPIRED', 'CONFIRMED', 'El plazo del depósito expiró'], ['DISPUTED', 'CONFIRMED', 'Reclamaste este pago a tu banco.'],
     ['CARD_HOLD', 'CONFIRMED', 'Retención de tarjeta'],
     ['NEW_STATUS', 'CONFIRMED', 'Aún no pudimos confirmar el estado del depósito'],
     ['constructor', 'CONFIRMED', 'Aún no pudimos confirmar el estado del depósito'],

@@ -183,7 +183,8 @@
     "undecided": "El negocio todavía no decide qué pasa con tu depósito.",
     "forfeited": "El negocio se quedó con tu depósito.",
     "expired": "El plazo del depósito expiró",
-    "disputed": "Depósito en disputa",
+    "disputed": "Reclamaste este pago a tu banco.",
+    "refundedByBank": "Tu banco te regresó este pago.",
     "returnUnverified": "Volviste del pago; aún no pudimos consultar su resultado",
     "unknown": "Aún no pudimos confirmar el estado del depósito",
     "owedAtAppointment": "Pagas {{monto}} en la cita",
@@ -212,7 +213,6 @@
     "advanceRefunded": "Te devolvimos tu anticipo.",
     "advanceUndecided": "El negocio todavía no decide qué pasa con tu anticipo.",
     "advanceForfeited": "El negocio se quedó con tu anticipo.",
-    "advanceDisputed": "Anticipo en disputa",
     "advanceUnknown": "Aún no pudimos confirmar el estado del anticipo"
   },
   "seats": {
