@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CustomerPortal } from './CustomerPortal'
 import * as api from '../api/booking'
@@ -264,7 +264,7 @@ describe('hz:cf6cbc51:D5 · «Mi cuenta» con un paquete que sirve para varias c
 
 // hz:0f02ba7c:D11: «Mi cuenta» dentro de la ventana de `<avoqado-book-button>`: al volver de pagar esa ventana está cerrada.
 it.each([
-  [true, 'https://book.avoqado.io/testarudo?avq_credits=success'], [false, window.location.href],
+  [true, 'https://book.avoqado.io/testarudo?avq_credits=success&avq_de=testarudo'], [false, `${window.location.href}?avq_credits=success&avq_de=testarudo`],
 ])('comprar desde «Mi cuenta» (en la ventana del botón: %s) dice a dónde volver', async (enVentana, successUrl) => {
   vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([]))
   vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE_ILIMITADO] as any)
@@ -272,4 +272,23 @@ it.each([
   render(<CustomerPortal venueSlug="testarudo" timezone="America/Mexico_City" t={createT('es')} onBack={() => {}} onManageBooking={() => {}} enVentana={enVentana} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Comprar' }))
   expect(vi.mocked(api.createPackCheckout).mock.calls[0][2]).toMatchObject({ successUrl, cancelUrl: window.location.href })
+})
+
+// hz:8c06746c:D2 (codex r1 #3, #4 y #6)
+it('compra en «Mi cuenta» con la liga del recordatorio: al volver no se reabre la lista ni queda la compra de otra; al salir, el aviso se va', async () => {
+  sessionStorage.clear(); sessionStorage.setItem('avq:compraDe', '{"venue":"testarudo","cliente":"otra"}')
+  window.history.replaceState({}, '', '/cuenta?packs=1&campaign=fall&avq_credits=success#packs')
+  vi.mocked(api.getCustomerPortal).mockResolvedValue(portal([]))
+  vi.mocked(api.getCreditPacks).mockResolvedValue([PAQUETE_ILIMITADO] as any)
+  vi.mocked(api.createPackCheckout).mockReset().mockResolvedValue({ checkoutUrl: '#pagar' } as any)
+  render(<CustomerPortal venueSlug="testarudo" timezone="America/Mexico_City" t={createT('es')} onBack={() => {}} onManageBooking={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Comprar' }))
+  const { successUrl, cancelUrl } = vi.mocked(api.createPackCheckout).mock.calls[0][2] as any
+  expect(new URL(successUrl).search + new URL(successUrl).hash).toBe('?campaign=fall&avq_credits=success&avq_de=testarudo')
+  expect(new URL(cancelUrl).search + new URL(cancelUrl).hash).toBe('?packs=1&campaign=fall#packs') // si no paga, a donde estaba, sin una marca vieja (codex r2 #1)
+  await waitFor(() => expect(sessionStorage.getItem('avq:compraDe')).toBeNull())
+  state.paquetePagadoEn.value = { venue: 'testarudo', cliente: null }
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+  expect(state.paquetePagadoEn.value).toBeNull()
+  window.history.replaceState({}, '', '/')
 })

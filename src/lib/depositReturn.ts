@@ -104,7 +104,56 @@ export function depositCheckoutUrl(flag: 'success' | 'cancelled', ref?: string, 
 }
 
 /** hz:0f02ba7c:D11: a dónde vuelve quien pagó un paquete desde la ventana del botón: la página general, que enseña su aviso. */
-export const paquetePagadoEnLaGeneral = (venue: string) => `https://book.avoqado.io/${encodeURIComponent(venue)}?avq_credits=success`
+export const paquetePagadoEnLaGeneral = (venue: string) => `https://book.avoqado.io/${encodeURIComponent(venue)}?avq_credits=success&avq_de=${encodeURIComponent(venue)}`
+
+/** A dónde vuelve quien pagó un paquete en esta misma página (la lista o «Mi cuenta»), con la marca que enseña su aviso. */
+export function paquetePagadoAqui(venue: string) {
+  const url = new URL(window.location.href)
+  // La lista o el recordatorio (?packs=1) se reabrirían encima del aviso de pago recibido (codex r1 #4, r3 #4).
+  if (url.hash === '#packs' || url.hash === '#cuenta') url.hash = ''
+  if (url.searchParams.get('packs') === '1') url.searchParams.delete('packs') // sólo el recordatorio; un ?packs= del sitio se queda (codex r4 #1)
+  url.searchParams.set('avq_credits', 'success')
+  url.searchParams.set('avq_de', venue)
+  return url.toString()
+}
+
+/** A dónde vuelve quien canceló desde «Mi cuenta»: aquí, sin una marca de otro pago que siguiera en la dirección (hz:8c06746c:D2, codex r2 #1). */
+export function sinMarcaDePago() {
+  const url = new URL(window.location.href)
+  url.searchParams.delete('avq_credits')
+  return url.toString()
+}
+
+const COMPRA_DE = 'avq:compraDe'
+/** Qué negocio y qué clienta se fueron a pagar un paquete en esta pestaña. */
+export function recordarCompra(venue: string, cliente: string | null) {
+  try { sessionStorage.setItem(COMPRA_DE, JSON.stringify({ venue, cliente })) } catch { /* */ }
+}
+export function olvidarCompra() {
+  try { sessionStorage.removeItem(COMPRA_DE) } catch { /* */ }
+}
+function compraRecordada(): { venue?: string; cliente?: string | null } | null {
+  try { return JSON.parse(sessionStorage.getItem(COMPRA_DE) ?? 'null') } catch { return null }
+}
+/** `book.avoqado.io/estudio-ca%C3%B1a` le pasa su negocio al widget sin decodificar; el sitio, con la ñ (hz:8c06746c:D2, codex r4 #1). */
+export const mismoNegocio = (a: string, b: string) => { try { return decodeURIComponent(a) === decodeURIComponent(b) } catch { return a === b } }
+/**
+ * hz:8c06746c:D2: ¿volvió de pagar un paquete, y de qué negocio? Lo dice la dirección (`avq_de`), así que lo puede leer la primera pieza que
+ * abra, sea de quien sea y aunque el navegador no haya guardado nada. Sin `avq_de` (la dirección que pone el SERVIDOR) es el de las reservas
+ * que la leen. La compra guardada sólo sirve para saber si quien vuelve es quien compró.
+ */
+export function volvioDePagarPaquete(venue: string, en: 'reservas' | 'portal'): { venue: string; cliente: string | null } | null {
+  const url = new URL(window.location.href)
+  if (url.searchParams.get('avq_credits') !== 'success') return null
+  const de = url.searchParams.get('avq_de') || (en === 'reservas' ? venue : '')
+  if (!de) return null
+  const compra = compraRecordada()
+  url.searchParams.delete('avq_credits')
+  url.searchParams.delete('avq_de')
+  window.history.replaceState(window.history.state, '', url.toString())
+  olvidarCompra()
+  return { venue: de, cliente: compra?.venue && mismoNegocio(compra.venue, de) ? compra.cliente ?? null : null }
+}
 
 /** `null` = sin aviso: la reserva no tiene depósito en línea (pagada con paquete, o «pagas en el estudio»: el SERVIDOR deja
  *  `depositStatus` en null) y no volvió de Stripe. Antes caía en «deposit.unknown» y parecía un pago mal hecho (hz:cf6cbc51:D3). */
