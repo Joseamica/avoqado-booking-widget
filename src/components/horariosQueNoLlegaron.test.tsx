@@ -626,6 +626,38 @@ describe('reservar una cita de cero', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Intentar de Nuevo' })); await flush(); await flush()
       expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
     })
+    it('tocó «Atrás», tarda en contestar y mientras ya eligió y reservó otra vez, sin respuesta: el «Atrás» atrasado no se la quita', async () => {
+      let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
+      const apartados = await enElFormulario(); await atras(); await elige10(); await luego(() => apartados[1].ok({ holdId: 'c' + '2'.padStart(24, '0'), expiresAt: '2026-10-06T19:10:00Z' }))
+      const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()), reservas = pendientes<any>(vi.mocked(api.createReservation)); await atras()
+      vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); await luego(() => apartados[0].no(cambio(30))); await elige10()
+      await luego(() => apartados[apartados.length - 1].no(sinRed()))
+      await reserva(); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush(); expect(reservas).toHaveLength(1)
+      const suya = state.selectedSlot.value; expect(suya).toBeTruthy()
+      await luego(() => reservas[0].no(sinRed())); await luego(() => sueltas.forEach(x => x.ok()))
+      expect(state.selectedSlot.value).toBe(suya); await reserva(); await flush(); expect(reservas).toHaveLength(2)
+      const numero = (i: number) => { const r = vi.mocked(api.createReservation).mock.calls[i][1] as any; return r.holdId ?? r.holdIdSinConfirmar }
+      expect(numero(1)).toBe(numero(0)) // la misma cita, no otra
+    })
+    it('tocó «Atrás» y, mientras se suelta su hora, toca «Reserva cita»: no manda la hora que ya soltó y llega al calendario', async () => {
+      const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()); await atras(); await reserva()
+      expect(api.createReservation).not.toHaveBeenCalled(); await luego(() => sueltas.forEach(x => x.ok()))
+      expect(state.step.value).toBeLessThan(4); expect(api.createReservation).not.toHaveBeenCalled()
+    })
+    it('el «Atrás» atrasado falla cuando ya eligió otra hora: ni aviso de que no se pudo soltar ni se le cambia el apartado', async () => {
+      const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '1'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()); await atras()
+      state.slotHoldToken.value = 'c' + '2'.repeat(24); await luego(() => sueltas.forEach(x => x.no(sinRed())))
+      expect(state.slotHoldToken.value).toBe('c' + '2'.repeat(24)); expect(screen.queryByRole('alert')).toBeNull()
+    })
+    it('falló una orden de soltarlo, pero la siguiente ya lo soltó, y ese día sí está lleno: dice que no hay, no que revise su internet', async () => {
+      const apartados = await enElFormulario(), sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()); await atras()
+      vi.mocked(api.getAvailability).mockResolvedValue(lista()); await dia(9); expect(sueltas.length).toBeGreaterThan(1)
+      await luego(() => apartados[0].ok({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      await luego(() => sueltas.slice(1).forEach(x => x.ok())); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush()
+      expect(pagina()).toMatch(NO_HAY); await luego(() => sueltas[0].no(sinRed())); expect(pagina()).toMatch(NO_HAY)
+    })
     it('mientras se suelta su hora toca otro día y regresa al suyo: cuenta el último toque, no se queda en «no hay» sin preguntar', async () => {
       const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '0'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
       const sueltas = pendientes<void>(vi.mocked(api.cancelHold)); await luego(() => { state.step.value = 3 })
