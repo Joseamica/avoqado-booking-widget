@@ -150,6 +150,7 @@ export function createReservation(
   return request(`${BASE}/venues/${slug}/reservations`, {
     method: 'POST',
     body: JSON.stringify(data),
+    signal: conTope(), // hz:ebce2124:D2: también sin sesión
   }, { slug, token })
 }
 
@@ -208,6 +209,7 @@ export function createHold(
   return request(`${BASE}/venues/${slug}/reservations/hold`, {
     method: 'POST',
     body: JSON.stringify(data),
+    signal: conTope(), // hz:ebce2124:D2: también sin sesión
   }, { slug, token })
 }
 
