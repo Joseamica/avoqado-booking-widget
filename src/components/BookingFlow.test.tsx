@@ -2781,9 +2781,10 @@ describe('hz:341cde6e:D1 · lo que ve es lo que se manda, aunque salga del formu
     await act(async () => { state.showPortal.value = false }); await flush()
   }
   /** Con sesión, sin que hayan llegado sus paquetes; `consulta` contesta la que hace «Reserva cita». */
-  async function conSesion() {
+  async function conSesion(servicios?: any[]) {
     anaConCreditos([]); vi.mocked(api.getCustomerCredits).mockReset().mockReturnValue(new Promise(() => {}))
-    await openAppointmentForm(); let llega!: (x: unknown) => void
+    await openAppointmentForm(); if (servicios) { await act(async () => { state.selectedProducts.value = servicios }); await flush() }
+    let llega!: (x: unknown) => void
     vi.mocked(api.getCustomerCredits).mockReset().mockImplementationOnce(() => new Promise(si => { llega = si }) as any).mockReturnValue(new Promise(() => {}))
     return (x: unknown) => act(async () => { llega(x) }).then(flush)
   }
@@ -2824,6 +2825,48 @@ describe('hz:341cde6e:D1 · lo que ve es lo que se manda, aunque salga del formu
     const [primero, segundo] = vi.mocked(api.createReservation).mock.calls.map(c => c[1])
     const sinLigas = ({ successUrl, cancelUrl, ...x }: any) => x
     expect(primero.creditItemBalanceId).toBe('b-5'); expect(sinLigas(segundo)).toEqual(sinLigas(primero))
+  })
+
+  it('con dos servicios, un crédito no paga todo: no promete «A pagar en la cita $0»', async () => {
+    const dos = [venue.products[0], { ...venue.products[0], id: 'service-b', name: 'Facial' }]
+    const consulta = await conSesion(dos); fireEvent.click(reservar()); await flush(); await consulta(saldos)
+    vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch'))
+    fireEvent.click(screen.getByText(/^Usar 1 crédito/).closest('button')!); await flush()
+    expect(pagina()).toMatch(/No supimos si tu reserva quedó/); expect(pagina()).toMatch(/A pagar hoy—/); expect(pagina()).toMatch(/A pagar en la cita—/)
+    expect(pagina()).toMatch(/Con tu paquete pagas uno de los servicios/); expect(pagina()).not.toMatch(/se paga con créditos de un paquete/)
+  })
+
+  it('sin saber si quedó, entra a su cuenta y regresa: sigue viendo los datos que mandó, no los de su cuenta', async () => {
+    state.clearCustomerSession('studio-a'); await openAppointmentForm()
+    fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } }); fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } }); await flush()
+    vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch')); fireEvent.click(reservar()); await flush(); expect(pagina()).toMatch(/No supimos/)
+    const nombre = () => (screen.getByLabelText(/Nombre/) as HTMLInputElement).value, correo = () => (screen.getByLabelText(/Correo/) as HTMLInputElement).value, antes = nombre()
+    await act(async () => { state.showPortal.value = true }); await flush()
+    guardarSesion('studio-a', { token: 'tok-otra', customer: { id: 'c9', firstName: 'Bea', lastName: null, email: 'bea@ejemplo.mx', phone: null }, contactos: [], guardadaEn: Date.now() } as any)
+    await act(async () => { state.bindCustomerSessionToVenue('studio-a'); state.entroAqui('studio-a', leerSesion('studio-a')!) }); await flush()
+    await act(async () => { state.showPortal.value = false }); await flush()
+    expect(correo()).toBe(''); expect(nombre()).toBe(antes)
+  })
+
+  it('el aviso de que cambió la duración llega en la segunda pantalla: conserva sus personas, su correo y su nota', async () => {
+    let avisa!: (e: unknown) => void; vi.mocked(api.createHold).mockImplementation(() => new Promise((_, no) => { avisa = no }) as any)
+    const consulta = await conSesion(), pon = (campo: RegExp, value: string) => fireEvent.input(screen.getByLabelText(campo), { target: { value } })
+    pon(/personas/i, '2'); pon(/Correo/, 'ana@ejemplo.mx'); pon(/Peticiones/, 'Sin perfume'); await flush(); fireEvent.click(reservar()); await flush(); await consulta(saldos); expect(screen.queryByLabelText(/personas/i)).toBeNull()
+    vi.mocked(api.createHold).mockReturnValue(new Promise(() => {})); await act(async () => avisa(Object.assign(new Error('x'), { status: 409, data: { code: 'APPOINTMENT_WINDOW_CHANGED' } }))); await flush(); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+    expect(['personas', 'Correo', 'Peticiones'].map(c => (screen.getByLabelText(new RegExp(c, 'i')) as HTMLInputElement).value)).toEqual(['2', 'ana@ejemplo.mx', 'Sin perfume'])
+  })
+
+  it('el sitio quita la página con su tiempo ya vencido y pone otra: empieza en el catálogo, sin «Intentar de Nuevo» de la anterior', async () => {
+    await openAppointmentForm(); cleanup(); state.slotHoldToken.value = 'hold-a'; state.slotHoldExpiresAt.value = Date.now() - 1000
+    let falla!: (e: unknown) => void, abre!: (v: unknown) => void
+    vi.mocked(api.cancelHold).mockImplementation(() => new Promise((_, no) => { falla = no }) as any); vi.mocked(api.getVenueInfo).mockImplementation(() => new Promise(si => { abre = si }) as any)
+    render(<BookingFlow props={{ ...props(), venue: 'studio-b' }} />); await flush(); await advance(1100)
+    expect(falla).toBeTruthy(); await act(async () => falla(new TypeError('Failed to fetch'))); await flush()
+    await act(async () => abre({ ...venue, slug: 'studio-b' })); await flush()
+    expect(pagina()).not.toMatch(/No pudimos liberar/)
+    const reintenta = screen.queryByRole('button', { name: 'Intentar de Nuevo' }); if (reintenta) fireEvent.click(reintenta); await flush()
+    expect(state.selectedDate.value).toBeNull(); expect(state.step.value).toBeLessThan(3)
   })
 
   it('el reintento la reconoce: «Gracias», sin el aviso de que no se supo', async () => {
