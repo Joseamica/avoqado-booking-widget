@@ -641,14 +641,14 @@ describe('reservar una cita de cero', () => {
       const numero = (i: number) => { const r = vi.mocked(api.createReservation).mock.calls[i][1] as any; return r.holdId ?? r.holdIdSinConfirmar }
       expect(numero(1)).toBe(numero(0)) // la misma cita, no otra
     })
+    const conAtrasPendiente = async () => {
+      let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
+      const apartados = await enElFormulario(); await atras(); await elige10(); await luego(() => apartados[1].ok({ holdId: 'c' + '2'.padStart(24, '0'), expiresAt: '2026-10-06T19:10:00Z' }))
+      const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()); await atras()
+      vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); await luego(() => apartados[0].no(cambio(30))); expect(state.selectedSlot.value).toBeNull()
+      return { apartados, sueltas }
+    }
     describe('tocó «Atrás», tarda, y el aviso de duración ya la regresó al calendario', () => {
-      const conAtrasPendiente = async () => {
-        let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
-        const apartados = await enElFormulario(); await atras(); await elige10(); await luego(() => apartados[1].ok({ holdId: 'c' + '2'.padStart(24, '0'), expiresAt: '2026-10-06T19:10:00Z' }))
-        const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()); await atras()
-        vi.mocked(api.getVenueInfo).mockResolvedValue(carta(30)); await luego(() => apartados[0].no(cambio(30))); expect(state.selectedSlot.value).toBeNull()
-        return { apartados, sueltas }
-      }
       it.each([['llega', true], ['falla', false]])('se fue a otra pantalla y ese «Atrás» %s: se queda donde está', async (_, llega) => {
         const { sueltas } = await conAtrasPendiente(); await luego(() => { state.step.value = 1 })
         await luego(() => sueltas.forEach(x => (llega ? x.ok() : x.no(sinRed())))); expect(state.step.value).toBe(1); expect(screen.queryByRole('alert')).toBeNull()
@@ -665,6 +665,38 @@ describe('reservar una cita de cero', () => {
       const sueltas = pendientes<void>(vi.mocked(api.cancelHold).mockReset()); await atras()
       vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [] } as any); await alFlujo('classes')
       const paso = state.step.value; await luego(() => sueltas.forEach(x => x.ok())); expect(state.step.value).toBe(paso); expect(state.flowType.value).toBe('classes')
+    })
+    describe('se perdió la respuesta de su reserva y se acaba el tiempo del reloj', () => {
+      const enDudaYVence = async (antes = async () => {}) => {
+        let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
+        const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '1'.padStart(24, '0'), expiresAt: new Date(Date.now() + 60_000).toISOString() }))
+        await antes(); const reservas = pendientes<any>(vi.mocked(api.createReservation)); await reserva(); await luego(() => reservas[0].no(sinRed()))
+        vi.mocked(api.cancelHold).mockReset().mockResolvedValue(undefined); await act(async () => { await vi.advanceTimersByTimeAsync(63_000) }); await flush()
+        return reservas
+      }
+      it.each([['', false], [' (y antes falló su «Atrás»)', true]])('no le quita su hora%s: el reintento es la misma cita', async (_, conAtras) => {
+        const reservas = await enDudaYVence(async () => { if (conAtras) { vi.mocked(api.cancelHold).mockReset().mockRejectedValue(sinRed()); await atras() } })
+        expect(state.selectedSlot.value).not.toBeNull(); expect(api.cancelHold).not.toHaveBeenCalled(); expect(pagina()).not.toMatch(/Tienes .* min/)
+        await reserva(); expect(reservas).toHaveLength(2)
+        const [una, otra] = vi.mocked(api.createReservation).mock.calls.map(c => (c[1] as any).holdId); expect(otra).toBe(una)
+      })
+      it('el SERVIDOR dice que no quedó y que ya venció: entonces sí vuelve al calendario', async () => {
+        const reservas = await enDudaYVence(); await reserva(); await luego(() => reservas[1].no(contesto(409, 'x')))
+        expect(state.selectedSlot.value).toBeNull(); expect(state.step.value).toBeLessThan(4)
+      })
+    })
+    it('falla su «Atrás» y luego contesta bien uno anterior: el «Intentar de Nuevo» de éste sigue ahí', async () => {
+      const { apartados, sueltas } = await conAtrasPendiente(); await elige10()
+      await luego(() => apartados[apartados.length - 1].ok({ holdId: 'c' + '3'.padStart(24, '0'), expiresAt: '2026-10-06T19:10:00Z' })); await atras()
+      const suya = vi.mocked(api.cancelHold).mock.calls.map(c => c[1].endsWith('3')).lastIndexOf(true)
+      await luego(() => sueltas[suya].no(sinRed())); expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()
+      await luego(() => sueltas.forEach((x, i) => { if (i !== suya) x.ok() })); expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()
+    })
+    it('falla su «Atrás», toca «Intentar de Nuevo» y la página lo pasa a «Clases» con su liga: no le cambia la pantalla', async () => {
+      const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '1'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
+      vi.mocked(api.cancelHold).mockReset().mockRejectedValue(sinRed()); await atras(); const sueltas = pendientes<void>(vi.mocked(api.cancelHold)); await reintenta()
+      vi.mocked(api.getClassSessionsRange).mockResolvedValue({ dateFrom: '2026-10-06', dateTo: '2026-11-05', slots: [] } as any); await alFlujo('classes')
+      const paso = state.step.value; await luego(() => sueltas.forEach(x => x.ok())); expect(state.step.value).toBe(paso)
     })
     it('no se pudo soltar su hora al tocar «Atrás» y mejor la reserva: el aviso se va, y con su reserva en camino ya no se la puede quitar', async () => {
       const apartados = await enElFormulario(); await luego(() => apartados[0].ok({ holdId: 'c' + '1'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))

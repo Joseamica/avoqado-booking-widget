@@ -7,6 +7,8 @@ interface PaymentStepHeaderProps {
   /** Called when the countdown reaches zero. The parent typically routes the
    *  customer back to the time-slot picker with a "slot expired" toast. */
   onExpired?: () => void
+  /** No se supo si su cita quedó: el tiempo ya no decide (hz:341cde6e:D1) y no se enseña. */
+  enDuda?: boolean
   /** Subject of the hold — "cita" by default. Task 13: a class ('class') has no countdown at all — the SERVIDOR holds nothing
    *  for a class, so "Clase reservada durante 9:56" promised a hold that did not exist (only the title is shown). */
   kind?: 'appointment' | 'class'
@@ -30,7 +32,7 @@ interface PaymentStepHeaderProps {
  * TODO(jose): when POST /reservations/hold ships, hydrate slotHoldExpiresAt
  * from the server response and remove the visual-only fallback below.
  */
-export function PaymentStepHeader({ locale, onExpired, kind = 'appointment', aPagarHoy, cotizando = false }: PaymentStepHeaderProps) {
+export function PaymentStepHeader({ locale, onExpired, kind = 'appointment', aPagarHoy, cotizando = false, enDuda = false }: PaymentStepHeaderProps) {
   const [secondsLeft, setSecondsLeft] = useState<number>(0)
 
   const conReloj = kind !== 'class'
@@ -82,7 +84,7 @@ export function PaymentStepHeader({ locale, onExpired, kind = 'appointment', aPa
       }}>
         {titleText}
       </h1>
-      {conReloj && (
+      {conReloj && !enDuda && (
         <p style={{
           margin: '4px 0 0', fontSize: '13px',
           color: secondsLeft < 60 ? '#dc2626' : 'var(--avq-muted-fg, #6b7280)',
