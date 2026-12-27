@@ -44,9 +44,9 @@ async function corre(semilla: number) {
   const apartados = new Map<string, { slug: string; startsAt: string; vence: number }>(), citas: { numero: string; slug: string; startsAt: string }[] = []
   const camino: { que: string; llega: () => boolean; contesta: (como: 'bien' | 'perdida' | 'no llegó' | 'tope') => void }[] = []
   const slugs = { a: ['corte', 'tinte'], b: ['unas'] } as Record<string, string[]>
-  const conSesion = n() < 0.5 // en A tiene cuenta, con un paquete que paga el corte
+  const conCorreo = n() < 0.5, conSesion = n() < 0.5 // en A tiene cuenta, con un paquete que paga el corte
   let toco: unknown = null // la hora que tenía cuando tocó «Reserva cita»; si después toca otra cosa o sale del formulario, ese toque ya no reserva
-  let otroNegocio = '', enviando = 0, cerrada = 0, aperturas = 0
+  let entro = conSesion, otroNegocio = '', enviando = 0, cerrada = 0, aperturas = 0
   let negocio = 'a', numero = 0, enDuda: unknown = null, dejo: unknown = null, buena = false
   const mal = (que: string): never => { throw new Error(`semilla ${semilla} · ${que}\n${pasos.join(' → ')}`) }
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { for (let j = 0; j < 8; j++) await Promise.resolve() }) }
@@ -84,10 +84,11 @@ async function corre(semilla: number) {
   state.resetBooking(info('a')); state.venueInfo.value = null; state.step.value = 0; state.toastMessage.value = null; state.flowType.value = 'unified'
   vi.mocked(api.cotizarCita).mockRejectedValue(new Error('sin cotizar')); vi.mocked(api.getCreditPacks).mockResolvedValue([])
   vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {})); state.showPortal.value = false; state.customerCredits.value = null; state.clearCustomerSession('a')
-  if (conSesion) {
-    guardarSesion('a', { token: 'tok', customer: { id: 'c1', firstName: null, lastName: null, email: null, phone: null }, contactos: [], guardadaEn: Date.now() })
+  const entra = () => {
+    guardarSesion('a', { token: 'tok', customer: { id: 'c1', firstName: null, lastName: null, email: conCorreo ? 'ella@ejemplo.mx' : null, phone: null }, contactos: [], guardadaEn: Date.now() })
     state.bindCustomerSessionToVenue('a'); state.entroAqui('a', leerSesion('a')!)
   }
+  if (conSesion) entra()
   vi.mocked(api.getCustomerCredits).mockImplementation(() => pide('paquetes', () => ({ customer: { id: 'c1' }, purchases: [{
     id: 'p1', creditPack: { name: 'Cinco' }, status: 'ACTIVE', expiresAt: null,
     itemBalances: [{ id: 'b1', productId: 'corte', product: { id: 'corte', name: 'corte', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }],
@@ -117,6 +118,8 @@ async function corre(semilla: number) {
     if (enviando) otroNegocio = 'mandó dos reservas a la vez'
     const seVe = (campo: RegExp) => (screen.queryByLabelText(campo) as HTMLInputElement | null)?.value
     if (seVe(/Nombre/) !== undefined && (seVe(/Nombre/) !== x.guestName || (seVe(/personas/i) || '1') !== String(x.partySize ?? 1))) otroNegocio = `ve ${seVe(/Nombre/)} ${seVe(/personas/i)} y mandó ${x.guestName} ${x.partySize}`
+    if (seVe(/Correo/) !== undefined && seVe(/Correo/) !== (x.guestEmail ?? '')) otroNegocio = `ve el correo «${seVe(/Correo/)}» y mandó «${x.guestEmail ?? ''}»`
+    if (/Reservando como .*ella@ejemplo/.test(document.body.textContent ?? '') && x.guestEmail !== 'ella@ejemplo.mx') otroNegocio = 'dice «Reservando como ella@…» y mandó otro correo'
     if (toco !== slot) otroNegocio = 'reservó sola, sin su toque'
     const persona = `${x.guestName} ${x.partySize} ${x.creditItemBalanceId ?? 'sin paquete'}`; if (enDuda && enDuda === slot && intentos.get(suyo) !== persona) otroNegocio = `en duda, mandó otro número u otros datos: ${persona}` // `mal` aquí se lo tragaría la página
     intentos.set(suyo, persona)
@@ -141,7 +144,7 @@ async function corre(semilla: number) {
   const props = (venue: string): { props: WidgetProps } => ({ props: { venue, locale: 'es', theme: 'light', mode: 'inline', flowType: 'appointments', hostElement: document.createElement('div') } })
   const pagina = () => document.body.textContent ?? ''
   /** Al abrir B, hasta que llega su catálogo sigue a la vista lo de A: eso ya era así y no se manda nada. */
-  const yaAbrio = () => state.venueInfo.value?.slug === negocio && (!state.isLoading.value || !!boton(/^(Atrás|Reserva)/) || /Reservando/.test(pagina()))
+  const yaAbrio = () => state.venueInfo.value?.slug === negocio && (!state.isLoading.value || !!boton(/^(Atrás|Reserva)/) || /Reservando\.\.\./.test(pagina()))
   /** Un campo cerrado no se deja escribir, igual que en el navegador. */
   const escribe = async (cambiaSusDatos = true) => {
     const pon = (campo: RegExp, value: string) => { const x = screen.queryByLabelText(campo) as HTMLInputElement | null; if (x && !x.closest('fieldset')?.disabled) fireEvent.input(x, { target: { value } }) }
@@ -160,9 +163,10 @@ async function corre(semilla: number) {
   }
   /** Va a «Mi cuenta» y regresa; mientras, puede contestar algo. */
   const miCuenta = async () => {
-    if (!yaAbrio() || /Reservando/.test(pagina())) return
+    if (!yaAbrio() || /Reservando\.\.\./.test(pagina())) return
     pasos.push('MI CUENTA'); if (screen.queryByLabelText(/Nombre/)) toco = null
     await act(async () => { state.showPortal.value = true }); await flush(); if (n() < 0.5) await contesta(uno(['bien', 'perdida']))
+    if (!entro && negocio === 'a' && n() < 0.6) { entro = true; pasos.push('ENTRA A SU CUENTA'); await act(async () => { entra() }); await flush() }
     pasos.push('regresa'); await act(async () => { state.showPortal.value = false }); await flush()
   }
   const elige = async (id: string) => {
@@ -197,7 +201,7 @@ async function corre(semilla: number) {
   }
   const revisa = () => {
     const p = pagina()
-    if (/Cargando horarios/.test(p) || (negocio === 'a' && /Reservando/.test(p))) mal('se quedó cargando')
+    if (/Cargando horarios/.test(p) || (negocio === 'a' && /Reservando\.\.\./.test(p))) mal('se quedó cargando')
     if (!NO_HAY.test(p) || !state.selectedDate.value || boton(/^(10|12):00/)) return
     if (cambiaDeNegocio >= 0) return // puede ser lo que apartó antes de cambiar de negocio: hasta que venza, «no hay» es lo que dice el SERVIDOR
     const ids = state.selectedProducts.value.map(x => x.id)
