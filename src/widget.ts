@@ -5,6 +5,7 @@ import { BookButtonApp } from './components/BookButtonApp'
 import { CompraConfirmada } from './components/CompraConfirmada'
 import type { WidgetProps } from './types'
 import { createShadowContainer, readCommonAttrs } from './shared-styles'
+import { AvisoDelPaquete } from './components/ui/AvisoDelPaquete'
 import { OrderApp } from './order/components/OrderApp'
 import { OrderStoreContext, createOrderStore, type OrderStore } from './order/store'
 import { modoDeSalida, urlDeSalida } from './order/salida'
@@ -127,9 +128,10 @@ class AvoqadoBookingWidget extends HTMLElement {
       // Sin readCommonAttrs: ligaría la sesión de la clienta a ESTE negocio y le quitaría la suya al que manda.
       const t = createT(this.getAttribute('locale') === 'en' ? 'en' : 'es')
       render(
-        h('p', { style: { margin: 0, padding: '16px', fontSize: '15px', lineHeight: 1.5 } },
+        // hz:8c06746c:D2: si aquí fue donde compró, se lo dice aunque estas reservas no se monten (codex r3 #3).
+        h('div', null, h('div', { class: 'avq-root', 'data-avq-theme': this.getAttribute('theme') ?? 'light' }, h(AvisoDelPaquete, { venue, t })), h('p', { style: { margin: 0, padding: '16px', fontSize: '15px', lineHeight: 1.5 } },
           t('widget.otroNegocioEnLaPagina'), ' ',
-          h('a', { href: `https://book.avoqado.io/${encodeURIComponent(venue)}`, target: '_blank', rel: 'noopener' }, t('widget.abrirSuPagina'))),
+          h('a', { href: `https://book.avoqado.io/${encodeURIComponent(venue)}`, target: '_blank', rel: 'noopener' }, t('widget.abrirSuPagina')))),
         this._container,
       )
       return

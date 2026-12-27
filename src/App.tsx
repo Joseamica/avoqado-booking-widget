@@ -2,8 +2,10 @@ import { h } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import type { PublicVenueInfo, WidgetProps } from './types'
 import { BookingFlow } from './components/BookingFlow'
+import { AvisoDelPaquete } from './components/ui/AvisoDelPaquete'
 import { Toast } from './components/ui/Toast'
 import { VenueChatModal, abreWhatsApp } from './components/VenueChatModal'
+import { createT } from './i18n'
 import { branding, flowType } from './state/booking'
 import { loadBrandingFont } from './lib/brandingFont'
 import { acentoLegible } from './order/components/theme'
@@ -88,6 +90,8 @@ export default function App(props: WidgetProps) {
       class="avq-root"
     >
       <div class={'mx-auto px-4 py-6 ' + widthClass}>
+        {/* En la ventana del botón no: se abre después, y su propia compra vuelve a la página general. */}
+        {!props.enVentana && <AvisoDelPaquete venue={props.venue} t={createT(props.locale)} />}
         <BookingFlow props={props} alLeerElNegocio={alLeerElNegocio} />
       </div>
       <Toast />
