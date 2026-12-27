@@ -2494,8 +2494,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
       })
     } catch (err: any) {
       if (!clase && !sigueAqui()) return
-      // Sin respuesta no se sabe, y un «mucho movimiento» en el reintento no lo aclara: sigue en duda mientras tenga esa hora elegida.
+      // Sin respuesta no se sabe; eso lo aclara un 409 (el SERVIDOR busca antes si ya quedó), no un «mucho movimiento» ni una sesión cerrada.
       if (!clase && esResultadoIncierto(err)) enDuda.current = slot
+      else if (err?.status === 409) enDuda.current = null
       if (cambioLaCita(err)) {
         // Otro aviso pudo llegar mientras ésta contestaba; si cambió de negocio, ya no es de esta página.
         if (turno === turnoDeCatalogo.current) catalogoYaNoVale()
