@@ -425,19 +425,19 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
   const politica = reservation.depositForfeitHours
   // hz:0e9fdf20:D1: por qué no la puede cambiar aquí (null: como siempre, con el botón). El SERVIDOR no da el horario de clases con las
   // reservas en línea apagadas: todos los días saldrían vacíos.
-  const sinCambioPor = (esClase && venueInfo.publicBooking.enabled === false ? 'ONLINE_OFF' : null)
-    ?? (delPersonal && !reservation.reschedule?.allowed ? reservation.reschedule?.reason : null)
+  const sinCambioPor = (delPersonal && !reservation.reschedule?.allowed ? reservation.reschedule?.reason : null)
+    ?? (esClase && venueInfo.publicBooking.enabled === false ? 'ONLINE_OFF' : null)
+  const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
   // hz:dfe25992:D37: lo que ya no puede hacer en línea se dice con palabras en lugar del botón gris. El SERVIDOR manda por qué no se cancela;
   // sin esa razón (recién movida, por releer) los dos siguen grises y no se inventa. «Falta tu anticipo» lo dice el aviso del pago,
-  // mientras la pueda cancelar: si no, pagar quizá ya no le deje cambiarla y se le dice a quién acudir.
+  // mientras la pueda cancelar y pagar baste para cambiarla: si no, se le dice a quién acudir.
   const cancela = reservation.cancellation?.allowed
   const noCancelaPor = cancela === false ? reservation.cancellation?.reason : null
   const noCambia = (!!sinCambioPor || (reservation.reschedule?.allowed === false && !!(cancela || noCancelaPor)))
-    && ((sinCambioPor ?? reservation.reschedule?.reason) !== 'DEPOSIT_PENDING' || !!noCancelaPor)
+    && ((sinCambioPor ?? reservation.reschedule?.reason) !== 'DEPOSIT_PENDING' || !!noCancelaPor || (esClase && venueInfo.publicBooking.enabled === false))
   const porQueNo = !noCancelaPor ? (noCambia ? 'manage.rescheduleCallVenue' : null)
     : !noCambia ? 'manage.askToCancel'
     : noCancelaPor === 'NOT_ALLOWED' ? 'manage.askToChangeOrCancel' : 'manage.tooLateOnline'
-  const puedeCancelar = !isCancelled && reservation.status !== 'COMPLETED' && reservation.status !== 'NO_SHOW' && !!reservation.cancellation?.allowed
 
   return (
     <div class="avq-animate-in">
