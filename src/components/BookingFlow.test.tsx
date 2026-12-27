@@ -724,7 +724,7 @@ describe('BookingFlow booking repair', () => {
       expect(state.bookingResult.value?.confirmationCode).toBe('NEW-A')
     })
 
-    it('un restaurante: si cambia las personas antes de volver a tocar, es otra reserva y lleva otro número; el teléfono no', async () => {
+    it('un restaurante: sin saber si quedó, sus datos no se editan y el reintento es la misma mesa, con el mismo número (hz:341cde6e:D1)', async () => {
       vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [] })
       vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch'))
       await openAppointmentForm()
@@ -734,9 +734,9 @@ describe('BookingFlow booking repair', () => {
       fireEvent.input(screen.getByLabelText(/personas/i), { target: { value: '6' } })
       fireEvent.click(boton()); await flush()
       const [uno, dos, tres] = sinConfirmar()
-      expect(dos).toBe(uno)
-      expect(tres).toMatch(/^c[a-z0-9]{24}$/)
-      expect(tres).not.toBe(uno)
+      expect([dos, tres]).toEqual([uno, uno])
+      expect(vi.mocked(api.createReservation).mock.calls.map(c => [c[1].guestPhone, c[1].partySize])).toEqual(Array(3).fill(['5512345678', 1]))
+      expect((screen.getByLabelText(/personas/i).closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true)
     })
 
     // hz:0f02ba7c:D5: el SERVIDOR le contesta la misma reserva con la página de pago del PRIMER envío, que regresa con la marca de ése.
@@ -758,7 +758,7 @@ describe('BookingFlow booking repair', () => {
       window.history.replaceState({}, '', window.location.pathname)
     })
 
-    it('otra reserva (cambió las personas) lleva otra marca de regreso; corregir el teléfono, no (hz:0f02ba7c:D5)', async () => {
+    it('sin saber si quedó, el reintento es el mismo intento y lleva la misma marca de regreso (hz:0f02ba7c:D5, hz:341cde6e:D1)', async () => {
       vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, products: [] })
       vi.mocked(api.createReservation).mockRejectedValue(new TypeError('Failed to fetch'))
       await openAppointmentForm()
@@ -768,9 +768,8 @@ describe('BookingFlow booking repair', () => {
       fireEvent.input(screen.getByLabelText(/personas/i), { target: { value: '6' } })
       fireEvent.click(boton()); await flush()
       const [uno, dos, tres] = marcas()
-      expect(dos).toBe(uno)
-      expect(tres).toMatch(/^[a-z0-9]{4,}$/)
-      expect(tres).not.toBe(uno)
+      expect(uno).toMatch(/^[a-z0-9]{4,}$/)
+      expect([dos, tres]).toEqual([uno, uno])
     })
 
     it('cambió las personas y se arrepintió, con su apartado: vuelve a mandar la marca del primer envío, igual que su número (auditoría W1 r1 #1)', async () => {

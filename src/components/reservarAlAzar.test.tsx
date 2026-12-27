@@ -98,10 +98,13 @@ async function corre(semilla: number) {
     return { holdId: x.holdId, expiresAt: new Date(vence).toISOString(), ttlSeconds: 600 } as any
   }))
   vi.mocked(api.cancelHold).mockImplementation((_, id) => pide(`suelta ${id.slice(-2)}`, () => { apartados.delete(id) }))
+  const intentos = new Map<string, string>()
   vi.mocked(api.createReservation).mockImplementation((slug, x: any) => {
     const suyo = x.holdId ?? x.holdIdSinConfirmar, slot = state.selectedSlot.value
-    if (slug !== negocio || !x.productIds.every((id: string) => slugs[slug].includes(id))) mal(`mandó ${x.productIds} a ${slug} estando en ${negocio}`)
+    if (slug !== negocio || !x.productIds.every((id: string) => slugs[slug].includes(id))) otroNegocio = `mandó ${x.productIds} a ${slug} estando en ${negocio}`
     if (enviando) otroNegocio = 'mandó dos reservas a la vez'
+    const persona = `${x.guestName} ${x.partySize}`; if (enDuda && enDuda === slot && intentos.get(suyo) !== persona) otroNegocio = `en duda, mandó otro número u otros datos: ${persona}` // `mal` aquí se lo tragaría la página
+    intentos.set(suyo, persona)
     enviando++; const pagina = cerrada, apertura = aperturas, contesto = () => { if (pagina === cerrada) enviando-- }
     const r = pide(`reserva ${suyo.slice(-2)}`, () => {
       const ya = citas.find(c => c.numero === suyo)
@@ -124,10 +127,11 @@ async function corre(semilla: number) {
   const pagina = () => document.body.textContent ?? ''
   /** Al abrir B, hasta que llega su catálogo sigue a la vista lo de A: eso ya era así y no se manda nada. */
   const yaAbrio = () => state.venueInfo.value?.slug === negocio && (!state.isLoading.value || !!boton(/^(Atrás|Reserva)/) || /Reservando/.test(pagina()))
-  const reserva = async () => {
+  const reserva = async (cambiaSusDatos = true) => {
     const nombre = screen.queryByLabelText(/Nombre/)
     if (!nombre) return false
-    fireEvent.input(nombre, { target: { value: 'Ana' } }); fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+    const personas = screen.queryByLabelText(/personas/i); if (personas && cambiaSusDatos) fireEvent.input(personas, { target: { value: uno(['1', '2', '']) } })
+    fireEvent.input(nombre, { target: { value: uno(['Ana', 'Bea']) } }); fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
     return toca('Reserva cita', 'RESERVA')
   }
   const elige = async (id: string) => {
@@ -249,7 +253,7 @@ async function corre(semilla: number) {
   for (let i = 0; i < 8 && !state.bookingResult.value; i++) {
     if (i === 4 && cambiaDeNegocio >= 0) apartados.clear() // lo que apartó antes de cambiar no lo suelta nadie (ya era así): vence solo en el SERVIDOR
     await pasa(1)
-    if (!(await reserva())) {
+    if (!(await reserva(false))) {
       if (state.step.value === 1) await elige(slugs[negocio][0])
       if (!(await toca(/^(10|12):00/, 'hora'))) { await toca(i % 2 ? '9 de octubre de 2026' : '8 de octubre de 2026'); await toca(/^(10|12):00/, 'hora') }
     }
@@ -258,6 +262,7 @@ async function corre(semilla: number) {
   const elegido = state.selectedProducts.value.length ? state.selectedProducts.value.map(p => p.id) : [slugs[negocio][0]]
   const cabe = Object.values(ABRE).flat().some(([s, c]) => total(elegido) <= c && conCita(negocio, s) < cupo)
   if (!state.bookingResult.value && cabe) mal('con buena red no pudo terminar')
+  if (otroNegocio) mal(otroNegocio)
 }
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
