@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { BookingFlow } from './BookingFlow'
 import * as api from '../api/booking'
 import * as state from '../state/booking'
+import { guardarSesion, leerSesion } from '../lib/sesionDeCliente'
 import type { WidgetProps } from '../types'
 
 vi.mock('../api/booking', () => ({
@@ -43,6 +44,8 @@ async function corre(semilla: number) {
   const apartados = new Map<string, { slug: string; startsAt: string; vence: number }>(), citas: { numero: string; slug: string; startsAt: string }[] = []
   const camino: { que: string; llega: () => boolean; contesta: (como: 'bien' | 'perdida' | 'no llegó' | 'tope') => void }[] = []
   const slugs = { a: ['corte', 'tinte'], b: ['unas'] } as Record<string, string[]>
+  const conSesion = n() < 0.5 // en A tiene cuenta, con un paquete que paga el corte
+  let toco: unknown = null // la hora que tenía cuando tocó «Reserva cita»; si después toca otra cosa o sale del formulario, ese toque ya no reserva
   let otroNegocio = '', enviando = 0, cerrada = 0, aperturas = 0
   let negocio = 'a', numero = 0, enDuda: unknown = null, dejo: unknown = null, buena = false
   const mal = (que: string): never => { throw new Error(`semilla ${semilla} · ${que}\n${pasos.join(' → ')}`) }
@@ -80,6 +83,15 @@ async function corre(semilla: number) {
   sessionStorage.clear(); localStorage.clear(); window.history.replaceState({}, '', '/a/appointments')
   state.resetBooking(info('a')); state.venueInfo.value = null; state.step.value = 0; state.toastMessage.value = null; state.flowType.value = 'unified'
   vi.mocked(api.cotizarCita).mockRejectedValue(new Error('sin cotizar')); vi.mocked(api.getCreditPacks).mockResolvedValue([])
+  vi.mocked(api.getCustomerPortal).mockReturnValue(new Promise(() => {})); state.showPortal.value = false; state.customerCredits.value = null; state.clearCustomerSession('a')
+  if (conSesion) {
+    guardarSesion('a', { token: 'tok', customer: { id: 'c1', firstName: null, lastName: null, email: null, phone: null }, contactos: [], guardadaEn: Date.now() })
+    state.bindCustomerSessionToVenue('a'); state.entroAqui('a', leerSesion('a')!)
+  }
+  vi.mocked(api.getCustomerCredits).mockImplementation(() => pide('paquetes', () => ({ customer: { id: 'c1' }, purchases: [{
+    id: 'p1', creditPack: { name: 'Cinco' }, status: 'ACTIVE', expiresAt: null,
+    itemBalances: [{ id: 'b1', productId: 'corte', product: { id: 'corte', name: 'corte', type: 'APPOINTMENTS_SERVICE' }, originalQuantity: 5, remainingQuantity: 3 }],
+  }] }) as any))
   vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++numero).padStart(24, '0'))
   vi.mocked(api.getVenueInfo).mockImplementation(slug => {
     if (slug !== negocio) mal(`pidió el catálogo de ${slug} estando en ${negocio}`)
@@ -105,7 +117,8 @@ async function corre(semilla: number) {
     if (enviando) otroNegocio = 'mandó dos reservas a la vez'
     const seVe = (campo: RegExp) => (screen.queryByLabelText(campo) as HTMLInputElement | null)?.value
     if (seVe(/Nombre/) !== undefined && (seVe(/Nombre/) !== x.guestName || (seVe(/personas/i) || '1') !== String(x.partySize ?? 1))) otroNegocio = `ve ${seVe(/Nombre/)} ${seVe(/personas/i)} y mandó ${x.guestName} ${x.partySize}`
-    const persona = `${x.guestName} ${x.partySize}`; if (enDuda && enDuda === slot && intentos.get(suyo) !== persona) otroNegocio = `en duda, mandó otro número u otros datos: ${persona}` // `mal` aquí se lo tragaría la página
+    if (toco !== slot) otroNegocio = 'reservó sola, sin su toque'
+    const persona = `${x.guestName} ${x.partySize} ${x.creditItemBalanceId ?? 'sin paquete'}`; if (enDuda && enDuda === slot && intentos.get(suyo) !== persona) otroNegocio = `en duda, mandó otro número u otros datos: ${persona}` // `mal` aquí se lo tragaría la página
     intentos.set(suyo, persona)
     enviando++; const pagina = cerrada, apertura = aperturas, contesto = () => { if (pagina === cerrada) enviando-- }
     const r = pide(`reserva ${suyo.slice(-2)}`, () => {
@@ -124,7 +137,7 @@ async function corre(semilla: number) {
   })
 
   const boton = (nombre: RegExp | string) => screen.queryAllByRole('button', { name: nombre }).find(b => !(b as HTMLButtonElement).disabled)
-  const toca = async (nombre: RegExp | string, como = String(nombre)) => { const b = boton(nombre); if (b) { pasos.push(como); fireEvent.click(b); await flush() } return !!b }
+  const toca = async (nombre: RegExp | string, como = String(nombre)) => { const b = boton(nombre); if (b) { pasos.push(como); if (!/RESERVA|Intentar|paga/.test(como)) toco = null; fireEvent.click(b); await flush() } return !!b }
   const props = (venue: string): { props: WidgetProps } => ({ props: { venue, locale: 'es', theme: 'light', mode: 'inline', flowType: 'appointments', hostElement: document.createElement('div') } })
   const pagina = () => document.body.textContent ?? ''
   /** Al abrir B, hasta que llega su catálogo sigue a la vista lo de A: eso ya era así y no se manda nada. */
@@ -136,14 +149,25 @@ async function corre(semilla: number) {
     pon(/Nombre/, uno(['Ana', 'Bea'])); pon(/Teléfono/, '5512345678'); await flush()
   }
   const reserva = async (cambiaSusDatos = true) => {
+    const segunda = !screen.queryByLabelText(/Nombre/) && uno([/^Usar (\d )?crédito/, /^No usar crédito/, /^Pagar sin/].filter(x => boton(x))) // ese toque también es suyo
+    if (segunda) { toco = state.selectedSlot.value; return toca(segunda, `paga ${segunda} (segunda pantalla)`) }
     const nombre = screen.queryByLabelText(/Nombre/)
     if (!nombre) return false
     await escribe(cambiaSusDatos)
+    if (!/No supimos/.test(pagina())) await toca(uno([/^Pagar con créditos/, /^Pagar (al|sin)/]), 'paga')
+    if (boton('Reserva cita')) toco = state.selectedSlot.value
     return toca('Reserva cita', 'RESERVA')
+  }
+  /** Va a «Mi cuenta» y regresa; mientras, puede contestar algo. */
+  const miCuenta = async () => {
+    if (!yaAbrio() || /Reservando/.test(pagina())) return
+    pasos.push('MI CUENTA'); if (screen.queryByLabelText(/Nombre/)) toco = null
+    await act(async () => { state.showPortal.value = true }); await flush(); if (n() < 0.5) await contesta(uno(['bien', 'perdida']))
+    pasos.push('regresa'); await act(async () => { state.showPortal.value = false }); await flush()
   }
   const elige = async (id: string) => {
     if (!yaAbrio() || state.step.value !== 1 || slugs[negocio].length === 1) return // con un solo servicio el paso 1 ya es el calendario
-    pasos.push(`elige ${id}`); const p = state.venueInfo.value!.products.filter(x => x.id === id)
+    toco = null; pasos.push(`elige ${id}`); const p = state.venueInfo.value!.products.filter(x => x.id === id)
     await act(async () => { state.selectedProduct.value = p[0]; state.selectedProducts.value = p; state.step.value = 3 }); await flush()
   }
   /** Contesta algo y ella no tocó nada: si no supo si su cita quedó, su hora sigue ahí (o el reintento sería otra cita); y si está en servicios, ahí se queda. */
@@ -238,6 +262,7 @@ async function corre(semilla: number) {
       else if (x < 0.56) { tocoElla = false; const id = uno(slugs[negocio]); dura[id] = uno([20, 30, 45, 60]); pasos.push(`EL NEGOCIO PONE ${id} EN ${dura[id]}`) }
       else if (x < 0.6) { tocoElla = false; await pasa(uno([1, 6, 16])) }
       else if (x < 0.64) { tocoElla = false; if (yaAbrio()) await escribe() }
+      else if (x < 0.67) { tocoElla = false; await miCuenta() }
       else if (x < 0.8) { if (state.selectedSlot.value) { tocoElla = false; await reserva() } else tocoElla = false }
       else if (x < 0.84) await toca(/Atrás/, 'Atrás')
       else if (x < 0.9) await toca(uno(['8 de octubre de 2026', '9 de octubre de 2026']))

@@ -562,18 +562,21 @@ export function BookingFlow({ props }: BookingFlowProps) {
     turnoDeCatalogo.current++ // un aviso de duración de la anterior tampoco cuenta
     olvidaToques()
     setHoldReleaseFailed(false)
+    setShowCreditSelector(false); setShowPaymentSelector(false); setShowNoCreditsBuyPrompt(false); setPendingFormData(null) // eran del otro
   }
   useLayoutEffect(() => abreOtraPantalla, [props.venue])
   // El horario de la cita que se mandó y no se supo si quedó: su apartado es lo que hace que el reintento sea la misma cita y no otra.
   // Se guarda lo que mandó: el reintento repite ESE intento (misma llave, mismos datos) y mientras tanto no se edita; con otros datos, el
-  // SERVIDOR le contestaría la cita de antes como si fuera la nueva, o con otro número haría dos.
-  const enDuda = useRef<{ slot: typeof selectedSlot.value; data: GuestFormData; creditos?: string | string[] } | null>(null)
+  // SERVIDOR le contestaría la cita de antes como si fuera la nueva, o con otro número haría dos. En duda, el botón y los totales salen de
+  // aquí y no del formulario, que nace otra vez si ella va y vuelve de «Mi cuenta».
+  const enDuda = useRef<{ slot: typeof selectedSlot.value; data: GuestFormData; creditos?: string | string[]; cobro: CobroDeLaCita | null } | null>(null)
   const noSabeSiQuedo = () => {
     if (enDuda.current && enDuda.current.slot !== selectedSlot.value) enDuda.current = null // se fue de esa hora: si la vuelve a elegir, es otra reserva
     return !!enDuda.current
   }
   /** Lo que ve en el formulario es lo que se mandó: se cierra desde que toca «Reserva cita» y hasta saber si quedó. */
-  const [consultandoCreditos, setConsultandoCreditos] = useState(false)
+  const [consulta, setConsulta] = useState<{ form: typeof guestDraftReader.current } | null>(null) // el formulario que está preguntando por sus paquetes
+  const consultandoCreditos = !!consulta && consulta.form === guestDraftReader.current
   const datosCerrados = () => enviandoEsta() || consultandoCreditos || noSabeSiQuedo()
   const avisoDelEnvio = submissionError ?? (noSabeSiQuedo() && !enviandoEsta() ? t('errors.appointmentUnknown', { boton: t('summary.reserveAppointment') }) : null)
   useEffect(() => { if (avisoDelEnvio) submissionErrorRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [avisoDelEnvio])
@@ -2354,7 +2357,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
     if (!slot || reservationSubmittingRef.current) return
     // Ya tocó «Atrás» y esta hora se está soltando: reservarla sería mandar un apartado que ya no existe.
     if (!clase && soltando.current && soltando.current.token === slotHoldToken.value) return
-    if (!clase && noSabeSiQuedo()) ({ data, creditos: creditPayload } = enDuda.current!)
+    let cobro = cobroCita
+    if (!clase && noSabeSiQuedo()) ({ data, creditos: creditPayload, cobro } = enDuda.current!)
     setGuestDraft(data)
     // Una clase no se aparta (Task 13): no hay apartado que pueda vencer.
     if (!clase && holdHasExpired() && !noSabeSiQuedo()) {
@@ -2464,8 +2468,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
         creditItemBalanceIds: creditBalanceIds,
         modifierSelections: selectedModifiers.value.length > 0 ? selectedModifiers.value : undefined,
         // hz:cf6cbc51:D1: el «A pagar hoy» que vio; si el SERVIDOR ya calcula otro, no guarda y contesta 409.
-        ...(!clase && cobroCita && !creditBalanceId && !creditBalanceIds?.length
-          ? { aPagarHoyEsperado: cobroCita.aPagarHoy, aPagarEnLaCitaEsperado: cobroCita.aPagarEnLaCita }
+        ...(!clase && cobro && !creditBalanceId && !creditBalanceIds?.length
+          ? { aPagarHoyEsperado: cobro.aPagarHoy, aPagarEnLaCitaEsperado: cobro.aPagarEnLaCita }
           : {}),
         // Compatibilidad r1 #1: esta página cobra por servicio aunque no haya podido cotizar; sin la marca, el SERVIDOR la tomaría
         // por la página publicada y le aplicaría la regla vieja (sólo el primer servicio).
@@ -2481,6 +2485,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
         ? cuentaDelEstudio(props.venue)?.token
         : customerToken.value) ?? undefined /* Bearer token stamps customerId server-side */)
       numeroSinApartado.current = null // la siguiente reserva es otra, aunque sea a la misma hora
+      enDuda.current = null
       // Task 13 (r5 #5): la cuenta del estudio cambió entre el toque y la respuesta: esa reserva no se enseña ni se manda a pagar
       // a quien está ahora frente a la página.
       if (clase?.intento && !sigueSiendoEl(clase.intento)) {
@@ -2529,7 +2534,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
       if (!clase && !sigueAqui()) return
       // Sin respuesta no se sabe; eso lo aclara un 409 (el SERVIDOR busca antes si ya quedó), no un «mucho movimiento» ni una sesión cerrada.
       const incierto = !clase && esResultadoIncierto(err) && err?.data?.code !== 'APPOINTMENT_BUSY_RETRY'
-      if (incierto) enDuda.current = { slot, data, creditos: creditPayload }
+      if (incierto) enDuda.current = { slot, data, creditos: creditPayload, cobro }
       else if (err?.status === 409) enDuda.current = null
       if (cambioLaCita(err)) {
         // Otro aviso pudo llegar mientras ésta contestaba; si cambió de negocio, ya no es de esta página.
@@ -2743,7 +2748,6 @@ export function BookingFlow({ props }: BookingFlowProps) {
   }
 
   async function handleFormSubmit(data: GuestFormData) {
-    if (noSabeSiQuedo()) return submitReservation(data)
     // Square /appointments inline picker short-circuit: if the customer
     // already chose how they want to pay on the form screen, skip the
     // credit-check round trip and submit directly. Cash for "Pagar al
@@ -2783,7 +2787,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
     const gratis = selectedProduct.value?.price != null && Number(selectedProduct.value.price) === 0
     const algunoExigePaquete = requiresCredit || selectedProducts.value.some(p => p.requireCreditForBooking === true)
     if (productId && sessionToken && (!gratis || algunoExigePaquete)) {
-      setConsultandoCreditos(true)
+      // Si mientras tanto dejó este formulario («Mi cuenta», «Atrás»), ese toque ya no reserva: al volver, el que ve es otro.
+      const form = guestDraftReader.current, toque = ultimoToque.current, yaLoDejo = () => guestDraftReader.current !== form || ultimoToque.current !== toque
+      setConsulta({ form })
       try {
         const credits = await api.getCustomerCredits(
           props.venue,
@@ -2796,7 +2802,8 @@ export function BookingFlow({ props }: BookingFlowProps) {
             classSessionId: slotPedido?.classSessionId || undefined,
           },
           sessionToken,
-        ).finally(() => setConsultandoCreditos(false))
+        ).finally(() => setConsulta(c => (c?.form === form ? null : c)))
+        if (yaLoDejo()) return
         customerCredits.value = credits
 
 
@@ -2830,6 +2837,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           return
         }
       } catch (err: any) {
+        if (yaLoDejo()) return
         // 403 PLAN_REQUIRED: the venue's plan doesn't include online
         // reservations — show the server message instead of silently
         // falling through to the no-credits logic.
@@ -3901,7 +3909,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   cuerpoDeLaConfirmacion
                 ) : (
                   <fieldset disabled={flowType.value === 'appointments' && datosCerrados()} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, opacity: noSabeSiQuedo() ? 0.55 : 1 }}>
-                    {flowType.value === 'appointments' && selectedProduct.value && (
+                    {flowType.value === 'appointments' && selectedProduct.value && !noSabeSiQuedo() && (
                       <PaymentChoiceInline
                         products={selectedProducts.value.length > 0 ? selectedProducts.value : [selectedProduct.value]}
                         seats={Math.max(selectedSpotIds.value.length, 1)}
@@ -4151,11 +4159,14 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // hz:dfe25992:D9: un solo servicio que exige paquete se paga con crédito aunque todavía no lo elija: aquí no se debe dinero.
           // Con dos o más no: el SERVIDOR sí puede cobrar los otros (hz:58b8415a:D1).
           const exigePaquete = servicioUnicoDeLaCita()?.requireCreditForBooking === true
-          const pagaConCredito = exigePaquete || inlinePayment?.kind === 'credits'
+          const intento = noSabeSiQuedo() ? enDuda.current : null
+          const conPaquete = intento ? !!intento.creditos?.length : inlinePayment?.kind === 'credits'
+          const pagaConCredito = exigePaquete || conPaquete
+          const cobro = intento ? intento.cobro : cobroCita
           // El paquete paga el servicio, no los complementos: la cuenta de la llegada los trae, por persona.
           const complementos = modifiersTotal.value * creditSeats
           const notaDelPaquete = [
-            exigePaquete && t('creditPacks.paidWithPack', { reserva: reservaDe(t, ['APPOINTMENTS_SERVICE']) }),
+            (exigePaquete || (intento && conPaquete)) && t('creditPacks.paidWithPack', { reserva: reservaDe(t, ['APPOINTMENTS_SERVICE']) }),
             complementos > 0 && t('creditPacks.addOnsAtVenue'),
           ].filter(Boolean).join(' ')
           const subtotal = totalPrice.value
@@ -4172,7 +4183,7 @@ export function BookingFlow({ props }: BookingFlowProps) {
           // cita until the customer commits a choice.
           const paymentPickerVisible = sidebarProducts.every(p => (p.price ?? 0) > 0 && p.requireCreditForBooking !== true)
             && saldosDeLaCita(sidebarProducts, customerCredits.value, creditSeats, slotStartsAt) !== null
-          const aPagarHoy = pagaConCredito ? 0 : cobroCita?.aPagarHoy
+          const aPagarHoy = pagaConCredito ? 0 : cobro?.aPagarHoy
 
           return (
             <div class="avq-appts-layout">
@@ -4181,9 +4192,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   locale={props.locale}
                   kind="appointment"
                   aPagarHoy={aPagarHoy}
-                  cotizando={cargandoCobro}
+                  cotizando={cargandoCobro && !intento}
                   onExpired={() => { void expireSelectedSlot() }}
-                  enDuda={noSabeSiQuedo()}
+                  enDuda={!!intento}
                 />
                 {formStepBody}
               </div>
@@ -4197,13 +4208,13 @@ export function BookingFlow({ props }: BookingFlowProps) {
                   selectedSlot={selectedSlot.value}
                   staffLabel={staffSummaryLabel}
                   showTotals
-                  subtotal={cobroCita?.total ?? (subtotal ?? 0) * creditSeats}
+                  subtotal={cobro?.total ?? (subtotal ?? 0) * creditSeats}
                   taxes={0}
                   /* «A pagar hoy / en la cita» los calcula el SERVIDOR (hz:cf6cbc51:D1, dirección A) con lo mismo que cobra: servicios
                    * con «Pago obligatorio», personas, extras y si se puede cobrar en línea. Con créditos, hoy cero y en la
                    * cita sólo los complementos. Mientras llega, «—». */
                   dueToday={aPagarHoy}
-                  dueAtVenue={pagaConCredito ? complementos : cobroCita?.aPagarEnLaCita}
+                  dueAtVenue={pagaConCredito ? complementos : cobro?.aPagarEnLaCita}
                   totalsNote={pagaConCredito ? notaDelPaquete || undefined : variableNote}
                   pagaConCredito={pagaConCredito}
                   /* "Reserva cita" lives in the sidebar — the form's inline
@@ -4211,9 +4222,9 @@ export function BookingFlow({ props }: BookingFlowProps) {
                    * via registerSubmit so the sidebar can drive submission.
                    * If the inline payment picker is visible, the customer
                    * must commit a choice before the button enables. */
-                  onNext={formSubmitFn ?? undefined}
+                  onNext={intento ? () => { void submitReservation(intento.data) } : formSubmitFn ?? undefined}
                   nextLabel={t(reservationSubmittingRef.current ? 'form.submitting' : 'summary.reserveAppointment')}
-                  nextDisabled={isLoading.value || consultandoCreditos || !formSubmitFn || (!noSabeSiQuedo() && (holdHasExpired() || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)))}
+                  nextDisabled={isLoading.value || (!intento && (consultandoCreditos || !formSubmitFn || holdHasExpired() || (paymentPickerVisible && !inlinePayment) || (!pagaConCredito && cargandoCobro)))}
                   t={t}
                 />
               </aside>
