@@ -499,7 +499,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const apartadoSinConfirmar = useRef<string | null>(null)
   // hz:a71fa74a:D7 (auditoría r1 #1 y #4): los que ya no quiere y el SERVIDOR no ha dicho que soltó; se reintentan antes del siguiente.
   // Mientras su pedido no conteste (`sinContestar`) siguen aquí aunque se hayan soltado: soltarlo pudo llegar antes que el apartado.
-  // Cada uno lleva su ÚLTIMA orden de soltarlo: que conteste una anterior no dice nada de ésta.
+  const toqueDeDia = useRef(0)
+  // Cada uno lleva su ÚLTIMA orden de soltarlo: que conteste una anterior no dice nada de ésta (pudo llegar antes que el apartado).
   const porSoltar = useRef(new Map<string, { suelto: boolean }>())
   const soltados = useRef(0) // cuántos se han soltado: una lista pedida antes de soltar el suyo todavía lo cuenta como ocupado
   const sinContestar = useRef(new Map<string, Promise<unknown>>())
@@ -779,7 +780,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       orden.suelto = true
       if (!sinContestar.current.has(numero) && porSoltar.current.get(numero) === orden) porSoltar.current.delete(numero)
       if (sigueAqui() && flowType.value === 'appointments' && (step.value === config.timeStep || step.value === config.dateStep)) void fetchSlots(true)
-    } catch { /* sigue en `porSoltar` */ }
+    } catch (err) { // sigue en `porSoltar`: si no hay horas a la vista, «no hay» ya no se puede asegurar
+      if (sigueAqui()) setHorasFallaron(antes => antes || porQueFallaron(err, t))
+    }
     await sinContestar.current.get(numero) // al contestar, su respuesta lo suelta otra vez
   }
   const soltarPendientes = () => Promise.all([...porSoltar.current.keys()].map(soltar))
@@ -3664,7 +3667,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
               <DateTimePickerSquare
                 selectedDate={selectedDate.value}
                 onSelectDate={async (date) => {
+                  const toque = ++toqueDeDia.current
                   const applyDateSelection = () => {
+                    if (toque !== toqueDeDia.current) return // tocó otro día mientras se soltaba su hora: cuenta el último
                     if (date !== selectedDate.value) { // ni las horas ni la falla de otro día se quedan bajo la fecha nueva
                       setSlots([])
                       setHorasFallaron(null)
