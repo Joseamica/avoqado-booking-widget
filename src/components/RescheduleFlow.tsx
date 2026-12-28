@@ -12,7 +12,6 @@ import { Button } from './ui/Button'
 import { newAttemptKey } from '../order/attempt'
 import { esRespuestaDudosa } from '../api/respuestaDudosa'
 import { conLaNoche } from '../lib/noche'
-import { useCambioDeDia } from './useCambioDeDia'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -320,11 +319,6 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
       .finally(() => setSlotsLoading(false))
   }, [selectedDate, lectura])
 
-  // «Hoy» trae también lo que queda de la noche de ayer: si se volvió hoy con la lista a la vista, se vuelve a pedir.
-  useCambioDeDia(venueInfo.timezone, () => {
-    if (step === 'time' && !holding) setLectura(n => n + 1)
-  })
-
   // Hold countdown. When it hits zero, release + bounce back to date picking.
   useEffect(() => {
     if (!holdExpiresAt) return
@@ -426,6 +420,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
           selectedDate={selectedDate}
           onSelect={d => {
             setSelectedDate(d)
+            setLectura(n => n + 1) // también si es el mismo día: su apartado venció o le ganaron la hora
             setStep('time')
           }}
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}

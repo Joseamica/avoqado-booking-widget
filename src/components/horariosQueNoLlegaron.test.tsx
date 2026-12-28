@@ -983,6 +983,22 @@ describe('«Cambiar horario»', () => {
     expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
     expect(consulta()).toHaveBeenCalledTimes(2)
   })
+  // Codex código r3 (hz:dfe25992:D33): nada recarga solo la lista (borraba la que servía); al volver a tocar el día se pide otra vez.
+  it('cita: a medianoche las horas a la vista se quedan; vencido su apartado, al tocar otra vez el día sale lo que queda de la noche', async () => {
+    vi.setSystemTime(new Date('2026-10-08T05:59:00Z')) // miércoles 7, 23:59
+    vi.mocked(api.getRescheduleAvailability)
+      .mockResolvedValueOnce(lista(LAS_10))
+      .mockResolvedValue(lista({ ...LAS_10, startsAt: '2026-10-08T07:00:00Z', endsAt: '2026-10-08T08:00:00Z' }, LAS_10))
+    vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'h1', expiresAt: '2026-10-08T06:11:00Z' } as any)
+    await abre('appointment')
+    await act(async () => { vi.advanceTimersByTime(2 * 60_000) }); await flush()
+    expect(api.getRescheduleAvailability).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+    await act(async () => { vi.advanceTimersByTime(11 * 60_000) }); await flush()
+    expect(pagina()).toContain('Se agotó el tiempo para confirmar')
+    fireEvent.click(screen.getAllByRole('button').find(b => (b.textContent ?? '').trim() === '8')!); await flush()
+    expect(screen.getByRole('button', { name: /01:00/ })).toBeTruthy()
+  })
   it.each(['class', 'appointment'] as const)('%s: un día lleno sigue diciendo que no hay', async kind => {
     vi.mocked(api.getAvailability).mockResolvedValue(lista()); vi.mocked(api.getRescheduleAvailability).mockResolvedValue(lista())
     await abre(kind)
