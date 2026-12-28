@@ -1047,6 +1047,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   }
   useEffect(() => {
     if (!props.venue) return
+    // Si en otra pestaña salió o entró alguien más, la página suelta la cuenta de antes, con su nombre y su correo.
+    tokenParaMandar(props.venue)
     enLaPagina.push(props.venue)
     return () => {
       enLaPagina.splice(enLaPagina.indexOf(props.venue), 1)
@@ -1059,7 +1061,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   function empiezaAMandar() {
     reservationSubmittingRef.current = laManda.current = true
     laDejaron = false // la marca es de cada envío
-    deQuienEs.current = quienEsta(props.venue)
+    deQuienEs.current = cuentaDelEstudio(props.venue)?.identidad ?? ''
   }
   function terminoDeMandar(seVaAPagar = false) {
     reservationSubmittingRef.current = laManda.current = seVaAPagar

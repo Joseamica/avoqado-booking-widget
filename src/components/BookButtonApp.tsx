@@ -4,7 +4,6 @@ import App from '../App'
 import type { WidgetProps } from '../types'
 import { createT } from '../i18n'
 import { useTema } from '../lib/temaDelFondo'
-import { tokenParaMandar } from '../state/booking'
 import { quienEsta } from './useMisClases'
 
 interface BookButtonAppProps {
@@ -35,7 +34,6 @@ export function BookButtonApp(props: BookButtonAppProps) {
     setVentana(deQuien.current === null ? 'cerrada' : 'escondida')
   }
   const abrir = () => {
-    tokenParaMandar(props.venue) // si en otra pestaña salió o entró alguien más, la página suelta la cuenta de antes, con su nombre y su correo
     // Otra persona en el mismo aparato no ve la reserva de quien la cerró: empieza de cero.
     if (ventana === 'escondida' && deQuien.current !== quienEsta(props.venue)) setVez(v => v + 1)
     setVentana('abierta')
