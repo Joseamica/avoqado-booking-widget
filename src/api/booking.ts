@@ -113,7 +113,7 @@ export function getAvailability(slug: string, params: {
    */
   type?: 'class' | 'appointment'
 }): Promise<PublicAvailabilityResponse> {
-  const q = new URLSearchParams({ date: params.date })
+  const q = new URLSearchParams({ date: params.date, serviceDay: 'true' }) // hz:dfe25992:D33: la noche completa de ese día, con su madrugada
   if (params.duration) q.append('duration', String(params.duration))
   if (params.partySize) q.append('partySize', String(params.partySize))
   if (params.productId) q.append('productId', params.productId)
@@ -294,7 +294,7 @@ export function getRescheduleAvailability(
   cancelSecret: string,
   params: { date: string },
 ): Promise<PublicAvailabilityResponse> {
-  const q = new URLSearchParams({ date: params.date })
+  const q = new URLSearchParams({ date: params.date, serviceDay: 'true' })
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule/availability?${q}`, { signal: conTope() })
 }
 

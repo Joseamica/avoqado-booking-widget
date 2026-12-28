@@ -4,6 +4,7 @@ import type { TFunction } from '../i18n'
 import { selectedModifiers } from '../state/booking'
 import { precio } from '../lib/precio'
 import { downloadIcs } from './Confirmation'
+import { conLaNoche, horaDelNegocio } from '../lib/noche'
 
 function formatPriceMXN(amount: number): string {
   return precio(amount) // diseño 18-nov: un solo formato (src/lib/precio.ts)
@@ -51,7 +52,7 @@ export function AppointmentConfirmation({
     weekday: 'long', month: 'short', day: 'numeric', timeZone: venueInfo.timezone,
   })
   const dateHeading = fechaDeLaCita.charAt(0).toLocaleUpperCase() + fechaDeLaCita.slice(1)
-  const timeRange = `${formatTime(startDate, venueInfo.timezone)}–${formatTime(endDate, venueInfo.timezone)}`
+  const timeRange = conLaNoche(`${formatTime(startDate, venueInfo.timezone)}–${formatTime(endDate, venueInfo.timezone)}`, booking.startsAt, venueInfo.operatingHours, venueInfo.timezone, t)
 
   // Compute per-service timeslots from selectedProducts durations. When backend
   // multi-service support lands, we'll prefer server-supplied per-service start
@@ -367,11 +368,7 @@ export function AppointmentConfirmation({
   )
 }
 
-function formatTime(date: Date, timezone: string): string {
-  return date.toLocaleTimeString('en-US', {
-    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone,
-  })
-}
+const formatTime = (date: Date, timezone: string) => horaDelNegocio(date, timezone)
 
 function tzShortLabel(timezone: string): string {
   try {

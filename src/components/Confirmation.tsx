@@ -9,6 +9,7 @@ import { fechaCorta } from './TuPaqueteFranja'
 import { PedirParaLaSalida } from './PedirParaLaSalida'
 import { Icono } from './ui/Icono'
 import { BOTON_DE_LISTO, BOTON_DE_LISTO_CELULAR } from './ui/botonDeListo'
+import { conLaNoche } from '../lib/noche'
 
 const mayuscula = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1)
 
@@ -64,7 +65,7 @@ export function Confirmation({ booking, venueInfo, onManageBooking, onNewBooking
   const dateStr = mayuscula(startDate.toLocaleDateString(t('cuenta.intl'), {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: venueInfo.timezone,
   }))
-  const timeStr = `${startDate.toLocaleTimeString(t('cuenta.intl'), { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })} - ${endDate.toLocaleTimeString(t('cuenta.intl'), { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })}`
+  const timeStr = conLaNoche(`${startDate.toLocaleTimeString(t('cuenta.intl'), { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })} - ${endDate.toLocaleTimeString(t('cuenta.intl'), { hour: '2-digit', minute: '2-digit', timeZone: venueInfo.timezone })}`, booking.startsAt, venueInfo.operatingHours, venueInfo.timezone, t)
 
   return (
     <div class="avq-animate-scale" style={{ textAlign: 'center' }}>

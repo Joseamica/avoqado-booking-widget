@@ -12,6 +12,7 @@ import { avisoDelAnticipo, depositCheckoutUrl, depositNotice, savePendingReserva
 import { lineaDelDeposito } from '../lib/politica'
 import { precio } from '../lib/precio'
 import { peticionesDeLaClienta } from '../lib/peticionesDeLaClienta'
+import { conLaNoche } from '../lib/noche'
 
 interface ManageBookingProps {
   venueSlug: string
@@ -453,7 +454,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: timezone,
   })
   const dateStr = fecha.charAt(0).toLocaleUpperCase() + fecha.slice(1)
-  const timeStr = `${startDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })} - ${endDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}`
+  const timeStr = conLaNoche(`${startDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })} - ${endDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}`, reservation.startsAt, venueInfo.operatingHours, timezone, t)
 
   const cuando = {
     date: startDate.toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: timezone }),

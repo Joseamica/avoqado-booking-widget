@@ -66,6 +66,9 @@
     "morning": "Mañana",
     "afternoon": "Tarde",
     "evening": "Noche",
+    "early": "Madrugada",
+    "late": "Después de medianoche · ya es {{dia}}",
+    "nightOf": "noche del {{dia}}",
     "waitlist": "Lista de espera"
   },
   "form": {

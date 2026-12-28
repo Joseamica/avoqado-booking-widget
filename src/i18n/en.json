@@ -66,6 +66,9 @@
     "morning": "Morning",
     "afternoon": "Afternoon",
     "evening": "Evening",
+    "early": "Early morning",
+    "late": "After midnight · it's now {{dia}}",
+    "nightOf": "{{dia}} night",
     "waitlist": "Waitlist"
   },
   "form": {
