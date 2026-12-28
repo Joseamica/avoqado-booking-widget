@@ -420,7 +420,6 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
           selectedDate={selectedDate}
           onSelect={d => {
             setSelectedDate(d)
-            setLectura(n => n + 1) // también si es el mismo día: su apartado venció o le ganaron la hora
             setStep('time')
           }}
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}
