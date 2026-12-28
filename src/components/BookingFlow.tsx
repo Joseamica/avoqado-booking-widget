@@ -993,6 +993,20 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
 
   // Load venue info on mount (and again with «Intentar de Nuevo», como `PortalApp`)
   const [intento, setIntento] = useState(0)
+  // hz:7adb287b:D3: con la página abierta el negocio pudo cerrar: el cajón de book.avoqado.io repite este texto.
+  useEffect(() => {
+    const avisar = () => {
+      const info = venueInfo.value
+      if (!info) return
+      props.hostElement.dispatchEvent(new CustomEvent('avoqado:hours-label', {
+        bubbles: true, composed: true, detail: { hoursLabel: formatHoursLabel(info.operatingHours, info.timezone, props.locale) },
+      }))
+    }
+    const reloj = setInterval(avisar, 30_000)
+    document.addEventListener('visibilitychange', avisar)
+    return () => { clearInterval(reloj); document.removeEventListener('visibilitychange', avisar) }
+  }, [props.hostElement, props.locale])
+
   useEffect(() => {
     if (!props.venue) return
     catalogoViejo.value = false
@@ -1025,11 +1039,6 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
               phone: info.phone ?? null,
               timezone: info.timezone,
               hoursLabel: formatHoursLabel(info.operatingHours, info.timezone, props.locale),
-              // hz:7adb287b:D3: lo mismo con la hora de ahora. La página lo pide al abrir su cajón: pudo cerrar desde que cargó.
-              hoursLabelNow: () => {
-                const { operatingHours, timezone } = venueInfo.value ?? info
-                return formatHoursLabel(operatingHours, timezone, props.locale)
-              },
               // Brand fields — bridged out so the hosted page shell
               // (book.avoqado.io/<slug>) can paint its own topnav (Mi Cuenta
               // CTA, active tab underline) in the venue's brand color and

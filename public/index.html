@@ -1328,16 +1328,11 @@
 
       // Drawer behavior (mobile + appointments-mode-everywhere)
       var drawer = document.getElementById('drawer')
-      // Lo pone `avoqado:venue-loaded`. El texto se vuelve a pedir cada vez: con la página abierta el negocio pudo cerrar (hz:7adb287b:D3).
-      var textoDelHorario = null
-      function pintarHorario() {
-        if (!textoDelHorario) return
-        var texto = textoDelHorario()
+      function pintarHorario(texto) {
         document.getElementById('drawer-hours').textContent = texto || ''
         document.getElementById('drawer-hours-row').hidden = !texto
       }
-      document.addEventListener('visibilitychange', pintarHorario)
-      function openDrawer() { pintarHorario(); drawer.classList.add('open') }
+      function openDrawer() { drawer.classList.add('open') }
       function closeDrawer() { drawer.classList.remove('open') }
       document.getElementById('nav-hamburger').addEventListener('click', openDrawer)
       document.getElementById('drawer-close').addEventListener('click', closeDrawer)
@@ -1742,10 +1737,10 @@
           phoneRow.hidden = false
         }
 
-        // Un widget de antes sólo manda el texto de la carga.
-        textoDelHorario = info.hoursLabelNow || function () { return info.hoursLabel }
-        pintarHorario()
+        pintarHorario(info.hoursLabel)
       })
+      // El widget lo repite con la hora de ahora: con la página abierta el negocio pudo cerrar (hz:7adb287b:D3).
+      el.addEventListener('avoqado:hours-label', function (e) { pintarHorario(e.detail && e.detail.hoursLabel) })
 
       // Mount widget into the shell
       var mountEl = document.getElementById('mount')

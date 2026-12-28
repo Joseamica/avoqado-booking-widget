@@ -396,30 +396,20 @@ describe('textos de la página (hz:0ce0cab8:D4)', () => {
 
 // hz:7adb287b:D3
 describe('el horario del cajón', () => {
-  it('🔴 se vuelve a pedir al abrir el cajón y al regresar a la pestaña; con un widget de antes se queda el de la carga', async () => {
+  it('🔴 cambia cuando el widget lo repite, también con el cajón abierto; sin horario se esconde', async () => {
     new Function(scriptDeLaPagina())()
     await esperar()
-    const avisar = (venue: object) => widget().dispatchEvent(new CustomEvent('avoqado:venue-loaded', { detail: { venue } }))
+    const avisar = (tipo: string, detail: object) => widget().dispatchEvent(new CustomEvent(`avoqado:${tipo}`, { detail }))
     const texto = () => {
       const fila = document.getElementById('drawer-hours-row')!
       return fila.hidden ? null : document.getElementById('drawer-hours')!.textContent
     }
-    const abrir = () => document.getElementById('nav-hamburger')!.click()
-
-    avisar({ name: 'Un estudio', hoursLabel: 'Abierto · Cierra a las 22:00' })
-    abrir()
+    avisar('venue-loaded', { venue: { name: 'Un estudio', hoursLabel: 'Abierto · Cierra a las 22:00' } })
+    document.getElementById('nav-hamburger')!.click()
     expect(texto()).toBe('Abierto · Cierra a las 22:00')
-
-    let ahora: string | null = 'Abierto · Cierra a las 22:00'
-    avisar({ name: 'Un estudio', hoursLabel: ahora, hoursLabelNow: () => ahora })
-    ahora = 'Cerrado · Abre el lunes a las 09:00'
-    abrir()
+    avisar('hours-label', { hoursLabel: 'Cerrado · Abre el lunes a las 09:00' })
     expect(texto()).toBe('Cerrado · Abre el lunes a las 09:00')
-    ahora = 'Abierto · Cierra a las 23:00'
-    document.dispatchEvent(new Event('visibilitychange'))
-    expect(texto()).toBe('Abierto · Cierra a las 23:00')
-    ahora = null
-    abrir()
+    avisar('hours-label', { hoursLabel: null })
     expect(texto()).toBe(null)
   })
 })

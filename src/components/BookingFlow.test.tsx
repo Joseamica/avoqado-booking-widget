@@ -2231,20 +2231,24 @@ describe('D684a: elegir otra pestaña desde «Tu Reservación»', () => {
 })
 
 // hz:7adb287b:D3: con la página abierta desde antes de las 22:00, el cajón seguía diciendo «Abierto · Cierra a las 22:00».
-it('🔴 la página puede pedir otra vez si el negocio está abierto, con la hora de ese momento', async () => {
+it('🔴 le repite a la página si el negocio está abierto, con la hora de ese momento, y lo que manda se puede copiar', async () => {
   const dia = { enabled: true, ranges: [{ open: '09:00', close: '22:00' }] }
   const operatingHours = { monday: dia, tuesday: dia, wednesday: dia, thursday: dia, friday: dia, saturday: dia, sunday: dia }
   vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, timezone: 'UTC', operatingHours } as PublicVenueInfo)
   const host = document.createElement('div')
-  let aviso: any
-  host.addEventListener('avoqado:venue-loaded', e => { aviso = (e as CustomEvent).detail.venue })
-  render(<BookingFlow props={{ ...props(), hostElement: host }} />); await flush()
-  const a = (iso: string) => {
-    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso))
-    try { return aviso.hoursLabelNow() } finally { vi.useRealTimers() }
-  }
-  expect(a('2027-01-11T21:30:00.000Z')).toBe('Abierto · Cierra a las 22:00')
-  expect(a('2027-01-11T22:30:00.000Z')).toBe('Cerrado · Abre el martes a las 09:00')
+  const textos: string[] = []
+  host.addEventListener('avoqado:venue-loaded', e => { textos.push(structuredClone((e as CustomEvent).detail).venue.hoursLabel) })
+  host.addEventListener('avoqado:hours-label', e => { textos.push((e as CustomEvent).detail.hoursLabel) })
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }); vi.setSystemTime(new Date('2027-01-11T21:59:45.000Z'))
+  try {
+    const { unmount } = render(<BookingFlow props={{ ...props(), hostElement: host }} />); await flush()
+    vi.advanceTimersByTime(30_000)
+    expect(textos).toEqual(['Abierto · Cierra a las 22:00', 'Cerrado · Abre el martes a las 09:00'])
+    vi.setSystemTime(new Date('2027-01-12T09:00:00.000Z')); document.dispatchEvent(new Event('visibilitychange'))
+    expect(textos[textos.length - 1]).toBe('Abierto · Cierra a las 22:00')
+    unmount(); vi.advanceTimersByTime(60_000)
+    expect(textos).toHaveLength(3)
+  } finally { vi.useRealTimers() }
 })
 
 // D684b (Mindform, 22-nov): un estudio que sólo da clases enseñaba «Citas» en la cabecera de book.avoqado.io. Lo único que cambia
