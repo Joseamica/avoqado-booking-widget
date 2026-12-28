@@ -1025,6 +1025,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
               phone: info.phone ?? null,
               timezone: info.timezone,
               hoursLabel: formatHoursLabel(info.operatingHours, info.timezone, props.locale),
+              // hz:7adb287b:D3: lo mismo con la hora de ahora. La página lo pide al abrir su cajón: pudo cerrar desde que cargó.
+              hoursLabelNow: () => {
+                const { operatingHours, timezone } = venueInfo.value ?? info
+                return formatHoursLabel(operatingHours, timezone, props.locale)
+              },
               // Brand fields — bridged out so the hosted page shell
               // (book.avoqado.io/<slug>) can paint its own topnav (Mi Cuenta
               // CTA, active tab underline) in the venue's brand color and

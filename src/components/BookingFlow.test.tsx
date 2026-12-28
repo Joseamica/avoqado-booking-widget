@@ -2230,6 +2230,23 @@ describe('D684a: elegir otra pestaña desde «Tu Reservación»', () => {
   })
 })
 
+// hz:7adb287b:D3: con la página abierta desde antes de las 22:00, el cajón seguía diciendo «Abierto · Cierra a las 22:00».
+it('🔴 la página puede pedir otra vez si el negocio está abierto, con la hora de ese momento', async () => {
+  const dia = { enabled: true, ranges: [{ open: '09:00', close: '22:00' }] }
+  const operatingHours = { monday: dia, tuesday: dia, wednesday: dia, thursday: dia, friday: dia, saturday: dia, sunday: dia }
+  vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, timezone: 'UTC', operatingHours } as PublicVenueInfo)
+  const host = document.createElement('div')
+  let aviso: any
+  host.addEventListener('avoqado:venue-loaded', e => { aviso = (e as CustomEvent).detail.venue })
+  render(<BookingFlow props={{ ...props(), hostElement: host }} />); await flush()
+  const a = (iso: string) => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso))
+    try { return aviso.hoursLabelNow() } finally { vi.useRealTimers() }
+  }
+  expect(a('2027-01-11T21:30:00.000Z')).toBe('Abierto · Cierra a las 22:00')
+  expect(a('2027-01-11T22:30:00.000Z')).toBe('Cerrado · Abre el martes a las 09:00')
+})
+
 // D684b (Mindform, 22-nov): un estudio que sólo da clases enseñaba «Citas» en la cabecera de book.avoqado.io. Lo único que cambia
 // en el widget es el aviso a la página: `hasAppointments`, con el catálogo COMPLETO (no la ventana de 30 días de las clases). La
 // página (public/index.html) esconde «Citas» sólo con `false`. Lo demás del widget (portada, /appointments) queda como en `main`.
