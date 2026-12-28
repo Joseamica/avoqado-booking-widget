@@ -4,7 +4,8 @@ import { esAlLlegar, tarjetaAlLlegar } from '../alLlegar'
 import { OrderStoreContext, type Screen } from '../store'
 import { ApiError, getTracking } from '../api'
 import { createOrderT } from '../i18n'
-import { clearLastOrder, loadLastOrder } from '../session'
+import { alCambiarElUltimoEnOtra, clearLastOrder, loadLastOrder } from '../session'
+import { soltarCompraConTarjeta } from '../attempt'
 import { isFinalStatus, type GuardadoVista, type Tracking } from '../types'
 import { avisarSiCambio, emitStoreLoaded } from '../events'
 import { closesAt, formatTime } from '../hours'
@@ -16,11 +17,11 @@ import { CambiarNumero } from '../../components/CambiarNumero'
 import { EntrarConCuenta } from '../../components/EntrarConCuenta'
 import { createT } from '../../i18n'
 import { traePaquete } from '../cart'
-import { checkoutOf, entroEnLaTienda, errorText, horaNueva, nav, pideRevisar, salioEnLaTienda, soltar401 } from '../checkout'
-import { guardadoVisible, paginaDe, type ClienteDeSesion } from '../../lib/sesionDeCliente'
+import { averiguarAlVolver, checkoutOf, comprobar, EN_LA_TIENDA, entroEnLaTienda, errorText, horaNueva, nav, pideRevisar, regresar, salioEnLaTienda, soltar401 } from '../checkout'
+import { guardadoVisible, paginaDe, salidaDe, type ClienteDeSesion } from '../../lib/sesionDeCliente'
 import { CustomerPortal } from '../../components/CustomerPortal'
 import { Back } from './icons'
-import { CheckoutStatus } from './CheckoutStatus'
+import { CheckoutStatus, EnCamino } from './CheckoutStatus'
 import { queHacerAlLlegar } from './GuardadoCard'
 import { TrackingScreen, isLapsedFolio, lateWindowOpen, partialLine, partialOf } from './TrackingScreen'
 import { Notice, VerLaTienda } from './StoreStatusBanner'
@@ -54,6 +55,9 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   useEffect(() => { loadStoreFonts() }, [])
   // También al salir del seguimiento («Pedir algo más»): ahí todavía no se había pedido la carta.
   useEffect(() => { if (!store.menu.value) void store.load() }, [store, token])
+  // hz:16b4e757:D4: ¿quedó un pedido sin respuesta (recargó, el celular cerró la pestaña)? Se averigua cómo terminó.
+  useEffect(() => { void comprobar(store); return averiguarAlVolver(store) }, [store])
+  useEffect(() => alCambiarElUltimoEnOtra(store.ambito, () => { checkoutOf(store).referencia.value++ }), [store])
   // ¿Queda un pedido en curso de este comensal? Aquí y no en la carta: con el plan vencido, la tienda apagada o `/info`
   // caído también tiene que poder volver a su pedido. Final o 404 ⇒ se olvida (y el 404 se avisa). Se vuelve a mirar al
   // salir del seguimiento: el pedido que se acaba de hacer también es «el pedido en curso».
@@ -62,11 +66,12 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   const { clientaDeLaPagina, referencia } = checkoutOf(store)
   const clienta = clientaDeLaPagina.value
   const releer = referencia.value
-  const [active, setActive] = useState<{ token: string; tracking: Tracking } | { token: string; guardado: GuardadoVista; cliente?: string } | null>(null)
+  const [active, setActive] = useState<{ token: string; tracking: Tracking } | { token: string; guardado: GuardadoVista; cliente?: string; salio?: string | null } | null>(null)
   useEffect(() => {
     const last = loadLastOrder(store.ambito)
     if (!last) return void setActive(null)
     if (last.trackingToken === token) return
+    if (last.cancelado) setActive(null) // lo que se veía era de antes de cancelar
     let off = false
     let timer: ReturnType<typeof setInterval> | null = null
     const stop = () => { if (timer) clearInterval(timer); timer = null }
@@ -83,13 +88,18 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
         if (off || mine !== seq) return
         if ('guardado' in r) {
           seen = null
-          if (r.guardado.status === 'GUARDADO') setActive({ token: last.trackingToken, guardado: r.guardado, cliente: last.cliente })
+          if (r.guardado.status === 'GUARDADO' && last.cancelado) return // una lectura de antes de cancelar
+          if (r.guardado.status === 'GUARDADO') setActive({ token: last.trackingToken, guardado: r.guardado, cliente: last.cliente, salio: last.salio })
           else forget()
           return
         }
         avisarSiCambio(store.host, store.slug, last.trackingToken, seen, r) // W4: «Mi cuenta» se vuelve a leer
         seen = r
+        // Pagó y volvió directo aquí, sin pasar por su seguimiento: otra compra igual ya es otra. Con el banco confirmando el que se prepara al
+        // llegar, todavía no (la misma regla que TrackingScreen): se abriría otra página de pago.
+        if (r.status !== 'AWAITING_PAYMENT' && r.alLlegar?.pagado !== false) soltarCompraConTarjeta(store.slug, last.trackingToken)
         if (isFinalStatus(r.status) && !lateWindowOpen(r)) forget()
+        else if (last.cancelado && r.status === 'PENDING_ACCEPTANCE' && !r.paid) return // una lectura de antes de cancelar
         else setActive({ token: last.trackingToken, tracking: r })
       },
       e => {
@@ -159,6 +169,8 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   const notice = store.notice.value
   const screen = store.screen.value
   const root = useRef<HTMLDivElement>(null)
+  const { busy, pending, recotiza } = checkoutOf(store)
+  const enCamino = !store.salida && screen !== 'tracking' && ((busy.value && !recotiza.value) || (pending.value && EN_LA_TIENDA.has(screen)))
   const from = useRef(screen)
   // Pulido W6: en «entrar» y «Mi cuenta» hay UN solo «atrás», el de la tienda. Lo de adentro le presta su paso anterior (`pasoAtras`); sin
   // él, sale a la pantalla de donde vino (entrar: carrito, datos…) o al menú («Mi cuenta»).
@@ -217,13 +229,22 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
     titulo.style.outline = 'none'
     titulo.focus({ preventScroll: true })
   }, [puerta])
+  // `EnCamino` aparece o se va sin cambiar de pantalla: igual que con la puerta. La primera vista al cargar la página no mueve nada.
+  const estaba = useRef(enCamino)
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el || estaba.current === enCamino) return
+    estaba.current = enCamino
+    if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' })
+    if (focusLost(el)) el.querySelector<HTMLElement>('.avq-o-title')?.focus({ preventScroll: true })
+  }, [enCamino])
   const pid = store.productId.value
   const changedAt = useRef(-Infinity)
   const mounted = useRef(false)
   useLayoutEffect(() => {
     if (mounted.current) changedAt.current = performance.now()
     mounted.current = true
-  }, [screen, pid, pasoAtras, puerta]) // pulido W6: un paso atrás dentro de la pantalla también cambia la vista (un doble toque no salta dos)
+  }, [screen, pid, pasoAtras, puerta, enCamino]) // pulido W6: un paso atrás dentro de la pantalla también cambia la vista (un doble toque no salta dos)
   // Una pregunta que aparece («El precio cambió», «El paquete de tu pedido cambió») también: el segundo toque de «Pedir» o de «Reintentar»
   // caería en «Confirmar» (o en «Pedir», otra vez activo) y la contestaría sin leerla. Cada pregunta es un objeto nuevo; al irse, nada. Lo
   // mismo con «Tu salida cambió…» (hz:a5bfc2b4:D1), y otra vez si la hora vuelve a cambiar.
@@ -244,10 +265,20 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
   // D16: sin sesión, «Entrar» no sale si el SERVIDOR dice que el negocio no tiene nada de cuenta (sin el campo, como antes). Con sesión,
   // «Mi cuenta» sale siempre: ahí están sus pedidos y su «Cerrar sesión» (codex-d16-r1 #1).
   const conSesion = checkoutOf(store).conSesion.value
+  // Un folio guardado con dueña, y alguien tocó «Cerrar sesión» desde entonces: quien sigue sin sesión puede ser otra persona.
+  const deQuienSalio = (a: { cliente?: string; salio?: string | null }) => !conSesion && !!a.cliente && a.salio !== undefined && a.salio !== salidaDe(store.slug)
   // Sin su sesión no hay a qué cuenta ligarle el número: al carrito, que lo dice y se cotiza sin ella.
   useLayoutEffect(() => { if (screen === 'whatsapp' && !conSesion) store.go('cart') }, [screen, conSesion])
   const hayCuenta = conSesion || info?.cuentaConBeneficios !== false
   const tz = info?.venue.timezone ?? 'America/Mexico_City'
+  if (enCamino)
+    return (
+      <div ref={root} class="avq-o-root" style={{ ['--avq-accent' as any]: accent }} onClickCapture={dropEarly}>
+        <style>{STORE_CSS}</style>
+        {hasBrand && <header class="avq-o-head"><VenueMark small />{name && <span class="avq-o-head__name">{name}</span>}</header>}
+        <EnCamino />
+      </div>
+    )
   return (
     <div ref={root} class="avq-o-root" style={{ ['--avq-accent' as any]: accent }} onClickCapture={dropEarly}>
       <style>{STORE_CSS}</style>
@@ -275,7 +306,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
         </header>
       )}
       {notice && <Notice tone="neutral" text={notice} action={{ label: t('common.close'), onClick: () => { store.notice.value = null } }} />}
-      {active && screen !== 'tracking' && screen !== 'cuenta' && (!('guardado' in active) || guardadoVisible(active.cliente, conSesion, clienta)) && (
+      {active && screen !== 'tracking' && screen !== 'cuenta' && (!('guardado' in active) || (guardadoVisible(active.cliente, conSesion, clienta) && !deQuienSalio(active))) && (
         <Notice tone="neutral" {...reminder(active)}
           action={{ label: t('tracking.view'), onClick: () => { store.trackingToken.value = active.token; store.go('tracking') } }} />
       )}
@@ -321,7 +352,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
       {screen === 'entrar' && (
         <div class="avq-o-entrar">
           <button type="button" class="avq-o-back" aria-label={t(pasoAtras ? 'entrar.atras' : 'entrar.back')}
-            onClick={() => (pasoAtras ? pasoAtras() : store.go(vinoDe.current))}><Back /></button>
+            onClick={() => (pasoAtras ? pasoAtras() : regresar(store, vinoDe.current))}><Back /></button>
           {/* Con un paquete en el pedido se entra para comprarlo (sin cuenta no se vende), se llegue por donde se llegue: se dice eso. */}
           <EntrarConCuenta slug={store.slug} negocio={name} t={createT(store.locale)} onEntro={r => entroEnLaTienda(store, r, paraPagar.current ? 'details' : 'cart')} alCambiarAtras={prestarAtras}
             introAlInicio={traePaquete(store.cart.value) ? t('entrar.paquete') : undefined} />
@@ -332,9 +363,9 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
       {screen === 'whatsapp' && conSesion && (
         <div class="avq-o-entrar">
           <button type="button" class="avq-o-back" aria-label={t(pasoAtras ? 'entrar.atras' : 'entrar.back')}
-            onClick={() => (pasoAtras ? pasoAtras() : store.go('details'))}><Back /></button>
+            onClick={() => (pasoAtras ? pasoAtras() : regresar(store, 'details'))}><Back /></button>
           <CambiarNumero slug={store.slug} superficie="pedidos" t={createT(store.locale)} paraPedido confirmar={paginaDe(store.slug, 'pedidos')?.datos as ClienteDeSesion}
-            token={() => paginaDe(store.slug, 'pedidos')?.token ?? null} onListo={r => { entroEnLaTienda(store, r, null); store.go('details') }}
+            token={() => paginaDe(store.slug, 'pedidos')?.token ?? null} onListo={r => { entroEnLaTienda(store, r, null); regresar(store, 'details') }}
             onReentrar={() => store.go('entrar')} on401={(_e, tkn) => soltar401(store, tkn)} alCambiarAtras={prestarAtras} />
         </div>
       )}

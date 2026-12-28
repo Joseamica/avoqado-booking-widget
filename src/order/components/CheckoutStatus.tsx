@@ -2,19 +2,20 @@ import { h } from 'preact'
 import { useContext } from 'preact/hooks'
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
-import { checkoutOf, horaNueva, pideRevisar, retry, send } from '../checkout'
+import { checkoutOf, comprobarAhora, horaNueva, pideRevisar, retry, send } from '../checkout'
 import { pendingAttempt } from '../attempt'
 import { formatMXN } from '../money'
 import { aQueHora } from '../salida'
 import { packContentsText } from './lineOptions'
 import { Notice } from './StoreStatusBanner'
+import { Spinner } from '../../components/ui/Spinner'
 
 /** «Café gratis» ⇒ «café gratis» dentro de una frase. */
 const enFrase = (s: string) => s.charAt(0).toLocaleLowerCase('es') + s.slice(1)
 
 /**
- * Lo que quedó del último envío: «el precio cambió» (sólo se manda con el toque), el error con «Reintentar» si el intento
- * sigue vivo, o el aviso de un intento pendiente (también tras recargar). Se pinta en UN lugar por pantalla. Son tarjetas de la
+ * Lo que quedó del último envío: «el precio cambió» (sólo se manda con el toque), el error o, para una salida, «Reintentar» si su intento
+ * sigue vivo (también tras recargar). Se pinta en UN lugar por pantalla. Son tarjetas de la
  * tienda (`Notice`): sin red es un estado normal (ámbar, nube tachada), no un fallo en rojo.
  */
 function UltimoEnvio() {
@@ -115,6 +116,30 @@ function UltimoEnvio() {
       : <Notice tone="warn" icon="cloudOff" text={t('checkout.pending')} action={{ label: t('common.retry'), onClick: () => void retry(store) }} />
   }
   return null
+}
+
+/**
+ * hz:16b4e757:D4: en la tienda normal, mientras su pedido va en camino o se averigua cómo terminó, esto tapa la pantalla (OrderApp): no hay nada
+ * que tocar ni que cambiar hasta saberlo, y al irse la de antes sigue como la dejó.
+ */
+export function EnCamino() {
+  const store = useContext(OrderStoreContext)!
+  const t = createOrderT(store.locale)
+  const c = checkoutOf(store)
+  // Al abrir con uno sin respuesta todavía no empieza la pregunta (`pending`): ya se dice que se está comprobando.
+  const a = c.averigua.value
+  const tarda = !!a?.tarda
+  const averigua = !!a || !c.busy.value
+  const tel = store.info.value?.contact?.phone
+  return (
+    <div role="status" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', padding: '48px 16px', textAlign: 'center' }}>
+      <Spinner size={32} />
+      <h2 class="avq-o-title" tabIndex={-1}>{t(tarda ? 'checkout.tarda' : averigua ? 'checkout.comprobando' : 'checkout.enviando')}</h2>
+      {averigua && <p style={{ margin: 0 }}>{t(a?.sinRed ? 'checkout.comprobandoSinRed' : tarda ? 'checkout.tardaAyuda' : 'checkout.comprobandoAyuda')}</p>}
+      {tarda && tel && <p style={{ margin: 0 }}>{t('checkout.tardaTelefono')} <a href={`tel:${tel.replace(/[^\d+]/g, '')}`} style={{ color: 'inherit', whiteSpace: 'nowrap' }}>{tel}</a></p>}
+      {tarda && <button type="button" class="avq-o-btn avq-o-btn--neutral" disabled={!a?.puedeYa} onClick={() => comprobarAhora(store)}>{t('checkout.comprobarAhora')}</button>}
+    </div>
+  )
 }
 
 /** Lo del último envío. Para una salida (hz:a5bfc2b4:D1), antes va que su hora cambió. */

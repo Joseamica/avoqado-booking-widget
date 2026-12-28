@@ -1,11 +1,13 @@
 import type { CreateOrderBody, CreatedCardOrder, CreatedOrder, EleccionDeBeneficios, GuardadoVista, Menu, MenuDeLaRed, Quote, QuoteItem, StoreInfo, Tracking, TrackingResponse } from './types'
+import type { PagadoAlLlegar } from '../types'
 import { aplicarRenovacion, soltarLaPagina, type SesionEmitida } from '../lib/sesionDeCliente'
 import { loadSession } from './session'
 
 export const API_BASE: string =
   (import.meta.env?.VITE_API_URL as string | undefined) || 'https://api.avoqado.io/api/v1/public'
 
-const TIMEOUT_MS = 15_000
+/** Lo más que un envío puede ir en camino: después, el navegador lo corta. */
+export const TIMEOUT_MS = 15_000
 
 /**
  * Un error de la API con las dos formas del servidor unidas: la pública `{success:false, code, error, details}` y la global
@@ -136,6 +138,20 @@ export const createOrder = (slug: string, body: CreateOrderBody, opts: { idempot
       soltarAntes: !!body.customer.phone,
     }),
   )
+
+/**
+ * hz:16b4e757:D4: cómo terminó un pedido cuya respuesta se perdió. `CERRADO`: no se creó y con esa llave ya nunca se crea. `EXISTE`: su
+ * seguimiento; con tarjeta, el estado del borrador y su página de pago. Si el banco no da la página, 502 `CARD_PROVIDER_UNAVAILABLE`.
+ */
+export type Desenlace =
+  | { estado: 'CERRADO' }
+  | {
+      estado: 'EXISTE'; trackingToken: string; orderNumber: string; guardado?: true; status?: string; checkoutUrl?: string
+      /** hz:be9ff982:D1: pagado (o confirmándose) y espera a que llegue, como en el seguimiento. */
+      alLlegar?: PagadoAlLlegar
+    }
+export const resolveOrder = (slug: string, idempotencyKey: string) =>
+  data(send<{ data: Desenlace }>(`${ordering(slug)}/orders/resolve`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } }))
 
 /** Un pedido guardado (pagar al llegar) que todavía no llega a caja responde `{ guardado }`; tras «Ya llegó», el seguimiento de hoy. */
 export const getTracking = (slug: string, trackingToken: string) =>

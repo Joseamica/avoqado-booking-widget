@@ -850,6 +850,12 @@
             history.replaceState(null, '', '/' + slug + '/pedido/' + encodeURIComponent(token) + (trackQs ? '?' + trackQs : ''))
           } catch (err) { /* sin historial: la liga sigue en el aviso */ }
         })
+        // Al volver al menú, recargar ya no debe abrir el pedido anterior.
+        orderEl.addEventListener('avoqado:menu-abierto', function () {
+          try {
+            history.replaceState(null, '', '/' + slug + window.location.search)
+          } catch (err) { /* sin historial: recargar abre el pedido, como antes */ }
+        })
         // Mientras baja widget.js: en cuanto la tienda se pinta, esto deja de verse (vive fuera de su shadow root).
         orderEl.innerHTML = '<div class="loading">' + (orderLocale === 'en' ? 'Loading…' : 'Cargando…') + '</div>'
         var orderMount = document.getElementById('mount')

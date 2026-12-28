@@ -7,7 +7,7 @@ import { API_BASE } from '../api'
 import {
   alCarrito, beneficiosCotizados, buildOrderBody, checkoutOf, cuerpoFijo, empezarDeNuevo, errorText, llenarConSuCuenta, send, telefonoDeLaSesion, telefonoParaDecir,
 } from '../checkout'
-import { pendingAttempt, seComparte } from '../attempt'
+import { pendingAttempt } from '../attempt'
 import { esPack, traePaquete } from '../cart'
 import { hastaCuando } from '../hours'
 import { formatMXN } from '../money'
@@ -68,9 +68,9 @@ export function DetailsScreen() {
   const sinPago = q?.total === 0
   const choose = !paquete && !sinPago && enLinea && !soloTarjeta(info)
   // Sin elegir: en «Mi equipo» la tarjeta (no pide código); en «Nadie» sólo con sesión, porque sin ella «Pedir» llevaría a entrar
-  // (ronda 1, Ruling 46). Las dos opciones siguen a la vista. Pasada por familias (Ruling 83): con un pedido en camino o la pregunta del
-  // precio a la vista, el medio que se ve es el que se manda (`cuerpoFijo`); con el pedido en camino, además, el radio no se mueve.
-  const pendiente = c.pending.value
+  // (ronda 1, Ruling 46). Las dos opciones siguen a la vista. Pasada por familias (Ruling 83): con la pregunta del precio a la
+  // vista, el medio que se ve es el que se manda (`cuerpoFijo`). Mientras un pedido va en camino esta pantalla no está (la tapa `EnCamino`, OrderApp).
+  const f = c.feedback.value
   const fijo = cuerpoFijo(store)
   const payment: PaymentMode = fijo?.paymentMode ?? (paquete || sinPago || !enLinea ? 'PAY_AT_PICKUP'
     : !choose ? 'CARD_ONLINE'
@@ -97,9 +97,8 @@ export function DetailsScreen() {
   // Lo mismo si el pedido lleva algo de su cuenta (lo que cubre su paquete, su premio, puntos o cupón; lo que eligió y no se pudo usar no
   // cuenta): el SERVIDOR sólo lo da si el teléfono es el que esa cuenta probó. Una vez que lo llevó se queda hasta salir de aquí: el campo no
   // va y viene mientras se vuelve a cotizar.
-  const llevoLoSuyo = useRef(false)
-  if (q && (q.lines.some(l => l.conPaquete?.unidades) || beneficiosCotizados(store, q))) llevoLoSuyo.current = true
-  const deSuCuenta = !salida && !nadie && c.conSesion.value && llevoLoSuyo.current
+  if (q && (q.lines.some(l => l.conPaquete?.unidades) || beneficiosCotizados(store, q))) c.llevoLoSuyo = true
+  const deSuCuenta = !salida && !nadie && c.conSesion.value && c.llevoLoSuyo
   const suTelefono = deSuCuenta ? telefonoParaDecir(store) : null
   const name = d.name.trim()
   const email = d.email.trim()
@@ -115,20 +114,13 @@ export function DetailsScreen() {
   // SERVIDOR). Con su pedido en camino se espera la respuesta.
   const cerrada = salida?.oferta.value?.permitido === false
   useLayoutEffect(() => { if (cerrada && !busy) alCarrito(store) }, [cerrada, busy])
-  const f = c.feedback.value
-  // Limpieza final (3): con un pedido pendiente, la línea del radio dice sólo lo que puede hacer: entrar otra vez (su sesión se cerró: no hay
-  // «Reintentar»), sólo empezar de nuevo (su cuenta está desactivada: tampoco), o reintentar. Mientras va en camino, nada.
-  // Ajuste final (Ruling 111): una compra con tarjeta pendiente se recupera con SU llave antes de empezar otra (pudo pagarse en otra pestaña):
-  // sin «Empezar de nuevo» mientras «Reintentar» o entrar otra vez la puedan traer. Sólo con la cuenta desactivada (no hay cómo traerla).
-  // Pedir sin caja prendida: un intento «al llegar» sigue la misma regla (reintentar o verificar el teléfono lo traen con su llave).
-  const intento = pendingAttempt(store.ambito)
-  const deTarjeta = intento?.body.paymentMode === 'CARD_ONLINE' || intento?.body.modalidad === 'AL_LLEGAR'
+  // Para una salida con un pedido sin respuesta, una línea dice lo que puede hacer: entrar otra vez (su sesión se cerró: no hay «Reintentar»),
+  // empezar de nuevo (su cuenta está desactivada: tampoco; Ruling 111), o reintentar. Mientras va en camino, nada.
+  const pendiente = !!salida && c.pending.value
   const sinSalida = f?.kind === 'error' && !f.retryable
   const bloqueo = !pendiente || busy ? null
-    : intento?.requiereEntrar || f?.kind === 'sesionParaTerminar' ? (deTarjeta ? 'details.payLockedCardSesion' : 'details.payLockedSesion')
-    : sinSalida ? 'details.payLockedSolo'
-    : deTarjeta ? 'details.payLockedCard' : 'details.payLocked'
-  const empezar = !!bloqueo && (!deTarjeta || sinSalida)
+    : pendingAttempt(store.ambito)?.requiereEntrar || f?.kind === 'sesionParaTerminar' ? 'details.payLockedCardSesion'
+    : sinSalida ? 'details.payLockedSolo' : 'details.payLockedCard'
   const open = puedePedir(info)
   // Con un intento pendiente se manda ESE (el pedido anterior), no lo que hay en pantalla: su «Reintentar» o «Empezar de nuevo».
   // Tras un 409 MODALIDAD_CAMBIO, apagado («Actualizando…») hasta releer /info completo.
@@ -175,12 +167,15 @@ export function DetailsScreen() {
             onInput={(e: any) => set({ name: e.currentTarget.value })} />
         </div>
         {/* El campo es compartido con reservas: `inputId` (sólo con `look="tienda"`) le pone id al número, y así «WhatsApp» es su etiqueta real. */}
-        {nadie ? (<>
+        {/* Donde nadie confirma, la nota va aquí y no en el carrito, también «al llegar»: si abren o cierran mientras tanto, no se pierde de vista. */}
+        {info?.requiresAcceptance === false && !salida && (
           <div class="avq-o-field">
             <label for={`${id}-note`}>{t('details.note')}</label>
             <textarea id={`${id}-note`} class="avq-o-input" rows={2} maxLength={300} placeholder={t('details.notePlaceholder')} value={d.note}
               onInput={(e: any) => set({ note: e.currentTarget.value })} />
           </div>
+        )}
+        {nadie ? (<>
           {/* W4 (1b): sin sesión, entrar para usar sus premios en ESTE pedido (de regreso al carrito, donde se eligen). D16: sólo si el negocio tiene algo de cuenta. */}
           {!c.conSesion.value && info?.cuentaConBeneficios !== false && (
             <div class="avq-o-why">
@@ -203,7 +198,7 @@ export function DetailsScreen() {
             onInput={(e: any) => set({ email: e.currentTarget.value })} />
         </div>
         </>}
-        {paquete && !pendiente && (
+        {paquete && (
           <div class="avq-o-field">
             {/* Lo que va a recibir, de la misma cotización que se manda (su `packVersion`). */}
             {q?.packs?.map(p => p.packContents && (
@@ -227,7 +222,6 @@ export function DetailsScreen() {
                 <div key={m} class="avq-o-opt">
                   <label class="avq-o-opt__main">
                     <span class="avq-o-opt__mark">
-                      {/* Ronda 3 (Minor 4) y Ruling 83: con «Pedir» en camino, o un pedido pendiente, no se cambia (se manda el de ese pedido). */}
                       <input class="avq-o-opt__input" type="radio" name={`${id}-pay`} checked={payment === m} disabled={busy || pendiente} onChange={() => elegir(m)}
                         aria-describedby={m === 'CARD_ONLINE' && valeHasta && nadie && !pendiente ? `${id}-nota` : undefined} />
                     </span>
@@ -237,22 +231,17 @@ export function DetailsScreen() {
                 </div>
               ))}
             </div>
-            {/* D661: en «Nadie» la tarjeta es de su cuenta; sin sesión, «Pedir» la lleva a entrar y la regresa aquí. Ajuste final (Ruling 113): las
-                condiciones de una compra nueva no se dicen con un pedido pendiente (puede ser de otro modo: se resuelve como se mandó). */}
-            {nadie && card && !c.conSesion.value && !pendiente && <p class="avq-o-help">{t('details.cardNeedsAccount')}</p>}
+            {/* D661: en «Nadie» la tarjeta es de su cuenta; sin sesión, «Pedir» la lleva a entrar y la regresa aquí. */}
+            {nadie && card && !c.conSesion.value && <p class="avq-o-help">{t('details.cardNeedsAccount')}</p>}
           </div>
         )}
-        {/* Ajuste final (Ruling 114): el pedido pendiente y su salida, también sin selector (un solo medio): con la cuenta desactivada no hay
-            «Reintentar» y «Empezar de nuevo» es la única. */}
         {bloqueo && (
           <div class="avq-o-field">
             <p class="avq-o-help">{t(bloqueo)}</p>
-            {empezar && <>
+            {sinSalida && <>
               <button type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => empezarDeNuevo(store)}>{t('details.startOver')}</button>
-              {/* Limpieza final (5): si el pendiente ya llegó, empezar de nuevo hace otro (uno de caja no se comparte, R54; uno con tarjeta sólo
-                  se suelta con la cuenta desactivada, Ruling 111). Si se comparte (hz:a5bfc2b4:D1) y ella sigue en su cuenta, el mismo carrito
-                  recupera su llave: no lo repite. */}
-              {!(intento && seComparte(intento.body) && c.conSesion.value) && <p class="avq-o-help">{t('details.startOverRepeats')}</p>}
+              {/* Limpieza final (5): si el pendiente ya llegó, empezar de nuevo hace otro. */}
+              <p class="avq-o-help">{t('details.startOverRepeats')}</p>
             </>}
           </div>
         )}

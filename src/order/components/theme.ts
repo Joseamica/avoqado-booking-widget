@@ -404,6 +404,8 @@ textarea.avq-o-input{min-height:0;padding:12px 14px;resize:none}
 .avq-o-where__actions>a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;background:${T.surface};color:${T.ink};font-weight:600;text-decoration:none}
 .avq-o-where__actions>a>svg{flex:none}
 .avq-o-track__cancel{padding-top:20px}
+.avq-o-track__pay{display:flex;flex-direction:column;gap:10px;padding:20px 16px 0}
+.avq-o-track__pay>.avq-o-notice{margin:0}
 .avq-o-track__cancel>.avq-o-btn--quiet{margin:0 8px}
 .avq-o-track__ask{display:flex;flex-direction:column;gap:12px;margin:0 16px}
 .avq-o-track__ask>p{margin:0;font-weight:600}

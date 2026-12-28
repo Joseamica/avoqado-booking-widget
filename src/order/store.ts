@@ -4,7 +4,8 @@ import { createContext } from 'preact'
 import { signal, type Signal } from '@preact/signals'
 import { infoParaSalida } from './alLlegar'
 import { ApiError, getInfo, getMenu } from './api'
-import { loadCart, saveCart, type Cart } from './cart'
+import { abrirCarrito, guardarCarrito, leerCarrito } from './attempt'
+import { loadCart, saveCart, storageKey as carritoKey, type Cart } from './cart'
 import { getSalida, type SalidaDisponible } from './salida'
 import { loadSession } from './session'
 import { abrirPagina, alCambiarLaPagina, ambitoDeSalida, sesionParaMandar, soltarLaPagina } from '../lib/sesionDeCliente'
@@ -54,6 +55,10 @@ export interface OrderStore {
   infoError: Signal<ApiError | null>
   menu: Signal<Menu | null>
   cart: Signal<Cart>
+  /** hz:16b4e757:D4: el de la tienda normal es uno para todas las pestañas: lo pone como está guardado. `true`: otra lo había cambiado. */
+  releerCarrito: () => boolean
+  /** Sube cada vez que `releerCarrito` lo cambió. */
+  cambioAfuera: Signal<number>
   quote: Signal<Quote | null>
   productId: Signal<string | null>
   trackingToken: Signal<string | null>
@@ -95,7 +100,8 @@ export function createOrderStore(
   const info = signal<StoreInfo | null>(null)
   const infoError = signal<ApiError | null>(null)
   const menu = signal<Menu | null>(null)
-  const cart = signal<Cart>(loadCart(ambito))
+  const cart = signal<Cart>(opts.salida ? loadCart(ambito) : abrirCarrito(slug))
+  const cambioAfuera = signal(0)
   // W1 (codex-r7 H1): crear la tienda ABRE la página de ese negocio (también si abre directo en el seguimiento), nunca al primer uso.
   abrirPagina(slug, 'pedidos', () => loadSession(slug))
   const screen = signal<Screen>(trackingToken.value ? 'tracking' : 'menu')
@@ -106,7 +112,25 @@ export function createOrderStore(
   let lecturas = 0
   let vigenteDesde = 0
 
-  const unsubscribeCart = cart.subscribe(c => saveCart(ambito, c))
+  /** El carrito guardado, como lo conoce esta pestaña. */
+  let visto = JSON.stringify(cart.peek())
+  const releerCarrito = () => {
+    if (opts.salida) return false
+    const { texto, lineas } = leerCarrito(slug)
+    if (texto === visto) return false
+    visto = texto
+    cart.value = lineas
+    cambioAfuera.value++
+    return true
+  }
+  const unsubscribeCart = cart.subscribe(c => {
+    if (opts.salida) return saveCart(ambito, c)
+    const texto = JSON.stringify(c)
+    // Si otra pestaña lo cambió y ésta no se había enterado (estaba dormida), vale lo guardado: no se pisa (y se le dice).
+    if (texto === visto || releerCarrito()) return
+    guardarCarrito(slug, c)
+    visto = texto
+  })
   const salida: SalidaDeLaTienda | null = opts.salida
     ? {
         ...opts.salida,
@@ -213,6 +237,13 @@ export function createOrderStore(
   // Volver a la pestaña con la tienda no abierta (o sin carta) pregunta en el acto: el comensal no espera hasta un minuto más.
   const onVisible = () => { if (document.visibilityState === 'visible' && waiting()) void otraVez() }
   document.addEventListener('visibilitychange', onVisible)
+  // El carrito, al día: cuando otra pestaña lo cambia, al volver a ésta y si el navegador la regresa como estaba («atrás» desde el banco).
+  const alCambiarElCarrito = (e: Event) => {
+    if (e.type !== 'storage' || [carritoKey(slug), null].includes((e as StorageEvent).key)) releerCarrito()
+  }
+  document.addEventListener('visibilitychange', alCambiarElCarrito)
+  window.addEventListener('storage', alCambiarElCarrito)
+  window.addEventListener('pageshow', alCambiarElCarrito)
 
   // UN solo temporizador (el de /info también pide la carta cuando le toca): cada 60 s, pero sólo si la pestaña se ve (una oculta no gasta red).
   function schedule() {
@@ -238,6 +269,8 @@ export function createOrderStore(
     infoError,
     menu,
     cart,
+    releerCarrito,
+    cambioAfuera,
     quote: signal<Quote | null>(null),
     productId: signal<string | null>(null),
     trackingToken,
@@ -306,6 +339,9 @@ export function createOrderStore(
       unsubscribeCart()
       dejarDeOir?.()
       document.removeEventListener('visibilitychange', onVisible)
+      document.removeEventListener('visibilitychange', alCambiarElCarrito)
+      window.removeEventListener('storage', alCambiarElCarrito)
+      window.removeEventListener('pageshow', alCambiarElCarrito)
       if (timer) clearTimeout(timer)
       timer = null
     },

@@ -3,8 +3,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 
 import { OrderStoreContext } from '../store'
 import { createOrderT } from '../i18n'
 import { ApiError, requestOrderingOtp } from '../api'
-import { pendingAttempt } from '../attempt'
-import { checkoutOf, errorText, phoneToVerify, recotizarAlEntrar, send, verifyPhone } from '../checkout'
+import { checkoutOf, errorText, phoneToVerify, porVerificar, recotizarAlEntrar, send, verifyPhone } from '../checkout'
 import { OtpInput } from '../../components/ui/OtpInput'
 import { CheckoutStatus } from './CheckoutStatus'
 import { Notice } from './StoreStatusBanner'
@@ -101,7 +100,7 @@ export function OtpScreen() {
   }, [phone])
 
   const verify = async (value: string) => {
-    const body = pendingAttempt(store.ambito)?.body ?? c.lastBody.value
+    const body = porVerificar(store)
     if (verifying || !phone || !body) return
     setVerifying(true)
     setError(null)
@@ -123,10 +122,16 @@ export function OtpScreen() {
     setVerifying(false)
     // codex-r8 H3: la sesión de la página cambió mientras se verificaba (salió, entró otra): no se manda nada.
     if (!vigente) return setCode('')
-    if (!sigue) return
+    // hz:16b4e757:D4: se regresó mientras se verificaba (quizá está cambiando algo): no se manda nada; lo manda su «Pedir», ya sin código.
+    if (!sigue || store.screen.value !== 'otp') return
+    // El código ya hizo lo suyo: de vuelta a «Tus datos», donde se ve lo que se manda y se contesta lo que pregunte (un precio nuevo, otro código).
+    if (!store.salida) store.go('details')
     // Verificado y aun así el pedido pide código (sesión que no se guardó, 401 otra vez): se dice, no se queda callado.
-    const r = await send(store, body)
-    if (r.kind === 'needsOtp') setError({ text: t('otp.notUsable'), offline: false })
+    const r = await send(store, store.salida ? body : c.lastBody.value, true)
+    if (r.kind === 'needsOtp') {
+      if (store.salida) setError({ text: t('otp.notUsable'), offline: false })
+      else c.feedback.value = { kind: 'error', message: t('otp.notUsable'), retryable: false } // esta pantalla ya es otra
+    }
     // Limpieza final (4): la sesión cambió mientras iba (salió en otro lado; Ruling 84): su respuesta ya no se pinta aquí. Se dice con calma
     // dónde verlo, sin afirmar que llegó, y se sale del código.
     else if (r.kind === 'ajena') {
