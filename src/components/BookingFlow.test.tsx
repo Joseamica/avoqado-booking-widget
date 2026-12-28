@@ -6843,6 +6843,13 @@ describe('hz:dfe25992:D11 · siempre la hora del negocio, sin preguntar', () => 
     expect(screen.getByRole('button', { name: '7 de octubre de 2026' }).style.border).toContain('1.5px')
   })
 
+  it('citas: «Ir a la siguiente disponible» en otro mes también lleva el calendario a ese día (hz:bea1acdf:D3)', async () => {
+    vi.mocked(api.getAvailability).mockResolvedValue({ slots: [] } as any)
+    render(<BookingFlow props={props()} />); await flush()
+    await tocar('31 de octubre de 2026'); await tocar(/siguiente disponible/)
+    expect(screen.getByRole('button', { name: '1 de noviembre de 2026' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('citas: sin día elegido abre en el mes de hoy del negocio, y «atrás» nunca pasa de él (hz:bea1acdf:D3)', async () => {
     vi.setSystemTime(new Date('2026-11-01T05:30:00Z')) // 00:30 del 1 de noviembre en Cancún; en su teléfono todavía es octubre
     negocioEn('America/Cancun')

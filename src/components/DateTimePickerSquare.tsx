@@ -304,7 +304,7 @@ export function DateTimePickerSquare({
           ) : !hasAnySlot && sinHoras ? sinHoras : !hasAnySlot ? (
             <NoAvailabilityBlock
               nextAvailableDay={nextAvailableDay}
-              onPickNext={(d) => onSelectDate(format(d, 'yyyy-MM-dd'))}
+              onPickNext={(d) => { setViewMonth(startOfMonth(d)); onSelectDate(format(d, 'yyyy-MM-dd')) }}
               onJoinWaitlist={onJoinWaitlist}
               locale={locale}
               dateFnsLocale={dateFnsLocale}
