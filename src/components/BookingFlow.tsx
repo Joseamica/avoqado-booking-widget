@@ -1986,6 +1986,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           venuePhone={info.phone}
           enVentana={props.enVentana}
           t={t}
+          alSalir={() => {
+            clearCustomerSession(props.venue)
+            setGuestDraft(null) // lo que escribió es de quien sale, no de quien reserve después en esta pestaña (hz:7adb287b:D1)
+          }}
           onBack={() => {
             showPortal.value = false
             portalData.value = null

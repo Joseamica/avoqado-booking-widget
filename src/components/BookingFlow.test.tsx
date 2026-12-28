@@ -2243,6 +2243,26 @@ it('🔴 red lenta: el apartado se rechaza cuando ya escribió sus datos; al ele
   expect((screen.getByLabelText(/Teléfono/) as HTMLInputElement).value).toContain('5512345678'.slice(-4))
 })
 
+it('🔴 si «Cierra sesión» después de ese rechazo, quien reserve luego en la misma pestaña no ve sus datos (hz:7adb287b:D1)', async () => {
+  const VACIA = { items: [], total: 0, nextCursor: null }
+  vi.mocked(api.getCustomerCredits).mockResolvedValue([] as any)
+  vi.mocked(api.getCustomerPortal).mockResolvedValue({ customer: { ...ANA, loyaltyPoints: 0, totalVisits: 0 }, credits: { purchases: [] }, reservations: { upcoming: [], past: [] },
+    invitadaRequiereEntrar: false, descuentos: VACIA, tarjetas: VACIA, pedidos: VACIA, otraFicha: null } as any)
+  await entra('tok-ana', ANA)
+  let rechaza!: (e: unknown) => void
+  vi.mocked(api.createHold).mockImplementationOnce(() => new Promise((_, no) => { rechaza = no }))
+  await openAppointmentForm()
+  fireEvent.input(screen.getByLabelText(/Peticiones/), { target: { value: 'Soy alérgica' } })
+  await act(async () => rechaza({ status: 409, data: { message: 'Este horario ya no está disponible. Por favor elige otro horario.' } })); await flush()
+  await act(async () => { state.showPortal.value = true }); await flush()
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' })); await flush()
+  expect(state.customerToken.value).toBeNull()
+  await act(async () => { state.showPortal.value = false }); await flush()
+  fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+  expect((screen.getByLabelText(/Peticiones/) as HTMLTextAreaElement).value).toBe('')
+  expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('')
+})
+
 // hz:7adb287b:D3: con la página abierta desde antes de las 22:00, el cajón seguía diciendo «Abierto · Cierra a las 22:00».
 it('🔴 le repite a la página si el negocio está abierto, con la hora de ese momento, y lo que manda se puede copiar', async () => {
   const dia = { enabled: true, ranges: [{ open: '09:00', close: '22:00' }] }
