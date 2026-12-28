@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import App from '../App'
 import type { WidgetProps } from '../types'
 import { createT } from '../i18n'
@@ -20,7 +20,11 @@ interface BookButtonAppProps {
  * Used as <avoqado-book-button venue="slug"> on any page.
  */
 export function BookButtonApp(props: BookButtonAppProps) {
-  const [open, setOpen] = useState(false)
+  // hz:dfe25992:D21: si la cierra sin saber cómo quedó su reserva, se esconde en vez de quitarse. Su formulario es quien sabe qué mandó y a qué
+  // pago la llevó: al abrirla otra vez, ella ve cómo quedó y no manda otra.
+  const [ventana, setVentana] = useState<'cerrada' | 'escondida' | 'abierta'>('cerrada')
+  const porSaber = useRef(() => false)
+  const cerrar = () => setVentana(porSaber.current() ? 'escondida' : 'cerrada')
   const tema = useTema(props.theme, props.hostElement)
   const t = createT(props.locale)
   const text = props.buttonText || t('actions.open')
@@ -33,6 +37,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
     mode: 'inline',
     serviceId: props.serviceId,
     enVentana: true,
+    porSaber,
     hostElement: props.hostElement,
   }
 
@@ -41,7 +46,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
       {/* Trigger button */}
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => setVentana('abierta')}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -70,16 +75,16 @@ export function BookButtonApp(props: BookButtonAppProps) {
       </button>
 
       {/* Modal overlay */}
-      {open && (
+      {ventana !== 'cerrada' && (
         <div
           style={{
             position: 'fixed', inset: 0, zIndex: 99999,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            display: ventana === 'abierta' ? 'flex' : 'none', alignItems: 'center', justifyContent: 'center',
           }}
         >
           {/* Backdrop */}
           <div
-            onClick={() => setOpen(false)}
+            onClick={cerrar}
             style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(2px)' }}
           />
 
@@ -99,7 +104,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
             {/* Close button */}
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={cerrar}
               style={{
                 position: 'sticky', top: '12px', float: 'right',
                 marginRight: '12px', marginTop: '12px',

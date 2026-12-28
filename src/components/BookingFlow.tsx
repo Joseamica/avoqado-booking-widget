@@ -265,6 +265,8 @@ export function formatHoursLabel(
 const enLaPagina: string[] = []
 /** Los de otro negocio, que esperan a que termine para empezar la suya. */
 const esperanSuTurno: Array<() => void> = []
+/** El sitio quitó el último mientras se mandaba: el que ponga después espera a saber cómo quedó, porque no sabe qué se mandó. */
+let laDejaron = false
 
 export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const t = createT(props.locale)
@@ -662,6 +664,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     if (enDuda.current && enDuda.current.slot !== selectedSlot.value) enDuda.current = null // se fue de esa hora: si la vuelve a elegir, es otra reserva
     return !!enDuda.current
   }
+  if (props.porSaber) props.porSaber.current = () =>
+    reservationSubmittingRef.current || noSabeSiQuedo() || ['invitada', 'sin-red', 'no-disponible'].includes(revisionRef.current?.estado ?? '')
   /** Lo que ve en el formulario es lo que se mandó: se cierra desde que toca «Reserva cita» y hasta saber si quedó. */
   const [consulta, setConsulta] = useState<{ form: typeof guestDraftReader.current } | null>(null) // el formulario que está preguntando por sus paquetes
   const consultandoCreditos = !!consulta && consulta.form === guestDraftReader.current
@@ -1044,14 +1048,21 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     return () => {
       enLaPagina.splice(enLaPagina.indexOf(props.venue), 1)
       if (!laManda.current) apartadoEnCurso.current = null // si el apartado contesta después, se suelta
-      if (enLaPagina.length === 0 && !reservationSubmittingRef.current) acabarLaReserva()
+      if (enLaPagina.length > 0) return
+      if (reservationSubmittingRef.current) laDejaron = true
+      else acabarLaReserva()
     }
   }, [props.venue])
+  function empiezaAMandar() {
+    reservationSubmittingRef.current = laManda.current = true
+    laDejaron = false // la marca es de cada envío
+  }
   function terminoDeMandar(seVaAPagar = false) {
     reservationSubmittingRef.current = laManda.current = seVaAPagar
     if (enLaPagina.includes(props.venue)) isLoading.value = false
     if (seVaAPagar) return // `irALaPaginaDePago` avisa si aquí se quedó
-    if (!enLaPagina.includes(props.venue)) acabarLaReserva()
+    if (!enLaPagina.includes(props.venue) || (laDejaron && !bookingResult.value)) acabarLaReserva()
+    laDejaron = false
     esperanSuTurno.splice(0).forEach(sigue => sigue())
   }
 
@@ -1063,8 +1074,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     if (!yaEmpezo()) isLoading.value = true // si ya empezó, a la clienta no se le tapa lo que está llenando
     apiError.value = null
     api.getVenueInfo(props.venue)
-      .then(async info => {
-        if (reservationSubmittingRef.current && !yaEmpezo()) await new Promise<void>(listo => esperanSuTurno.push(listo))
+      .finally(() => (reservationSubmittingRef.current && (laDejaron || !yaEmpezo()) ? new Promise<void>(listo => esperanSuTurno.push(listo)) : undefined))
+      .then(info => {
         if (!vigente) return
         alLeerElNegocio?.(info)
         if (yaEmpezo()) venueDeEsteEstudio.current = venueInfo.value
@@ -2563,7 +2574,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       setRecotizar(n => n + 1)
       return
     }
-    reservationSubmittingRef.current = laManda.current = true
+    empiezaAMandar()
     let expireAfterError = false
     let seFueAPagar = false
     setSubmissionError(null)
@@ -2899,7 +2910,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   async function revisarDeNuevo() {
     const p = revisionRef.current?.pedido
     if (!p?.intento || !p.leer || reservationSubmittingRef.current || confirmandoRef.current) return
-    reservationSubmittingRef.current = laManda.current = true
+    empiezaAMandar()
     isLoading.value = true
     try {
       if (!sigueSiendoEl(p.intento)) return ponerRevision(p, 'cambio-de-cuenta')

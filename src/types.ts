@@ -550,6 +550,8 @@ export interface WidgetProps {
   /** hz:0f02ba7c:D11: vive en la ventana de `<avoqado-book-button>`, que al volver de pagar está cerrada: quien pagó vuelve a la página
    *  general de reservas, que le dice cómo quedó. «‹ Regresar» sigue volviendo al sitio: ahí se guarda su «Pagar». */
   enVentana?: boolean
+  /** Lo llena el formulario: ¿mandó algo y todavía no se sabe cómo quedó? (hz:dfe25992:D21) */
+  porSaber?: { current: () => boolean }
   hostElement: HTMLElement
 }
 
