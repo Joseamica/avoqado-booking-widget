@@ -1718,7 +1718,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const consulta = {
       date,
       productId: selectedProduct.value?.id,
-      ...(usesBaseWindow && productIds.length > 0 ? { productIds } : {}),
+      // hz:bea1acdf:D1: con varios, todos: la preparación de la cita es la más larga de sus servicios, y el SERVIDOR la revisa al apartar.
+      ...(productIds.length > (usesBaseWindow ? 0 : 1) ? { productIds } : {}),
       ...(selectedStaffId.value ? { staffId: selectedStaffId.value } : {}),
       duration: combinedDuration,
       ...(usesBaseWindow ? { windowSemantics: 'base' as const } : {}),
