@@ -5,6 +5,7 @@ import {
   type SesionDeCliente, type Superficie,
 } from '../lib/sesionDeCliente'
 import { loadSession } from '../order/session'
+import { mismoNegocio } from '../lib/depositReturn'
 import { pasaPorServicios } from '../lib/appointmentStaff'
 import type { PublicVenueInfo, Product, PublicSlot, PublicBookingResult, CreditPackPublic, CustomerCreditBalance, CustomerPortalData, FlowType, ModifierSelection, ReservationBranding } from '../types'
 
@@ -84,6 +85,10 @@ export const slotHoldExpiresAt = signal<number | null>(null)
 export const isLoading = signal(false)
 export const apiError = signal<string | null>(null)
 export const toastMessage = signal<{ text: string; type: 'success' | 'error' } | null>(null)
+/** hz:8c06746c:D2: volvió de pagar un paquete de ese negocio. Lo dice cada pieza de ese negocio que haya en la página (`AvisoDelPaquete`) hasta que lo cierre o reserve. */
+export const paquetePagadoEn = signal<{ venue: string; cliente: string | null } | null>(null)
+/** El pago de arriba, si es de este negocio. */
+export const paquetePagadoDe = (venue: string) => (paquetePagadoEn.value && mismoNegocio(paquetePagadoEn.value.venue, venue) ? paquetePagadoEn.value : null)
 
 // Manage booking state
 export const manageSecret = signal<string | null>(null)
@@ -187,8 +192,8 @@ export const activeVenueSlug = signal<string | null>(null)
 export const customerToken = signal<string | null>(null)
 /**
  * D656: «Comprar» un paquete en vuelo, por negocio y para TODA la página: los dos toques de un botón, «Ir al pago» y «Mi cuenta» a la
- * vez, dos portales, «Mi cuenta» cerrada y reabierta. Una petición a la vez; se suelta al terminar, salga bien o mal.
- * ponytail: un candado por negocio; mientras responde una compra, otro «Comprar» del mismo negocio en la página no hace nada.
+ * vez, dos portales, «Mi cuenta» cerrada y reabierta. Un pago a la vez: se suelta si falla, al volver con «atrás» o a los 10 s de irse a pagar.
+ * ponytail: un candado por negocio; mientras hay un pago en camino, otro «Comprar» del mismo negocio en la página sólo avisa.
  */
 export const comprandoPaquete = new Set<string>()
 export const customerInfo = signal<CustomerInfo | null>(null)

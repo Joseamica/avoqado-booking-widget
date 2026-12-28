@@ -54,6 +54,8 @@ const toca = async (el: Element, nombre: string | RegExp) => {
   fireEvent.click(boton); await flush()
 }
 const DIA = '8 de octubre de 2026'
+/** Recién confirmada, la página ignora los toques de 400 ms: el segundo de un doble toque (`dropEarly`). */
+const pasaElDobleToque = () => act(() => new Promise<void>(r => { setTimeout(r, 420) }))
 const elige = async (el: Element, n: number) => { fireEvent.change(en(el).getByRole('combobox'), { target: { value: String(n) } }); await flush() }
 const escribe = async (el: Element, etiqueta: RegExp, valor: string) => { fireEvent.input(en(el).getByLabelText(etiqueta), { target: { value: valor } }); await flush() }
 const datos = async (el: Element) => { await escribe(el, /Nombre/, 'Ana'); await escribe(el, /Teléfono/, '5512345678') }
@@ -63,6 +65,7 @@ const tarda = <T,>() => { let llega!: (v: T) => void; return { promesa: new Prom
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime('2026-10-06T18:00:00Z')
   sessionStorage.clear(); localStorage.clear(); window.history.replaceState({}, '', '/sitio')
+  state.reservationSubmittingRef.current = false; state.olvidarReserva() // la que se fue a pagar en la prueba anterior sigue ocupada 10 s
   vi.mocked(api.getVenueInfo).mockImplementation(async slug => structuredClone(fichas[slug])) // cada respuesta es una ficha nueva, como en la red
   vi.mocked(api.getCreditPacks).mockResolvedValue([])
   vi.mocked(api.getClassSessionsRange).mockResolvedValue({ slots: [{ startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z', productId: 'yoga', productName: 'Yoga', available: true, classSessionId: 'c1', capacity: 10, remaining: 5 }] } as any)
@@ -163,7 +166,7 @@ describe('el sitio agrega, cambia o quita formularios con la página abierta', (
     const primero = await poner('fonda'), segundo = await poner('fonda')
     await toca(primero, DIA); await toca(primero, '10:00'); await escribe(primero, /Nombre/, 'Beto'); await toca(primero, /Atrás|Volver/)
     await toca(segundo, '10:00'); await datos(segundo); await toca(segundo, 'Reservar mesa')
-    await toca(primero, /Reservar de nuevo|Reservar otra/)
+    await pasaElDobleToque(); await toca(primero, /Reservar de nuevo|Reservar otra/)
     await toca(primero, DIA); await toca(primero, '10:00')
     expect((en(primero).getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('')
   })

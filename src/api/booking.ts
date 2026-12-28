@@ -94,7 +94,7 @@ export function walletPassUrl(slug: string, customerId: string): string {
 }
 
 export function getVenueInfo(slug: string): Promise<PublicVenueInfo> {
-  return request(`${BASE}/venues/${slug}/info`)
+  return request(`${BASE}/venues/${slug}/info`, { signal: conTope() })
 }
 
 export function getAvailability(slug: string, params: {
@@ -113,7 +113,7 @@ export function getAvailability(slug: string, params: {
    */
   type?: 'class' | 'appointment'
 }): Promise<PublicAvailabilityResponse> {
-  const q = new URLSearchParams({ date: params.date })
+  const q = new URLSearchParams({ date: params.date, serviceDay: 'true' }) // hz:dfe25992:D33: la noche completa de ese día, con su madrugada
   if (params.duration) q.append('duration', String(params.duration))
   if (params.partySize) q.append('partySize', String(params.partySize))
   if (params.productId) q.append('productId', params.productId)
@@ -121,7 +121,7 @@ export function getAvailability(slug: string, params: {
   if (params.staffId) q.append('staffId', params.staffId)
   if (params.windowSemantics) q.append('windowSemantics', params.windowSemantics)
   if (params.type) q.append('type', params.type)
-  return request(`${BASE}/venues/${slug}/availability?${q}`)
+  return request(`${BASE}/venues/${slug}/availability?${q}`, { signal: conTope() }) // hz:dfe25992:D32: sin tope, «Cargando…» giraba para siempre
 }
 
 /**
@@ -137,7 +137,7 @@ export function getClassSessionsRange(slug: string, params: {
   const q = new URLSearchParams({ dateFrom: params.dateFrom, type: 'class' })
   if (params.dateTo) q.append('dateTo', params.dateTo)
   if (params.productId) q.append('productId', params.productId)
-  return request(`${BASE}/venues/${slug}/availability?${q}`)
+  return request(`${BASE}/venues/${slug}/availability?${q}`, { signal: conTope() })
 }
 
 export function createReservation(
@@ -150,6 +150,7 @@ export function createReservation(
   return request(`${BASE}/venues/${slug}/reservations`, {
     method: 'POST',
     body: JSON.stringify(data),
+    signal: conTope(), // hz:ebce2124:D2: también sin sesión. Pide el SERVIDOR de hz:0f02ba7c:D5: repetirla lleva el mismo número y es la misma
   }, { slug, token })
 }
 
@@ -214,7 +215,7 @@ export function createHold(
 /** Releases a hold the customer no longer needs (e.g. went back to pick a
  *  different slot). Idempotent — missing hold returns 204. */
 export function cancelHold(slug: string, holdId: string): Promise<void> {
-  return request(`${BASE}/venues/${slug}/reservations/hold/${holdId}`, { method: 'DELETE' })
+  return request(`${BASE}/venues/${slug}/reservations/hold/${holdId}`, { method: 'DELETE', signal: conTope() }) // hz:341cde6e:D1: sin tope, «Reservando...» no acababa
 }
 
 /** Absolute/configured endpoint for the unload-time keepalive cleanup. */
@@ -253,6 +254,19 @@ export function cancelReservation(
   })
 }
 
+/**
+ * hz:0e9fdf20:D1: la liga para pagar el anticipo que pidió el personal, o `paid` si ya estaba pagado. hz:0f02ba7c:D5: o la página de pago con
+ * que nació una reserva en línea; `envio` es la marca con que regresa.
+ */
+export function payRequestedDeposit(
+  slug: string,
+  cancelSecret: string,
+  body: { successUrl?: string; cancelUrl: string },
+  signal?: AbortSignal,
+): Promise<{ checkoutUrl?: string; paid?: true; envio?: string | null }> {
+  return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/deposit/checkout`, { method: 'POST', body: JSON.stringify(body), signal })
+}
+
 export function rescheduleReservation(
   slug: string,
   cancelSecret: string,
@@ -280,8 +294,8 @@ export function getRescheduleAvailability(
   cancelSecret: string,
   params: { date: string },
 ): Promise<PublicAvailabilityResponse> {
-  const q = new URLSearchParams({ date: params.date })
-  return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule/availability?${q}`)
+  const q = new URLSearchParams({ date: params.date, serviceDay: 'true' })
+  return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}/reschedule/availability?${q}`, { signal: conTope() })
 }
 
 /** Reserve the target appointment slot for ~10 min before confirming. */

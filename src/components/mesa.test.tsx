@@ -57,6 +57,8 @@ const toca = async (nombre: string | RegExp) => {
   fireEvent.click(boton); await flush()
 }
 const DIA = '8 de octubre de 2026'
+/** Recién confirmada, la página ignora los toques de 400 ms: el segundo de un doble toque (`dropEarly`). */
+const pasaElDobleToque = () => act(async () => { await vi.advanceTimersByTimeAsync(420) })
 /** Se va a otra pestaña más de 5 minutos y, al regresar, la ficha del negocio ya trae `cambio`. */
 const regresaCon = async (cambio: Partial<PublicVenueInfo>) => {
   vi.mocked(api.getVenueInfo).mockResolvedValue({ ...restaurante, ...cambio })
@@ -142,7 +144,7 @@ describe('cuántas personas, antes de las horas', () => {
     vi.mocked(api.getAvailability).mockRejectedValueOnce(new Error('Failed to fetch'))
     await montar(); await toca(DIA)
     expect(enLaPantalla()).not.toContain('No hay mesa')
-    expect(screen.getByRole('alert').textContent).toContain('Algo salió mal')
+    expect(screen.getByRole('alert').textContent).toContain('No pudimos cargar los horarios')
     await toca('Intentar de Nuevo')
     expect(screen.getByRole('button', { name: '10:00' })).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
@@ -396,7 +398,7 @@ describe('reservar la mesa', () => {
   it.each([['quitó su mesa de 6', 4, true], ['puso una de 8', 8, false]])('en «Cambiar horario» de su mesa para 6, el DUEÑO %s: la página ya usa la mesa mayor de ahora', async (_, maxPartySize, llama) => {
     vi.mocked(api.getReservation).mockResolvedValue({ ...reserva, partySize: 6 })
     await montar({ tableBooking: { maxPartySize: llama ? 6 : 5 } }); await elige(4); await toca(DIA); await toca('10:00'); await llena(); await toca('Reservar mesa')
-    await toca(/Cambiar horario|Reprogramar/)
+    await pasaElDobleToque(); await toca(/Cambiar horario|Reprogramar/)
     await regresaCon({ tableBooking: { maxPartySize } })
     expect(screen.getByText('Tu Reservación')).toBeTruthy()
     await toca(/Cambiar horario|Reprogramar/)
@@ -408,7 +410,7 @@ describe('reservar la mesa', () => {
     await hastaTusDatos({}, 6); await llena(); await toca('Reservar mesa')
     await regresaCon({ tableBooking: { maxPartySize: 4 } })
     expect(screen.getByText('Mesa para 6 personas')).toBeTruthy()
-    await toca('Reprogramar'); await toca(/Cambiar horario|Reprogramar/)
+    await pasaElDobleToque(); await toca('Reprogramar'); await toca(/Cambiar horario|Reprogramar/)
     expect(enLaPantalla()).toContain('Para cambiar')
   })
 

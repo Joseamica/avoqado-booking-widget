@@ -40,17 +40,62 @@ describe('reservation language matches the widget', () => {
     expect(screen.getByText(date)).toBeTruthy()
     expect(screen.getByText(time)).toBeTruthy()
   })
+})
+
+// hz:dfe25992:D37: salían apagados y la razón iba en el `title`: en un teléfono no se ve.
+describe('lo que ya no puede hacer en línea se lee en la página, no en el title de un botón gris', () => {
+  type Motivo = NonNullable<PublicReservationDetail['cancellation']>['reason']
+  const abre = async (cancela: boolean, reason: Motivo, cambia: boolean, o: { locale?: 'es' | 'en'; phone?: string; status?: string; motivoCambio?: string } = {}) => {
+    const locale = o.locale ?? 'es', r = detail('PAID', o.status)
+    r.cancellation = { ...r.cancellation!, allowed: cancela, reason }
+    r.reschedule = { allowed: cambia, kind: 'appointment', minHoursBeforeStart: 2, productId: 'p', ...(o.motivoCambio && { reason: o.motivoCambio }) }
+    vi.mocked(api.getReservation).mockResolvedValue(r)
+    const { container } = render(<ManageBooking {...props} venueInfo={{ ...venue, phone: o.phone ?? null }} locale={locale} t={createT(locale)} />); await flush()
+    return container
+  }
+  const botones = () => (screen.getAllByRole('button') as HTMLButtonElement[])
+    .filter(b => /Cambiar horario|Cancelar|Change time|Cancel/.test(b.textContent!)).map(b => b.textContent + (b.disabled ? ' (gris)' : ''))
+  const YA_NO = 'Ya no se puede cambiar ni cancelar en línea. Si lo necesitas, contacta al negocio.'
 
   it.each([
-    ['es', 'Cancelar Reservación', 'Solo puedes cancelar hasta 2h antes del inicio.'],
-    ['en', 'Cancel Reservation', 'You can only cancel until 2h before the start.'],
-  ] as const)('explains a disabled cancellation in %s', async (locale, button, explanation) => {
-    const reservation = detail()
-    reservation.cancellation!.allowed = false
-    vi.mocked(api.getReservation).mockResolvedValue(reservation)
-    render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
-    expect(screen.getByRole('button', { name: button }).getAttribute('title')).toBe(explanation)
-    expect(api.cancelReservation).not.toHaveBeenCalled()
+    ['a tiempo', true, null, true, {}, ['Cambiar horario', 'Cancelar Reservación'], null],
+    ['pasó el plazo', false, 'TOO_LATE', false, {}, [], YA_NO],
+    ['ya empezó', false, 'ALREADY_STARTED', false, { motivoCambio: 'ALREADY_STARTED' }, [], YA_NO],
+    ['ya llegó', false, 'NOT_CANCELLABLE_STATUS', false, { status: 'CHECKED_IN' }, [], YA_NO],
+    ['falta el anticipo y ya pasó el plazo: pagar no lo arregla', false, 'TOO_LATE', false, { motivoCambio: 'DEPOSIT_PENDING' }, [], YA_NO],
+    ['falta el anticipo y cancelar está apagado', false, 'NOT_ALLOWED', false, { motivoCambio: 'DEPOSIT_PENDING' }, [], 'Para cambiar o cancelar, contacta al negocio.'],
+    ['cancelar apagado', false, 'NOT_ALLOWED', true, {}, ['Cambiar horario'], 'Para cancelar, contacta al negocio.'],
+    ['cancelar apagado y ya no la puede cambiar', false, 'NOT_ALLOWED', false, {}, [], 'Para cambiar o cancelar, contacta al negocio.'],
+    ['cambiar apagado', true, null, false, {}, ['Cancelar Reservación'], 'Para cambiarla, llama al negocio'],
+    ['pasó el plazo, en inglés', false, 'TOO_LATE', false, { locale: 'en' }, [], 'You can no longer change or cancel online. If you need to, contact the business.'],
+    ['cancelar apagado, en inglés', false, 'NOT_ALLOWED', true, { locale: 'en' }, ['Change time'], 'To cancel, contact the business.'],
+    ['los dos apagados, en inglés', false, 'NOT_ALLOWED', false, { locale: 'en' }, [], 'To change or cancel, contact the business.'],
+    // Recién movida o un SERVIDOR sin razón: no se sabe por qué, así que no se inventa.
+    ['sin razón', false, null, false, {}, ['Cambiar horario (gris)', 'Cancelar Reservación (gris)'], null],
+  ] as const)('%s', async (_caso, cancela, reason, cambia, o, quedan, frase) => {
+    const c = await abre(cancela, reason, cambia, o)
+    expect(botones()).toEqual(quedan)
+    if (frase) expect(screen.getAllByText(frase)).toHaveLength(1)
+    expect(c.textContent!.match(/contacta al negocio|llama al negocio|contact the business|call the business/g)?.length ?? 0).toBe(frase ? 1 : 0)
+    expect(c.querySelector('button[title]')).toBeNull()
+  })
+
+  it('la movieron mientras cancelaba y ya no se puede: el aviso no le pide reintentar', async () => {
+    await abre(true, null, true)
+    const ahora = detail('PAID'); ahora.cancellation = { ...ahora.cancellation!, allowed: false, reason: 'TOO_LATE' }; ahora.reschedule = { allowed: false, minHoursBeforeStart: 2, productId: 'p' }
+    vi.mocked(api.getReservation).mockResolvedValue(ahora)
+    vi.mocked(api.cancelReservation).mockRejectedValue(Object.assign(new Error('x'), { status: 409, data: { code: 'RESERVATION_CHANGED' } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: createT('es')('manage.cancelConfirm') })); await flush()
+    expect(screen.getByText(YA_NO)).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe('Tu reserva cambió. Revisa cómo quedó.')
+  })
+
+  it('con teléfono se puede llamar desde ahí; sin nada que explicar, no sale', async () => {
+    await abre(false, 'TOO_LATE', false, { phone: '+52 55 1234 5678' })
+    expect(screen.getByRole('link', { name: '+52 55 1234 5678' }).getAttribute('href')).toBe('tel:+525512345678')
+    cleanup(); await abre(true, null, true, { phone: '+52 55 1234 5678' })
+    expect(screen.queryByRole('link')).toBeNull()
   })
 })
 
@@ -66,7 +111,7 @@ describe('financial source of truth and one bounded read round', () => {
   it.each([
     ['PAID', 'CANCELLED', 'Pago recibido'], ['PENDING', 'CONFIRMED', 'Aún no se confirma'],
     ['PENDING', 'PENDING', 'Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],
-    ['REFUNDED', 'CONFIRMED', 'Depósito reembolsado'], ['FORFEITED', 'CONFIRMED', 'Depósito retenido'],
+    ['REFUNDED', 'CONFIRMED', 'Depósito reembolsado'], ['FORFEITED', 'CONFIRMED', 'El negocio se quedó con tu depósito.'],
     ['EXPIRED', 'CONFIRMED', 'El plazo del depósito expiró'], ['DISPUTED', 'CONFIRMED', 'Depósito en disputa'],
     ['CARD_HOLD', 'CONFIRMED', 'Retención de tarjeta'],
     ['NEW_STATUS', 'CONFIRMED', 'Aún no pudimos confirmar el estado del depósito'],
@@ -121,7 +166,7 @@ describe('financial source of truth and one bounded read round', () => {
   })
   it.each([
     ['REFUNDED', 'CANCELLED', 'Depósito reembolsado'], ['PAID', 'CONFIRMED', 'Pago recibido'], ['PAID', 'CANCELLED', 'Pago recibido'],
-    ['EXPIRED', 'CANCELLED', 'El plazo del depósito expiró'], ['FORFEITED', 'CANCELLED', 'Depósito retenido'],
+    ['EXPIRED', 'CANCELLED', 'El plazo del depósito expiró'], ['FORFEITED', 'CANCELLED', 'El negocio se quedó con tu depósito.'],
     ['PENDING', 'CANCELLED', 'Aún no se confirma'],
   ])('D681 (Codex #6): volvió por «atrás» pero el depósito está %s y la reserva %s: manda el depósito, nunca «No se completó»', async (financial, administrative, notice) => {
     vi.mocked(api.getReservation).mockResolvedValue(detail(financial, administrative))
@@ -296,6 +341,89 @@ describe('D679 · cancelar una reserva pagada con un Ilimitado', () => {
   })
 })
 
+// hz:0e9fdf20:D4: lo que pagó al reservar en línea también lo puede perder; se lo dice la misma frase que leyó antes de pagar, ya sin
+// cifra: el negocio pudo devolverle una parte desde su propio Stripe y ya no tiene los $300.
+describe('D4 · qué puede perder de lo que ya pagó en línea', () => {
+  const pagado = (cambios: Partial<PublicReservationDetail> = {}) => ({ ...detail('PAID'), depositAmount: 300, depositForfeitHours: 2, ...cambios })
+  const abrir = async (reserva: PublicReservationDetail) => {
+    vi.mocked(api.getReservation).mockResolvedValue(reserva)
+    render(<ManageBooking {...props} />); await flush()
+  }
+
+  it.each([
+    ['una cita', { status: 'CONFIRMED' }],
+    ['una cita por confirmar', { status: 'PENDING' }],
+    ['una clase', { status: 'CONFIRMED', className: 'Lagree', reschedule: { allowed: true, kind: 'class' as const, minHoursBeforeStart: 2, productId: 'p' } }],
+  ])('%s ya pagada: la frase sin cifra, también con el cuadro de cancelar abierto', async (_caso, cambios) => {
+    vi.mocked(api.getReservation).mockResolvedValue(pagado(cambios))
+    for (const [locale, frase] of [
+      ['es', 'Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con tu pago.'],
+      ['en', 'If you cancel less than 2 h before or don’t show up, the business may keep your payment.'],
+    ] as const) {
+      const t = createT(locale)
+      render(<ManageBooking {...props} locale={locale} t={t} />); await flush()
+      const sinCifra = () => { expect(screen.getByText(frase)).toBeTruthy(); expect(document.body.textContent).not.toContain('$') }
+      sinCifra()
+      fireEvent.click(screen.getByRole('button', { name: t('manage.cancelButton') })); await flush()
+      expect(screen.getByRole('button', { name: t('manage.cancelConfirm') })).toBeTruthy()
+      sinCifra()
+      cleanup()
+    }
+  })
+
+  it.each([
+    ['cancelada', { status: 'CANCELLED' }],
+    ['no asistió', { status: 'NO_SHOW' }],
+    ['ya llegó', { status: 'CHECKED_IN' }],
+    ['terminada', { status: 'COMPLETED' }],
+    ['en devolución', { refundStatus: 'PENDING' }],
+    ['devolución rechazada', { refundStatus: 'FAILED' }],
+    ['retenido', { depositStatus: 'FORFEITED' }],
+    ['sin pagar todavía', { depositStatus: 'PENDING', status: 'PENDING' }],
+    ['un SERVIDOR sin D4 no manda `depositForfeitHours`', { depositForfeitHours: undefined }],
+  ])('sin la frase: %s', async (_caso, cambios) => {
+    await abrir(pagado(cambios))
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('puede quedarse')
+  })
+
+  it('mientras cancela y no sabemos cómo quedó: sin la frase', async () => {
+    vi.mocked(api.cancelReservation).mockReturnValue(new Promise(() => {}))
+    await abrir(pagado())
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(document.body.textContent).not.toContain('puede quedarse')
+  })
+})
+
+// hz:0e9fdf20:D4: pagó, ya no va a ir y el negocio no ha dicho qué hace con el dinero: «Pago recibido» no le contestaba nada.
+// Ni sin decidir ni ya decidido dice cuánto: el negocio pudo devolver una parte desde su propio Stripe y la cifra sería falsa.
+describe('D4 · el negocio todavía no decide qué pasa con su dinero', () => {
+  // Con el anticipo que pidió el personal: `ManageBooking.anticipo.test.tsx`, «sin decidir».
+  it.each(['CANCELLED', 'NO_SHOW'])('%s: lo dice, sin «Pago recibido»', async status => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', status), depositAmount: 300, depositPendingDecision: true, depositForfeitHours: 2 })
+    for (const [locale, texto] of [
+      ['es', 'El negocio todavía no decide qué pasa con tu depósito.'], ['en', 'The business hasn’t decided yet what happens with your deposit.'],
+    ] as const) {
+      render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
+      expect(screen.getByRole('status').textContent).toBe(texto)
+      expect(document.body.textContent).not.toMatch(/Pago recibido|Payment received|puede quedarse|may keep|\$/)
+      cleanup()
+    }
+  })
+  it.each([['ya decidido', false], ['un SERVIDOR sin D4', undefined]])('%s: como hoy', async (_caso, depositPendingDecision) => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', 'CANCELLED'), depositPendingDecision })
+    render(<ManageBooking {...props} />); await flush()
+    expect(screen.getByRole('status').textContent).toBe('Pago recibido')
+  })
+  it.each([['es', 'El negocio se quedó con tu depósito.'], ['en', 'The business kept your deposit.']] as const)('ya decidió quedárselo (%s)', async (locale, texto) => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('FORFEITED', 'CANCELLED'), depositAmount: 300, depositPendingDecision: false })
+    render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
+    expect(screen.getByRole('status').textContent).toBe(texto)
+    expect(document.body.textContent).not.toContain('$')
+  })
+})
+
 // hz:cf6cbc51:D1 r3 #6: al volver de Stripe, «Tu Reservación» dice también lo que falta pagar en la cita.
 describe('D1 · lo que falta pagar en la cita', () => {
   it('con anticipo pagado y saldo de $250 → «Pago recibido» y «Pagas $250 en la cita»', async () => {
@@ -303,6 +431,20 @@ describe('D1 · lo que falta pagar en la cita', () => {
     render(<ManageBooking {...props} />); await flush()
     expect(screen.getByRole('status').textContent).toContain('Pago recibido')
     expect(screen.getByRole('status').textContent).toContain('Pagas $250 en la cita')
+  })
+  // hz:0e9fdf20:D4: a una clase se llega, no se «paga en la cita».
+  it('una clase a la que ya le devolvieron el pago: «Depósito reembolsado» y «Pagas $300 al llegar a tu clase»', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('REFUNDED', 'CONFIRMED'), className: 'Lagree', aPagarEnLaCita: 300 })
+    for (const [locale, textos] of [['es', 'Depósito reembolsadoPagas $300 al llegar a tu clase'], ['en', 'Deposit refundedYou pay MX$300 when you arrive for your class']] as const) {
+      render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
+      expect(screen.getByRole('status').textContent).toBe(textos)
+      cleanup()
+    }
+  })
+  it('una clase pagada completa: nada por pagar', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', 'CONFIRMED'), className: 'Lagree', aPagarEnLaCita: null })
+    render(<ManageBooking {...props} />); await flush()
+    expect(screen.getByRole('status').textContent).toBe('Pago recibido')
   })
   // r5 #5: la cancelación ya dijo «CANCELLED»; si la consulta siguiente falla, la ficha no puede seguir en «Confirmada» con saldo.
   it('r5 #5: cancela y falla la consulta siguiente → «Cancelada», sin «Pagas $250 en la cita»', async () => {
@@ -872,7 +1014,7 @@ describe('liga de una reserva cambiada de clase', () => {
     render(<ManageBooking {...props} />); await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
-    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa y vuelve a intentarlo.')).toBeTruthy()
+    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa cómo quedó.')).toBeTruthy()
     expect(screen.getByText('NEW-C')).toBeTruthy()
     expect(api.getReservation).toHaveBeenCalledTimes(2)
     expect(api.cancelReservation).toHaveBeenCalledTimes(1)
@@ -906,7 +1048,7 @@ describe('liga de una reserva cambiada de clase', () => {
     render(<ManageBooking {...props} />); await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
-    expect(screen.getByRole('alert').textContent).toBe('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 11:00 a.m.). Revisa y vuelve a intentarlo.')
+    expect(screen.getByRole('alert').textContent).toBe('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 11:00 a.m.). Revisa cómo quedó.')
     expect(screen.getByText('NEW-D')).toBeTruthy()
   })
 
@@ -926,7 +1068,7 @@ describe('liga de una reserva cambiada de clase', () => {
     await advance(3_000); await flush()
     expect(api.cancelReservation).toHaveBeenCalledTimes(2)
     expect(vi.mocked(api.cancelReservation).mock.calls.map(c => c[3])).toEqual(['OWN-A', 'OWN-A'])
-    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa y vuelve a intentarlo.')).toBeTruthy()
+    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa cómo quedó.')).toBeTruthy()
     expect(screen.getByText('NEW-C')).toBeTruthy()
     expect(document.body.textContent).not.toContain('Reintentando')
     expect(document.body.textContent).not.toContain('No pudimos confirmar')

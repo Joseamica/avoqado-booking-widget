@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createT } from "../i18n";
 import type { PublicCancellationPolicy } from "../types";
-import { lineaDePolitica } from "./politica";
+import { horasDelDeposito, lineaDelDeposito, lineaDePolitica } from "./politica";
 
 const t = createT("es");
 // Jueves 26 de noviembre de 2026, 18:15 en CDMX.
@@ -493,5 +493,40 @@ describe("lineaDePolitica", () => {
         ahora: ANTES,
       }),
     ).toBe("You can cancel online until Thursday, Nov 26 at 6:15 AM.");
+  });
+});
+
+// hz:0e9fdf20:D4: la única frase de lo que puede perder de lo que paga en línea.
+describe("lineaDelDeposito", () => {
+  it.each([
+    ["con plazo", 2, "$300", "Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $300."],
+    ["prendido sin plazo", 0, "$300", "Si no asistes, el negocio puede quedarse con los $300."],
+    ["apagado", null, "$300", "Si no asistes, el negocio puede quedarse con los $300."],
+    ["un SERVIDOR sin D4", undefined, "$300", null],
+    ["precios escondidos", 2, null, "Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con tu pago."],
+    ["precios escondidos, sin plazo", 0, null, "Si no asistes, el negocio puede quedarse con tu pago."],
+  ] as const)("%s", (_caso, horas, monto, texto) => {
+    expect(lineaDelDeposito(t, horas, monto)).toBe(texto);
+  });
+
+  it.each([
+    [2, "MX$300", "If you cancel less than 2 h before or don’t show up, the business may keep your MX$300."],
+    [null, "MX$300", "If you don’t show up, the business may keep your MX$300."],
+    [2, null, "If you cancel less than 2 h before or don’t show up, the business may keep your payment."],
+  ] as const)("en inglés: %s h, %s", (horas, monto, texto) => {
+    expect(lineaDelDeposito(createT("en"), horas, monto)).toBe(texto);
+  });
+});
+
+describe("horasDelDeposito: lo mismo que el SERVIDOR manda después en `depositForfeitHours`", () => {
+  it.each([
+    ["prendido con 2 h", politica({ forfeitDeposit: true }), 2],
+    ["prendido sin plazo", politica({ forfeitDeposit: true, minHoursBeforeStart: null }), 0],
+    ["apagado", politica({ forfeitDeposit: false }), null],
+    ["un SERVIDOR sin D4", politica(), undefined],
+    ["sin política", null, undefined],
+    ["un SERVIDOR viejo", undefined, undefined],
+  ])("%s", (_caso, p, horas) => {
+    expect(horasDelDeposito(p)).toBe(horas);
   });
 });

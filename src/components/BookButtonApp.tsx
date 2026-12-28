@@ -32,6 +32,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
     accentColor: props.accentColor,
     mode: 'inline',
     serviceId: props.serviceId,
+    enVentana: true,
     hostElement: props.hostElement,
   }
 

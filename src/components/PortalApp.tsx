@@ -2,10 +2,12 @@ import { h } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { createT } from '../i18n'
 import * as api from '../api/booking'
-import { venueInfo, isLoading, showPortal } from '../state/booking'
+import { venueInfo, isLoading, paquetePagadoEn, showPortal } from '../state/booking'
+import { volvioDePagarPaquete } from '../lib/depositReturn'
 import { fallaDe } from '../state/miCuenta'
 import { Button } from './ui/Button'
 import { CustomerPortal } from './CustomerPortal'
+import { AvisoDelPaquete } from './ui/AvisoDelPaquete'
 import { Spinner } from './ui/Spinner'
 import { Toast } from './ui/Toast'
 import { useTema } from '../lib/temaDelFondo'
@@ -43,6 +45,10 @@ export function PortalApp({ venue, locale, theme: elegido, accentColor, hostElem
       .finally(() => { isLoading.value = false })
   }, [venue, intento])
 
+  useEffect(() => { const pagado = volvioDePagarPaquete(venue, 'portal'); if (pagado) paquetePagadoEn.value = pagado }, [venue])
+  // hz:8c06746c:D2: también mientras carga y junto al error: ya pagó.
+  const avisoDelPago = <div class="mx-auto max-w-lg px-4"><AvisoDelPaquete venue={venue} t={t} /></div>
+
   const info = venueInfo.value
 
   // Resolve the effective accent: explicit prop wins, otherwise fall back to
@@ -54,6 +60,7 @@ export function PortalApp({ venue, locale, theme: elegido, accentColor, hostElem
   if (falla && !isLoading.value && !info) {
     return (
       <div data-avq-theme={theme} style={rootStyle} class="avq-root">
+        {avisoDelPago}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '32px 16px', textAlign: 'center' }}>
           <p role="alert" style={{ fontSize: '14px', margin: 0 }}>
             {falla === 'sinRed' ? t('entrar.sinRed') : falla === 'muchaGente' ? t('errors.muchaGente') : t('errors.generic')}
@@ -67,6 +74,7 @@ export function PortalApp({ venue, locale, theme: elegido, accentColor, hostElem
   if (isLoading.value || !info) {
     return (
       <div data-avq-theme={theme} style={rootStyle} class="avq-root">
+        {avisoDelPago}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px 0' }}>
           <Spinner size={24} />
         </div>
@@ -77,6 +85,7 @@ export function PortalApp({ venue, locale, theme: elegido, accentColor, hostElem
   return (
     <div data-avq-theme={theme} style={rootStyle} class="avq-root">
       <div class="mx-auto max-w-lg px-4 py-6">
+        <AvisoDelPaquete venue={venue} t={t} />
         <CustomerPortal
           venueSlug={venue}
           timezone={info.timezone}

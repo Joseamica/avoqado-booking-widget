@@ -1,16 +1,18 @@
 import { h } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { PublicReservationDetail, PublicSlot, PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import * as api from '../api/booking'
 import { DatePicker } from './DatePicker'
 import { TimeSlotPicker } from './TimeSlotPicker'
+import { HorasFallaron, porQueFallaron } from './HorasFallaron'
 import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { LlamaAlNegocio, dePersonas, queReservo } from './PersonasDeLaMesa'
 import { newAttemptKey } from '../order/attempt'
 import { esRespuestaDudosa } from '../api/respuestaDudosa'
+import { conLaNoche } from '../lib/noche'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -150,6 +152,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<PublicSlot[]>([])
   const [slotsLoading, setSlotsLoading] = useState(false)
+  const [horasFallaron, setHorasFallaron] = useState<string | null>(null) // hz:dfe25992:D32: no llegó la lista: no es «no hay»
   const [selectedSlot, setSelectedSlot] = useState<PublicSlot | null>(null)
   const [selectedSpotIds, setSelectedSpotIds] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
@@ -163,9 +166,11 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   // (la respuesta se perdió) manda la misma y el SERVIDOR contesta la nueva que ya hizo; otra clase, otra hora u otros lugares, otra llave.
   const llaveDelCambio = useRef<{ firma: string; llave: string } | null>(null)
 
-  useEffect(() => {
+  // Antes de pintar: si no, un cuadro decía «No hay horarios» sin haber preguntado (hz:dfe25992:D32).
+  useLayoutEffect(() => {
     if (!selectedDate || !productId) return
     setSlotsLoading(true)
+    setHorasFallaron(null)
     setSelectedSlot(null)
     api
       .getAvailability(venueSlug, { date: selectedDate, productId, duration: product?.duration ?? undefined, partySize: seatCount })
@@ -174,7 +179,10 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
         const filtered = res.slots.filter(s => s.classSessionId !== (reservation as any).classSessionId)
         setSlots(filtered)
       })
-      .catch(() => setSlots([]))
+      .catch(err => {
+        setSlots([])
+        setHorasFallaron(porQueFallaron(err, t))
+      })
       .finally(() => setSlotsLoading(false))
   }, [selectedDate, productId, lectura])
 
@@ -247,6 +255,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}
           timezone={venueInfo.timezone}
           operatingHours={venueInfo.operatingHours}
+          porFechaVerdadera
           t={t}
         />
       )}
@@ -266,6 +275,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
           }}
           timezone={venueInfo.timezone}
           isLoading={slotsLoading}
+          sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => setLectura(n => n + 1)} t={t} /> : undefined}
           t={t}
         />
       )}
@@ -304,6 +314,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<PublicSlot[]>([])
   const [slotsLoading, setSlotsLoading] = useState(false)
+  const [horasFallaron, setHorasFallaron] = useState<string | null>(null) // hz:dfe25992:D32: no llegó la lista: no es «no hay»
   const [selectedSlot, setSelectedSlot] = useState<PublicSlot | null>(null)
   const [holdId, setHoldId] = useState<string | null>(null)
   const [holdExpiresAt, setHoldExpiresAt] = useState<number | null>(null)
@@ -313,23 +324,28 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   const [error, setError] = useState<string | null>(null)
   const esMesa = !!venueInfo.tableBooking
   const [lectura, setLectura] = useState(0)
-  /** A las horas del día elegido, pedidas otra vez aunque sea el mismo: la lista que tenía pudo quedar vieja (hz:dfe25992:D21). */
-  function verHoras() {
+  /** El SERVIDOR no aceptó la hora: la lista que tenía es vieja y se vuelve a pedir (hz:dfe25992:D21). Si ya no estaba (409), a las del día. */
+  function noLaAcepto(err: any) {
     setLectura(n => n + 1)
-    setStep('time')
+    if (err.status === 409) setStep('time')
   }
   // hz:dfe25992:D31: desde que se manda la confirmación, la hora apartada es del SERVIDOR hasta que diga que no: ni el contador ni cerrar esto la sueltan.
   const confirmando = useRef(false)
 
   // Fetch offered slots (excludes this reservation server-side) when date changes.
-  useEffect(() => {
+  // Antes de pintar: si no, un cuadro decía «No hay horarios» sin haber preguntado (hz:dfe25992:D32).
+  useLayoutEffect(() => {
     if (!selectedDate) return
     setSlotsLoading(true)
+    setHorasFallaron(null)
     setSelectedSlot(null)
     api
       .getRescheduleAvailability(venueSlug, cancelSecret, { date: selectedDate })
       .then(res => setSlots(res.slots))
-      .catch(() => setSlots([]))
+      .catch(err => {
+        setSlots([])
+        setHorasFallaron(porQueFallaron(err, t))
+      })
       .finally(() => setSlotsLoading(false))
   }, [selectedDate, lectura])
 
@@ -377,7 +393,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
     } catch (err: any) {
       setError(porQueNo(err, esMesa, t))
       setSelectedSlot(null)
-      if (err.status === 409) verHoras()
+      noLaAcepto(err)
     } finally {
       setHolding(false)
     }
@@ -399,8 +415,8 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
       setHoldId(null)
       setHoldExpiresAt(null)
       setSelectedSlot(null)
-      if (err.status === 409) verHoras()
-      else setStep('date')
+      setStep('date')
+      noLaAcepto(err)
       setError(porQueNo(err, esMesa, t))
     } finally {
       setSubmitting(false)
@@ -436,7 +452,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
           selectedDate={selectedDate}
           onSelect={d => {
             setSelectedDate(d)
-            verHoras()
+            setStep('time')
           }}
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}
           timezone={venueInfo.timezone}
@@ -449,11 +465,13 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
         <TimeSlotPicker
           slots={slots}
           selectedSlot={selectedSlot}
+          diaElegido={selectedDate}
           onSelect={slot => {
             if (!holding) pickTime(slot)
           }}
           timezone={venueInfo.timezone}
           isLoading={slotsLoading || holding}
+          sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => setLectura(n => n + 1)} t={t} /> : undefined}
           t={t}
         />
       )}
@@ -472,14 +490,14 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
               {t('reschedule.newTimeLabel', { defaultValue: 'Nuevo horario' })}
             </div>
             <div style={{ fontSize: '16px', fontWeight: '700', color: 'var(--avq-fg, #111827)' }}>
-              {new Date(selectedSlot.startsAt).toLocaleString(t('cuenta.intl'), {
+              {conLaNoche(new Date(selectedSlot.startsAt).toLocaleString(t('cuenta.intl'), {
                 weekday: 'long',
                 day: 'numeric',
                 month: 'long',
                 hour: '2-digit',
                 minute: '2-digit',
                 timeZone: venueInfo.timezone,
-              })}
+              }), selectedSlot.startsAt, venueInfo.operatingHours, venueInfo.timezone, t)}
             </div>
             {remainingSec > 0 && (
               <div style={{ marginTop: '8px', fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)' }}>
