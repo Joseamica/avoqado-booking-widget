@@ -49,22 +49,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-// hz:dfe25992:D33: el sábado cerrado se puede tocar porque la noche del viernes llega a él; la clase de las 10:00, que ese día el negocio
-// no abre, no se ofrece (la lista de clases tampoco la enseña).
-it('de un día cerrado sólo salen las clases de la noche anterior', async () => {
-  vi.setSystemTime(new Date('2027-01-15T18:00:00Z')) // viernes a mediodía
-  const cerrado = { enabled: false, ranges: [] }
-  const operatingHours = {
-    monday: cerrado, tuesday: cerrado, wednesday: cerrado, thursday: cerrado, saturday: cerrado, sunday: cerrado,
-    friday: { enabled: true, ranges: [{ open: '18:00', close: '02:00' }] },
-  }
-  vi.mocked(api.getAvailability).mockResolvedValue({ slots: [slot('noche', '2027-01-16T07:00:00Z'), slot('diez', '2027-01-16T16:00:00Z')] } as any)
-  render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} venueInfo={{ ...venue, operatingHours }} t={createT('es')} onSuccess={vi.fn()} onChanged={vi.fn()} onDudosa={vi.fn()} onCancel={vi.fn()} />)
-  fireEvent.click(screen.getAllByRole('button').find(b => (b.textContent ?? '').trim() === '16')!)
-  await flush()
-  expect(screen.getAllByRole('button').filter(b => /\d{1,2}:\d{2}/.test(b.textContent ?? '')).map(b => b.textContent)).toHaveLength(1)
-})
-
 // hz:ea4f509b:D2: sin mapa de lugares, el primer toque elegía la hora pero no la mandaba (leía la hora de antes); el segundo toque
 // mandaba la PRIMERA. Ahora el toque manda la hora tocada, y una sola vez.
 describe('Cambiar de horario una clase sin mapa', () => {

@@ -37,6 +37,7 @@ import { ServiceSelector } from './ServiceSelector'
 import { ReservationHero } from './ReservationHero'
 import { DatePicker } from './DatePicker'
 import { TimeSlotPicker } from './TimeSlotPicker'
+import { useCambioDeDia } from './useCambioDeDia'
 import { HorasFallaron, porQueFallaron } from './HorasFallaron'
 import { SeatPicker } from './SeatPicker'
 import { GuestInfoForm } from './GuestInfoForm'
@@ -1746,6 +1747,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   useLayoutEffect(() => {
     void fetchSlots()
   }, [selectedDate.value, selectedProduct.value?.id, selectedProducts.value.map(product => product.id).join(','), selectedStaffId.value])
+  useCambioDeDia(venueInfo.value?.timezone, () => void fetchSlots(true)) // «hoy» trae también lo que queda de la noche de ayer
 
   // Dispatch custom events on host element
   function dispatchEvent(name: string, detail: Record<string, unknown>) {

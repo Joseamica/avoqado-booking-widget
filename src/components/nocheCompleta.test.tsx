@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** hz:dfe25992:D33: un bar que cierra a las 2:00. La clienta elige el viernes y ve su noche completa, con la madrugada aparte. */
 import { h } from 'preact'
-import { cleanup, fireEvent, render } from '@testing-library/preact'
+import { act, cleanup, fireEvent, render } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createT } from '../i18n'
 import type { OperatingHours, PublicSlot } from '../types'
@@ -55,6 +55,18 @@ describe('la noche que pasa de las 12', () => {
     expect(hoy.disabled).toBe(false)
     fireEvent.click(hoy)
     expect(elegir).toHaveBeenCalledWith('2027-01-16')
+  })
+
+  // Codex código r2 #2: dejó el calendario abierto el viernes a las 23:59; antes el sábado seguía apagado hasta recargar la página.
+  it('si la medianoche llega con la página abierta, «hoy» se prende solo', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2027-01-16T05:59:00.000Z'))
+    const { container, getByLabelText } = square()
+    const citas = () => (getByLabelText('16 de enero de 2027') as HTMLButtonElement).disabled
+    expect(citas()).toBe(true)
+    act(() => { vi.advanceTimersByTime(2 * 60_000) })
+    expect(citas()).toBe(false)
+    expect(container).toBeTruthy()
   })
 
   it('cambiar de clase: el sábado se puede tocar (las clases van por su fecha); en una cita no', () => {
