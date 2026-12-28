@@ -13,6 +13,12 @@ const minutos = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.sl
 export const horaDelNegocio = (cuando: string | Date, timeZone: string) =>
   new Date(cuando).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone })
 
+/** Fecha y minuto del día en el negocio. Nunca con un `Date` del teléfono: la noche que su zona adelanta el reloj, le falta una hora. */
+export const enElNegocio = (cuando: string | Date, timeZone: string) => ({
+  dia: ymdEn(new Date(cuando).getTime(), timeZone),
+  minuto: minutos(horaDelNegocio(cuando, timeZone)),
+})
+
 /** Hasta qué minuto del día siguiente llega el turno que abre ese día de la semana; 0 si no pasa de la medianoche. */
 function madrugadaDe(hours: OperatingHours, diaDeLaSemana: number): number {
   const dia = hours[DIAS[diaDeLaSemana]]
@@ -35,13 +41,18 @@ export function tituloDeMadrugada(iso: string, timeZone: string, t: TFunction): 
 }
 
 /**
- * ¿Ese día va apagado en el calendario? `ahora` es la hora de pared del negocio. Un día sin turno propio se puede tocar si la noche de
- * ayer llega a él: en las citas, sólo hoy y mientras siga abierta; en las clases (`porFechaVerdadera`), siempre.
+ * ¿Ese día va apagado en el calendario? Un día sin turno propio se puede tocar si la noche de ayer llega a él: en las citas, sólo hoy y
+ * mientras siga abierta; en las clases (`porFechaVerdadera`), siempre.
  */
-export function diaCerrado(hours: OperatingHours | undefined, dia: Date, ahora: Date, porFechaVerdadera = false): boolean {
+export function diaCerrado(
+  hours: OperatingHours | undefined,
+  dia: Date,
+  ahora: ReturnType<typeof enElNegocio>,
+  porFechaVerdadera = false,
+): boolean {
   if (!hours || hours[DIAS[dia.getDay()]]?.enabled) return false
-  const esHoy = dia.toDateString() === ahora.toDateString()
-  const desde = esHoy ? ahora.getHours() * 60 + ahora.getMinutes() : porFechaVerdadera ? 0 : Infinity
+  const esHoy = dia.toDateString() === new Date(`${ahora.dia}T00:00:00`).toDateString()
+  const desde = esHoy ? ahora.minuto : porFechaVerdadera ? 0 : Infinity
   return madrugadaDe(hours, (dia.getDay() + 6) % 7) <= desde
 }
 

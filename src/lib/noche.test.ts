@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createT } from '../i18n'
 import type { OperatingHours } from '../types'
-import { conLaNoche, diaCerrado, momentoDelDia } from './noche'
+import { conLaNoche, diaCerrado, enElNegocio, momentoDelDia } from './noche'
 
 const TZ = 'America/Mexico_City'
 const cerrado = { enabled: false, ranges: [] }
@@ -15,7 +15,7 @@ const VIE_23 = '2027-01-16T05:00:00.000Z'
 const SAB_00 = '2027-01-16T06:00:00.000Z'
 const SAB_01 = '2027-01-16T07:00:00.000Z'
 const SAB_02 = '2027-01-16T08:00:00.000Z'
-const dia = (d: number, h = 0, m = 0) => new Date(2027, 0, d, h, m)
+const dia = (d: number) => new Date(2027, 0, d)
 
 describe('momentoDelDia (hz:dfe25992:D33)', () => {
   it('de la noche del viernes, lo de después de las 12 va aparte: ya es sábado', () => {
@@ -35,14 +35,14 @@ describe('momentoDelDia (hz:dfe25992:D33)', () => {
 })
 
 describe('diaCerrado', () => {
-  const lunes = dia(11, 12)
+  const lunes = { dia: '2027-01-11', minuto: 12 * 60 }
   it('el viernes se puede tocar y el sábado no: su madrugada se elige desde el viernes', () => {
     expect(diaCerrado(BAR, dia(15), lunes)).toBe(false)
     expect(diaCerrado(BAR, dia(16), lunes)).toBe(true)
   })
   it('hoy sábado a la 1:00 sigue abierta la noche del viernes; a las 2:00 ya no', () => {
-    expect(diaCerrado(BAR, dia(16), dia(16, 1))).toBe(false)
-    expect(diaCerrado(BAR, dia(16), dia(16, 2))).toBe(true)
+    expect(diaCerrado(BAR, dia(16), enElNegocio(SAB_01, TZ))).toBe(false)
+    expect(diaCerrado(BAR, dia(16), enElNegocio(SAB_02, TZ))).toBe(true)
   })
   it('las clases van por su fecha verdadera: el sábado se puede tocar', () => {
     expect(diaCerrado(BAR, dia(16), lunes, true)).toBe(false)
@@ -52,6 +52,12 @@ describe('diaCerrado', () => {
     const doce = { ...BAR, friday: { enabled: true, ranges: [{ open: '18:00', close: '00:00' }] } }
     expect(diaCerrado(doce, dia(16), lunes, true)).toBe(true)
     expect(diaCerrado(undefined, dia(16), lunes)).toBe(false)
+  })
+})
+
+describe('enElNegocio', () => {
+  it('🔴 la hora del negocio no pasa por el reloj del teléfono: a las 2:15 de México en Tijuana ese día no existen', () => {
+    expect(enElNegocio('2027-03-14T08:15:00.000Z', TZ)).toEqual({ dia: '2027-03-14', minuto: 135 })
   })
 })
 

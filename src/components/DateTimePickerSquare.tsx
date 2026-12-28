@@ -8,7 +8,7 @@ import {
 import { es as esLocale } from 'date-fns/locale'
 import type { OperatingHours, PublicSlot } from '../types'
 import type { TFunction } from '../i18n'
-import { diaCerrado, horaDelNegocio, momentoDelDia, tituloDeMadrugada, type Momento } from '../lib/noche'
+import { diaCerrado, enElNegocio, horaDelNegocio, momentoDelDia, tituloDeMadrugada, type Momento } from '../lib/noche'
 import { Spinner } from './ui/Spinner'
 
 const WEEKDAY_HEADERS_ES = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
@@ -55,8 +55,8 @@ export function DateTimePickerSquare({
   locale,
   t,
 }: DateTimePickerSquareProps) {
-  const venueNow = new Date(new Date().toLocaleString('en-US', { timeZone: timezone }))
-  const today = new Date(venueNow.getFullYear(), venueNow.getMonth(), venueNow.getDate())
+  const venueNow = enElNegocio(new Date(), timezone)
+  const today = new Date(`${venueNow.dia}T00:00:00`)
   const maxDate = addDays(today, maxAdvanceDays)
 
   const [viewMonth, setViewMonth] = useState(() => startOfMonth(today))

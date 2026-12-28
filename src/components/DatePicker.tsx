@@ -7,7 +7,7 @@ import {
 } from 'date-fns'
 import type { OperatingHours } from '../types'
 import type { TFunction } from '../i18n'
-import { diaCerrado } from '../lib/noche'
+import { diaCerrado, enElNegocio } from '../lib/noche'
 
 /**
  * «Octubre de 2026» («October 2026») en el idioma del widget, sólo con la primera letra en mayúscula (Task 14): `format` sin
@@ -34,8 +34,8 @@ interface DatePickerProps {
 }
 
 export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezone, operatingHours, porFechaVerdadera, t }: DatePickerProps) {
-  const venueNow = new Date(new Date().toLocaleString('en-US', { timeZone: timezone }))
-  const today = new Date(venueNow.getFullYear(), venueNow.getMonth(), venueNow.getDate())
+  const venueNow = enElNegocio(new Date(), timezone)
+  const today = new Date(`${venueNow.dia}T00:00:00`)
   const maxDate = new Date(today)
   maxDate.setDate(maxDate.getDate() + maxAdvanceDays)
 

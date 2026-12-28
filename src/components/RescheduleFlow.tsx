@@ -11,7 +11,7 @@ import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { newAttemptKey } from '../order/attempt'
 import { esRespuestaDudosa } from '../api/respuestaDudosa'
-import { conLaNoche } from '../lib/noche'
+import { conLaNoche, diaCerrado, enElNegocio } from '../lib/noche'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -152,7 +152,13 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
       .getAvailability(venueSlug, { date: selectedDate, productId, duration: product?.duration ?? undefined, partySize: seatCount })
       .then(res => {
         // Hide the session the customer is already in — changing to it is a no-op.
-        const filtered = res.slots.filter(s => s.classSessionId !== (reservation as any).classSessionId)
+        // Y las de un día cerrado que no son de la noche anterior: la lista de clases tampoco las enseña (hz:dfe25992:D33).
+        const dia = new Date(`${selectedDate}T00:00:00`)
+        const filtered = res.slots.filter(
+          s =>
+            s.classSessionId !== (reservation as any).classSessionId &&
+            !diaCerrado(venueInfo.operatingHours, dia, enElNegocio(s.startsAt, venueInfo.timezone)),
+        )
         setSlots(filtered)
       })
       .catch(err => {
