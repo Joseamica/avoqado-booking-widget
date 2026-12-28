@@ -664,8 +664,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     if (enDuda.current && enDuda.current.slot !== selectedSlot.value) enDuda.current = null // se fue de esa hora: si la vuelve a elegir, es otra reserva
     return !!enDuda.current
   }
+  const deQuienEs = useRef('') // la cuenta con que se mandó; «» de invitada
   if (props.porSaber) props.porSaber.current = () =>
     reservationSubmittingRef.current || noSabeSiQuedo() || ['invitada', 'sin-red', 'no-disponible'].includes(revisionRef.current?.estado ?? '')
+      ? deQuienEs.current : null
   /** Lo que ve en el formulario es lo que se mandó: se cierra desde que toca «Reserva cita» y hasta saber si quedó. */
   const [consulta, setConsulta] = useState<{ form: typeof guestDraftReader.current } | null>(null) // el formulario que está preguntando por sus paquetes
   const consultandoCreditos = !!consulta && consulta.form === guestDraftReader.current
@@ -1056,12 +1058,13 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   function empiezaAMandar() {
     reservationSubmittingRef.current = laManda.current = true
     laDejaron = false // la marca es de cada envío
+    deQuienEs.current = cuentaDelEstudio(props.venue)?.identidad ?? ''
   }
   function terminoDeMandar(seVaAPagar = false) {
     reservationSubmittingRef.current = laManda.current = seVaAPagar
     if (enLaPagina.includes(props.venue)) isLoading.value = false
     if (seVaAPagar) return // `irALaPaginaDePago` avisa si aquí se quedó
-    if (!enLaPagina.includes(props.venue) || (laDejaron && !bookingResult.value)) acabarLaReserva()
+    if (!enLaPagina.includes(props.venue) || (laDejaron && (!bookingResult.value || deQuienEs.current !== (cuentaDelEstudio(props.venue)?.identidad ?? '')))) acabarLaReserva()
     laDejaron = false
     esperanSuTurno.splice(0).forEach(sigue => sigue())
   }
@@ -2706,8 +2709,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       numeroSinApartado.current = null // la siguiente reserva es otra, aunque sea a la misma hora
       enDuda.current = null
       // Task 13 (r5 #5): la cuenta del estudio cambió entre el toque y la respuesta: esa reserva no se enseña ni se manda a pagar
-      // a quien está ahora frente a la página.
-      if (clase?.intento && !sigueSiendoEl(clase.intento)) {
+      // a quien está ahora frente a la página. Que el sitio haya quitado el recuadro no cambia de quién es (hz:dfe25992:D39).
+      if (clase?.intento && cuentaDelEstudio(clase.intento.slug)?.identidad !== clase.intento.identidad) {
         ponerRevision(clase, 'cambio-de-cuenta')
         return
       }

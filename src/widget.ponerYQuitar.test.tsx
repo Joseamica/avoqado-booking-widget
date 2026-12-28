@@ -389,6 +389,100 @@ describe('el sitio agrega, cambia o quita formularios con la página abierta', (
     state.clearCustomerSession('estudio')
   })
 
+  // La página de D39, probada en el navegador: lo que abrió el esconder la ventana, y la clase en un recuadro que el sitio quita.
+  const conAna = (venue: string) => {
+    state.setCustomerSession(venue, 'tok-ana', { id: 'ana', firstName: 'Ana', lastName: null, email: 'ana@ejemplo.mx', phone: '5512345678' }, null, [])
+    vi.mocked(api.getMisReservasDeClase).mockResolvedValue({ reservations: [], total: 0, nextCursor: null, unlimitedUsedSessionIds: [] } as any)
+    vi.mocked(api.getCustomerCredits).mockResolvedValue({ purchases: [] } as any)
+  }
+
+  it.each([
+    ['una clase', 'estudio', apartaLaClase, 'Confirmar reserva', 'después'],
+    ['una cita', 'clinica', async (b: Element) => { await toca(b, DIA); await toca(b, /10:00/) }, 'Reserva cita', 'después'],
+    ['una cita', 'clinica', async (b: Element) => { await toca(b, DIA); await toca(b, /10:00/) }, 'Reserva cita', 'antes'],
+  ] as const)('reserva %s con su cuenta, cierra la ventana, sale de su cuenta en otra pestaña y alguien abre la ventana (%s): no ve la reserva de ella', async (_caso, venue, llega, manda, cuando) => {
+    conAna(venue)
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValue(respuesta.promesa)
+    const { boton, abre, fuera } = await elBoton(venue)
+    await llega(boton)
+    await toca(boton, manda); await fuera()
+    if (cuando === 'después') await respuesta.llega(HECHA)
+    localStorage.clear(); sessionStorage.clear()
+    await abre()
+    if (cuando === 'antes') await respuesta.llega(HECHA)
+    expect(lee(boton)).not.toMatch(/Gracias por tu reserva|Tu lugar está apartado|NEW-A|Reservando/)
+    expect(lee(boton)).toMatch(/Yoga|octubre|oct 2026/i) // empieza de cero
+    state.clearCustomerSession(venue)
+  })
+
+  it('dos botones «Reservar» en la página: se pierde la respuesta, cierra y toca el OTRO: es la misma reserva, no una segunda', async () => {
+    numeros()
+    vi.mocked(api.createReservation).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const uno = await elBoton('fonda')
+    await toca(uno.boton, DIA); await toca(uno.boton, '10:00'); await datos(uno.boton); await toca(uno.boton, 'Reservar mesa'); await uno.fuera()
+    const dos = await elBoton('fonda') // lo toca
+    expect([seVe(uno.boton), seVe(dos.boton)]).toEqual([true, false])
+    expect(lee(uno.boton)).toContain('No supimos si tu reserva quedó')
+    await toca(uno.boton, 'Reservar mesa')
+    const mandados = vi.mocked(api.createReservation).mock.calls.map(([, r]) => (r as any).holdIdSinConfirmar)
+    expect(mandados).toEqual([mandados[0], mandados[0]])
+    await pasaElDobleToque(); await uno.fuera(); await dos.abre()
+    expect([seVe(uno.boton), seVe(dos.boton)]).toEqual([false, true]) // ya se sabe cómo quedó: cada uno abre la suya
+  })
+
+  it('… y si el sitio ya quitó ese botón, o está en un menú cerrado, el otro abre la suya', async () => {
+    for (const pasa of [async (b: Element) => quita(b), async (b: Element) => { (b as any).checkVisibility = () => false }]) {
+      vi.mocked(api.createReservation).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      const uno = await elBoton('fonda')
+      await toca(uno.boton, DIA); await toca(uno.boton, '10:00'); await datos(uno.boton); await toca(uno.boton, 'Reservar mesa'); await uno.fuera()
+      await pasa(uno.boton)
+      const dos = await elBoton('fonda')
+      expect(seVe(dos.boton)).toBe(true)
+      await act(async () => { document.body.innerHTML = '' }); await flush()
+    }
+  })
+
+  it('al abrirla otra vez la ve desde arriba, no a media confirmación', async () => {
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValue(respuesta.promesa)
+    const { boton, abre, fuera } = await conBoton()
+    const hoja = boton.shadowRoot!.querySelector('.avq-animate-scale')!
+    await toca(boton, 'Reserva cita'); hoja.scrollTop = 400; await fuera()
+    await respuesta.llega(HECHA); await abre()
+    expect(hoja.isConnected && hoja.scrollTop).toBe(0)
+  })
+
+  it.each([
+    ['con pago: la lleva a pagar y guarda cómo retomarlo', { ...HECHA, status: 'PENDING', checkoutUrl: '#pagar' }],
+    ['sin pago: el sitio se entera', HECHA],
+  ])('con su cuenta aparta una clase en el recuadro y el sitio lo quita antes de la respuesta · %s (hz:dfe25992:D39)', async (_caso, contesta) => {
+    conAna('estudio')
+    const respuesta = tarda<any>(), avisos: any[] = []
+    vi.mocked(api.createReservation).mockReturnValue(respuesta.promesa)
+    const el = await poner('estudio', { 'flow-type': 'classes' })
+    el.addEventListener('avoqado:confirmed', e => avisos.push((e as CustomEvent).detail))
+    await apartaLaClase(el); await toca(el, 'Confirmar reserva'); await quita(el)
+    await respuesta.llega(contesta)
+    if ('checkoutUrl' in contesta) {
+      expect(window.location.hash).toBe('#pagar')
+      expect(JSON.stringify({ ...sessionStorage })).toContain('new-a')
+    } else expect(avisos).toEqual([expect.objectContaining({ confirmationCode: 'NEW-A' })])
+    state.clearCustomerSession('estudio')
+  })
+
+  it('… pero si mientras tanto salió de su cuenta, no lleva a pagar a quien sigue ahí', async () => {
+    conAna('estudio')
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValue(respuesta.promesa)
+    const el = await poner('estudio', { 'flow-type': 'classes' })
+    await apartaLaClase(el); await toca(el, 'Confirmar reserva'); await quita(el)
+    localStorage.clear(); sessionStorage.clear()
+    await respuesta.llega({ ...HECHA, status: 'PENDING', checkoutUrl: '#pagar' })
+    expect(window.location.hash).toBe('')
+    state.clearCustomerSession('estudio')
+  })
+
   it('el sitio cambia de negocio a media reserva, la ficha del nuevo falla y luego contesta la de antes: queda «Intentar de Nuevo» (r8 #4)', async () => {
     const respuesta = tarda<any>()
     vi.mocked(api.createReservation).mockReturnValue(respuesta.promesa)

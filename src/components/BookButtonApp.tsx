@@ -1,9 +1,10 @@
 import { h } from 'preact'
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import App from '../App'
 import type { WidgetProps } from '../types'
 import { createT } from '../i18n'
 import { useTema } from '../lib/temaDelFondo'
+import { cuentaDelEstudio } from './useMisClases'
 
 interface BookButtonAppProps {
   venue: string
@@ -15,6 +16,9 @@ interface BookButtonAppProps {
   hostElement: HTMLElement
 }
 
+/** Por negocio, cómo abrir la ventana que se cerró sin saber cómo quedó su reserva: la reserva es una para toda la página, la toque donde la toque. */
+const escondidas = new Map<string, () => boolean>()
+
 /**
  * A button that opens a modal overlay with the full booking flow.
  * Used as <avoqado-book-button venue="slug"> on any page.
@@ -23,8 +27,28 @@ export function BookButtonApp(props: BookButtonAppProps) {
   // hz:dfe25992:D21: si la cierra sin saber cómo quedó su reserva, se esconde en vez de quitarse. Su formulario es quien sabe qué mandó y a qué
   // pago la llevó: al abrirla otra vez, ella ve cómo quedó y no manda otra.
   const [ventana, setVentana] = useState<'cerrada' | 'escondida' | 'abierta'>('cerrada')
-  const porSaber = useRef(() => false)
-  const cerrar = () => setVentana(porSaber.current() ? 'escondida' : 'cerrada')
+  const porSaber = useRef<() => string | null>(() => null), deQuien = useRef<string | null>(null), hoja = useRef<HTMLDivElement>(null)
+  const [vez, setVez] = useState(0)
+  const cerrar = () => {
+    deQuien.current = porSaber.current()
+    setVentana(deQuien.current === null ? 'cerrada' : 'escondida')
+  }
+  const abrir = () => {
+    // Otra persona en el mismo aparato no ve la reserva de quien la cerró: empieza de cero.
+    if (ventana === 'escondida' && deQuien.current !== (cuentaDelEstudio(props.venue)?.identidad ?? '')) setVez(v => v + 1)
+    setVentana('abierta')
+  }
+  useEffect(() => {
+    if (ventana === 'abierta' && hoja.current) hoja.current.scrollTop = 0 // lo que cambió mientras estaba escondida se lee desde arriba
+    if (ventana !== 'escondida') return
+    const abreEsta = () => {
+      if (props.hostElement.checkVisibility?.() === false) return false // su botón está en un menú cerrado: ahí no se vería
+      abrir()
+      return true
+    }
+    escondidas.set(props.venue, abreEsta)
+    return () => { if (escondidas.get(props.venue) === abreEsta) escondidas.delete(props.venue) }
+  }, [ventana, props.venue])
   const tema = useTema(props.theme, props.hostElement)
   const t = createT(props.locale)
   const text = props.buttonText || t('actions.open')
@@ -46,7 +70,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
       {/* Trigger button */}
       <button
         type="button"
-        onClick={() => setVentana('abierta')}
+        onClick={() => { if (!escondidas.get(props.venue)?.()) abrir() }}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -90,6 +114,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
 
           {/* Modal content */}
           <div
+            ref={hoja}
             class="avq-animate-scale"
             style={{
               position: 'relative', zIndex: 1,
@@ -120,7 +145,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
               </svg>
             </button>
 
-            <App {...widgetProps} />
+            <App key={vez} {...widgetProps} />
           </div>
         </div>
       )}
