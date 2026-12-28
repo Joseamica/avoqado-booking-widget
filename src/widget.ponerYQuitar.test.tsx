@@ -43,11 +43,11 @@ const poner = async (venue: string, attrs: Record<string, string> = {}) => {
 const cambia = async (el: Element, venue: string) => { await act(async () => { el.setAttribute('venue', venue) }); await flush() }
 const quita = async (el: Element) => { await act(async () => { el.remove() }); await flush() }
 const en = (el: Element) => within(el.shadowRoot!.lastElementChild as HTMLElement)
-/** Lo que se lee, sin las hojas de estilo. */
+/** Lo que se lee, sin las hojas de estilo; también lo escrito en los campos. */
 const lee = (el: Element) => {
   const copia = el.shadowRoot!.lastElementChild!.cloneNode(true) as HTMLElement
   copia.querySelectorAll('style').forEach(e => e.remove())
-  return copia.textContent ?? ''
+  return [copia.textContent, ...[...el.shadowRoot!.querySelectorAll<HTMLInputElement>('input, textarea')].map(e => e.value)].join(' ')
 }
 const toca = async (el: Element, nombre: string | RegExp) => {
   const boton = en(el).getByRole('button', { name: nombre }) as HTMLButtonElement
@@ -484,6 +484,43 @@ describe('el sitio agrega, cambia o quita formularios con la página abierta', (
     await toca(otro, DIA); await toca(otro, '10:00')
     expect(lee(otro)).not.toMatch(/Ana|ana@ejemplo/)
     state.clearCustomerSession('fonda'); localStorage.clear()
+  })
+
+  it.each(['el botón', 'el recuadro que el sitio vuelve a poner'])('Ana reserva con su cuenta y, antes de la respuesta, Berta entra en otra pestaña y abre %s: ni un dato de Ana, tampoco en los campos (r11 #1)', async donde => {
+    conAna('fonda')
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValueOnce(respuesta.promesa)
+    let el: HTMLElement
+    if (donde === 'el botón') {
+      const { boton, abre, fuera } = await elBoton('fonda')
+      await toca(boton, DIA); await toca(boton, '10:00'); await toca(boton, 'Reservar mesa'); await fuera()
+      entraBerta('fonda'); await abre()
+      el = boton
+    } else {
+      const uno = await poner('fonda')
+      await toca(uno, DIA); await toca(uno, '10:00'); await toca(uno, 'Reservar mesa'); await quita(uno)
+      entraBerta('fonda')
+      el = await poner('fonda')
+    }
+    expect(lee(el)).not.toMatch(/Ana|ana@ejemplo|5512345678/)
+    await respuesta.llega(HECHA)
+    expect(lee(el)).not.toMatch(/Ana|ana@ejemplo|5512345678|Gracias por tu reserva/)
+    state.clearCustomerSession('fonda'); localStorage.clear()
+  })
+
+  it.each([
+    ['quedó', HECHA, /Gracias por tu reserva/],
+    ['se perdió la respuesta', new TypeError('Failed to fetch'), /No supimos/],
+  ])('entró a su cuenta pero reserva de invitada, cierra mientras se manda y %s: al abrir ve cómo quedó la suya (r11 #2)', async (_caso, contesta, ve) => {
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValueOnce(respuesta.promesa.then(r => { if (r instanceof Error) throw r; return r }))
+    const { boton, abre, fuera } = await elBoton('fonda')
+    entraBerta('fonda') // la guardó el aparato, y esta página todavía no la toma
+    await toca(boton, DIA); await toca(boton, '10:00'); await escribe(boton, /Nombre/, 'Berta'); await escribe(boton, /Teléfono/, '5587654321')
+    await toca(boton, 'Reservar mesa'); await fuera(); await respuesta.llega(contesta)
+    await abre()
+    expect(lee(boton)).toMatch(ve)
+    localStorage.clear()
   })
 
   it('Ana dejó su cuenta en el recuadro de la página; Berta entra en otra pestaña y abre el botón «Reservar»: no dice «Reservando como Ana» (r10 #3)', async () => {

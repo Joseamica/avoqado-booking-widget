@@ -1,5 +1,5 @@
 import { h } from 'preact'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { batch, effect, signal, useSignal } from '@preact/signals'
 import { z } from 'zod'
 import type { WidgetProps, PublicClassSessionSlot, OperatingHours, PublicVenueInfo } from '../types'
@@ -272,6 +272,8 @@ const claseLista = signal<ClaseLista | null>(null)
 
 export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const t = createT(props.locale)
+  // Si en otra pestaña salió o entró alguien más, la página suelta la cuenta de antes. Antes de pintar: el formulario copia su nombre y su correo.
+  useMemo(() => { if (props.venue) tokenParaMandar(props.venue) }, [props.venue])
   const recoveryRef = useRef<(ReturnType<typeof resolveDepositReturn> & { venue: string }) | null>(null)
   if (recoveryRef.current?.venue !== props.venue) {
     recoveryRef.current = { venue: props.venue, ...resolveDepositReturn(props.venue) }
@@ -665,10 +667,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     if (enDuda.current && enDuda.current.slot !== selectedSlot.value) enDuda.current = null // se fue de esa hora: si la vuelve a elegir, es otra reserva
     return !!enDuda.current
   }
-  const deQuienEs = useRef('') // la cuenta con que se mandó; «» de invitada
-  if (props.porSaber) props.porSaber.current = () =>
+  const deQuienEs = useRef('') // quién estaba en el aparato cuando la mandó
+  const sinSaberComoQuedo = () =>
     reservationSubmittingRef.current || noSabeSiQuedo() || ['invitada', 'sin-red', 'no-disponible'].includes(revisionRef.current?.estado ?? '')
-      ? deQuienEs.current : null
+  if (props.porSaber) props.porSaber.current = () => (sinSaberComoQuedo() ? deQuienEs.current : null)
   /** Lo que ve en el formulario es lo que se mandó: se cierra desde que toca «Reserva cita» y hasta saber si quedó. */
   const [consulta, setConsulta] = useState<{ form: typeof guestDraftReader.current } | null>(null) // el formulario que está preguntando por sus paquetes
   const consultandoCreditos = !!consulta && consulta.form === guestDraftReader.current
@@ -1047,8 +1049,6 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   }
   useEffect(() => {
     if (!props.venue) return
-    // Si en otra pestaña salió o entró alguien más, la página suelta la cuenta de antes, con su nombre y su correo.
-    tokenParaMandar(props.venue)
     enLaPagina.push(props.venue)
     return () => {
       enLaPagina.splice(enLaPagina.indexOf(props.venue), 1)
@@ -1059,9 +1059,9 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     }
   }, [props.venue])
   function empiezaAMandar() {
+    if (!sinSaberComoQuedo()) deQuienEs.current = quienEsta(props.venue) // volver a mandar la misma no la hace de quien entró después
     reservationSubmittingRef.current = laManda.current = true
     laDejaron = false // la marca es de cada envío
-    deQuienEs.current = cuentaDelEstudio(props.venue)?.identidad ?? ''
   }
   function terminoDeMandar(seVaAPagar = false) {
     reservationSubmittingRef.current = laManda.current = seVaAPagar
