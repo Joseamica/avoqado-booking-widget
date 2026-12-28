@@ -1,6 +1,6 @@
 import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { batch, effect, useSignal } from '@preact/signals'
+import { batch, effect, signal, useSignal } from '@preact/signals'
 import { z } from 'zod'
 import type { WidgetProps, PublicClassSessionSlot, OperatingHours, PublicVenueInfo } from '../types'
 import type { PublicSlot } from '../types'
@@ -59,7 +59,7 @@ import { dropEarly } from '../order/components/focus'
 import { ClassDetailView, cubreDe, fechaDeLaClase, horaDeLaClase } from './ClassDetailView'
 import { botonDeLaClase, ConfirmarReserva, RevisionDeLaReserva, cuandoCorto, type EstadoDeLaRevision, type PagoDeLaReserva } from './ConfirmarReserva'
 import { TuPaqueteFranja } from './TuPaqueteFranja'
-import { cuentaDelEstudio, useMisClases, type VentanaDelHorario } from './useMisClases'
+import { cuentaDelEstudio, quienEsta, useMisClases, type VentanaDelHorario } from './useMisClases'
 import { UnifiedLanding } from './UnifiedLanding'
 import { IdentidadDelNegocio } from './IdentidadDelNegocio'
 import { ClasesOCitas } from './ClasesOCitas'
@@ -267,6 +267,8 @@ const enLaPagina: string[] = []
 const esperanSuTurno: Array<() => void> = []
 /** El sitio quitó el último mientras se mandaba: el que ponga después espera a saber cómo quedó, porque no sabe qué se mandó. */
 let laDejaron = false
+/** La clase que respondió, de toda la página como `bookingResult`: si el sitio mueve el recuadro, el nuevo dice lo mismo (por aprobar, no «Confirmada»). */
+const claseLista = signal<ClaseLista | null>(null)
 
 export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const t = createT(props.locale)
@@ -527,7 +529,6 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   const [revision, setRevision] = useState<RevisionDeClase | null>(null)
   const revisionRef = useRef<RevisionDeClase | null>(null)
   revisionRef.current = revision
-  const [claseLista, setClaseLista] = useState<ClaseLista | null>(null)
   /** Fix r1 #1: las reservas (por `cancelSecret`) cuya pantalla de «Listo» al volver de Stripe ya se vio: al regresar de «Mi cuenta», «Gestionar». */
   const [listoVistoDe, setListoVistoDe] = useState<readonly string[]>([])
   /** El candado del toque en «Confirmar reserva»: un doble toque es UNA reserva (se suelta en `finally`). */
@@ -1058,13 +1059,13 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   function empiezaAMandar() {
     reservationSubmittingRef.current = laManda.current = true
     laDejaron = false // la marca es de cada envío
-    deQuienEs.current = cuentaDelEstudio(props.venue)?.identidad ?? ''
+    deQuienEs.current = quienEsta(props.venue)
   }
   function terminoDeMandar(seVaAPagar = false) {
     reservationSubmittingRef.current = laManda.current = seVaAPagar
     if (enLaPagina.includes(props.venue)) isLoading.value = false
     if (seVaAPagar) return // `irALaPaginaDePago` avisa si aquí se quedó
-    if (!enLaPagina.includes(props.venue) || (laDejaron && (!bookingResult.value || deQuienEs.current !== (cuentaDelEstudio(props.venue)?.identidad ?? '')))) acabarLaReserva()
+    if (!enLaPagina.includes(props.venue) || (laDejaron && (!bookingResult.value || deQuienEs.current !== quienEsta(props.venue)))) acabarLaReserva()
     laDejaron = false
     esperanSuTurno.splice(0).forEach(sigue => sigue())
   }
@@ -2732,11 +2733,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       if (clase) {
         setNotaDeClase('')
         const s = slot as PublicClassSessionSlot
-        setClaseLista({
+        claseLista.value = {
           slug: props.venue, confirmationCode: result.confirmationCode, pedido: clase,
           clase: s.productName || productName || '', coach: nombreDelCoach(s),
           startsAt: result.startsAt || s.startsAt, endsAt: result.endsAt || s.endsAt,
-        })
+        }
       }
       bookingResult.value = mesa ? { ...result, partySize: data.partySize } : result
       step.value = config.confirmStep
@@ -3254,8 +3255,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     ? t('errors.appointmentAmountChanged', { reserva: reservaDe(t, ['CLASS']), boton: botonDeLaClase(t, plan.pago, plan.precio) })
     : avisoDelEnvio
   // Task 14: la reserva de clase que respondió es la que se enseña (de este negocio y con el mismo código); si no, la de siempre.
-  const claseListaVisible = claseLista && claseLista.slug === props.venue
-    && claseLista.confirmationCode === bookingResult.value?.confirmationCode ? claseLista : null
+  const claseListaVisible = claseLista.value?.slug === props.venue
+    && claseLista.value.confirmationCode === bookingResult.value?.confirmationCode ? claseLista.value : null
 
   /** El toque en «Confirmar reserva» (o «Pagar $X»): el formulario valida sus datos y, si están bien, `confirmarClase`. */
   const alConfirmarLaClase = () => {
@@ -4539,7 +4540,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           const r = bookingResult.value!
           const l = claseListaVisible
           const c = l.pedido.comoSePago
-          const cambioDeCuenta = !!l.pedido.intento && !sigueSiendoEl(l.pedido.intento)
+          const cambioDeCuenta = !!l.pedido.intento && cuentaDelEstudio(l.slug)?.identidad !== l.pedido.intento.identidad
           // Fix r1 #2: el estudio aprueba las reservas (`autoConfirm` apagado): nunca «¡Tu lugar está apartado!», sino lo mismo que dice
           // la revisión de Task 13 de una reserva por aprobar. (Una `PENDING` que se paga en línea se fue a Stripe y no llega aquí.)
           if (r.status === 'PENDING') {

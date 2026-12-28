@@ -228,7 +228,7 @@ export function getPackPurchase(slug: string, sessionId: string): Promise<Compra
   return request(`${BASE}/venues/${encodeURIComponent(slug)}/pack-purchase/${encodeURIComponent(sessionId)}`)
 }
 
-export function getReservation(slug: string, cancelSecret: string, signal?: AbortSignal): Promise<PublicReservationDetail> {
+export function getReservation(slug: string, cancelSecret: string, signal: AbortSignal = conTope()): Promise<PublicReservationDetail> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}`, { signal })
 }
 

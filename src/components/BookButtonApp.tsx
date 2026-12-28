@@ -4,7 +4,8 @@ import App from '../App'
 import type { WidgetProps } from '../types'
 import { createT } from '../i18n'
 import { useTema } from '../lib/temaDelFondo'
-import { cuentaDelEstudio } from './useMisClases'
+import { tokenParaMandar } from '../state/booking'
+import { quienEsta } from './useMisClases'
 
 interface BookButtonAppProps {
   venue: string
@@ -34,15 +35,17 @@ export function BookButtonApp(props: BookButtonAppProps) {
     setVentana(deQuien.current === null ? 'cerrada' : 'escondida')
   }
   const abrir = () => {
+    tokenParaMandar(props.venue) // si en otra pestaña salió o entró alguien más, la página suelta la cuenta de antes, con su nombre y su correo
     // Otra persona en el mismo aparato no ve la reserva de quien la cerró: empieza de cero.
-    if (ventana === 'escondida' && deQuien.current !== (cuentaDelEstudio(props.venue)?.identidad ?? '')) setVez(v => v + 1)
+    if (ventana === 'escondida' && deQuien.current !== quienEsta(props.venue)) setVez(v => v + 1)
     setVentana('abierta')
   }
   useEffect(() => {
     if (ventana === 'abierta' && hoja.current) hoja.current.scrollTop = 0 // lo que cambió mientras estaba escondida se lee desde arriba
     if (ventana !== 'escondida') return
     const abreEsta = () => {
-      if (props.hostElement.checkVisibility?.() === false) return false // su botón está en un menú cerrado: ahí no se vería
+      // Su botón está en un menú cerrado: ahí no se vería. Se quita, y el que tocó abre la suya de cero.
+      if (props.hostElement.checkVisibility?.() === false) { setVentana('cerrada'); return false }
       abrir()
       return true
     }
