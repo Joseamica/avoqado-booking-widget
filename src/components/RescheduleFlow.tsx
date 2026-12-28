@@ -230,7 +230,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
           }}
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}
           timezone={venueInfo.timezone}
-          operatingHours={venueInfo.operatingHours}
+          operatingHours={venueInfo.operatingHoursSetByVenue === false ? undefined : venueInfo.operatingHours}
           porFechaVerdadera
           t={t}
         />

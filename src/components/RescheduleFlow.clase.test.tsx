@@ -297,3 +297,21 @@ it('cita: cierra «Reprogramar» con el apartado en camino ⇒ se suelta cuando 
   await flush()
   expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', 'hold-tarde']])
 })
+
+// hz:7adb287b:D4: el estudio nunca tocó «Horario de reservas»: el de fábrica cierra el domingo, pero su clase del domingo sí se vende.
+describe('el horario de fábrica no apaga días al cambiar de clase', () => {
+  const dia = (enabled: boolean) => ({ enabled, ranges: enabled ? [{ open: '09:00', close: '22:00' }] : [] })
+  const deFabrica = {
+    monday: dia(true), tuesday: dia(true), wednesday: dia(true), thursday: dia(true), friday: dia(true), saturday: dia(true), sunday: dia(false),
+  }
+  const domingo = (operatingHoursSetByVenue?: boolean) => {
+    vi.setSystemTime(new Date('2027-01-11T18:00:00.000Z')) // lunes 11
+    render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} t={createT('es')} onSuccess={vi.fn()} onChanged={vi.fn()} onDudosa={vi.fn()} onCancel={vi.fn()}
+      venueInfo={{ ...venue, operatingHours: deFabrica, operatingHoursSetByVenue }} />)
+    return screen.getAllByRole('button').find(b => (b.textContent ?? '').trim() === '17') as HTMLButtonElement
+  }
+
+  it('🔴 de fábrica: el domingo se puede tocar', () => expect(domingo(false).disabled).toBe(false))
+  it('cerrado por el dueño: sigue apagado', () => expect(domingo(true).disabled).toBe(true))
+  it('SERVIDOR de antes, que no lo dice: como hoy', () => expect(domingo().disabled).toBe(true))
+})
