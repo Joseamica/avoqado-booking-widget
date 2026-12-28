@@ -2230,6 +2230,19 @@ describe('D684a: elegir otra pestaña desde «Tu Reservación»', () => {
   })
 })
 
+it('🔴 red lenta: el apartado se rechaza cuando ya escribió sus datos; al elegir otra hora siguen ahí (hz:7adb287b:D1)', async () => {
+  let rechaza!: (e: unknown) => void
+  vi.mocked(api.createHold).mockImplementationOnce(() => new Promise((_, no) => { rechaza = no }))
+  await openAppointmentForm()
+  fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } })
+  fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+  await act(async () => rechaza({ status: 409, data: { message: 'Este horario ya no está disponible. Por favor elige otro horario.' } })); await flush()
+  expect(screen.queryByLabelText(/Nombre/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+  expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('Ana')
+  expect((screen.getByLabelText(/Teléfono/) as HTMLInputElement).value).toContain('5512345678'.slice(-4))
+})
+
 // hz:7adb287b:D3: con la página abierta desde antes de las 22:00, el cajón seguía diciendo «Abierto · Cierra a las 22:00».
 it('🔴 le repite a la página si el negocio está abierto, con la hora de ese momento, y lo que manda se puede copiar', async () => {
   const dia = { enabled: true, ranges: [{ open: '09:00', close: '22:00' }] }

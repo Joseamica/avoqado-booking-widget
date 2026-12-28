@@ -1387,6 +1387,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         if (apartadoEnCurso.current !== este) return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
         if (err?.status === 409) {
           if (habiaOtro) return // puede chocar con su propio apartado viejo, que se está soltando: decide la reserva
+          const escrito = guestDraftReader.current?.()
+          if (escrito) setGuestDraft(escrito) // con red lenta ya escribió sus datos: los encuentra al elegir otra hora (hz:7adb287b:D1)
           selectedSlot.value = null
           step.value = config.timeStep
           void fetchSlots()
