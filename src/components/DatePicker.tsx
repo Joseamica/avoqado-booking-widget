@@ -23,6 +23,9 @@ function nombreDelMes(mes: Date, intl: string): string {
   }
 }
 
+/** Las letras y los números, en la misma rejilla. `minmax(0, …)`: con `1fr` solo, el botón no la dejaba encoger en el teléfono (hz:dfe25992:D28). */
+const SIETE_DIAS = { display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', columnGap: '2px' }
+
 interface DatePickerProps {
   selectedDate: string | null
   onSelect: (date: string) => void
@@ -116,7 +119,7 @@ export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezo
         </div>
 
         {/* Week headers */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', marginBottom: '6px' }}>
+        <div style={{ ...SIETE_DIAS, marginBottom: '6px' }}>
           {WEEK_HEADERS.map(d => (
             <div key={d} style={{
               textAlign: 'center', fontSize: '12px', fontWeight: '600',
@@ -129,7 +132,7 @@ export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezo
         </div>
 
         {/* Days grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px' }}>
+        <div style={{ ...SIETE_DIAS, rowGap: '2px' }}>
           {days.map(day => {
             const key = format(day, 'yyyy-MM-dd')
             const notThisMonth = !isSameMonth(day, viewMonth)
@@ -149,7 +152,7 @@ export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezo
                   onMouseEnter={() => !disabled && setHoveredKey(key)}
                   onMouseLeave={() => setHoveredKey(null)}
                   style={{
-                    width: '38px', height: '38px', borderRadius: '10px', padding: 0,
+                    width: '100%', maxWidth: '38px', height: '38px', borderRadius: '10px', padding: 0,
                     border: isTodayDate && !isSelected ? '1.5px solid var(--avq-accent, #6366f1)' : 'none',
                     background: isSelected
                       ? 'var(--avq-accent, #6366f1)'
