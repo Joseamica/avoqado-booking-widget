@@ -684,7 +684,7 @@
     "hoy": "Today",
     "manana": "Tomorrow",
     "politica": {
-      "escribele": "To cancel, message the studio.",
+      "escribele": "To cancel, contact the business.",
       "fecha": "{{dia}} at {{hora}}",
       "fechaALa": "{{dia}} at {{hora}}",
       "enLinea": "You can cancel online until {{fecha}}.",
@@ -698,7 +698,7 @@
       "nuncaVarias": "If you cancel, the sessions do not go back to your pack.",
       "ilimitado": "You can cancel until {{fecha}}; your unlimited pass stays the same.",
       "ilimitadoTarde": "Cancelling by {{fecha}} is on time; after that it counts as a late cancellation.",
-      "yaNoEnLinea": "This class can no longer be cancelled online. If you need to cancel, message the studio.",
+      "yaNoEnLinea": "Online cancellation is no longer available. If you need to cancel, contact the business.",
       "ahoraNoRegresa": "If you cancel, the session no longer goes back to your pack.",
       "ahoraNoRegresan": "If you cancel, the sessions no longer go back to your pack.",
       "ahoraRegresa": "If you cancel, {{n}} of your {{total}} sessions goes back.",

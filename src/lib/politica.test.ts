@@ -15,7 +15,7 @@ const inicio = Date.parse(CLASE);
 const GRATIS = inicio - 24 * HORA;
 const EN_LINEA = inicio - 2 * HORA;
 const YA_NO =
-  "Esta clase ya no se puede cancelar en línea. Si necesitas cancelar, escríbele al estudio.";
+  "Ya no se puede cancelar en línea. Si necesitas cancelar, contacta al negocio.";
 
 const politica = (
   extra: Partial<PublicCancellationPolicy> = {},
@@ -62,7 +62,7 @@ describe("lineaDePolitica", () => {
       "gratis",
     ] as const) {
       expect(linea(politica({ allowCustomerCancel: false }), pagaCon)).toBe(
-        "Para cancelar, escríbele al estudio.",
+        "Para cancelar, contacta al negocio.",
       );
     }
   });
@@ -418,7 +418,7 @@ describe("lineaDePolitica", () => {
         linea(politica({ allowCustomerCancel: false }), "paquete", {
           ahora: EN_LINEA,
         }),
-      ).toBe("Para cancelar, escríbele al estudio.");
+      ).toBe("Para cancelar, contacta al negocio.");
     });
 
     it("en inglés", () => {
@@ -436,7 +436,7 @@ describe("lineaDePolitica", () => {
           ahora: EN_LINEA,
         }),
       ).toBe(
-        "This class can no longer be cancelled online. If you need to cancel, message the studio.",
+        "Online cancellation is no longer available. If you need to cancel, contact the business.",
       );
       expect(
         lineaDePolitica(en, politica(), {
