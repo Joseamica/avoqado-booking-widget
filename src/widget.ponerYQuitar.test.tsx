@@ -417,10 +417,12 @@ describe('el sitio agrega, cambia o quita formularios con la página abierta', (
     state.clearCustomerSession(venue)
   })
 
-  /** Berta entra a su cuenta en otra pestaña: queda guardada en el aparato, sin que esta página se entere. */
-  const entraBerta = (venue: string) => guardarSesion(venue, {
+  const DE_ANA = /\bAna\b|5512345678|ana@ejemplo|Gracias por tu reserva|Tu lugar está apartado|NEW-A|No supimos|No pudimos confirmar/
+  const laDeBerta = () => ({
     token: 'tok-berta', customer: { id: 'berta', firstName: 'Berta', lastName: null, email: 'berta@ejemplo.mx', phone: '5587654321' }, contactos: [], guardadaEn: Date.now(),
   })
+  /** Berta entra a su cuenta en otra pestaña: queda guardada en el aparato, sin que esta página se entere. */
+  const entraBerta = (venue: string) => localStorage.setItem(`avq_sesion:${venue}`, JSON.stringify(laDeBerta()))
 
   it.each([
     ['quedó', HECHA, /Gracias por tu reserva|Cancelar/],
@@ -511,15 +513,65 @@ describe('el sitio agrega, cambia o quita formularios con la página abierta', (
   it.each([
     ['quedó', HECHA, /Gracias por tu reserva/],
     ['se perdió la respuesta', new TypeError('Failed to fetch'), /No supimos/],
-  ])('entró a su cuenta pero reserva de invitada, cierra mientras se manda y %s: al abrir ve cómo quedó la suya (r11 #2)', async (_caso, contesta, ve) => {
+    ['quedó, y había entrado en otra pestaña antes de abrir', HECHA, /Gracias por tu reserva/],
+  ])('entró a su cuenta pero reserva de invitada, cierra mientras se manda y %s: al abrir ve cómo quedó la suya (r11 #2)', async (caso, contesta, ve) => {
     const respuesta = tarda<any>()
     vi.mocked(api.createReservation).mockReturnValueOnce(respuesta.promesa.then(r => { if (r instanceof Error) throw r; return r }))
     const { boton, abre, fuera } = await elBoton('fonda')
-    entraBerta('fonda') // la guardó el aparato, y esta página todavía no la toma
+    if (caso.includes('otra pestaña')) { await fuera(); entraBerta('fonda'); await abre() }
+    else guardarSesion('fonda', laDeBerta()) // la guardó «Mi cuenta» de esta página, que no la toma hasta que toca «Seguir»
     await toca(boton, DIA); await toca(boton, '10:00'); await escribe(boton, /Nombre/, 'Berta'); await escribe(boton, /Teléfono/, '5587654321')
     await toca(boton, 'Reservar mesa'); await fuera(); await respuesta.llega(contesta)
     await abre()
     expect(lee(boton)).toMatch(ve)
+    localStorage.clear()
+  })
+
+  it('Ana sale de su cuenta en esta misma página, reserva de invitada y cierra mientras se manda: al abrir ve la suya', async () => {
+    conAna('fonda')
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValueOnce(respuesta.promesa)
+    const { boton, abre, fuera } = await elBoton('fonda')
+    await act(async () => state.clearCustomerSession('fonda')); await flush()
+    await toca(boton, DIA); await toca(boton, '10:00'); await datos(boton)
+    await toca(boton, 'Reservar mesa'); await fuera(); await respuesta.llega(HECHA)
+    await abre()
+    expect(lee(boton)).toMatch(/Gracias por tu reserva/)
+    localStorage.clear()
+  })
+
+  // La reserva es de quien estaba al ABRIR la ventana: lo que otra pestaña guarde después no la cambia de dueña.
+  it.each([
+    ['mesa', 'la respuesta se pierde', false], ['mesa', 'queda', true], ['clase', 'la respuesta se pierde', false], ['clase', 'queda', true],
+  ])('Ana llena de invitada su %s, Berta entra en otra pestaña, Ana la manda y %s; cierra y Berta abre: ni un dato de Ana (r12 #2)', async (que, _caso, queda) => {
+    const venue = que === 'mesa' ? 'fonda' : 'estudio'
+    const respuesta = tarda<any>()
+    vi.mocked(api.createReservation).mockReturnValueOnce(respuesta.promesa.then(r => { if (r instanceof Error) throw r; return r }))
+    const { boton, abre, fuera } = await elBoton(venue)
+    if (que === 'mesa') { await toca(boton, DIA); await toca(boton, '10:00') } else await apartaLaClase(boton)
+    await datos(boton)
+    entraBerta(venue)
+    await toca(boton, que === 'mesa' ? 'Reservar mesa' : 'Confirmar reserva')
+    if (queda) await fuera()
+    await respuesta.llega(queda ? HECHA : new TypeError('Failed to fetch'))
+    if (!queda) await fuera()
+    await abre()
+    expect(lee(boton)).not.toMatch(DE_ANA)
+    localStorage.clear()
+  })
+
+  it.each([['antes', true], ['después', false]])('Ana aparta una clase de invitada y se pierde la respuesta; Berta entra en otra pestaña, Ana toca «Intentar de nuevo» y cierra; Berta abre %s de la respuesta: ni un dato de Ana (r12 #1)', async (_caso, antes) => {
+    const otra = tarda<any>()
+    vi.mocked(api.createReservation).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockReturnValueOnce(otra.promesa)
+    const { boton, abre, fuera } = await elBoton('estudio')
+    await apartaLaClase(boton); await datos(boton); await toca(boton, 'Confirmar reserva')
+    entraBerta('estudio')
+    await toca(boton, 'Intentar de nuevo'); await fuera()
+    if (!antes) await otra.llega(HECHA)
+    await abre()
+    expect(lee(boton)).not.toMatch(DE_ANA)
+    if (antes) await otra.llega(HECHA)
+    expect(lee(boton)).not.toMatch(DE_ANA)
     localStorage.clear()
   })
 
