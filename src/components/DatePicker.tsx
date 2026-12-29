@@ -44,7 +44,7 @@ export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezo
   const maxDate = new Date(today)
   maxDate.setDate(maxDate.getDate() + maxAdvanceDays)
 
-  const [viewMonth, setViewMonth] = useState(() => startOfMonth(today))
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(selectedDate ? new Date(`${selectedDate}T00:00:00`) : today))
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
   const [prevHovered, setPrevHovered] = useState(false)
   const [nextHovered, setNextHovered] = useState(false)

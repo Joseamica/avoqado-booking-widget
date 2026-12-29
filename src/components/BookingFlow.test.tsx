@@ -6868,11 +6868,39 @@ describe('hz:dfe25992:D11 · siempre la hora del negocio, sin preguntar', () => 
     expect(document.body.textContent).not.toContain('15:00')
   })
 
+  it('citas: al elegir un día de otro mes el calendario se queda en ese mes, también al regresar con «Atrás» (hz:dfe25992:D21)', async () => {
+    render(<BookingFlow props={props()} />); await flush()
+    await tocar('Next month'); await tocar('5 de noviembre de 2026')
+    const elegido = () => screen.getByRole('button', { name: '5 de noviembre de 2026' }).getAttribute('aria-pressed')
+    expect(elegido()).toBe('true')
+    await tocar(/10:00/); await tocar('Atrás')
+    expect(elegido()).toBe('true')
+  })
+
   it('«hoy» en el calendario es el del negocio', async () => {
     vi.setSystemTime(new Date('2026-10-07T05:30:00Z')) // 00:30 del 7 en Cancún; en su teléfono todavía es el 6
     negocioEn('America/Cancun')
     render(<BookingFlow props={props()} />); await flush()
     expect(screen.getByRole('button', { name: '7 de octubre de 2026' }).style.border).toContain('1.5px')
+  })
+
+  it('citas: «Ir a la siguiente disponible» en otro mes también lleva el calendario a ese día (hz:bea1acdf:D3)', async () => {
+    vi.mocked(api.getAvailability).mockResolvedValue({ slots: [] } as any)
+    render(<BookingFlow props={props()} />); await flush()
+    await tocar('31 de octubre de 2026'); await tocar(/siguiente disponible/)
+    expect(screen.getByRole('button', { name: '1 de noviembre de 2026' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('citas: sin día elegido abre en el mes de hoy del negocio, y «atrás» nunca pasa de él (hz:bea1acdf:D3)', async () => {
+    vi.setSystemTime(new Date('2026-11-01T05:30:00Z')) // 00:30 del 1 de noviembre en Cancún; en su teléfono todavía es octubre
+    negocioEn('America/Cancun')
+    render(<BookingFlow props={props()} />); await flush()
+    const atras = () => screen.getByRole('button', { name: 'Previous month' }) as HTMLButtonElement
+    expect(screen.getByText('nov 2026')).toBeTruthy(); expect(atras().disabled).toBe(true)
+    await tocar('Next month'); await tocar('1 de diciembre de 2026')
+    expect(screen.getByText('dic 2026')).toBeTruthy()
+    await tocar('Previous month')
+    expect(screen.getByText('nov 2026')).toBeTruthy(); expect(atras().disabled).toBe(true)
   })
 })
 

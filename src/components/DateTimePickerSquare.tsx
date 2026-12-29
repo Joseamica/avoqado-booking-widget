@@ -61,7 +61,7 @@ export function DateTimePickerSquare({
   const today = new Date(`${venueNow.dia}T00:00:00`)
   const maxDate = addDays(today, maxAdvanceDays)
 
-  const [viewMonth, setViewMonth] = useState(() => startOfMonth(today))
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(selectedDate ? new Date(`${selectedDate}T00:00:00`) : today))
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
 
   const monthStart = startOfMonth(viewMonth)
@@ -304,7 +304,7 @@ export function DateTimePickerSquare({
           ) : !hasAnySlot && sinHoras ? sinHoras : !hasAnySlot ? (
             <NoAvailabilityBlock
               nextAvailableDay={nextAvailableDay}
-              onPickNext={(d) => onSelectDate(format(d, 'yyyy-MM-dd'))}
+              onPickNext={(d) => { setViewMonth(startOfMonth(d)); onSelectDate(format(d, 'yyyy-MM-dd')) }}
               onJoinWaitlist={onJoinWaitlist}
               locale={locale}
               dateFnsLocale={dateFnsLocale}
