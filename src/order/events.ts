@@ -1,4 +1,5 @@
 // Eventos públicos de `<avoqado-order>` (la página del negocio los escucha). Los de reservas no se renombran.
+import { abrirSuPagina } from '../lib/recuadro'
 import type { CreatedOrder, OnlineOrderStatus, Tracking } from './types'
 
 export const ORDER_CREATED = 'avoqado:pedido-creado'
@@ -6,6 +7,13 @@ export interface OrderCreatedDetail { orderNumber: string; trackingToken: string
 
 /** Espejo de `ORDERING_STOREFRONT_BASE_URL` del servidor: en un host `pedidos.*` (staging incluido) se usa el propio origen. */
 export const storefront = () => (location.hostname.startsWith('pedidos.') ? location.origin : 'https://pedidos.avoqado.io')
+
+/**
+ * hz:dfe25992:D26: la tienda pegada en un recuadro (así lo encierra Wix) sólo enseña la carta: la página de pago no abre ahí dentro. Tocar un
+ * producto, un paquete o `cuenta` abre la página de la tienda ya en eso, y el carrito nace allá. `false`: no es un recuadro, o el sitio no deja.
+ */
+export const abrirEnSuPagina = ({ slug, locale }: { slug: string; locale: string }, que: string): boolean =>
+  abrirSuPagina(slug, `?abrir=${encodeURIComponent(que)}`, locale, storefront())
 
 /** La página de seguimiento de un pedido (la misma liga del correo y del evento de creado). */
 export const trackingUrl = (slug: string, trackingToken: string): string =>

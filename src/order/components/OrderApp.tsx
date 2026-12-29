@@ -7,7 +7,7 @@ import { createOrderT } from '../i18n'
 import { alCambiarElUltimoEnOtra, clearLastOrder, loadLastOrder } from '../session'
 import { soltarCompraConTarjeta } from '../attempt'
 import { isFinalStatus, type GuardadoVista, type Tracking } from '../types'
-import { avisarSiCambio, emitStoreLoaded } from '../events'
+import { abrirEnSuPagina, avisarSiCambio, emitStoreLoaded } from '../events'
 import { closesAt, formatTime } from '../hours'
 import { MenuScreen } from './MenuScreen'
 import { CartScreen } from './CartScreen'
@@ -287,7 +287,7 @@ export function OrderApp({ accentColor }: { accentColor?: string }) {
                 {address && <p class="avq-o-hero__addr">{t('store.pickupAt', { address })}</p>}
               </div>
             )}
-            {hayCuenta && <button type="button" class="avq-o-ent" onClick={() => store.go('cuenta')}>{t(conSesion ? 'cuenta.mia' : 'cuenta.entrar')}</button>}
+            {hayCuenta && <button type="button" class="avq-o-ent" onClick={() => { if (!abrirEnSuPagina(store, 'cuenta')) store.go('cuenta') }}>{t(conSesion ? 'cuenta.mia' : 'cuenta.entrar')}</button>}
           </div>
           {chips()}
         </header>
