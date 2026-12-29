@@ -441,6 +441,111 @@ describe('una compra, un pedido', () => {
   })
 })
 
+describe('el navegador reenvía solo «Pedir» (Chrome, si la conexión se corta antes de la respuesta): el SERVIDOR contesta `replay`', () => {
+  /** La misma petición llega dos veces; la tienda sólo oye la segunda respuesta. `antes`: lo que pasa entre las dos. */
+  const reenvia = (antes = () => {}) => api.createOrder.mockImplementationOnce(async (_s: string, body: CreateOrderBody, o: any) => {
+    crear(o.idempotencyKey, body, o.token)
+    antes()
+    return crear(o.idempotencyKey, body, o.token)
+  })
+
+  it.each([['en caja, con su nota', { note: 'sin crema' }, 0], ['con tarjeta', { ...conTarjeta, note: 'sin crema' }, 1]])('%s ⇒ es el de este toque: lo ve, sin aviso y con el carrito vacío', async (_n, over, alBanco) => {
+    const a = conCarrito()
+    reenvia()
+    await pedir(a, over)
+    expect(visto(a)).toEqual([1, alBanco, ['tracking', folios()[0]], 0, null])
+  })
+
+  it('con tarjeta, y al volver del banco pide lo mismo ⇒ la misma página de pago, no otro cobro', async () => {
+    const a = conCarrito()
+    reenvia()
+    await pedir(a, conTarjeta)
+    pon(a, [linea({ lineId: 'otra' })])
+    await pedir(a, conTarjeta)
+    expect([folios().length, irA.mock.calls]).toEqual([1, [[PAGINA + 1], [PAGINA + 1]]])
+  })
+
+  it('ya tenía otro pedido ⇒ «Tu folio…» es el nuevo', async () => {
+    const a = conCarrito()
+    await pedir(a)
+    pon(a, [linea()])
+    reenvia()
+    await pedir(a)
+    expect([folios().length, loadLastOrder(a.s.slug)?.trackingToken]).toEqual([2, folios()[1]])
+  })
+
+  it('con esa llave ya había pedido otra pestaña ⇒ no se sabe si lleva su nota: se le dice, y su carrito se queda', async () => {
+    const a = conCarrito()
+    const carrito = localStorage.getItem(`avq_order_cart:${a.s.slug}`)!
+    await pedir(a)
+    localStorage.setItem(`avq_order_cart:${a.s.slug}`, carrito) // ésta tocó antes de que la otra cambiara la llave
+    const b = abrir(a.s.slug)
+    await pedir(b, { note: 'sin crema' })
+    expect(visto(b)).toEqual([1, 0, ['tracking', folios()[0]], 1, YA_MANDADO])
+  })
+
+  it('…o la mandó a la vez que ésta ⇒ igual', async () => {
+    const a = conCarrito()
+    reenvia(() => yaPaso(a.s.slug)) // el intento guardado ya es el de la otra (otra hora)
+    await pedir(a, { note: 'sin crema' })
+    expect(visto(a)).toEqual([1, 0, ['tracking', folios()[0]], 1, YA_MANDADO])
+  })
+})
+
+describe('una pestaña abierta desde ayer (r14 a r16): a las 24 h se olvida ese envío, y su llave también', () => {
+  const manana = () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.now() + 25 * 3_600_000) }
+
+  it('el de ayer sí se hizo ⇒ hoy sale lo de hoy, con su nota, y lo ve; nada de lo de ayer queda guardado', async () => {
+    const a = conCarrito(), b = abrir(a.s.slug)
+    await pierde(a, { note: 'sin crema' })
+    manana()
+    await pedir(b, { note: 'con crema' })
+    expect(visto(b)).toEqual([2, 0, ['tracking', folios()[1]], 0, null])
+    expect([...pedidos.values()].map(p => p.body.note)).toEqual(['sin crema', 'con crema'])
+    expect(JSON.stringify({ ...localStorage })).not.toContain('sin crema')
+  })
+
+  it('el de ayer nunca llegó, y hoy el navegador reenvía solo ⇒ es el de este toque', async () => {
+    const a = conCarrito(), b = abrir(a.s.slug)
+    await pierde(a, {}, 'antes')
+    manana()
+    api.createOrder.mockImplementationOnce(async (_s: string, body: CreateOrderBody, o: any) => (crear(o.idempotencyKey, body, o.token), crear(o.idempotencyKey, body, o.token)))
+    await pedir(b)
+    expect(visto(b)).toEqual([1, 0, ['tracking', folios()[0]], 0, null])
+  })
+
+  it('hoy también se pierde la respuesta ⇒ ve el de hoy, no el de ayer', async () => {
+    const a = conCarrito(), b = abrir(a.s.slug)
+    await pierde(a, { note: 'sin crema' })
+    manana()
+    falla = 'despues'
+    await pedir(b, { note: 'con crema' })
+    expect(visto(b)).toEqual([2, 0, ['tracking', folios()[1]], 0, null])
+  })
+
+  it('quien sólo regresa a esa pestaña no ve el pedido de ayer: puede ser otra persona', async () => {
+    const a = conCarrito(), b = abrir(a.s.slug)
+    await pierde(a)
+    manana()
+    usar(b)
+    await comprobar(b.s)
+    expect([ve(b)[0] === 'tracking', dice(b), lleva(b).length]).toEqual([false, null, 1])
+  })
+
+  it.each([['sí se hizo', 'despues'], ['nunca llegó', 'antes']] as const)('ni si se suspendió «Comprobando…» sin internet, y al volver la red el de ayer %s (r17)', async (_n, f) => {
+    const a = conCarrito(), b = abrir(a.s.slug)
+    await pierde(a, {}, f)
+    usar(b)
+    api.resolveOrder.mockRejectedValueOnce(new ApiError('x', 0, undefined, undefined, true))
+    const sigue = comprobar(b.s)
+    await flush()
+    manana()
+    window.dispatchEvent(new Event('online'))
+    await sigue
+    expect([ve(b)[0] === 'tracking', dice(b), lleva(b).length, checkoutOf(b.s).averigua.value]).toEqual([false, null, 1, null])
+  })
+})
+
 describe('con tarjeta: al banco sólo la lleva su toque, y si es justo lo que confirmó', () => {
   it.each([
     ['paga en caja', {}],
