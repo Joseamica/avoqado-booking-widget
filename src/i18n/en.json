@@ -188,7 +188,8 @@
     "undecided": "The business hasn’t decided yet what happens with your deposit.",
     "forfeited": "The business kept your deposit.",
     "expired": "The deposit deadline expired",
-    "disputed": "Deposit disputed",
+    "disputed": "You disputed this payment with your bank.",
+    "refundedByBank": "Your bank returned this payment to you.",
     "returnUnverified": "You returned from payment; we could not check its result yet",
     "unknown": "We could not confirm the deposit status yet",
     "owedAtAppointment": "You pay {{monto}} at the appointment",
@@ -217,7 +218,6 @@
     "advanceRefunded": "Deposit refunded",
     "advanceUndecided": "The business hasn’t decided yet what happens with your deposit.",
     "advanceForfeited": "The business kept your deposit.",
-    "advanceDisputed": "Deposit disputed",
     "advanceUnknown": "We could not confirm the deposit status yet"
   },
   "seats": {
