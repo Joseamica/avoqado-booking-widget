@@ -417,6 +417,14 @@ describe('ninguna fecha con « De » (Task 14)', () => {
     sinCapitalize(container)
   })
 
+  // hz:3b3000c9:D1: decía «Pagás al llegar al estudio», escrito a mano, en cualquier giro y también en inglés.
+  it.each([
+    ['es', 'FITNESS', 'Pagas en el estudio'], ['es', 'SPA', 'Pagas al llegar'], ['en', 'SPA', 'You pay when you arrive'],
+  ] as const)('Confirmation con saldo por pagar (%s, %s): «%s»', (idioma, giro, aviso) => {
+    render(<Confirmation booking={{ ...reserva, owesAtVenue: true, depositAmount: 200 }} venueInfo={venue} onManageBooking={vi.fn()} onNewBooking={vi.fn()} t={createT(idioma, giro)} />)
+    expect(screen.getByText(aviso)).toBeTruthy()
+  })
+
   it('«Gestionar»: «Jueves, 8 de octubre de 2026»', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({
       confirmationCode: 'OWN-A', status: 'CONFIRMED', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z',

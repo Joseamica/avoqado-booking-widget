@@ -36,7 +36,7 @@ vi.mock('./EntrarConCuenta', async () => {
   }
 })
 const venue: PublicVenueInfo = {
-  slug: 'studio-a', name: 'Studio A', type: 'SALON', logo: null, address: null, phone: null,
+  slug: 'studio-a', name: 'Studio A', type: 'FITNESS', logo: null, address: null, phone: null,
   timezone: 'America/Mexico_City', canCharge: false,
   products: [{ id: 'service-a', name: 'Servicio propio', price: 500, duration: 60, eventCapacity: null, type: 'APPOINTMENTS_SERVICE', upfrontPolicy: 'required' }],
   publicBooking: { enabled: true, requireEmail: false, requirePhone: true },
@@ -3929,6 +3929,22 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     fireEvent.input(screen.getByLabelText('Algo que tu coach deba saber (lesión, embarazo…)'), { target: { value: 'Embarazo de 5 meses' } })
     fireEvent.click(boton('Confirmar reserva')); await flush()
     expect(vi.mocked(api.createReservation).mock.calls[0][1].specialRequests).toBe('Embarazo de 5 meses')
+  })
+
+  // hz:3b3000c9:D1: el mismo recorrido en una estética, con un taller.
+  it('fuera de un estudio de ejercicio no dice «coach» ni «estudio», y la nota viaja igual', async () => {
+    await aConfirmar(enEstudio, { type: 'SPA' })
+    const lee = () => { const c = document.body.cloneNode(true) as HTMLElement; c.querySelectorAll('style').forEach(e => e.remove()); return c.textContent ?? '' }
+    expect(lee()).toContain('Instructor')
+    expect(lee()).toContain('A pagar al llegar')
+    datosDeInvitada()
+    fireEvent.click(boton('Agregar una nota'))
+    fireEvent.input(screen.getByLabelText('Algo que debamos saber (alergias, accesibilidad…)'), { target: { value: 'Alergia al látex' } })
+    expect(lee()).not.toMatch(/coach|estudio|embarazo/i)
+    fireEvent.click(boton('Confirmar reserva')); await flush()
+    expect(vi.mocked(api.createReservation).mock.calls[0][1].specialRequests).toBe('Alergia al látex')
+    expect(lee()).toContain('al llegar')
+    expect(lee()).not.toMatch(/coach|estudio/i)
   })
 
   it('entra desde la ventanita en una clase sin mapa ⇒ espera su paquete (sin dejar pagar de otro modo) y no reserva sola', async () => {

@@ -21,7 +21,7 @@ interface PortalAppProps {
  * Used as <avoqado-portal venue="slug"> on any page.
  */
 export function PortalApp({ venue, locale, theme, accentColor }: PortalAppProps) {
-  const t = createT(locale)
+  const t = createT(locale, venueInfo.value?.type)
 
   // D10 (16-nov): si leer el negocio falla, se DICE (sin red, mucha gente entrando o error) con «Reintentar». Antes el error se
   // tragaba y el portal se quedaba girando para siempre.
