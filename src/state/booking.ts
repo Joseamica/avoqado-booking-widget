@@ -1,4 +1,5 @@
-import { signal, computed } from '@preact/signals'
+import { signal, computed, effect } from '@preact/signals'
+import { fijarGiro } from '../i18n'
 import {
   abrirPagina, alCambiarLaPagina, borrarSesion, entrarAqui, epocaDe as epocaDeLaPagina, fijarPagina, guardarSesion, identidadDe, lecturaDe,
   leerSesion, paginaDe, renovarLaPagina, salioEnOtraPagina, soltarLaPagina, tokenDeLaPagina, type ContactoProbado, type Lectura, type Pagina,
@@ -36,6 +37,7 @@ export const step = signal(0)
 export const flowType = signal<FlowType>('unified')
 
 export const venueInfo = signal<PublicVenueInfo | null>(null)
+effect(() => fijarGiro(venueInfo.value?.type))
 /** Single-product selection — used by the classes flow and any legacy embed
  *  that doesn't speak the multi-service protocol. The /appointments wizard
  *  reads selectedProducts (array, below); selectedProduct stays in sync as

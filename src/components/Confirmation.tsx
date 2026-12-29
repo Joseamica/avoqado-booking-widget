@@ -129,7 +129,7 @@ export function Confirmation({ booking, venueInfo, onManageBooking, onNewBooking
           </svg>
           <div style={{ fontSize: '13px', color: 'var(--avq-warning-fg)' }}>
             <div style={{ fontWeight: '600', marginBottom: '2px' }}>
-              Pagás al llegar al estudio
+              {t('reservaClases.confirmar.enElEstudio')}
             </div>
             <div style={{ opacity: 0.9 }}>
               Total: ${Number(booking.depositAmount).toLocaleString('es-MX')}
