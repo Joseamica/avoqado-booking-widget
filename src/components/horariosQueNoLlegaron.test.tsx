@@ -69,6 +69,19 @@ describe('reservar una cita de cero', () => {
     expect(vi.mocked(api.getAvailability).mock.calls.map(c => c[1].date)).toEqual(['2026-10-08', '2026-10-08', '2026-10-08'])
   })
 
+  // hz:dfe25992:D33 (Codex código r2 #2): el sábado ya elegido el viernes a las 23:59 no traía lo que queda de la noche del viernes.
+  it('si la medianoche llega con el día siguiente elegido, sus horas se vuelven a pedir solas', async () => {
+    vi.setSystemTime(new Date('2026-10-08T05:59:00Z')) // miércoles 7, 23:59
+    const LA_1 = { ...LAS_10, startsAt: '2026-10-08T07:00:00Z', endsAt: '2026-10-08T08:00:00Z' }
+    vi.mocked(api.getAvailability).mockResolvedValueOnce(lista(LAS_10)).mockResolvedValue(lista(LA_1, LAS_10))
+    await abre(); await dia(8)
+    expect(screen.queryByRole('button', { name: /01:00/ })).toBeNull()
+    await act(async () => { vi.advanceTimersByTime(2 * 60_000) }); await flush()
+    expect(screen.getByRole('button', { name: /01:00/ })).toBeTruthy()
+    await act(async () => { vi.advanceTimersByTime(10 * 60_000) }); await flush()
+    expect(api.getAvailability).toHaveBeenCalledTimes(2) // una sola vez, al cambiar el día
+  })
+
   it('un día de verdad lleno sigue diciendo que no hay, sin «Intentar de Nuevo»', async () => {
     vi.mocked(api.getAvailability).mockResolvedValue(lista())
     await abre(); await dia(8)
@@ -969,6 +982,20 @@ describe('«Cambiar horario»', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
     expect(consulta()).toHaveBeenCalledTimes(2)
+  })
+  // Codex código r3 y r4 (hz:dfe25992:D33): nada vuelve a pedir solo la lista que ya sirve; si esa consulta fallaba, la borraba.
+  it('cita: ni la medianoche ni un apartado vencido borran las horas del día elegido', async () => {
+    vi.setSystemTime(new Date('2026-10-08T05:59:00Z')) // miércoles 7, 23:59
+    vi.mocked(api.getRescheduleAvailability).mockResolvedValueOnce(lista(LAS_10)).mockRejectedValue(new Error('sin red'))
+    vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'h1', expiresAt: '2026-10-08T06:11:00Z' } as any)
+    await abre('appointment')
+    await act(async () => { vi.advanceTimersByTime(2 * 60_000) }); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+    await act(async () => { vi.advanceTimersByTime(11 * 60_000) }); await flush()
+    expect(pagina()).toContain('Se agotó el tiempo para confirmar')
+    fireEvent.click(screen.getAllByRole('button').find(b => (b.textContent ?? '').trim() === '8')!); await flush()
+    expect(screen.getByRole('button', { name: /10:00/ })).toBeTruthy()
+    expect(api.getRescheduleAvailability).toHaveBeenCalledTimes(1)
   })
   it.each(['class', 'appointment'] as const)('%s: un día lleno sigue diciendo que no hay', async kind => {
     vi.mocked(api.getAvailability).mockResolvedValue(lista()); vi.mocked(api.getRescheduleAvailability).mockResolvedValue(lista())

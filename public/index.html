@@ -1350,6 +1350,10 @@
 
       // Drawer behavior (mobile + appointments-mode-everywhere)
       var drawer = document.getElementById('drawer')
+      function pintarHorario(texto) {
+        document.getElementById('drawer-hours').textContent = texto || ''
+        document.getElementById('drawer-hours-row').hidden = !texto
+      }
       function openDrawer() { drawer.classList.add('open') }
       function closeDrawer() { drawer.classList.remove('open') }
       document.getElementById('nav-hamburger').addEventListener('click', openDrawer)
@@ -1755,13 +1759,10 @@
           phoneRow.hidden = false
         }
 
-        var hoursRow = document.getElementById('drawer-hours-row')
-        var hoursVal = document.getElementById('drawer-hours')
-        if (info.hoursLabel && hoursRow && hoursVal) {
-          hoursVal.textContent = info.hoursLabel
-          hoursRow.hidden = false
-        }
+        pintarHorario(info.hoursLabel)
       })
+      // El widget lo repite con la hora de ahora: con la página abierta el negocio pudo cerrar (hz:7adb287b:D3).
+      el.addEventListener('avoqado:hours-label', function (e) { pintarHorario(e.detail && e.detail.hoursLabel) })
 
       // Mount widget into the shell. «Cargando…» va dentro del widget, como en la tienda: se ve mientras baja widget.js (con internet
       // lento son segundos) y, al pintarse, su shadow root lo tapa solo.

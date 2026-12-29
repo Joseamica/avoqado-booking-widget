@@ -38,6 +38,7 @@ import { ServiceSelector } from './ServiceSelector'
 import { ReservationHero } from './ReservationHero'
 import { DatePicker } from './DatePicker'
 import { TimeSlotPicker } from './TimeSlotPicker'
+import { useCambioDeDia } from './useCambioDeDia'
 import { HorasFallaron, porQueFallaron } from './HorasFallaron'
 import { SeatPicker } from './SeatPicker'
 import { GuestInfoForm } from './GuestInfoForm'
@@ -74,6 +75,7 @@ import { CreditPacksModal } from './CreditPacksModal'
 import { AppointmentConfirmation } from './AppointmentConfirmation'
 import type { GuestFormData } from './GuestInfoForm'
 import type { CobroDeLaCita, CreditPackPublic, Product, PublicReservationDetail } from '../types'
+import { closesAt, opensAt, weekdayKey } from '../order/hours'
 import {
   baseWindowForSlot,
   intersectEligibleStaff,
@@ -199,7 +201,7 @@ function AvoqadoLogo() {
 /** Build a Square-style "Abierto · Cierra a las 21:00" / "Cerrado · Abre el lunes a las 9:00"
  *  status string from the venue's weekly schedule. Returns null when no hours
  *  are configured so the host page can hide the row entirely. */
-function formatHoursLabel(
+export function formatHoursLabel(
   hours: OperatingHours | undefined,
   timezone: string,
   locale: string | undefined,
@@ -216,46 +218,27 @@ function formatHoursLabel(
     ? { sunday: 'Sunday', monday: 'Monday', tuesday: 'Tuesday', wednesday: 'Wednesday', thursday: 'Thursday', friday: 'Friday', saturday: 'Saturday' }
     : { sunday: 'domingo', monday: 'lunes', tuesday: 'martes', wednesday: 'miércoles', thursday: 'jueves', friday: 'viernes', saturday: 'sábado' }
 
-  let nowMins = 0
+  // hz:dfe25992:D33: las mismas cuentas que la tienda: la madrugada es de la noche de ayer («Abierto · Cierra a las 02:00»).
+  const now = new Date()
+  const cierra = closesAt(hours, now, timezone)
+  if (cierra) return `${tx.open} · ${tx.closesAt} ${cierra}`
+  const abre = opensAt(hours, now, timezone)
+  if (abre) return `${tx.closed} · ${tx.opensAt} ${abre}`
+
   let todayIdx = 0
   try {
-    const fmt = new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone, hour12: false, weekday: 'short', hour: '2-digit', minute: '2-digit',
-    })
-    const parts = fmt.formatToParts(new Date())
-    const weekdayShort = (parts.find(p => p.type === 'weekday')?.value || 'Sun').toLowerCase().slice(0, 3)
-    const hh = parseInt(parts.find(p => p.type === 'hour')?.value ?? '0', 10)
-    const mm = parseInt(parts.find(p => p.type === 'minute')?.value ?? '0', 10)
-    nowMins = hh * 60 + mm
-    const shortMap: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 }
-    todayIdx = shortMap[weekdayShort] ?? 0
-  } catch { /* fall through with defaults */ }
-
-  function rangeMinutes(r: { open: string; close: string }) {
-    const [oh, om] = r.open.split(':').map(n => parseInt(n, 10))
-    const [ch, cm] = r.close.split(':').map(n => parseInt(n, 10))
-    return { openMins: oh * 60 + (om || 0), closeMins: ch * 60 + (cm || 0), open: r.open, close: r.close }
-  }
-
-  const todayKey = dayKeys[todayIdx]
-  const today = hours[todayKey]
-  if (today?.enabled && today.ranges?.length) {
-    const ranges = today.ranges.map(rangeMinutes).sort((a, b) => a.openMins - b.openMins)
-    const inRange = ranges.find(r => nowMins >= r.openMins && nowMins < r.closeMins)
-    if (inRange) return `${tx.open} · ${tx.closesAt} ${inRange.close}`
-    const nextToday = ranges.find(r => nowMins < r.openMins)
-    if (nextToday) return `${tx.closed} · ${tx.opensAt} ${nextToday.open}`
-  }
+    todayIdx = dayKeys.indexOf(weekdayKey(now, timezone))
+  } catch { /* zona inválida: desde el domingo */ }
 
   for (let offset = 1; offset <= 7; offset++) {
     const nextKey = dayKeys[(todayIdx + offset) % 7]
     const next = hours[nextKey]
     if (next?.enabled && next.ranges?.length) {
-      const firstOpen = next.ranges.map(rangeMinutes).sort((a, b) => a.openMins - b.openMins)[0]
+      const firstOpen = next.ranges.map(r => r.open).sort()[0]
       const dayLabel = dayNames[nextKey]
       return lang === 'en'
-        ? `${tx.closed} · Opens ${dayLabel} at ${firstOpen.open}`
-        : `${tx.closed} · Abre el ${dayLabel} a las ${firstOpen.open}`
+        ? `${tx.closed} · Opens ${dayLabel} at ${firstOpen}`
+        : `${tx.closed} · Abre el ${dayLabel} a las ${firstOpen}`
     }
   }
 
@@ -1016,6 +999,20 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
 
   // Load venue info on mount (and again with «Intentar de Nuevo», como `PortalApp`)
   const [intento, setIntento] = useState(0)
+  // hz:7adb287b:D3: con la página abierta el negocio pudo cerrar: el cajón de book.avoqado.io repite este texto.
+  useEffect(() => {
+    const avisar = () => {
+      const info = venueInfo.value
+      if (!info) return
+      props.hostElement.dispatchEvent(new CustomEvent('avoqado:hours-label', {
+        bubbles: true, composed: true, detail: { hoursLabel: formatHoursLabel(info.operatingHours, info.timezone, props.locale) },
+      }))
+    }
+    const reloj = setInterval(avisar, 30_000)
+    document.addEventListener('visibilitychange', avisar)
+    return () => { clearInterval(reloj); document.removeEventListener('visibilitychange', avisar) }
+  }, [props.hostElement, props.locale])
+
   useEffect(() => {
     if (!props.venue) return
     catalogoViejo.value = false
@@ -1396,6 +1393,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         if (apartadoEnCurso.current !== este) return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
         if (err?.status === 409) {
           if (habiaOtro) return // puede chocar con su propio apartado viejo, que se está soltando: decide la reserva
+          const escrito = guestDraftReader.current?.()
+          if (escrito) setGuestDraft(escrito) // con red lenta ya escribió sus datos: los encuentra al elegir otra hora (hz:7adb287b:D1)
           selectedSlot.value = null
           step.value = config.timeStep
           void fetchSlots()
@@ -1770,6 +1769,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   useLayoutEffect(() => {
     void fetchSlots()
   }, [selectedDate.value, selectedProduct.value?.id, selectedProducts.value.map(product => product.id).join(','), selectedStaffId.value])
+  useCambioDeDia(venueInfo.value?.timezone, () => void fetchSlots(true)) // «hoy» trae también lo que queda de la noche de ayer
 
   // Dispatch custom events on host element
   function dispatchEvent(name: string, detail: Record<string, unknown>) {
@@ -1992,6 +1992,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           venuePhone={info.phone}
           enVentana={props.enVentana}
           t={t}
+          alSalir={() => {
+            clearCustomerSession(props.venue)
+            setGuestDraft(null) // lo que escribió es de quien sale, no de quien reserve después en esta pestaña (hz:7adb287b:D1)
+          }}
           onBack={() => {
             showPortal.value = false
             portalData.value = null
@@ -3609,6 +3613,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
             {!soloSeElige && <aside class="avq-appts-sidebar">
               <AppointmentSummarySidebar
                 timezone={info.timezone}
+                operatingHours={info.operatingHours}
                 products={selectedProducts.value}
                 totalPrice={totalPrice.value}
                 totalDuration={duracionALaVista}
@@ -3721,6 +3726,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
             <aside class="avq-appts-sidebar">
               <AppointmentSummarySidebar
                 timezone={info.timezone}
+                operatingHours={info.operatingHours}
                 products={selectedProducts.value}
                 totalPrice={totalPrice.value}
                 totalDuration={duracionALaVista}
@@ -4242,6 +4248,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
                   <aside class="avq-appts-sidebar avq-confirmacion-lateral">
                     <AppointmentSummarySidebar
                       timezone={info.timezone}
+                      operatingHours={info.operatingHours}
                       products={claseLateral}
                       totalPrice={plan?.precio ?? null}
                       totalDuration={duracionDeSesion(selectedSlot.value, duracionALaVista)}
@@ -4333,6 +4340,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
               <aside class="avq-appts-sidebar">
                 <AppointmentSummarySidebar
                   timezone={info.timezone}
+                  operatingHours={info.operatingHours}
                   products={sidebarProducts}
                   totalPrice={totalPrice.value}
                   totalDuration={duracionALaVista}

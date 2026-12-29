@@ -1,4 +1,8 @@
-import type { DayHours, Weekday, WeeklyHours } from './types'
+import type { Weekday } from './types'
+
+/** El horario de la tienda o el de reservas: puede faltar un día o sus franjas. */
+type DayHours = { enabled: boolean; ranges?: Array<{ open: string; close: string }> }
+type WeeklyHours = Partial<Record<Weekday, DayHours>>
 
 /** Día de la semana en la zona del negocio (no la del navegador del comensal). */
 export function weekdayKey(now: Date, timeZone: string): Weekday {
@@ -8,7 +12,7 @@ export function weekdayKey(now: Date, timeZone: string): Weekday {
 type DayRange = { open: string; close: string; overnight: boolean }
 /** Las franjas de un día; `overnight` = cierra después de la medianoche. Un día apagado no tiene ninguna. */
 const rangesOf = (day: DayHours | undefined): DayRange[] =>
-  day?.enabled ? day.ranges.map(r => ({ open: r.open, close: r.close, overnight: r.close <= r.open })) : []
+  day?.enabled ? (day.ranges ?? []).map(r => ({ open: r.open, close: r.close, overnight: r.close <= r.open })) : []
 
 /** Franjas de HOY. `null` = sin restricción de horario; `[]` = hoy no abre. `overnight` = cierra después de la medianoche. */
 export function todayRanges(hours: WeeklyHours | null, now: Date, timeZone: string): DayRange[] | null {

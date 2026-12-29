@@ -148,6 +148,8 @@ export interface PublicVenueInfo {
     staffByProductId: Record<string, PublicBookingStaff[]>
   }
   operatingHours?: OperatingHours
+  /** hz:7adb287b:D4: `false` = el dueño nunca puso su horario y ese es el de fábrica, que no esconde clases. Un SERVIDOR de antes no lo manda. */
+  operatingHoursSetByVenue?: boolean
   /**
    * Type-aware upfront defaults the venue admin configured. Widget uses these
    * for messaging when a product itself has no override. (Resolved policy

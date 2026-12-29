@@ -2230,6 +2230,60 @@ describe('D684a: elegir otra pestaña desde «Tu Reservación»', () => {
   })
 })
 
+it('🔴 red lenta: el apartado se rechaza cuando ya escribió sus datos; al elegir otra hora siguen ahí (hz:7adb287b:D1)', async () => {
+  let rechaza!: (e: unknown) => void
+  vi.mocked(api.createHold).mockImplementationOnce(() => new Promise((_, no) => { rechaza = no }))
+  await openAppointmentForm()
+  fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } })
+  fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+  await act(async () => rechaza({ status: 409, data: { message: 'Este horario ya no está disponible. Por favor elige otro horario.' } })); await flush()
+  expect(screen.queryByLabelText(/Nombre/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+  expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('Ana')
+  expect((screen.getByLabelText(/Teléfono/) as HTMLInputElement).value).toContain('5512345678'.slice(-4))
+})
+
+it('🔴 si «Cierra sesión» después de ese rechazo, quien reserve luego en la misma pestaña no ve sus datos (hz:7adb287b:D1)', async () => {
+  const VACIA = { items: [], total: 0, nextCursor: null }
+  vi.mocked(api.getCustomerCredits).mockResolvedValue([] as any)
+  vi.mocked(api.getCustomerPortal).mockResolvedValue({ customer: { ...ANA, loyaltyPoints: 0, totalVisits: 0 }, credits: { purchases: [] }, reservations: { upcoming: [], past: [] },
+    invitadaRequiereEntrar: false, descuentos: VACIA, tarjetas: VACIA, pedidos: VACIA, otraFicha: null } as any)
+  await entra('tok-ana', ANA)
+  let rechaza!: (e: unknown) => void
+  vi.mocked(api.createHold).mockImplementationOnce(() => new Promise((_, no) => { rechaza = no }))
+  await openAppointmentForm()
+  fireEvent.input(screen.getByLabelText(/Peticiones/), { target: { value: 'Soy alérgica' } })
+  await act(async () => rechaza({ status: 409, data: { message: 'Este horario ya no está disponible. Por favor elige otro horario.' } })); await flush()
+  await act(async () => { state.showPortal.value = true }); await flush()
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' })); await flush()
+  expect(state.customerToken.value).toBeNull()
+  await act(async () => { state.showPortal.value = false }); await flush()
+  fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+  expect((screen.getByLabelText(/Peticiones/) as HTMLTextAreaElement).value).toBe('')
+  expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('')
+})
+
+// hz:7adb287b:D3: con la página abierta desde antes de las 22:00, el cajón seguía diciendo «Abierto · Cierra a las 22:00».
+it('🔴 le repite a la página si el negocio está abierto, con la hora de ese momento, y lo que manda se puede copiar', async () => {
+  const dia = { enabled: true, ranges: [{ open: '09:00', close: '22:00' }] }
+  const operatingHours = { monday: dia, tuesday: dia, wednesday: dia, thursday: dia, friday: dia, saturday: dia, sunday: dia }
+  vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, timezone: 'UTC', operatingHours } as PublicVenueInfo)
+  const host = document.createElement('div')
+  const textos: string[] = []
+  host.addEventListener('avoqado:venue-loaded', e => { textos.push(structuredClone((e as CustomEvent).detail).venue.hoursLabel) })
+  host.addEventListener('avoqado:hours-label', e => { textos.push((e as CustomEvent).detail.hoursLabel) })
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }); vi.setSystemTime(new Date('2027-01-11T21:59:45.000Z'))
+  try {
+    const { unmount } = render(<BookingFlow props={{ ...props(), hostElement: host }} />); await flush()
+    vi.advanceTimersByTime(30_000)
+    expect(textos).toEqual(['Abierto · Cierra a las 22:00', 'Cerrado · Abre el martes a las 09:00'])
+    vi.setSystemTime(new Date('2027-01-12T09:00:00.000Z')); document.dispatchEvent(new Event('visibilitychange'))
+    expect(textos[textos.length - 1]).toBe('Abierto · Cierra a las 22:00')
+    unmount(); vi.advanceTimersByTime(60_000)
+    expect(textos).toHaveLength(3)
+  } finally { vi.useRealTimers() }
+})
+
 // D684b (Mindform, 22-nov): un estudio que sólo da clases enseñaba «Citas» en la cabecera de book.avoqado.io. Lo único que cambia
 // en el widget es el aviso a la página: `hasAppointments`, con el catálogo COMPLETO (no la ventana de 30 días de las clases). La
 // página (public/index.html) esconde «Citas» sólo con `false`. Lo demás del widget (portada, /appointments) queda como en `main`.

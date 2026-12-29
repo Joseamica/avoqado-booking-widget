@@ -11,6 +11,7 @@ import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { newAttemptKey } from '../order/attempt'
 import { esRespuestaDudosa } from '../api/respuestaDudosa'
+import { conLaNoche } from '../lib/noche'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -229,7 +230,8 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
           }}
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}
           timezone={venueInfo.timezone}
-          operatingHours={venueInfo.operatingHours}
+          operatingHours={venueInfo.operatingHoursSetByVenue === false ? undefined : venueInfo.operatingHours}
+          porFechaVerdadera
           t={t}
         />
       )}
@@ -431,6 +433,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
         <TimeSlotPicker
           slots={slots}
           selectedSlot={selectedSlot}
+          diaElegido={selectedDate}
           onSelect={slot => {
             if (!holding) pickTime(slot)
           }}
@@ -455,14 +458,14 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
               {t('reschedule.newTimeLabel', { defaultValue: 'Nuevo horario' })}
             </div>
             <div style={{ fontSize: '16px', fontWeight: '700', color: 'var(--avq-fg, #111827)' }}>
-              {new Date(selectedSlot.startsAt).toLocaleString(t('cuenta.intl'), {
+              {conLaNoche(new Date(selectedSlot.startsAt).toLocaleString(t('cuenta.intl'), {
                 weekday: 'long',
                 day: 'numeric',
                 month: 'long',
                 hour: '2-digit',
                 minute: '2-digit',
                 timeZone: venueInfo.timezone,
-              })}
+              }), selectedSlot.startsAt, venueInfo.operatingHours, venueInfo.timezone, t)}
             </div>
             {remainingSec > 0 && (
               <div style={{ marginTop: '8px', fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)' }}>
