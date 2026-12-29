@@ -9,8 +9,14 @@ const catalogs: Record<'en' | 'es', Catalog> = { en, es }
 
 export type TFunction = (key: string, vars?: Record<string, string | number>) => string
 
-/** `giro` = `Venue.type` (hz:3b3000c9:D1): fuera de un estudio de ejercicio, los textos de clases no dicen «coach» ni «estudio». */
-export function createT(locale: 'en' | 'es', giro?: string): TFunction {
+/**
+ * hz:3b3000c9:D1: el giro del negocio de la página (`Venue.type`): fuera de un estudio de ejercicio, los textos de clases no dicen «coach»
+ * ni «estudio». Lo pone `venueInfo` al cargar el negocio; uno por página, igual que el idioma de abajo.
+ */
+let giroDeLaPagina: string | undefined
+export const fijarGiro = (giro: string | undefined) => { giroDeLaPagina = giro }
+
+export function createT(locale: 'en' | 'es', giro = giroDeLaPagina): TFunction {
   const catalog = catalogs[locale] ?? catalogs.es
   const delGiro = textosDelGiro(locale, giro)
   return function t(key: string, vars?: Record<string, string | number>): string {

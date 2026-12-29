@@ -255,7 +255,7 @@ function formatHoursLabel(
 }
 
 export function BookingFlow({ props }: BookingFlowProps) {
-  const t = createT(props.locale, venueInfo.value?.type)
+  const t = createT(props.locale)
   const recoveryRef = useRef<(ReturnType<typeof resolveDepositReturn> & { venue: string }) | null>(null)
   if (recoveryRef.current?.venue !== props.venue) {
     recoveryRef.current = { venue: props.venue, ...resolveDepositReturn(props.venue) }
