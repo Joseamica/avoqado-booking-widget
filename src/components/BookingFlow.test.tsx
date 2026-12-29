@@ -7210,6 +7210,16 @@ describe('hz:ebce2124:D1 · con el día elegido, un solo «Atrás» saca del cal
   }
   const elegirServicio = async () => { await tocar(/Servicio propio/); await tocar('Añadir'); await tocar('Siguiente') }
 
+  // hz:bea1acdf:D1: la preparación de una cita es la más larga de sus servicios; con sólo el primero, la lista ofrecía horas que se rechazaban.
+  it('la lista de horas se pide con todos los servicios elegidos; con uno, como siempre', async () => {
+    const pedido = () => vi.mocked(api.getAvailability).mock.lastCall![1]
+    await abrir({ products: dos }); await tocar(/Servicio propio/); await tocar('Añadir'); await tocar(/Otro servicio/); await tocar('Añadir'); await tocar('Siguiente')
+    await tocar(DIA)
+    expect(pedido()).toMatchObject({ productId: 'service-a', productIds: ['service-a', 'service-b'] })
+    cleanup(); await abrir({}); await tocar(DIA)
+    expect(pedido()).not.toHaveProperty('productIds')
+  })
+
   it('varios servicios: regresa a la lista, y el día elegido se conserva', async () => {
     await abrir({ products: dos }); await elegirServicio(); await tocar(DIA)
     await tocar('Atrás')
