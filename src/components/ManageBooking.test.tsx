@@ -291,8 +291,16 @@ describe('D679 · cancelar una reserva pagada con un Ilimitado', () => {
 
   it('D687: ya cancelada con un paquete normal sigue diciendo cuántos créditos se devolvieron', async () => {
     await yaCancelada({ creditsUsed: 2, creditsRefundable: 2 })
-    expect(screen.getByText('Te devolvimos 2 crédito(s) a tu cuenta.')).toBeTruthy()
+    expect(screen.getByText('Te devolvimos 2 créditos a tu cuenta.')).toBeTruthy()
     expect(screen.queryByText(/queda igual/)).toBeNull()
+  })
+
+  it.each([
+    ['es', 'Te devolvimos 1 crédito a tu cuenta.'],
+    ['en', 'We refunded 1 credit to your account.'],
+  ] as const)('hz:2790c379:D6: con uno solo lo dice en singular (%s)', async (locale, texto) => {
+    await yaCancelada({ creditsUsed: 1, creditsRefundable: 1 }, locale)
+    expect(screen.getByText(texto)).toBeTruthy()
   })
 })
 
@@ -407,13 +415,13 @@ describe('D1 · lo que falta pagar en la cita', () => {
     expect(document.body.textContent).not.toContain('Te devolvimos')
     expect(document.body.textContent).not.toContain('Pago recibido')
   })
-  it('r16 #3: la cancelación sí devolvió 2 créditos y la consulta falla → «Te devolvimos 2 crédito(s)»', async () => {
+  it('r16 #3: la cancelación sí devolvió 2 créditos y la consulta falla → «Te devolvimos 2 créditos»', async () => {
     const conPaquete = { ...conCambio(), cancellation: { allowed: true, minHoursBeforeStart: 2, creditsUsed: 2, creditsRefundable: 2, refundPercent: 100, policyLabel: '' } }
     vi.mocked(api.getReservation).mockResolvedValueOnce(conPaquete).mockRejectedValue(new TypeError('Failed to fetch'))
     vi.mocked(api.cancelReservation).mockResolvedValue({ ...cancelada, depositStatus: 'PAID', creditsRefunded: 2 } as never)
     render(<ManageBooking {...props} />); await flush()
     await confirmarCancelacion()
-    expect(screen.getByText('Te devolvimos 2 crédito(s) a tu cuenta.')).toBeTruthy()
+    expect(screen.getByText('Te devolvimos 2 créditos a tu cuenta.')).toBeTruthy()
   })
   // hz:ea4f509b:D2 (dirección A): cancelada con la devolución pedida: «en proceso» aunque la consulta siguiente falle; nunca «Pago recibido».
   it('🔴 la cancelación deja la devolución en proceso y la consulta falla → «Devolución del depósito en proceso», sin «Pago recibido»', async () => {
