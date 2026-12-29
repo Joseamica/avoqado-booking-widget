@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { PublicReservationDetail, PublicSlot, PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import * as api from '../api/booking'
+import { serviciosDeLaReserva } from '../lib/serviciosDeLaReserva'
 import { DatePicker } from './DatePicker'
 import { TimeSlotPicker } from './TimeSlotPicker'
 import { SeatPicker } from './SeatPicker'
@@ -83,7 +84,7 @@ function RescheduleContextBanner({
       <div style={{ color: 'var(--avq-muted-fg, #6b7280)', fontSize: '12px' }}>
         {t('reschedule.context', {
           defaultValue: '{{product}} · {{date}} {{time}}',
-          product: reservation.product?.name ?? '',
+          product: serviciosDeLaReserva(reservation).join(', '),
           date: oldDate,
           time: oldTime,
         })}

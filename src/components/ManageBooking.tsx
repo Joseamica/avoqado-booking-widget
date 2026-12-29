@@ -11,6 +11,7 @@ import { RescheduleFlow } from './RescheduleFlow'
 import { depositNotice } from '../lib/depositReturn'
 import { precio } from '../lib/precio'
 import { peticionesDeLaClienta } from '../lib/peticionesDeLaClienta'
+import { serviciosDeLaReserva } from '../lib/serviciosDeLaReserva'
 
 interface ManageBookingProps {
   venueSlug: string
@@ -440,12 +441,16 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           </div>
         </div>
 
-        {reservation.product && (
+        {serviciosDeLaReserva(reservation).length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'var(--avq-muted, #f8f9fb)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--avq-muted-fg, #6b7280)" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             </div>
-            <p style={{ margin: 0, fontSize: '14px', color: 'var(--avq-fg, #111827)' }}>{reservation.product.name}</p>
+            <div>
+              {serviciosDeLaReserva(reservation).map((nombre, i) => (
+                <p key={i} style={{ margin: i ? '2px 0 0' : 0, fontSize: '14px', color: 'var(--avq-fg, #111827)' }}>{nombre}</p>
+              ))}
+            </div>
           </div>
         )}
 
