@@ -165,7 +165,8 @@ export function cambiarLlave(slug: string, llave: string | undefined, por?: stri
 function paraPedir(slug: string, cliente: string | null): Guardado {
   const g: Partial<Guardado> = leerGuardado(slug) ?? {}
   const nadieSalio = g.salio === salidaDe(slug)
-  const sirve = g.llave && nadieSalio && !intentosSinResolver(slug).some(i => i.key === g.llave)
+  // También los que ya vencieron: en una pestaña abierta desde ayer, su llave se olvida con ellos.
+  const sirve = g.llave && nadieSalio && !(['localStorage', 'sessionStorage'] as const).some(a => leerIntentos(a, slug, true).some(i => i.key === g.llave))
   const listo = { lineas: [], ...g, ...(sirve ? {} : otraLlave(slug)), cliente: cliente ?? (nadieSalio ? g.cliente : null), cambio: Date.now() }
   guardar(slug, listo)
   return listo
@@ -198,6 +199,9 @@ export function anotarPedido(slug: string, i: IntentoDeLaTienda, pedido: string)
     /* sin almacenamiento no sale «Continuar al pago» */
   }
 }
+/** ¿Sólo lo mandó este toque? Nadie había pedido con esa llave, y el guardado sigue siendo éste. Se mira antes de `anotarPedido`. */
+export const soloEsteToque = (slug: string, i: IntentoDeLaTienda): boolean =>
+  !i.retoma && !hechos(slug).some(h => h.llave === i.key) && intentosSinResolver(slug).some(x => x.key === i.key && x.startedAt === i.startedAt)
 /** La llave de ese pedido, si es de quien está ahora en la tienda. */
 export const llaveDelPedido = (slug: string, pedido: string): string | undefined =>
   hechos(slug).find(h => h.pedido === pedido && esSuyo(slug, { key: h.llave, startedAt: 0, cliente: h.cliente, salio: h.salio }))?.llave
@@ -241,13 +245,14 @@ export interface IntentoDeLaTienda {
 }
 /** El de quien se fue espera a que vuelva, a lo más esto (o lo que valga). */
 const INTENTO_MS = 24 * 60 * 60_000
+export const vencio = (i: IntentoDeLaTienda): boolean => Date.now() > Math.max(i.startedAt + INTENTO_MS, i.vale ?? 0)
 
 /** Los de un almacén. La versión anterior de la tienda guardaba uno solo, en sessionStorage y con su token. */
-function leerIntentos(almacen: 'localStorage' | 'sessionStorage', slug: string): IntentoDeLaTienda[] {
+function leerIntentos(almacen: 'localStorage' | 'sessionStorage', slug: string, conVencidos = false): IntentoDeLaTienda[] {
   try {
     const crudo = JSON.parse(window[almacen].getItem(storageKey(slug)) ?? '[]')
     return (Array.isArray(crudo) ? crudo : [crudo])
-      .filter(a => typeof a?.key === 'string' && KEY_RE.test(a.key) && !(Date.now() > Math.max(a.startedAt + INTENTO_MS, a.vale ?? 0)))
+      .filter(a => typeof a?.key === 'string' && KEY_RE.test(a.key) && (conVencidos || !vencio(a)))
       .map(({ token, ...a }) => ({
         ...a, cliente: a.cliente ?? (typeof token === 'string' ? clienteDelToken(token) : null),
         // La versión anterior no anotaba la marca de «Cerrar sesión»: si alguien salió después de mandarlo, no es de quien sigue (Codex v3 r8).

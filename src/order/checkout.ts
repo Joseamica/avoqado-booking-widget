@@ -18,7 +18,7 @@ import { effect, signal, type Signal } from '@preact/signals'
 import { ApiError, createOrder, getTracking, quote, resolveOrder, TIMEOUT_MS, verifyOrderingOtp, type Desenlace } from './api'
 import {
   abrirIntento, anotarPedido, autorizarIntento, beginAttempt, cambiarLlave, cerrarIntento, cerrarSinPedido, esSuyo, intentosSinResolver, llaveDelCarrito, llaveDelPedido, loMandoAqui, miEnvio, miIntento,
-  olvidarEnvio, pendingAttempt, reautorizarIntento, soltarIntento, sonLaMisma,
+  olvidarEnvio, pendingAttempt, reautorizarIntento, soloEsteToque, soltarIntento, sonLaMisma, vencio,
   type IntentoDeLaTienda,
 } from './attempt'
 import { desdeUnica, loadLastOrder, loadSession, recordarSalida, samePhone, saveLastOrder, type OrderingSession } from './session'
@@ -787,14 +787,16 @@ async function desenlace(store: OrderStore, intento: IntentoDeLaTienda): Promise
   const di = (cambio: Partial<Averigua>) => { c.averigua.value = { sinRed: false, tarda: false, puedeYa: false, ...c.averigua.peek(), ...cambio } }
   di({})
   const reloj = setTimeout(() => di({ tarda: true }), TARDA_MS)
+  // Si la computadora se suspendió aquí, al despertar puede haber otra persona: vencido, ya no se averigua.
+  const sigueSuyo = () => !vencio(intento) && esSuyo(store.slug, intento)
   try {
     // El que otra pestaña acaba de mandar puede ir en camino: preguntar ya lo cerraría (r12 #3). Se espera a que se sepa allá, o a que ya no pueda llegar.
     while (!yaNoVaEnCamino(store.slug, intento) && miIntento(store.slug)?.key === intento.key) await new Promise(ok => setTimeout(ok, 500))
-    for (let n = 0; esSuyo(store.slug, intento); n++) {
+    for (let n = 0; sigueSuyo(); n++) {
       let demasiadas = false
       try {
         const r = await resolveOrder(store.slug, intento.key)
-        if (r?.estado === 'CERRADO' || (r?.estado === 'EXISTE' && typeof r.trackingToken === 'string')) return esSuyo(store.slug, intento) ? r : null
+        if (r?.estado === 'CERRADO' || (r?.estado === 'EXISTE' && typeof r.trackingToken === 'string')) return sigueSuyo() ? r : null
         di({ sinRed: false })
       } catch (e) {
         demasiadas = e instanceof ApiError && e.status === 429
@@ -840,7 +842,9 @@ function creado(
   if (!esSuyo(slug, intento)) return { kind: 'ajena' }
   // El borrador de tarjeta todavía no tiene folio (nace con el pedido, al confirmarse el pago).
   const orderNumber = 'orderNumber' in order ? order.orderNumber : ''
-  const repetido = 'replay' in order && order.replay
+  // Con una llave que sólo mandó este toque, el `replay` es del navegador: Chrome reenvía solo la petición si la conexión se corta antes de la
+  // respuesta. Es lo que ella acaba de pedir, no uno de antes.
+  const repetido = 'replay' in order && order.replay && !soloEsteToque(slug, intento)
   // Si otra pestaña ya lo había cerrado, también lo anotó, y desde entonces pudo hacer otro o cancelar ese pago: esta respuesta es vieja. Y uno
   // que ya existía (`replay`) no tapa a otro más nuevo.
   const pendiente = intentosSinResolver(slug).some(i => i.key === key)
