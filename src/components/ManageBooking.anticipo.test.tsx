@@ -441,7 +441,7 @@ describe('el aviso del anticipo dice la verdad', () => {
   // hz:0f02ba7c:D9: el motivo vale igual para lo que pagó al reservar, y ella no lo resuelve aquí.
   it('clase reservada en línea con el pago en disputa: «Para cambiarla, llama al negocio», nunca el botón gris', async () => {
     await abrir(cita({ depositStatus: 'DISPUTED', depositRequestedByStaff: false, reschedule: { ...CLASE.reschedule, allowed: false, reason: 'DEPOSIT_DISPUTED' } }))
-    expect(aviso()).toBe('Depósito en disputa')
+    expect(aviso()).toBe('Reclamaste este pago a tu banco.')
     expect(screen.getByText('Para cambiarla, llama al negocio')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Cambiar horario' })).toBeNull()
   })
