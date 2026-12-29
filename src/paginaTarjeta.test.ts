@@ -132,3 +132,21 @@ describe('página del cartel: el teléfono viaja con lada (antes llegaba como "+
     expect(llamadas('/auth/otp/request')[0].body).toEqual({ phone: '+15125551234' })
   })
 })
+
+describe('página del cartel: cuando no se puede abrir la tarjeta, el título dice la verdad', () => {
+  const conStampCard = (body: unknown) => fetchMock.mockImplementation(async () => respuesta(body, false))
+
+  it('el negocio existe pero no tiene lealtad: «Todavía no hay tarjeta», nunca «No encontramos este negocio»', async () => {
+    conStampCard({ code: 'PLAN_REQUIRED', message: 'Este negocio todavía no tiene tarjeta digital disponible.' })
+    await abrirPagina()
+    expect(textoDeLaPagina()).toContain('Todavía no hay tarjeta')
+    expect(textoDeLaPagina()).toContain('Este negocio todavía no tiene tarjeta digital disponible.')
+    expect(textoDeLaPagina()).not.toContain('No encontramos este negocio')
+  })
+
+  it('el negocio de verdad no existe: sigue diciendo «No encontramos este negocio»', async () => {
+    conStampCard({ message: 'Negocio no encontrado' })
+    await abrirPagina()
+    expect(textoDeLaPagina()).toContain('No encontramos este negocio')
+  })
+})
