@@ -7,11 +7,11 @@ import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { Textarea } from './ui/Input'
 import * as api from '../api/booking'
+import { serviciosDeLaReserva } from '../lib/serviciosDeLaReserva'
 import { RescheduleFlow } from './RescheduleFlow'
 import { depositNotice } from '../lib/depositReturn'
 import { precio } from '../lib/precio'
 import { peticionesDeLaClienta } from '../lib/peticionesDeLaClienta'
-import { serviciosDeLaReserva } from '../lib/serviciosDeLaReserva'
 
 interface ManageBookingProps {
   venueSlug: string
