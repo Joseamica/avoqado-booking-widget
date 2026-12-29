@@ -442,6 +442,8 @@ export interface PublicReservationDetail {
   partySize: number
   guestName: string | null
   product: { id: string; name: string; price: number | null } | null
+  /** Todos los servicios de la cita, en su orden (`product` es el primero). Opcional: un SERVIDOR anterior no lo manda. */
+  services?: { id: string; name: string; price: number | null; duration: number | null }[]
   assignedStaff: { firstName: string; lastName: string } | null
   table: { number: string } | null
   specialRequests: string | null
