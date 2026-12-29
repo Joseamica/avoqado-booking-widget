@@ -651,6 +651,8 @@ export function TrackingScreen() {
     } catch (e) {
       afterCancel.current(null)
       const code = e instanceof ApiError ? e.code : undefined
+      // hz:ac771187:D4: quizá lo canceló esta misma petición, reenviada: se lee cómo quedó antes de decir que ya no se puede (sigue «Cancelando…»).
+      if (code === 'ORDER_STATE_CHANGED' && !guardado) await refresh.current(true)
       if (code === 'ORDER_STATE_CHANGED') setCancelMsg({ text: t('tracking.stateChanged'), tone: 'neutral' })
       else if (code === 'ORDER_HAS_PAYMENTS') setCancelMsg({ text: t('tracking.hasPayments'), tone: 'neutral' })
       else if (code === 'ORDER_NOT_FOUND') setCancelMsg({ text: t('tracking.notFound'), tone: 'neutral' })
@@ -674,6 +676,9 @@ export function TrackingScreen() {
   }
 
   const contact = tracking.venueContact
+  // hz:ac771187:D4: si el pedido ya dice «Cancelaste tu pedido.», el aviso de un intento que falló sobra: se canceló y sólo se perdió la
+  // respuesta (el navegador reenvía solo la petición y la segunda contesta 409).
+  const avisoAlCancelar = tracking.status === 'CANCELLED_BY_CUSTOMER' ? null : cancelMsg
   return (
     <div class="avq-o-track">
       <header class="avq-o-head">
@@ -800,9 +805,9 @@ export function TrackingScreen() {
           </div>
         </section>
       )}
-      {(cancelMsg || tracking.canCancel) && (
+      {(avisoAlCancelar || tracking.canCancel) && (
         <div class="avq-o-track__cancel">
-          {cancelMsg && <Notice tone={cancelMsg.tone} icon={cancelMsg.icon} text={cancelMsg.text} />}
+          {avisoAlCancelar && <Notice tone={avisoAlCancelar.tone} icon={avisoAlCancelar.icon} text={avisoAlCancelar.text} />}
           {tracking.canCancel && !asking && (
             <button ref={cancelBtn} type="button" class="avq-o-btn avq-o-btn--quiet" onClick={() => { setCancelMsg(null); setAsking(true) }}>{t(isFolio ? 'tracking.folio.cancel' : 'tracking.cancel')}</button>
           )}
