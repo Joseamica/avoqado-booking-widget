@@ -15,7 +15,7 @@ import { STORE_CSS, TABS_H } from './theme'
 import type { Menu, StoreInfo } from '../types'
 import { infoOf, makeStore, menuOf, product, withStore } from './testKit'
 import { checkoutOf, entroEnLaTienda } from '../checkout'
-import { loadCart } from '../cart'
+import { createOrderStore } from '../store'
 
 beforeEach(() => { sessionStorage.clear(); localStorage.clear() })
 afterEach(cleanup)
@@ -1366,9 +1366,7 @@ describe('paquetes en la carta', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Agregar 10 clases' }))
     fireEvent.click(screen.getByRole('button', { name: 'Agregar Flautas de pollo' }))
     fireEvent.click(screen.getByRole('button', { name: /^Agregar \$85/ }))
-    // La recarga: sólo queda lo de sessionStorage (la memoria del módulo es por negocio).
-    sessionStorage.setItem('avq_order_cart:recargado-b1', sessionStorage.getItem(`avq_order_cart:${s.slug}`)!)
-    expect(loadCart('recargado-b1')).toMatchObject([{ kind: 'pack', creditPackId: 'cp10', unitPrice: 1500 }, { productId: 'p1', unitPrice: 85 }])
+    expect(createOrderStore(s.slug, { locale: 'es' }).cart.value).toMatchObject([{ kind: 'pack', creditPackId: 'cp10', unitPrice: 1500 }, { productId: 'p1', unitPrice: 85 }])
   })
 
   it('T27a: con la tienda sólo en «Al llegar», «Agregar» del paquete está apagado y la tarjeta dice por qué; sin eso, nada cambia', () => {

@@ -98,9 +98,11 @@ export const toQuoteItems = (cart: Cart): QuoteItem[] =>
         },
   )
 
+// El de la salida de una clase (y el de la versión anterior de la tienda, que `abrirCarrito` recoge). El de la tienda normal es uno para todas las
+// pestañas y va con la llave de su pedido: `attempt.ts`.
 // sessionStorage puede no existir o lanzar (modo privado, cookies bloqueadas): entonces el carrito vive en memoria.
 const memory = new Map<string, Cart>()
-const storageKey = (slug: string) => `avq_order_cart:${slug}`
+export const storageKey = (slug: string) => `avq_order_cart:${slug}`
 
 const isInt = (n: unknown, min: number, max = Infinity) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max
 /** Lo guardado se revisa renglón por renglón: uno malo (otra versión, editado a mano) se descarta y no tumba el total. */
@@ -127,12 +129,13 @@ const reparar = (l: any) => {
   return resto
 }
 
+export const revisarRenglones = (guardado: unknown): Cart => (Array.isArray(guardado) ? guardado.map(reparar).filter(isValidLine) : [])
+
 export function loadCart(slug: string): Cart {
   const inMemory = memory.get(slug)
   if (inMemory) return inMemory
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(storageKey(slug)) ?? '[]')
-    return Array.isArray(parsed) ? parsed.map(reparar).filter(isValidLine) : []
+    return revisarRenglones(JSON.parse(sessionStorage.getItem(storageKey(slug)) ?? '[]'))
   } catch {
     return []
   }

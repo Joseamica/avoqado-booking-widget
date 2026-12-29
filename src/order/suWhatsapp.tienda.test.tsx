@@ -82,6 +82,7 @@ function contesta({ ruta, headers, body }: Peticion) {
   if (/\/menu/.test(ruta)) return bien(menuOf(product({ id: 'p1', name: 'Shake de fresa', price: 100 })))
   if (/\/quote$/.test(ruta)) return bien(cotiza(body.usarPaquetes ? c : undefined, body))
   if (/\/orders$/.test(ruta)) return crea(conLoProbado, body)
+  if (/\/orders\/resolve$/.test(ruta)) return bien({ estado: 'CERRADO' }) // ninguno de aquí se crea con la respuesta perdida
   if (/otp\/verify$/.test(ruta)) return entra(body)
   if (/customer\/phone\//.test(ruta)) {
     if (sinProbar) return mal(401, 'CUSTOMER_REAUTH_REQUIRED')

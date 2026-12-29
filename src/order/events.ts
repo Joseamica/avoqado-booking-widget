@@ -20,6 +20,10 @@ export function emitOrderCreated(target: EventTarget, slug: string, order: Pick<
   target.dispatchEvent(new CustomEvent(ORDER_CREATED, { detail, bubbles: true, composed: true }))
 }
 
+/** hz:16b4e757:D4: del seguimiento volvió al menú («Pedir algo más»): la barra de la página hospedada deja de ser la de ese pedido. */
+export const emitMenuAbierto = (target: EventTarget): void =>
+  void target.dispatchEvent(new CustomEvent('avoqado:menu-abierto', { bubbles: true, composed: true }))
+
 /** La tienda ya sabe el nombre real del restaurante (llegó `/info`): la página hospedada lo pone en su título. */
 export const STORE_LOADED = 'avoqado:tienda-cargada'
 export interface StoreLoadedDetail { slug: string; name: string }

@@ -34,11 +34,13 @@ afterEach(() => {
 })
 
 describe('un negocio con acento o ñ en su liga', () => {
-  it('tienda: recibe el nombre legible y, al crear el pedido, la barra conserva la liga del negocio', async () => {
+  it('tienda: recibe el nombre legible y, al crear el pedido y al volver al menú, la barra conserva la liga del negocio', async () => {
     await abrir(`/${CODIFICADO}?app=order`)
     expect(venue('avoqado-order')).toBe(NEGOCIO)
     document.querySelector('avoqado-order')!.dispatchEvent(new CustomEvent('avoqado:pedido-creado', { detail: { trackingToken: 'T1' } }))
     expect(barra()).toBe(`/${CODIFICADO}/pedido/T1?app=order`)
+    document.querySelector('avoqado-order')!.dispatchEvent(new CustomEvent('avoqado:menu-abierto')) // «Pedir algo más» (hz:16b4e757:D4)
+    expect(barra()).toBe(`/${CODIFICADO}?app=order`)
   })
 
   it('reservas: el widget lo recibe legible, las ligas de la página sirven y elegir el mismo flujo no agrega una entrada', async () => {

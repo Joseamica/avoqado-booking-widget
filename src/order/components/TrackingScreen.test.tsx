@@ -4,15 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
-  return { ...actual, getTracking: vi.fn(), cancelOrder: vi.fn(), abandonPayment: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn() }
+  return { ...actual, getTracking: vi.fn(), resolveOrder: vi.fn(), cancelOrder: vi.fn(), abandonPayment: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn() }
 })
-import { ApiError, abandonPayment, cancelOrder, getTracking } from '../api'
+import { ApiError, abandonPayment, cancelOrder, getTracking, resolveOrder } from '../api'
+import { nav } from '../checkout'
 import { TrackingScreen } from './TrackingScreen'
 import { createOrderT } from '../i18n'
 import { STORE_CSS } from './theme'
 import { infoOf, makeStore, withStore } from './testKit'
 import { saveLastOrder } from '../session'
-import { beginAttempt, settleAttempt } from '../attempt'
+import { abrirIntento, anotarPedido, cerrarIntento } from '../attempt'
 import type { CreateOrderBody, GuardadoVista, OnlineOrderStatus, StoreInfo, Tracking, TrackingResponse } from '../types'
 
 let visibility = 'visible'
@@ -846,6 +847,91 @@ describe('fix ronda 1 (Codex r1): nunca «No se te cobró nada» con el dinero e
     await flush()
     expect(screen.getByRole('heading', { name: 'No se completó el pago. No se te cobró nada.' })).toBeTruthy()
     expect(JSON.stringify({ ...sessionStorage })).not.toContain(T)
+  })
+
+  describe('«Continuar al pago» (hz:16b4e757:D4)', () => {
+    const URL_PAGO = 'https://checkout.stripe.com/c/pay/1'
+    const existe = (over = {}) => ({ estado: 'EXISTE' as const, trackingToken: T, orderNumber: '', status: 'AWAITING_PAYMENT', checkoutUrl: URL_PAGO, ...over })
+    const abre = async (ret: 'returned' | null = null, llave: string | undefined = 'k'.repeat(43)) => {
+      vi.mocked(getTracking).mockResolvedValue(draft())
+      vi.mocked(resolveOrder).mockReset()
+      const s = makeStore(null, null)
+      if (llave) anotarPedido(s.slug, { key: llave, startedAt: 0 }, T)
+      s.trackingToken.value = T
+      s.paymentReturn = ret
+      s.go('tracking')
+      render(withStore(s, <TrackingScreen />))
+      await flush()
+      return vi.spyOn(nav, 'assign').mockClear().mockImplementation(() => {})
+    }
+    const boton = () => screen.queryByRole('button', { name: 'Continuar al pago' }) as HTMLButtonElement | null
+
+    it('el que mandó este navegador y falta pagar: lo dice, y al tocarlo abre su página (doble toque, una vez)', async () => {
+      const irA = await abre()
+      expect(screen.getByRole('heading', { name: 'Falta tu pago' })).toBeTruthy()
+      expect(screen.getByText('Si ya pagaste, espera unos segundos.')).toBeTruthy()
+      let contesta!: (r: ReturnType<typeof existe>) => void
+      vi.mocked(resolveOrder).mockReturnValueOnce(new Promise(ok => { contesta = ok }))
+      fireEvent.click(boton()!)
+      fireEvent.click(boton()!)
+      await flush()
+      expect([boton()!.disabled, (screen.getByRole('button', { name: 'Cancelar el pago' }) as HTMLButtonElement).disabled]).toEqual([true, true])
+      contesta(existe())
+      await flush()
+      expect(irA.mock.calls).toEqual([[URL_PAGO]])
+      expect(resolveOrder).toHaveBeenCalledTimes(1)
+      expect(boton()!.disabled).toBe(false) // si vuelve con «atrás», otra vez
+    })
+
+    it('r8: se fue mientras abría, regresó y lo canceló ⇒ la página que llega tarde no se abre', async () => {
+      const irA = await abre()
+      let contesta!: (r: ReturnType<typeof existe>) => void
+      vi.mocked(resolveOrder).mockReturnValueOnce(new Promise(ok => { contesta = ok }))
+      fireEvent.click(boton()!)
+      await flush()
+      cleanup()
+      const s = makeStore(null, null)
+      s.trackingToken.value = T
+      s.go('tracking')
+      render(withStore(s, <TrackingScreen />))
+      await flush()
+      contesta(existe())
+      await flush()
+      expect(irA).not.toHaveBeenCalled()
+    })
+
+    it('de regreso de pagar, o si este navegador no sabe su llave ⇒ «Confirmando tu pago…», sin ese botón', async () => {
+      await abre('returned')
+      expect([!!screen.getByRole('heading', { name: 'Confirmando tu pago…' }), boton()]).toEqual([true, null])
+      cleanup()
+      await abre(null, '')
+      expect([!!screen.getByRole('heading', { name: 'Confirmando tu pago…' }), boton()]).toEqual([true, null])
+      expect(screen.getByRole('button', { name: 'Cancelar el pago' })).toBeTruthy()
+    })
+
+    it('ya se pagó en otra pestaña ⇒ no abre el banco: enseña el pedido', async () => {
+      const irA = await abre()
+      vi.mocked(getTracking).mockResolvedValue(tr({ paymentMode: 'CARD_ONLINE', cardStatus: 'AUTHORIZED', canCancel: false }))
+      fireEvent.click(boton()!)
+      await flush()
+      expect([irA.mock.calls.length, boton(), vi.mocked(resolveOrder).mock.calls.length]).toEqual([0, null, 0])
+      expect(screen.queryByText('No pudimos abrir tu pago. Intenta de nuevo en un momento.')).toBeNull()
+    })
+
+    it.each([
+      ['su página ya no abre', () => vi.mocked(resolveOrder).mockResolvedValueOnce(existe({ checkoutUrl: '' })), 'No pudimos abrir tu pago. Intenta de nuevo en un momento.'],
+      ['sin internet', () => vi.mocked(resolveOrder).mockRejectedValueOnce(new ApiError('Sin conexión', 0, undefined, undefined, true)), 'Sin conexión'],
+    ] as const)('%s ⇒ lo dice, y puede volver a intentar', async (_n, prepara, dice) => {
+      const irA = await abre()
+      prepara()
+      fireEvent.click(boton()!)
+      await flush()
+      expect([irA.mock.calls.length, document.body.textContent!.includes(dice), boton()!.disabled]).toEqual([0, true, false])
+      vi.mocked(resolveOrder).mockResolvedValueOnce(existe())
+      fireEvent.click(boton()!)
+      await flush()
+      expect([irA.mock.calls.length, document.body.textContent!.includes(dice)]).toEqual([1, false])
+    })
   })
 
   it('«Cancelar el pago» sólo en AWAITING_PAYMENT', async () => {
@@ -1816,21 +1902,21 @@ describe('D661: el seguimiento de un pedido pagado con tarjeta en «Nadie»', ()
     const abrir = async (r: Tracking) => {
       vi.mocked(getTracking).mockResolvedValue(r)
       const s = makeStore(null, null)
-      const { key } = beginAttempt(s.slug, cuerpo)!
-      settleAttempt(s.slug, { trackingToken: 'T'.repeat(32) }) // su borrador espera el pago, con su página abierta
+      const intento = abrirIntento(s.slug, cuerpo)!
+      cerrarIntento(s.slug, intento, { trackingToken: 'T'.repeat(32) }) // su borrador espera el pago, con su página abierta
       s.trackingToken.value = 'T'.repeat(32)
       render(withStore(s, <TrackingScreen />))
       await flush()
       sessionStorage.clear() // otra pestaña
-      return { slug: s.slug, key }
+      return { slug: s.slug, key: intento.key }
     }
     // Todavía esperando el pago: la misma compra en otra pestaña sigue reusando su llave.
     const esperando = await abrir(tr({ status: 'AWAITING_PAYMENT', paymentMode: 'CARD_ONLINE', orderNumber: '' }))
-    expect(beginAttempt(esperando.slug, cuerpo)!.key).toBe(esperando.key)
+    expect(abrirIntento(esperando.slug, cuerpo)!.key).toBe(esperando.key)
     cleanup()
     // Pagado: otra igual ya es una compra nueva.
     const pagado = await abrir(tr({ status: 'ACCEPTED', paymentMode: 'CARD_ONLINE', cardStatus: 'CAPTURED', paid: true }))
-    expect(beginAttempt(pagado.slug, cuerpo)!.key).not.toBe(pagado.key)
+    expect(abrirIntento(pagado.slug, cuerpo)!.key).not.toBe(pagado.key)
   })
 
   it('COMPLETED con notPickedUpAt: «No lo recogiste»', async () => {
@@ -2569,23 +2655,24 @@ describe('hz:be9ff982:D1: pagado con tarjeta con la caja apagada, se prepara cua
     const abrir = async (r: Tracking) => {
       vi.mocked(getTracking).mockResolvedValue(r)
       const s = makeStore(null, null)
-      const { key } = beginAttempt(s.slug, cuerpo)!
-      settleAttempt(s.slug, { trackingToken: 'T'.repeat(32) })
+      const intento = abrirIntento(s.slug, cuerpo)!
+      cerrarIntento(s.slug, intento, { trackingToken: 'T'.repeat(32) })
+      const { key } = intento
       s.trackingToken.value = 'T'.repeat(32)
       render(withStore(s, <TrackingScreen />))
       await flush()
       return { slug: s.slug, key }
     }
     const confirmando = await abrir(al({ pagado: false }))
-    expect(beginAttempt(confirmando.slug, cuerpo)!.key).toBe(confirmando.key)
+    expect(abrirIntento(confirmando.slug, cuerpo)!.key).toBe(confirmando.key)
     sessionStorage.clear()
     // «Pedir algo más» con otro carrito no se queda amarrado a ésa.
-    expect(beginAttempt(confirmando.slug, { ...cuerpo, items: [{ productId: 'p1', quantity: 2, modifiers: [] }] })!.key).not.toBe(confirmando.key)
+    expect(abrirIntento(confirmando.slug, { ...cuerpo, items: [{ productId: 'p1', quantity: 2, modifiers: [] }] })!.key).not.toBe(confirmando.key)
     for (const r of [al(), al({ pagado: false }, { status: 'REJECTED', rejectReason: 'PAYMENT_FAILED', cardStatus: null, alLlegar: undefined })]) {
       cleanup()
       sessionStorage.clear()
       const resuelto = await abrir(r)
-      expect(beginAttempt(resuelto.slug, cuerpo)!.key, r.status).not.toBe(resuelto.key)
+      expect(abrirIntento(resuelto.slug, cuerpo)!.key, r.status).not.toBe(resuelto.key)
     }
   })
 

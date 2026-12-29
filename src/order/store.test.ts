@@ -114,7 +114,7 @@ describe('createOrderStore', () => {
     const s = createOrderStore('solo-dispose', { locale: 'es' })
     s.dispose()
     s.cart.value = [{ lineId: '1', productId: 'pz', name: 'x', unitPrice: 1, quantity: 1, modifiers: [], note: null }]
-    expect(sessionStorage.getItem('avq_order_cart:solo-dispose')).not.toContain('pz')
+    expect(localStorage.getItem('avq_order_cart:solo-dispose')).toBeNull()
   })
   it('con trackingToken no se sondea /info aunque no esté abierta', async () => {
     vi.mocked(getInfo).mockResolvedValue(info('CLOSED'))
