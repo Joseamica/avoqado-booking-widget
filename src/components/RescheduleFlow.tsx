@@ -106,7 +106,7 @@ function RescheduleContextBanner({
       <div style={{ color: 'var(--avq-muted-fg, #6b7280)', fontSize: '12px' }}>
         {t('reschedule.context', {
           defaultValue: '{{product}} · {{date}} {{time}}',
-          product: queReservo(reservation, venueInfo, t),
+          product: queReservo(reservation, venueInfo, t).join(', '),
           date: oldDate,
           time: oldTime,
         })}
@@ -254,7 +254,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
           }}
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}
           timezone={venueInfo.timezone}
-          operatingHours={venueInfo.operatingHours}
+          operatingHours={venueInfo.operatingHoursSetByVenue === false ? undefined : venueInfo.operatingHours}
           porFechaVerdadera
           t={t}
         />

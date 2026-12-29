@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
-  return { ...actual, quote: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn(), getTracking: vi.fn(), requestOrderingOtp: vi.fn() }
+  return { ...actual, resolveOrder: vi.fn(async () => ({ estado: 'CERRADO' })), quote: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn(), getTracking: vi.fn(), requestOrderingOtp: vi.fn() }
 })
 vi.mock('../../api/booking', async () => {
   const actual = await vi.importActual<typeof import('../../api/booking')>('../../api/booking')
@@ -151,16 +151,14 @@ describe('cambio de pantalla hacia adelante: el foco va al titular de la pantall
     expect(h.getAttribute('tabindex')).toBe('-1')
     expect(focusedWith(h)).toEqual({ preventScroll: true })
   })
-  it('en el código, si la primera caja no puede tomar el foco (deshabilitada mientras algo se manda), lo toma su titular (tabindex -1), como en las demás', async () => {
+  it('mientras el pedido va en camino lo toma «Enviando tu pedido…» (hz:16b4e757:D4); al irse, el titular de la pantalla donde estaba', async () => {
     const s = setup()
     render(withStore(s, <OrderApp />))
     await go(s, 'details')
     await act(() => { checkoutOf(s).busy.value = true })
-    await go(s, 'otp')
-    expect((screen.getAllByRole('textbox') as HTMLInputElement[])[0].disabled).toBe(true)
-    const h = heading('Escribe tu código')
-    expect(h.getAttribute('tabindex')).toBe('-1')
-    expect(document.activeElement).toBe(h)
+    expect(document.activeElement).toBe(heading('Enviando tu pedido…'))
+    await act(() => { checkoutOf(s).busy.value = false })
+    expect(document.activeElement).toBe(heading('Tus datos'))
   })
   it('también al regresar a una pantalla de adelante (de «Tus datos» al carrito)', async () => {
     const s = setup()
@@ -709,6 +707,7 @@ describe('pulido W6: UN solo «atrás» en la tienda, y regresa un paso', () => 
   it('entrar desde «Tus datos»: sin «← Atrás» propio; la flecha de la tienda regresa un paso y, al inicio, a «Tus datos»', async () => {
     const s = makeStore(infoOf({ requiresAcceptance: false }), menuOf(product()))
     s.cart.value = [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 1, note: null, modifiers: [] }]
+    s.quote.value = { ok: true, lines: [], subtotal: 85, total: 85, minOrderAmount: 0, issues: [] } as any
     s.go('details')
     render(withStore(s, <OrderApp />))
     await flush()

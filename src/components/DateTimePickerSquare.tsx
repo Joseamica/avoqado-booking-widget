@@ -188,7 +188,7 @@ export function DateTimePickerSquare({
 
         {/* Weekday headers */}
         <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)',
+          display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
           marginBottom: '12px',
         }}>
           {orderedHeaders.map(d => (
@@ -204,7 +204,7 @@ export function DateTimePickerSquare({
         </div>
 
         {/* Days grid — Square uses bigger gaps between days for breathing room */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', rowGap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', rowGap: '12px' }}>
           {days.map(day => {
             const key = format(day, 'yyyy-MM-dd')
             const notThisMonth = !isSameMonth(day, viewMonth)
@@ -226,7 +226,7 @@ export function DateTimePickerSquare({
                   aria-pressed={isSelected}
                   aria-label={format(day, 'PPP', { locale: dateFnsLocale })}
                   style={{
-                    width: '40px', height: '40px',
+                    width: '100%', maxWidth: '40px', height: '40px',
                     borderRadius: '50%', padding: 0,
                     border: isSelected ? 'none' : (isTodayDate && !unavailable ? '1.5px solid var(--avq-fg, #111827)' : 'none'),
                     background: isSelected ? '#0f0f10' : isHov ? '#f3f4f6' : 'transparent',
@@ -305,7 +305,7 @@ export function DateTimePickerSquare({
           ) : !hasAnySlot && sinHoras ? sinHoras : !hasAnySlot ? (
             <NoAvailabilityBlock
               nextAvailableDay={nextAvailableDay}
-              onPickNext={(d) => onSelectDate(format(d, 'yyyy-MM-dd'))}
+              onPickNext={(d) => { setViewMonth(startOfMonth(d)); onSelectDate(format(d, 'yyyy-MM-dd')) }}
               onJoinWaitlist={onJoinWaitlist}
               locale={locale}
               dateFnsLocale={dateFnsLocale}

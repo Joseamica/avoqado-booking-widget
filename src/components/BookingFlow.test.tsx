@@ -36,7 +36,7 @@ vi.mock('./EntrarConCuenta', async () => {
   }
 })
 const venue: PublicVenueInfo = {
-  slug: 'studio-a', name: 'Studio A', type: 'SALON', logo: null, address: null, phone: null,
+  slug: 'studio-a', name: 'Studio A', type: 'FITNESS', logo: null, address: null, phone: null,
   timezone: 'America/Mexico_City', canCharge: false,
   products: [{ id: 'service-a', name: 'Servicio propio', price: 500, duration: 60, eventCapacity: null, type: 'APPOINTMENTS_SERVICE', upfrontPolicy: 'required' }],
   publicBooking: { enabled: true, requireEmail: false, requirePhone: true },
@@ -2231,6 +2231,60 @@ describe('D684a: elegir otra pestaña desde «Tu Reservación»', () => {
   })
 })
 
+it('🔴 red lenta: el apartado se rechaza cuando ya escribió sus datos; al elegir otra hora siguen ahí (hz:7adb287b:D1)', async () => {
+  let rechaza!: (e: unknown) => void
+  vi.mocked(api.createHold).mockImplementationOnce(() => new Promise((_, no) => { rechaza = no }))
+  await openAppointmentForm()
+  fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } })
+  fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
+  await act(async () => rechaza({ status: 409, data: { message: 'Este horario ya no está disponible. Por favor elige otro horario.' } })); await flush()
+  expect(screen.queryByLabelText(/Nombre/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+  expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('Ana')
+  expect((screen.getByLabelText(/Teléfono/) as HTMLInputElement).value).toContain('5512345678'.slice(-4))
+})
+
+it('🔴 si «Cierra sesión» después de ese rechazo, quien reserve luego en la misma pestaña no ve sus datos (hz:7adb287b:D1)', async () => {
+  const VACIA = { items: [], total: 0, nextCursor: null }
+  vi.mocked(api.getCustomerCredits).mockResolvedValue([] as any)
+  vi.mocked(api.getCustomerPortal).mockResolvedValue({ customer: { ...ANA, loyaltyPoints: 0, totalVisits: 0 }, credits: { purchases: [] }, reservations: { upcoming: [], past: [] },
+    invitadaRequiereEntrar: false, descuentos: VACIA, tarjetas: VACIA, pedidos: VACIA, otraFicha: null } as any)
+  await entra('tok-ana', ANA)
+  let rechaza!: (e: unknown) => void
+  vi.mocked(api.createHold).mockImplementationOnce(() => new Promise((_, no) => { rechaza = no }))
+  await openAppointmentForm()
+  fireEvent.input(screen.getByLabelText(/Peticiones/), { target: { value: 'Soy alérgica' } })
+  await act(async () => rechaza({ status: 409, data: { message: 'Este horario ya no está disponible. Por favor elige otro horario.' } })); await flush()
+  await act(async () => { state.showPortal.value = true }); await flush()
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' })); await flush()
+  expect(state.customerToken.value).toBeNull()
+  await act(async () => { state.showPortal.value = false }); await flush()
+  fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+  expect((screen.getByLabelText(/Peticiones/) as HTMLTextAreaElement).value).toBe('')
+  expect((screen.getByLabelText(/Nombre/) as HTMLInputElement).value).toBe('')
+})
+
+// hz:7adb287b:D3: con la página abierta desde antes de las 22:00, el cajón seguía diciendo «Abierto · Cierra a las 22:00».
+it('🔴 le repite a la página si el negocio está abierto, con la hora de ese momento, y lo que manda se puede copiar', async () => {
+  const dia = { enabled: true, ranges: [{ open: '09:00', close: '22:00' }] }
+  const operatingHours = { monday: dia, tuesday: dia, wednesday: dia, thursday: dia, friday: dia, saturday: dia, sunday: dia }
+  vi.mocked(api.getVenueInfo).mockResolvedValue({ ...venue, timezone: 'UTC', operatingHours } as PublicVenueInfo)
+  const host = document.createElement('div')
+  const textos: string[] = []
+  host.addEventListener('avoqado:venue-loaded', e => { textos.push(structuredClone((e as CustomEvent).detail).venue.hoursLabel) })
+  host.addEventListener('avoqado:hours-label', e => { textos.push((e as CustomEvent).detail.hoursLabel) })
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }); vi.setSystemTime(new Date('2027-01-11T21:59:45.000Z'))
+  try {
+    const { unmount } = render(<BookingFlow props={{ ...props(), hostElement: host }} />); await flush()
+    vi.advanceTimersByTime(30_000)
+    expect(textos).toEqual(['Abierto · Cierra a las 22:00', 'Cerrado · Abre el martes a las 09:00'])
+    vi.setSystemTime(new Date('2027-01-12T09:00:00.000Z')); document.dispatchEvent(new Event('visibilitychange'))
+    expect(textos[textos.length - 1]).toBe('Abierto · Cierra a las 22:00')
+    unmount(); vi.advanceTimersByTime(60_000)
+    expect(textos).toHaveLength(3)
+  } finally { vi.useRealTimers() }
+})
+
 // D684b (Mindform, 22-nov): un estudio que sólo da clases enseñaba «Citas» en la cabecera de book.avoqado.io. Lo único que cambia
 // en el widget es el aviso a la página: `hasAppointments`, con el catálogo COMPLETO (no la ventana de 30 días de las clases). La
 // página (public/index.html) esconde «Citas» sólo con `false`. Lo demás del widget (portada, /appointments) queda como en `main`.
@@ -3336,6 +3390,21 @@ describe('Task 10: lo que la clienta ya tiene, en el horario', () => {
     // Ruling 1: abre el DETALLE de la clase (Task 11 dibuja ahí «Ya tienes lugar en esta clase»).
     expect(screen.getByRole('button', { name: 'Horario' })).toBeTruthy()
     expect(state.selectedSlot.value?.classSessionId).toBe('s-13')
+  })
+
+  it('hz:dfe25992:D18: con mapa, el horario, la vista de semana y el detalle dicen el número del lugar («16»), no su id («r3c3»)', async () => {
+    entrar('studio-a', SES_ANA)
+    vi.mocked(api.getMisReservasDeClase).mockResolvedValue(pagina([mia('s-11', { spotIds: ['r3c3'] })]))
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...estudio, products: estudio.products.map((p: any) => ({
+      ...p, layoutConfig: { iconType: 'bike', rows: 4, cols: 5, spots: [{ id: 'r3c3', row: 3, col: 3, label: '16', enabled: true }] },
+    })) } as any)
+    vi.mocked(api.getClassSessionsRange).mockResolvedValue({ ...VENTANA, slots: [s11] })
+    window.history.replaceState({}, '', '/studio-a/classes')
+    render(<BookingFlow props={{ ...props(), flowType: 'classes' }} />); await flush(); await flush()
+    expect(within(fila(/Lagree.*11:00/)).getByText('Reservada · lugar 16')).toBeTruthy()
+    fireEvent.click(fila(/Lagree.*11:00/)); await flush()
+    expect(document.body.textContent).toMatch(/Ya tienes lugar en esta clase · lugar 16/i)
+    expect(document.body.textContent).not.toContain('r3c3')
   })
 
   it('«Incluida» se decide por sesión: no después de que vence el Ilimitado, ni donde ya lo usó', async () => {
@@ -5317,6 +5386,22 @@ describe('Task 13: «Confirma tu reserva» — nada se reserva sin el botón, y 
     expect(vi.mocked(api.createReservation).mock.calls[0][1].specialRequests).toBe('Embarazo de 5 meses')
   })
 
+  // hz:3b3000c9:D1: el mismo recorrido en una estética, con un taller.
+  it('fuera de un estudio de ejercicio no dice «coach» ni «estudio», y la nota viaja igual', async () => {
+    await aConfirmar(enEstudio, { type: 'SPA' })
+    const lee = () => { const c = document.body.cloneNode(true) as HTMLElement; c.querySelectorAll('style').forEach(e => e.remove()); return c.textContent ?? '' }
+    expect(lee()).toContain('Instructor')
+    expect(lee()).toContain('A pagar al llegar')
+    datosDeInvitada()
+    fireEvent.click(boton('Agregar una nota'))
+    fireEvent.input(screen.getByLabelText('Algo que debamos saber (alergias, accesibilidad…)'), { target: { value: 'Alergia al látex' } })
+    expect(lee()).not.toMatch(/coach|estudio|embarazo/i)
+    fireEvent.click(boton('Confirmar reserva')); await flush()
+    expect(vi.mocked(api.createReservation).mock.calls[0][1].specialRequests).toBe('Alergia al látex')
+    expect(lee()).toContain('al llegar')
+    expect(lee()).not.toMatch(/coach|estudio/i)
+  })
+
   it('entra desde la ventanita en una clase sin mapa ⇒ espera su paquete (sin dejar pagar de otro modo) y no reserva sola', async () => {
     ;(globalThis as any).__entradaDePrueba = SES_ANA
     let darSaldo!: (s: CustomerCreditBalance) => void
@@ -6751,6 +6836,32 @@ describe('hz:dfe25992:D12 · lo palomeado en un servicio sólo cuenta si se conf
     expect(state.selectedDate.value).toBe('2026-10-08')
   })
 
+  // hz:dfe25992:D17: «Siguiente» le volvía a preguntar con quién y qué día, aunque no hubiera cambiado nada.
+  it('regresa a sus servicios y no cambia nada: «Siguiente» conserva la persona y el día, y vuelve a pedir las horas', async () => {
+    await abrir()
+    vi.mocked(api.getVenueInfo).mockResolvedValue({ ...state.venueInfo.value, staffSelection: { enabled: true, staffByProductId: {
+      'service-a': [{ id: 'st1', name: 'Lupita R.', photoUrl: null }], 'service-b': [{ id: 'st1', name: 'Lupita R.', photoUrl: null }] } } } as any)
+    cleanup(); render(<BookingFlow props={props()} />); await flush()
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await tocar('Añadir'); await tocar('Siguiente')
+    await tocar(/Lupita R\./); await tocar('Siguiente'); await tocar('8 de octubre de 2026'); await tocar(/10:00/)
+    await tocar('Atrás'); await tocar(/^Editar/); await tocar('Actualizar')
+    vi.mocked(api.getAvailability).mockClear()
+    await tocar('Siguiente'); await tocar('Siguiente')
+    expect(state.selectedStaffId.value).toBe('st1')
+    expect(state.selectedDate.value).toBe('2026-10-08')
+    expect(state.selectedSlot.value).toBeNull()
+    expect(api.getAvailability).toHaveBeenLastCalledWith('studio-a', expect.objectContaining({ date: '2026-10-08', staffId: 'st1' }))
+    expect(boton(/10:00/)).toBeTruthy()
+  })
+
+  it('si sí cambia un complemento, «Siguiente» vuelve a preguntar el día', async () => {
+    await abrir()
+    await tocar(/Servicio propio/); await palomear('Masaje a'); await tocar('Añadir')
+    await tocar('Siguiente'); await tocar('8 de octubre de 2026')
+    await tocar(/^Editar/); await palomear('Aceite a'); await tocar('Actualizar'); await tocar('Siguiente')
+    expect(state.selectedDate.value).toBeNull()
+  })
+
   // El negocio quitó el complemento con la página abierta: antes leía el número interno y no podía reservar hasta recargar.
   it.each([
     ['al apartar la hora', () => vi.mocked(api.createHold)],
@@ -6862,6 +6973,25 @@ describe('hz:dfe25992:D11 · siempre la hora del negocio, sin preguntar', () => 
     negocioEn('America/Cancun')
     render(<BookingFlow props={props()} />); await flush()
     expect(screen.getByRole('button', { name: '7 de octubre de 2026' }).style.border).toContain('1.5px')
+  })
+
+  it('citas: «Ir a la siguiente disponible» en otro mes también lleva el calendario a ese día (hz:bea1acdf:D3)', async () => {
+    vi.mocked(api.getAvailability).mockResolvedValue({ slots: [] } as any)
+    render(<BookingFlow props={props()} />); await flush()
+    await tocar('31 de octubre de 2026'); await tocar(/siguiente disponible/)
+    expect(screen.getByRole('button', { name: '1 de noviembre de 2026' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('citas: sin día elegido abre en el mes de hoy del negocio, y «atrás» nunca pasa de él (hz:bea1acdf:D3)', async () => {
+    vi.setSystemTime(new Date('2026-11-01T05:30:00Z')) // 00:30 del 1 de noviembre en Cancún; en su teléfono todavía es octubre
+    negocioEn('America/Cancun')
+    render(<BookingFlow props={props()} />); await flush()
+    const atras = () => screen.getByRole('button', { name: 'Previous month' }) as HTMLButtonElement
+    expect(screen.getByText('nov 2026')).toBeTruthy(); expect(atras().disabled).toBe(true)
+    await tocar('Next month'); await tocar('1 de diciembre de 2026')
+    expect(screen.getByText('dic 2026')).toBeTruthy()
+    await tocar('Previous month')
+    expect(screen.getByText('nov 2026')).toBeTruthy(); expect(atras().disabled).toBe(true)
   })
 })
 
@@ -7198,6 +7328,16 @@ describe('hz:ebce2124:D1 · con el día elegido, un solo «Atrás» saca del cal
     render(<BookingFlow props={props()} />); await flush()
   }
   const elegirServicio = async () => { await tocar(/Servicio propio/); await tocar('Añadir'); await tocar('Siguiente') }
+
+  // hz:bea1acdf:D1: la preparación de una cita es la más larga de sus servicios; con sólo el primero, la lista ofrecía horas que se rechazaban.
+  it('la lista de horas se pide con todos los servicios elegidos; con uno, como siempre', async () => {
+    const pedido = () => vi.mocked(api.getAvailability).mock.lastCall![1]
+    await abrir({ products: dos }); await tocar(/Servicio propio/); await tocar('Añadir'); await tocar(/Otro servicio/); await tocar('Añadir'); await tocar('Siguiente')
+    await tocar(DIA)
+    expect(pedido()).toMatchObject({ productId: 'service-a', productIds: ['service-a', 'service-b'] })
+    cleanup(); await abrir({}); await tocar(DIA)
+    expect(pedido()).not.toHaveProperty('productIds')
+  })
 
   it('varios servicios: regresa a la lista, y el día elegido se conserva', async () => {
     await abrir({ products: dos }); await elegirServicio(); await tocar(DIA)

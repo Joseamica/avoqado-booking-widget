@@ -148,6 +148,8 @@ export interface PublicVenueInfo {
     staffByProductId: Record<string, PublicBookingStaff[]>
   }
   operatingHours?: OperatingHours
+  /** hz:7adb287b:D4: `false` = el dueño nunca puso su horario y ese es el de fábrica, que no esconde clases. Un SERVIDOR de antes no lo manda. */
+  operatingHoursSetByVenue?: boolean
   /**
    * Type-aware upfront defaults the venue admin configured. Widget uses these
    * for messaging when a product itself has no override. (Resolved policy
@@ -448,6 +450,8 @@ export interface PublicReservationDetail {
   partySize: number
   guestName: string | null
   product: { id: string; name: string; price: number | null } | null
+  /** Todos los servicios de la cita, en su orden (`product` es el primero). Opcional: un SERVIDOR anterior no lo manda. */
+  services?: { id: string; name: string; price: number | null; duration: number | null }[]
   assignedStaff: { firstName: string; lastName: string } | null
   table: { number: string } | null
   specialRequests: string | null
@@ -569,6 +573,8 @@ export interface CustomerPortalData {
     stampsEarned: number
     stampsRequired: number
     rewardLabel: string
+    /** `false`: el plan del negocio ya no trae lealtad y la ruta del pase contesta 403. Un servidor viejo no lo manda: se ofrece como siempre. */
+    canSave?: boolean
   }
   customer: {
     id: string

@@ -297,3 +297,38 @@ it('cita: cierra «Reprogramar» con el apartado en camino ⇒ se suelta cuando 
   await flush()
   expect(vi.mocked(api.cancelHold).mock.calls).toEqual([['studio-a', 'hold-tarde']])
 })
+
+// hz:bea1acdf:D3: se le vence el apartado de un día de febrero y el calendario volvía a enero, sin enseñar el día que había elegido.
+it('cita: se vence el apartado ⇒ el calendario regresa al mes del día elegido', async () => {
+  vi.setSystemTime(new Date('2027-01-11T18:00:00.000Z'))
+  vi.mocked(api.cancelHold).mockResolvedValue(undefined)
+  vi.mocked(api.getRescheduleAvailability).mockResolvedValue({ slots: [{ ...slot('', '2027-02-05T16:00:00Z'), classSessionId: undefined }] } as any)
+  vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'hold-a', expiresAt: '2027-01-11T18:00:05.000Z' } as any)
+  const cita = { ...reserva, classSessionId: null, reschedule: { kind: 'appointment', productId: 'p-yoga' } } as unknown as PublicReservationDetail
+  render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={cita} venueInfo={venue} t={createT('es')} onSuccess={vi.fn()} onChanged={vi.fn()} onDudosa={vi.fn()} onCancel={vi.fn()} />)
+  fireEvent.click(screen.getByText('Enero de 2027').nextElementSibling!) // sin día elegido abre en el mes de hoy
+  fireEvent.click(screen.getByRole('button', { name: '5' }))
+  await flush()
+  fireEvent.click(screen.getByRole('button', { name: /10:00/ }))
+  await pasar(6_000)
+  expect(screen.getByText('Febrero de 2027')).toBeTruthy()
+  expect(screen.getByRole('button', { name: '5' }).style.boxShadow).not.toBe('none')
+})
+
+// hz:7adb287b:D4: el estudio nunca tocó «Horario de reservas»: el de fábrica cierra el domingo, pero su clase del domingo sí se vende.
+describe('el horario de fábrica no apaga días al cambiar de clase', () => {
+  const dia = (enabled: boolean) => ({ enabled, ranges: enabled ? [{ open: '09:00', close: '22:00' }] : [] })
+  const deFabrica = {
+    monday: dia(true), tuesday: dia(true), wednesday: dia(true), thursday: dia(true), friday: dia(true), saturday: dia(true), sunday: dia(false),
+  }
+  const domingo = (operatingHoursSetByVenue?: boolean) => {
+    vi.setSystemTime(new Date('2027-01-11T18:00:00.000Z')) // lunes 11
+    render(<RescheduleFlow venueSlug="studio-a" cancelSecret="sec" reservation={reserva} t={createT('es')} onSuccess={vi.fn()} onChanged={vi.fn()} onDudosa={vi.fn()} onCancel={vi.fn()}
+      venueInfo={{ ...venue, operatingHours: deFabrica, operatingHoursSetByVenue }} />)
+    return screen.getAllByRole('button').find(b => (b.textContent ?? '').trim() === '17') as HTMLButtonElement
+  }
+
+  it('🔴 de fábrica: el domingo se puede tocar', () => expect(domingo(false).disabled).toBe(false))
+  it('cerrado por el dueño: sigue apagado', () => expect(domingo(true).disabled).toBe(true))
+  it('SERVIDOR de antes, que no lo dice: como hoy', () => expect(domingo().disabled).toBe(true))
+})

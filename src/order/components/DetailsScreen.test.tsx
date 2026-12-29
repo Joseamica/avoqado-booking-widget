@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
-  return { ...actual, createOrder: vi.fn(), requestOrderingOtp: vi.fn(), verifyOrderingOtp: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn(), quote: vi.fn() }
+  return { ...actual, resolveOrder: vi.fn(async () => ({ estado: 'CERRADO' })), createOrder: vi.fn(), requestOrderingOtp: vi.fn(), verifyOrderingOtp: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn(), quote: vi.fn() }
 })
 // D661: entrar a la cuenta desde la tienda («Pagar ahora» sin sesión) pide y verifica el código con la API de reservas.
 vi.mock('../../api/booking', async () => {
@@ -14,16 +14,15 @@ vi.mock('../../api/booking', async () => {
 import * as bookingApi from '../../api/booking'
 import { API_BASE, ApiError, createOrder, getInfo, getMenu, quote } from '../api'
 import { loadSession, saveSession } from '../session'
-import { fijarPagina, guardarSesion } from '../../lib/sesionDeCliente'
-import { clearCustomerSession } from '../../state/booking'
-import { autorizarIntento, beginAttempt, pendingAttempt, reautorizarIntento } from '../attempt'
+import { fijarPagina, guardarSesion, ambitoDeSalida } from '../../lib/sesionDeCliente'
+import { autorizarIntento, beginAttempt, intentosSinResolver, reautorizarIntento } from '../attempt'
 import { checkoutOf, entroEnLaTienda } from '../checkout'
 import { createOrderStore } from '../store'
 import { CheckoutStatus } from './CheckoutStatus'
 import { DetailsScreen } from './DetailsScreen'
 import { OrderApp } from './OrderApp'
 import { infoOf, makeStore, menuOf, withStore } from './testKit'
-import type { CartLine, ProductLine } from '../cart'
+import { toQuoteItems, type CartLine, type ProductLine } from '../cart'
 import type { Quote } from '../types'
 import type { ContactoProbado } from '../../lib/sesionDeCliente'
 
@@ -36,7 +35,7 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
 })
-const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve() })
+const flush = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve() })
 /** «Confirmar pedido» ignora los toques de sus primeros 400 ms (el segundo toque de un doble toque en «Continuar»): reloj falso. */
 const pastGuard = () => act(() => { vi.advanceTimersByTime(400) })
 
@@ -125,39 +124,6 @@ describe('tus datos y aviso de privacidad', () => {
     expect(createOrder).not.toHaveBeenCalled()
   })
 
-  it('con un intento pendiente (y el carrito ya editado) «Confirmar pedido» está deshabilitado: sólo se puede «Reintentar» el anterior', () => {
-    show({}, slug => {
-      saveSession(slug, { token: 'tok', phone: '+525544422262', name: 'Ana', savedAt: Date.now() })
-      beginAttempt(slug, {
-        items: [{ productId: 'p-viejo', quantity: 1, modifiers: [] }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '50.00',
-        customer: { name: 'Ana', phone: '+525544422262' },
-      })
-    })
-    fill()
-    accept()
-    expect(confirmBtn().disabled).toBe(true)
-    expect(screen.getByText('Tu pedido anterior no se confirmó por la conexión. Reintenta para saber si llegó.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy()
-  })
-
-  it('D661 ronda 5 (2): «Cerrar sesión» en reservas, en esta misma página, también suelta el intento de la tienda: el aviso se va y «Confirmar pedido» vuelve', () => {
-    const s = show({}, slug => {
-      saveSession(slug, { token: 'tok', phone: '+525544422262', name: 'Ana', savedAt: Date.now() })
-      beginAttempt(slug, {
-        items: [{ productId: 'p-viejo', quantity: 1, modifiers: [] }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '50.00',
-        customer: { name: 'Ana', phone: '+525544422262' },
-      }, 'tok')
-    })
-    fill()
-    accept()
-    expect(confirmBtn().disabled).toBe(true)
-    act(() => clearCustomerSession(s.slug)) // el «Cerrar sesión» del widget de reservas
-    expect(pendingAttempt(s.slug)).toBeNull()
-    expect(screen.queryByText('Tu pedido anterior no se confirmó por la conexión. Reintenta para saber si llegó.')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull()
-    expect(confirmBtn().disabled).toBe(false)
-  })
-
   it('con la tienda no abierta «Confirmar pedido» está deshabilitado (igual que «Continuar» del carrito)', () => {
     show({ status: 'PAUSED', reason: 'MANUAL_PAUSE' })
     fill()
@@ -181,7 +147,7 @@ function ready(cart: CartLine[] = [line()], total = 170, locale: 'es' | 'en' = '
 }
 
 describe('«Confirmar pedido» en un pie fijo', () => {
-  it('Tus datos: pie fijo con «2 productos, para recoger» y «Confirmar pedido» + total; «Enviando…» mientras va', async () => {
+  it('Tus datos: pie fijo con «2 productos, para recoger» y «Confirmar pedido» + total; «Enviando tu pedido…» mientras va', async () => {
     vi.mocked(createOrder).mockReturnValue(new Promise(() => {}))
     const { container } = ready()
     const foot = confirmBtn().closest('.avq-o-cartfoot') as HTMLElement
@@ -199,8 +165,9 @@ describe('«Confirmar pedido» en un pie fijo', () => {
     fireEvent.click(confirmBtn())
     await flush()
     expect(createOrder).toHaveBeenCalledTimes(1)
-    expect(confirmBtn().textContent).toBe('Enviando…')
-    expect(confirmBtn().disabled).toBe(true)
+    // hz:16b4e757:D4: mientras va no queda nada que tocar.
+    expect(screen.getByRole('heading', { name: 'Enviando tu pedido…' })).toBeTruthy()
+    expect(screen.queryAllByRole('button')).toEqual([])
   })
 
   it('N es la suma de las cantidades (el número de la barra del carrito), en singular con 1; y en inglés', () => {
@@ -232,13 +199,13 @@ describe('«Confirmar pedido» en un pie fijo', () => {
     await flush()
     expect(createOrder).not.toHaveBeenCalled()
     expect(s.screen.value).toBe('details')
-    expect([c.busy.value, c.lastBody.value, c.feedback.value, c.pending.value, pendingAttempt(s.slug)]).toEqual([false, null, null, false, null])
+    expect([c.busy.value, c.lastBody.value, c.feedback.value, c.pending.value, intentosSinResolver(s.slug)]).toEqual([false, null, null, false, []])
     expect(confirmBtn().textContent).toBe('Confirmar pedido $170')
     await act(() => { vi.advanceTimersByTime(1) })
     fireEvent.click(confirmBtn())
     await flush()
     expect(createOrder).toHaveBeenCalledTimes(1)
-    expect(confirmBtn().textContent).toBe('Enviando…')
+    expect(screen.getByRole('heading', { name: 'Enviando tu pedido…' })).toBeTruthy()
   })
 
   it('la guarda mide la hora del TOQUE (timeStamp), no la de atenderlo: un hilo trabado 500 ms no deja pasar el toque encolado', async () => {
@@ -549,14 +516,15 @@ describe('W3: el precio cambió por un beneficio (1h·3) o porque se cerró la s
   it('1h·4: «Tu sesión se cerró», «Entrar otra vez» primero y «Pedir sin beneficios · $170»', async () => {
     vi.mocked(createOrder).mockResolvedValue(new Promise(() => {}) as any)
     const s = show({ requiresAcceptance: false })
-    await act(async () => { checkoutOf(s).feedback.value = { kind: 'priceChanged', total: 170, body: cuerpo, motivo: 'SIN_SESION' } })
+    const suyo = { ...cuerpo, items: toQuoteItems(s.cart.value) }
+    await act(async () => { checkoutOf(s).feedback.value = { kind: 'priceChanged', total: 170, body: suyo, motivo: 'SIN_SESION' } })
     expect(screen.getByText('Tu sesión se cerró')).toBeTruthy()
     expect(screen.getByText('Entra otra vez para usar tus beneficios, o confirma el precio sin ellos.')).toBeTruthy()
     const [entrar, sin] = [screen.getByRole('button', { name: 'Entrar otra vez' }), screen.getByRole('button', { name: 'Pedir sin beneficios · $170' })]
     expect(entrar.compareDocumentPosition(sin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Pedir $170' })).toBeNull() // pulido W4: tampoco aquí (1h·4)
     await act(async () => { fireEvent.click(sin) })
-    expect(vi.mocked(createOrder).mock.calls[0][1]).toEqual(cuerpo)
+    expect(vi.mocked(createOrder).mock.calls[0][1]).toEqual(suyo)
   })
 
   it('1h·4 «Entrar otra vez» abre la pantalla de entrar de la tienda', async () => {
@@ -567,15 +535,22 @@ describe('W3: el precio cambió por un beneficio (1h·3) o porque se cerró la s
   })
 })
 
-describe('pulido W5: el aviso del pedido pendiente dice la causa real', () => {
+describe('pulido W5: el aviso del pedido pendiente para una salida dice la causa real', () => {
   const cuerpo = { items: [], paymentMode: 'PAY_AT_PICKUP' as const, expectedTotal: '170.00', customer: { name: 'Ana' } }
+  /** `antes`: lo que quedó guardado de su pedido. */
+  function aviso(antes: (ambito: string) => void) {
+    const ambito = ambitoDeSalida('w5', 'OK-1')
+    antes(ambito)
+    const s = createOrderStore('w5', { locale: 'es', salida: { codigo: 'OK-1', verTienda: () => {}, verSalida: () => {} } })
+    render(withStore(s, <CheckoutStatus />))
+    return s
+  }
 
   it('su sesión recibió 401 y espera entrar: «Tu sesión se cerró · Entra otra vez para terminar tu pedido», nunca «por la conexión»', async () => {
-    const s = show({ requiresAcceptance: false }, slug => {
-      beginAttempt(slug, cuerpo, 'tok-A')
-      autorizarIntento(slug, { requiereEntrar: true }) // lo que hace checkout.ts con el 401
+    const s = aviso(ambito => {
+      beginAttempt(ambito, cuerpo, 'tok-A')
+      autorizarIntento(ambito, { requiereEntrar: true }) // lo que hace checkout.ts con el 401
     })
-    await flush()
     expect(screen.getByText('Tu sesión se cerró')).toBeTruthy()
     expect(screen.getByText('Entra otra vez para terminar tu pedido.')).toBeTruthy()
     expect(screen.queryByText(/por la conexión/)).toBeNull()
@@ -583,21 +558,19 @@ describe('pulido W5: el aviso del pedido pendiente dice la causa real', () => {
     expect(s.screen.value).toBe('entrar')
   })
 
-  it('ya entró otra vez: dice que fue la sesión y deja «Reintentar» (el mismo intento)', async () => {
-    show({ requiresAcceptance: false }, slug => {
-      beginAttempt(slug, cuerpo, 'tok-A')
-      autorizarIntento(slug, { requiereEntrar: true })
-      reautorizarIntento(slug, 'tok-B') // lo que hace entrar otra vez
+  it('ya entró otra vez: dice que fue la sesión y deja «Reintentar» (el mismo intento)', () => {
+    aviso(ambito => {
+      beginAttempt(ambito, cuerpo, 'tok-A')
+      autorizarIntento(ambito, { requiereEntrar: true })
+      reautorizarIntento(ambito, 'tok-B') // lo que hace entrar otra vez
     })
-    await flush()
     expect(screen.getByText('Se cerró tu sesión antes de confirmar tu pedido anterior. Ya entraste: reintenta para terminarlo.')).toBeTruthy()
     expect(screen.queryByText(/por la conexión/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy()
   })
 
-  it('sin red (sin 401): el aviso de siempre, «por la conexión»', async () => {
-    show({ requiresAcceptance: false }, slug => { beginAttempt(slug, cuerpo, null) })
-    await flush()
+  it('sin red (sin 401): «por la conexión»', () => {
+    aviso(ambito => { beginAttempt(ambito, cuerpo, null) })
     expect(screen.getByText('Tu pedido anterior no se confirmó por la conexión. Reintenta para saber si llegó.')).toBeTruthy()
   })
 })
@@ -836,7 +809,7 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     await tocar(pedir())
     expect(s.screen.value).toBe('entrar')
     expect(createOrder).not.toHaveBeenCalled()
-    expect(pendingAttempt(s.slug)).toBeNull() // no se guardó un intento sin sesión
+    expect(intentosSinResolver(s.slug)).toEqual([]) // no se guardó un intento sin sesión
     await entrarConWhatsApp('tok-nueva')
     // De regreso en «Tus datos» (no en el carrito), con su carrito, su nombre y la tarjeta elegida.
     expect(s.screen.value).toBe('details')
@@ -972,20 +945,15 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
       ['Pagar en caja', 'Pagar ahora con tarjeta', 'PAY_AT_PICKUP', 'CARD_ONLINE'],
     ] as const
 
-    it('sin red → intenta cambiar el radio → «Reintentar» → PRICE_CHANGED: «Confirmar» manda el medio que se ve (en los dos sentidos)', async () => {
-      for (const [elegido, otro, medio] of AMBOS) {
+    it('PRICE_CHANGED: «Confirmar» manda el medio que se ve (en los dos sentidos)', async () => {
+      for (const [elegido, , medio] of AMBOS) {
         show(NADIE_CARD, slug => conSesion(slug))
         fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
         fireEvent.click(radio(elegido))
-        vi.mocked(createOrder).mockRejectedValueOnce(sinRed())
+        vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('El precio cambió', 409, 'PRICE_CHANGED', { quote: nuevo }))
         await pastGuard()
         fireEvent.click(pedir())
         await flush()
-        fireEvent.click(radio(otro)) // mientras el pedido sigue en camino
-        vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('El precio cambió', 409, 'PRICE_CHANGED', { quote: nuevo }))
-        fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
-        await flush()
-        expect(ultimo().paymentMode, medio).toBe(medio) // el reintento es el mismo pedido
         const seVe = visible()
         vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
         fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
@@ -996,215 +964,6 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
         cleanup()
       }
     })
-
-    it('con el pedido en camino el radio queda fijo y dice por qué; «Empezar de nuevo» suelta el intento a propósito y entonces se elige otro', async () => {
-      // Ajuste final (Ruling 111): sólo desde caja; uno con tarjeta no se suelta mientras «Reintentar» lo pueda traer (prueba aparte).
-      for (const [antes, despues, medioAntes, medioDespues] of [AMBOS[1]]) {
-        const s = show(NADIE_CARD, slug => conSesion(slug))
-        fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
-        fireEvent.click(radio(antes))
-        vi.mocked(createOrder).mockRejectedValueOnce(sinRed())
-        await pastGuard()
-        fireEvent.click(pedir())
-        await flush()
-        expect([radio(antes).disabled, radio(despues).disabled], medioAntes).toEqual([true, true])
-        expect(screen.getByText('Tu pedido sigue en camino: reintenta o empieza de nuevo.')).toBeTruthy()
-        fireEvent.click(screen.getByRole('button', { name: 'Empezar de nuevo' }))
-        expect(pendingAttempt(s.slug), medioAntes).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull()
-        expect(screen.queryByText('Tu pedido sigue en camino: reintenta o empieza de nuevo.')).toBeNull()
-        expect(visible(), medioAntes).toBe(medioAntes) // empezar de nuevo no cambia el medio: lo deja elegir
-        fireEvent.click(radio(despues))
-        vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('El precio cambió', 409, 'PRICE_CHANGED', { quote: nuevo }))
-        fireEvent.click(pedir())
-        await flush()
-        expect(ultimo().paymentMode, medioDespues).toBe(medioDespues)
-        vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
-        fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
-        await flush()
-        expect(ultimo().paymentMode, medioDespues).toBe(visible())
-        expect(ultimo().paymentMode, medioDespues).toBe(medioDespues)
-        cleanup()
-      }
-    })
-
-    it('limpieza final (1): mientras «Confirmar» va en camino, la pantalla enseña el medio que se está mandando, no el de por omisión', async () => {
-      // El camino de la revisión: «Nadie» sin sesión → «Pagar en caja» (por omisión) → «Pedir» sin red → entra → «Reintentar» →
-      // PRICE_CHANGED → «Confirmar». Con sesión, la tarjeta sería la de por omisión; lo que va es la caja.
-      const s = show(NADIE_CARD)
-      fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
-      expect(visible()).toBe('PAY_AT_PICKUP')
-      vi.mocked(createOrder).mockRejectedValueOnce(sinRed())
-      await pastGuard()
-      fireEvent.click(pedir())
-      await flush()
-      await act(async () => { conSesion(s.slug) }) // entra con su cuenta
-      vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('El precio cambió', 409, 'PRICE_CHANGED', { quote: nuevo }))
-      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
-      await flush()
-      expect(visible()).toBe('PAY_AT_PICKUP')
-      vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {})) // «Confirmar» se queda en camino
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
-      await flush()
-      expect(ultimo().paymentMode).toBe('PAY_AT_PICKUP')
-      expect(visible()).toBe('PAY_AT_PICKUP') // lo que va, no la tarjeta de por omisión con sesión
-      expect(document.querySelector('.avq-o-confirm__pay')?.textContent).toBe('Pagas en caja: tarjeta o efectivo.')
-    })
-
-    it('limpieza final (3): la línea del radio fijo dice sólo lo que se puede hacer: reintentar, entrar otra vez o sólo empezar de nuevo', async () => {
-      const r401 = () => new ApiError('Tu sesión ya no es válida.', 401, 'CUSTOMER_TOKEN_INVALID')
-      const inactiva = () => new ApiError('Tu cuenta está desactivada.', 401, 'CUSTOMER_INACTIVE')
-      // Ajuste final (Ruling 111): con tarjeta, «Empezar de nuevo» sólo cuando no hay cómo traer la compra (cuenta desactivada).
-      const casos: [string, string, () => ApiError, string, string | null, boolean][] = [
-        ['caja sin red', 'Pagar en caja', sinRed, 'Tu pedido sigue en camino: reintenta o empieza de nuevo.', 'Reintentar', true],
-        ['caja, su sesión recibió 401', 'Pagar en caja', r401, 'Tu pedido sigue en camino: entra otra vez o empieza de nuevo.', 'Entrar otra vez', true],
-        ['caja, cuenta desactivada', 'Pagar en caja', inactiva, 'Tu pedido sigue en camino: puedes empezar de nuevo.', null, true],
-        ['tarjeta sin red', 'Pagar ahora con tarjeta', sinRed, 'Tu pedido sigue en camino: reintenta para saber si llegó.', 'Reintentar', false],
-        ['tarjeta, su sesión recibió 401', 'Pagar ahora con tarjeta', r401, 'Tu pedido sigue en camino: entra otra vez para saber si llegó.',
-          'Entrar otra vez', false],
-        ['tarjeta, cuenta desactivada', 'Pagar ahora con tarjeta', inactiva, 'Tu pedido sigue en camino: puedes empezar de nuevo.', null, true],
-      ]
-      for (const [caso, medio, falla, linea, boton, empezar] of casos) {
-        show(NADIE_CARD, slug => conSesion(slug))
-        fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
-        fireEvent.click(radio(medio))
-        vi.mocked(createOrder).mockRejectedValueOnce(falla())
-        await pastGuard()
-        fireEvent.click(pedir())
-        await flush()
-        expect(screen.getByText(linea), caso).toBeTruthy()
-        // Lo que la línea nombra, está; lo que no está, no lo nombra.
-        if (boton) expect(screen.getByRole('button', { name: boton }), caso).toBeTruthy()
-        if (boton !== 'Reintentar') expect(screen.queryByRole('button', { name: 'Reintentar' }), caso).toBeNull()
-        expect(!!screen.queryByRole('button', { name: 'Empezar de nuevo' }), caso).toBe(empezar)
-        expect(!!screen.queryByText('Si tu pedido ya llegó, empezar de nuevo puede repetirlo.'), caso).toBe(empezar) // el aviso va con el botón
-        cleanup()
-      }
-    })
-
-    it('limpieza final (5): con un pedido de caja pendiente, bajo «Empezar de nuevo» avisa que puede repetirlo; con tarjeta, ni botón ni aviso', async () => {
-      const AVISO = 'Si tu pedido ya llegó, empezar de nuevo puede repetirlo.'
-      for (const [medio, avisa] of [['Pagar en caja', true], ['Pagar ahora con tarjeta', false]] as const) {
-        show(NADIE_CARD, slug => conSesion(slug))
-        fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
-        fireEvent.click(radio(medio))
-        vi.mocked(createOrder).mockRejectedValueOnce(sinRed()) // la respuesta se perdió: quizá ya llegó
-        await pastGuard()
-        fireEvent.click(pedir())
-        await flush()
-        if (avisa) {
-          const empezar = screen.getByRole('button', { name: 'Empezar de nuevo' })
-          const aviso = screen.getByText(AVISO)
-          expect(empezar.compareDocumentPosition(aviso) & Node.DOCUMENT_POSITION_FOLLOWING, medio).toBeTruthy() // bajo el botón
-        } else {
-          // Ajuste final (Ruling 111): la compra con tarjeta se trae con «Reintentar» (su llave), no se suelta.
-          expect(screen.queryByRole('button', { name: 'Empezar de nuevo' }), medio).toBeNull()
-          expect(screen.queryByText(AVISO), medio).toBeNull()
-        }
-        cleanup()
-      }
-    })
-
-    it('ajuste final (Ruling 111): con tarjeta, perder la respuesta y pagarla en otra pestaña no deja empezar otra compra: «Reintentar» enseña la pagada', async () => {
-      const s = show(NADIE_CARD, slug => conSesion(slug))
-      fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
-      expect(visible()).toBe('CARD_ONLINE')
-      vi.mocked(createOrder).mockRejectedValueOnce(sinRed()) // pestaña 1: el 201 se pierde
-      await pastGuard()
-      fireEvent.click(pedir())
-      await flush()
-      const llave = vi.mocked(createOrder).mock.lastCall![2].idempotencyKey
-      // Pestaña 2: la misma compra recupera esta llave y se paga. De vuelta en la 1, no se puede cambiar a caja ni soltar el intento.
-      expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull()
-      expect([radio('Pagar ahora con tarjeta').disabled, radio('Pagar en caja').disabled]).toEqual([true, true])
-      expect(screen.getByText('Tu pedido sigue en camino: reintenta para saber si llegó.')).toBeTruthy()
-      vi.mocked(createOrder).mockResolvedValueOnce({ trackingToken: 'T'.repeat(32), checkoutUrl: '', status: 'PENDING_ACCEPTANCE', total: '170.00', replay: true } as any)
-      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
-      await flush()
-      expect(vi.mocked(createOrder).mock.lastCall![2].idempotencyKey).toBe(llave) // la misma compra
-      expect(vi.mocked(createOrder).mock.calls.every(c => c[1].paymentMode === 'CARD_ONLINE')).toBe(true) // ningún folio de caja
-      expect(s.screen.value).toBe('tracking') // la pagada, en su seguimiento
-      expect(s.trackingToken.value).toBe('T'.repeat(32))
-    })
-
-    it('ajuste final (Ruling 113): un intento con tarjeta recargado con la tienda en el otro modo no enseña las condiciones de una compra nueva mientras se resuelve', async () => {
-      const items = [{ productId: 'p1', quantity: 2, modifiers: [] }]
-      const casos = [
-        // «Mi equipo» (con teléfono, sin sesión) que se perdió y la tienda ya está en «Nadie»: el SERVIDOR repite su borrador, que sigue
-        // esperando que lo acepten; «se cobra cuando abra» no es de ese pedido.
-        ['«Mi equipo» → «Nadie»', NADIE_CARD, { items, paymentMode: 'CARD_ONLINE', expectedTotal: '170.00', customer: { name: 'Ana', phone: '+525544422262' } }, null],
-        // Y al revés: uno de «Nadie» (con su sesión) con la tienda ya en «Mi equipo».
-        ['«Nadie» → «Mi equipo»', { requiresAcceptance: true, paymentModes: { payAtPickup: true, cardOnline: true } },
-          { items, paymentMode: 'CARD_ONLINE', expectedTotal: '170.00', customer: { name: 'Ana' } }, 'tok-A'],
-      ] as const
-      const condiciones = /se cobra|Pagas ahora con tarjeta|Pagas en caja|Pagas al recoger|Puedes cancelar mientras|Para pagar en línea/i
-      for (const [caso, info, body, token] of casos) {
-        show(info, slug => { beginAttempt(slug, body as any, token) })
-        expect(visible(), caso).toBe('CARD_ONLINE')
-        expect(screen.queryAllByText(condiciones).map(e => e.textContent), caso).toEqual([])
-        vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {})) // «Reintentar» se queda resolviendo
-        fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
-        await flush()
-        expect(vi.mocked(createOrder).mock.lastCall![1], caso).toEqual(body) // el pedido de antes, tal cual
-        expect(screen.queryAllByText(condiciones).map(e => e.textContent), caso).toEqual([])
-        cleanup()
-      }
-    })
-
-    it('ajuste final (Ruling 114): con sólo caja (sin selector) y la cuenta desactivada, «Empezar de nuevo» se alcanza y suelta el intento', async () => {
-      const s = show({ requiresAcceptance: false, paymentModes: { payAtPickup: true } }, slug => conSesion(slug))
-      expect(screen.queryByRole('radiogroup')).toBeNull()
-      fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
-      vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('Tu cuenta está desactivada.', 401, 'CUSTOMER_INACTIVE'))
-      await pastGuard()
-      fireEvent.click(pedir())
-      await flush()
-      expect(pendingAttempt(s.slug)).not.toBeNull() // retenido, sin «Reintentar»…
-      expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull()
-      expect(screen.getByText('Tu pedido sigue en camino: puedes empezar de nuevo.')).toBeTruthy()
-      expect(screen.getByText('Si tu pedido ya llegó, empezar de nuevo puede repetirlo.')).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: 'Empezar de nuevo' })) // …y aun así lo puede soltar
-      expect(pendingAttempt(s.slug)).toBeNull()
-      expect(screen.queryByText('Tu pedido sigue en camino: puedes empezar de nuevo.')).toBeNull()
-    })
-
-    it('tras recargar con un intento pendiente, el radio enseña SU medio (el que «Reintentar» manda), aunque sin él saldría otro', () => {
-      show(NADIE_CARD, slug => {
-        beginAttempt(slug, {
-          items: [{ productId: 'p1', quantity: 2, modifiers: [] }], paymentMode: 'CARD_ONLINE', expectedTotal: '170.00', customer: { name: 'Ana' },
-        }, 'tok-A')
-      })
-      // Sin sesión en la página, «Pagar en caja» saldría elegida (Ruling 46); el pedido en camino es con tarjeta.
-      expect(visible()).toBe('CARD_ONLINE')
-      expect([radio('Pagar ahora con tarjeta').disabled, radio('Pagar en caja').disabled]).toEqual([true, true])
-      expect(screen.getByText('Tu pedido sigue en camino: reintenta para saber si llegó.')).toBeTruthy() // Ruling 111
-      expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull()
-    })
-
-    it('en inglés', async () => {
-      const s = makeStore(infoOf({ ...NADIE_CARD }), menuOf(), 'en')
-      beginAttempt(s.slug, {
-        items: [{ productId: 'p1', quantity: 2, modifiers: [] }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '170.00', customer: { name: 'Ana' },
-      })
-      s.quote.value = { ok: true, lines: [], subtotal: 170, total: 170, minOrderAmount: 0, issues: [] }
-      render(withStore(s, <DetailsScreen />))
-      expect(screen.getByText('Your order is still on its way: retry or start over.')).toBeTruthy()
-      expect(screen.getByText('If your order already arrived, starting over may repeat it.')).toBeTruthy() // limpieza final (5)
-      fireEvent.click(screen.getByRole('button', { name: 'Start over' }))
-      expect(pendingAttempt(s.slug)).toBeNull()
-    })
-  })
-
-  it('ronda 3 (Minor 4): mientras «Pedir» va en camino, el medio de pago no se puede cambiar (si volviera PRICE_CHANGED, «Confirmar» llevaría el de antes)', async () => {
-    show(NADIE_CARD, slug => conSesion(slug))
-    fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } })
-    const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement
-    expect([radio('Pagar ahora con tarjeta').disabled, radio('Pagar en caja').disabled]).toEqual([false, false])
-    vi.mocked(createOrder).mockReturnValueOnce(new Promise(() => {}))
-    await pastGuard()
-    fireEvent.click(pedir())
-    await flush()
-    expect([radio('Pagar ahora con tarjeta').disabled, radio('Pagar en caja').disabled]).toEqual([true, true])
   })
 
   it('ronda 2 (Ruling 59): «Mi equipo» de sólo tarjeta pasa a «Nadie» sin tarjeta: tras el primer «Confirmar» queda la caja lista, con el carrito', async () => {
@@ -1379,23 +1138,6 @@ describe('pedir y pagar al llegar', () => {
     expect(s.infoVieja.value).toBe(false)
     expect(boton().disabled).toBe(false)
   })
-
-  it('(h) un intento «al llegar» pendiente sin red no ofrece «Empezar de nuevo»; con la cuenta desactivada, sí', async () => {
-    const casos: [string, () => ApiError, string, boolean][] = [
-      ['sin red', sinRed, 'Tu pedido sigue en camino: reintenta para saber si llegó.', false],
-      ['cuenta desactivada', () => new ApiError('Tu cuenta está desactivada.', 401, 'CUSTOMER_INACTIVE'), 'Tu pedido sigue en camino: puedes empezar de nuevo.', true],
-    ]
-    for (const [caso, falla, linea, empezar] of casos) {
-      show(AL, conSesion)
-      vi.mocked(createOrder).mockRejectedValueOnce(falla())
-      await pedirAlLlegar()
-      expect(vi.mocked(createOrder).mock.lastCall![1], caso).toMatchObject({ modalidad: 'AL_LLEGAR', paymentMode: 'PAY_AT_PICKUP' })
-      expect(screen.getByText(linea), caso).toBeTruthy()
-      expect(!!screen.queryByRole('button', { name: 'Empezar de nuevo' }), caso).toBe(empezar)
-      cleanup()
-      sessionStorage.clear()
-    }
-  })
 })
 
 describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', () => {
@@ -1526,17 +1268,6 @@ describe('paquete en el folio: «Tus datos» con un paquete (hz:433063d4:D18)', 
       await flush()
       expect(createOrder).toHaveBeenCalledTimes(2)
       expect(vi.mocked(createOrder).mock.calls[1][1].expectedTotal).toBe('1600.00')
-    })
-
-    it('«Reintentar» que se vuelve «Confirmar» en el mismo aviso: el segundo toque no confirma', async () => {
-      await pedirCon(new ApiError('Sin conexión', 0, undefined, undefined, true))
-      vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('x', 409, 'PACK_CHANGED', { quote: pkQ('v-5', 5) }))
-      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
-      await flush()
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
-      await flush()
-      expect(createOrder).toHaveBeenCalledTimes(2)
-      expect(screen.getByRole('button', { name: 'Confirmar' })).toBeTruthy()
     })
   })
 
@@ -1760,19 +1491,16 @@ describe('hz:be9ff982:D1: pagar con tarjeta al pedir con la caja apagada', () =>
     expect(enviado()).toMatchObject({ expectedTotal: '180.00', paymentMode: 'CARD_ONLINE', valeHastaVisto: VALE })
   })
 
-  it('con el pedido pendiente no se empieza de nuevo: sólo «Reintentar» (la regla de la tarjeta de hoy)', async () => {
+  it('hz:16b4e757:D4: abrió la caja mientras se averiguaba y no había llegado: «Tus datos» ya ofrece lo de ahora, con su tarjeta elegida; no hay «Empezar de nuevo»', async () => {
     const s = show(CERRADA, conSesion)
     fireEvent.input(screen.getByLabelText('Nombre'), { target: { value: 'Ana López' } })
     vi.mocked(createOrder).mockRejectedValueOnce(new ApiError('Sin conexión', 0, undefined, undefined, true))
     await tocarPedir()
-    expect(screen.getByText('Tu pedido sigue en camino: reintenta para saber si llegó.')).toBeTruthy()
+    expect(screen.getByText('Tu pedido no llegó; confírmalo otra vez.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull()
     expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja al llegar', false]])
-    expect(screen.getByLabelText(CON_TARJETA).getAttribute('aria-describedby')).toBeNull() // esa nota no está mientras espera
-    expect(screen.getAllByRole('radio').every(r => (r as HTMLInputElement).disabled)).toBe(true)
-    // Abrió la caja mientras tanto: lo que se reintenta sigue siendo lo que eligió, y así se llama.
     await act(async () => { s.info.value = { ...s.info.value!, status: 'OPEN', reason: null, alLlegar: null, tarjetaAlLlegar: null, paymentModes: { payAtPickup: true, cardOnline: true } } })
-    expect(opciones()).toEqual([[CON_TARJETA, true], ['Pagar en caja', false]])
+    expect(opciones()).toEqual([['Pagar ahora con tarjeta', true], ['Pagar en caja', false]])
   })
 
   it('ya tiene varios en espera: se dice en ámbar y su tarjeta sigue elegida (en caja tampoco pasaría)', async () => {
@@ -2037,20 +1765,5 @@ describe('revisión de hz:a5bfc2b4:D1: «Tus datos» con su paquete', () => {
     expect(screen.getByRole('button', { name: 'Confirmar pedido $95' })).toBeTruthy()
   })
 
-  it('«Empezar de nuevo» no avisa que puede repetirlo si la compra se comparte (algo cubierto): el mismo carrito recupera su llave', () => {
-    const REPITE = 'Si tu pedido ya llegó, empezar de nuevo puede repetirlo.'
-    const cuerpo = (conPaquete?: number) => ({
-      items: [{ productId: 'p1', quantity: 2, modifiers: [], ...(conPaquete ? { conPaquete } : {}) }],
-      paymentMode: 'PAY_AT_PICKUP' as const, expectedTotal: '85.00', customer: { name: 'Ana' },
-    })
-    for (const [cubre, sesion, avisa] of [[1, true, false], [0, true, true], [1, false, true]] as const) {
-      show({ requiresAcceptance: false }, slug => {
-        beginAttempt(slug, cuerpo(cubre), 'tok')
-        if (sesion) conSesion(slug)
-      })
-      expect(screen.getByRole('button', { name: 'Empezar de nuevo' })).toBeTruthy()
-      expect(!!screen.queryByText(REPITE), `cubre ${cubre}, sesión ${sesion}`).toBe(avisa)
-      cleanup()
-    }
-  })
+
 })

@@ -1,4 +1,5 @@
 import { h } from 'preact'
+import { serviciosDeLaReserva } from '../lib/serviciosDeLaReserva'
 import type { PublicReservationDetail, PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import { Button } from './ui/Button'
@@ -8,9 +9,11 @@ import { Select } from './ui/Input'
 export const dePersonas = (t: TFunction, llave: 'personas' | 'masDe' | 'mesaPara' | 'sinMesa' | 'paraCambiar', n: number, negocio = '') =>
   t(`mesa.${llave}${n === 1 ? '_one' : ''}`, { n, negocio })
 
-/** Qué se reservó: su servicio o su clase; sin ellos, en un negocio que recibe mesas en línea, «Mesa para 4 personas». */
-export const queReservo = (r: PublicReservationDetail, v: PublicVenueInfo, t: TFunction) =>
-  r.product?.name ?? (v.tableBooking && !r.className ? dePersonas(t, 'mesaPara', r.partySize) : '')
+/** Qué se reservó: sus servicios o su clase; sin ellos, en un negocio que recibe mesas en línea, «Mesa para 4 personas». */
+export const queReservo = (r: PublicReservationDetail, v: PublicVenueInfo, t: TFunction): string[] => {
+  const servicios = serviciosDeLaReserva(r)
+  return servicios.length || !v.tableBooking || r.className ? servicios : [dePersonas(t, 'mesaPara', r.partySize)]
+}
 
 /** Lo que no se reserva en línea (un grupo más grande que toda mesa, o nada en este negocio): se dice, con cómo hablarle. */
 export function LlamaAlNegocio({ texto, venueInfo, t }: { texto: string; venueInfo: PublicVenueInfo; t: TFunction }) {

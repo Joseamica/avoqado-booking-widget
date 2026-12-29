@@ -169,6 +169,8 @@ export function depositNotice(
   // hz:ea4f509b:D2: cancelada con la devolución pedida: nunca «Pago recibido» mientras el dinero va de regreso.
   if (status === 'PAID' && refundStatus === 'PENDING') return 'deposit.refunding'
   if (status === 'PAID' && refundStatus === 'FAILED') return 'deposit.refundFailed'
+  // hz:0e9fdf20:D5: devuelto sin una devolución del negocio: el cliente lo reclamó y su banco se lo regresó.
+  if (status === 'REFUNDED' && refundStatus === null) return 'deposit.refundedByBank'
   if (status === 'PENDING') return querying ? 'deposit.confirming' : 'deposit.pending'
   const known: Record<string, string> = {
     PAID: 'deposit.paid', REFUNDED: 'deposit.refunded', CARD_HOLD: 'deposit.cardHold',
@@ -197,7 +199,6 @@ export function avisoDelAnticipo(
       case 'deposit.refunded': return 'deposit.advanceRefunded'
       case 'deposit.forfeited': return 'deposit.advanceForfeited'
       case 'deposit.expired': return null // sólo queda así con la cita cancelada: nunca se le pasó un plazo
-      case 'deposit.disputed': return 'deposit.advanceDisputed'
       case 'deposit.unknown': return 'deposit.advanceUnknown'
       default: return aviso
     }

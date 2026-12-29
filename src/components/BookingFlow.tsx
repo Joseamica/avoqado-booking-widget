@@ -26,6 +26,7 @@ import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirvePa
 import { marcaOtraHora, ymdEn } from '../lib/fechas'
 import { horasDelDeposito, lineaDelDeposito, lineaDePolitica } from '../lib/politica'
 import { precio } from '../lib/precio'
+import { numerosDeLugares } from '../lib/lugares'
 import { queVioAlPagar } from '../lib/paquetes'
 import { pagoDeLaClase, saldosDeLaCita, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import { decidirConflicto } from '../lib/conflictoDeClase'
@@ -1074,6 +1075,20 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
   }
 
   // Load venue info on mount (and again with «Intentar de Nuevo», como `PortalApp`)
+  // hz:7adb287b:D3: con la página abierta el negocio pudo cerrar: el cajón de book.avoqado.io repite este texto.
+  useEffect(() => {
+    const avisar = () => {
+      const info = venueInfo.value
+      if (!info) return
+      props.hostElement.dispatchEvent(new CustomEvent('avoqado:hours-label', {
+        bubbles: true, composed: true, detail: { hoursLabel: formatHoursLabel(info.operatingHours, info.timezone, props.locale) },
+      }))
+    }
+    const reloj = setInterval(avisar, 30_000)
+    document.addEventListener('visibilitychange', avisar)
+    return () => { clearInterval(reloj); document.removeEventListener('visibilitychange', avisar) }
+  }, [props.hostElement, props.locale])
+
   useEffect(() => {
     if (!props.venue) return
     catalogoViejo.value = false
@@ -1459,6 +1474,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         if (apartadoEnCurso.current !== este) return pudoQuedar && slotHoldToken.value !== este.id ? soltar(este.id) : undefined
         if (err?.status === 409) {
           if (habiaOtro) return // puede chocar con su propio apartado viejo, que se está soltando: decide la reserva
+          const escrito = guestDraftReader.current?.()
+          if (escrito) setGuestDraft(escrito) // con red lenta ya escribió sus datos: los encuentra al elegir otra hora (hz:7adb287b:D1)
           selectedSlot.value = null
           step.value = config.timeStep
           void fetchSlots()
@@ -1802,7 +1819,8 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
     const consulta = {
       date,
       productId: selectedProduct.value?.id,
-      ...(usesBaseWindow && productIds.length > 0 ? { productIds } : {}),
+      // hz:bea1acdf:D1: con varios, todos: la preparación de la cita es la más larga de sus servicios, y el SERVIDOR la revisa al apartar.
+      ...(productIds.length > (usesBaseWindow ? 0 : 1) ? { productIds } : {}),
       ...(selectedStaffId.value ? { staffId: selectedStaffId.value } : {}),
       duration: combinedDuration,
       ...(usesBaseWindow ? { windowSemantics: 'base' as const } : {}),
@@ -2080,7 +2098,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
               {info.name.charAt(0).toUpperCase()}
             </div>
           )}
-          <h1 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--avq-fg, #111827)', margin: 0, letterSpacing: '-0.01em' }}>{info.name}</h1>
+          <h1 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--avq-fg, #111827)', margin: 0, letterSpacing: '-0.01em', textAlign: 'center' }}>{info.name}</h1>
         </div>
 
         <CustomerPortal
@@ -2090,6 +2108,10 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
           venuePhone={info.phone}
           enVentana={props.enVentana}
           t={t}
+          alSalir={() => {
+            clearCustomerSession(props.venue)
+            setGuestDraft(null) // lo que escribió es de quien sale, no de quien reserve después en esta pestaña (hz:7adb287b:D1)
+          }}
           onBack={() => {
             showPortal.value = false
             portalData.value = null
@@ -2149,11 +2171,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
             clase: r.className ?? r.product?.name ?? '', coach: r.instructorName ?? null, startsAt: r.startsAt, endsAt: r.endsAt,
             // El GET trae el id interno del lugar («t9»); se enseña su número del mapa, como al reservar (D2).
             // Si el mapa cambió mientras pagaba y el lugar ya no está, no se enseña su id («t9»); sin número (codex r1 #9).
-            lugares: (r.spotIds ?? []).map(id => {
-              const mapa = info.products.find(p => p.id === r.product?.id)?.layoutConfig
-              // Sin mapa (o la clase salió del catálogo) sólo se enseña lo guardado si ya es un número; un id interno («t9») nunca.
-              return mapa ? mapa.spots.find(sp => sp.id === id)?.label : (/^\d+$/.test(id) ? id : undefined)
-            }).filter((l): l is string => Boolean(l)),
+            lugares: numerosDeLugares(r.spotIds ?? [], info.products.find(p => p.id === r.product?.id)?.layoutConfig),
             confirmationCode: r.confirmationCode, nombre: r.guestName, canje: null,
             pago: { forma: 'tarjeta', monto: montoVisible(r.depositAmount) }, pagaCon: 'tarjeta',
             sesiones: Math.max(r.spotIds?.length ?? 0, r.partySize ?? 0, 1),
@@ -3379,7 +3397,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
             {info.name.charAt(0).toUpperCase()}
           </div>
         )}
-        <h1 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--avq-fg, #111827)', margin: 0, letterSpacing: '-0.01em' }}>
+        <h1 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--avq-fg, #111827)', margin: 0, letterSpacing: '-0.01em', textAlign: 'center' }}>
           {info.name}
         </h1>
         {/* My Account link */}
@@ -3725,11 +3743,11 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
                   // (date/time/form steps still on Phase-pre-multi code) reads
                   // the lead service. Phase 4+ migrate them to selectedProducts.
                   selectedProduct.value = selectedProducts.value[0] ?? null
-                  selectedStaffId.value = null
-                  selectedDate.value = null
+                  // La persona y el día se quedan: si cambió algo de la cita, `state/booking` ya los borró (hz:dfe25992:D17).
                   selectedSlot.value = null
                   setDetailViewProduct(null)
                   step.value = config.staffStep || config.dateStep
+                  void fetchSlots() // con el mismo día las horas no se vuelven a pedir solas
                 }}
                 nextDisabled={selectedProducts.value.length === 0}
                 t={t}
@@ -3771,8 +3789,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
               applyStaffSelection()
             }}
             onNext={() => {
-              selectedDate.value = null
-              selectedSlot.value = null
+              selectedSlot.value = null // el día se queda: elegir a otra persona ya lo borró (hz:dfe25992:D17)
               step.value = config.dateStep
             }}
             t={t}

@@ -242,7 +242,8 @@ describe('el aviso del anticipo dice la verdad', () => {
     ['devuelto', { depositStatus: 'REFUNDED', ...NO_SE_PAGA('NOT_REQUESTED') }, {}, 'Te devolvimos tu anticipo.', 'Deposit refunded'],
     ['devolución en proceso', { ...PAGADO, refundStatus: 'PENDING' }, {}, 'La devolución de tu anticipo está en proceso.', 'Deposit refund in progress'],
     ['devolución rechazada', { ...PAGADO, refundStatus: 'FAILED' }, {}, 'No pudimos devolver tu anticipo; contacta al negocio', 'We could not refund your deposit; please contact the business'],
-    ['en disputa', { ...PAGADO, depositStatus: 'DISPUTED' }, {}, 'Anticipo en disputa', 'Deposit disputed'],
+    ['reclamado a su banco', { ...PAGADO, depositStatus: 'DISPUTED' }, {}, 'Reclamaste este pago a tu banco.', 'You disputed this payment with your bank.'],
+    ['se lo regresó su banco', { ...PAGADO, depositStatus: 'REFUNDED', refundStatus: null }, {}, 'Tu banco te regresó este pago.', 'Your bank returned this payment to you.'],
     ['retenido', { ...PAGADO, depositStatus: 'FORFEITED' }, {}, 'El negocio se quedó con tu anticipo.', 'The business kept your deposit.'],
     ['un estado que esta página no conoce', { ...PAGADO, depositStatus: 'NUEVO' }, {}, 'Aún no pudimos confirmar el estado del anticipo', 'We could not confirm the deposit status yet'],
     ['pagado y cancelada: ya no hay «resto»', { ...PAGADO, status: 'CANCELLED' }, {}, 'Pago recibido', 'Payment received'],
@@ -440,7 +441,7 @@ describe('el aviso del anticipo dice la verdad', () => {
   // hz:0f02ba7c:D9: el motivo vale igual para lo que pagó al reservar, y ella no lo resuelve aquí.
   it('clase reservada en línea con el pago en disputa: «Para cambiarla, llama al negocio», nunca el botón gris', async () => {
     await abrir(cita({ depositStatus: 'DISPUTED', depositRequestedByStaff: false, reschedule: { ...CLASE.reschedule, allowed: false, reason: 'DEPOSIT_DISPUTED' } }))
-    expect(aviso()).toBe('Depósito en disputa')
+    expect(aviso()).toBe('Reclamaste este pago a tu banco.')
     expect(screen.getByText('Para cambiarla, llama al negocio')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Cambiar horario' })).toBeNull()
   })

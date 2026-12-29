@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/booking'
 import { bindCustomerSessionToVenue, entroAqui } from '../state/booking'
 import { documentoNuevoParaPruebas, guardarSesion, identidadDe, leerSesion } from '../lib/sesionDeCliente'
-import type { MiReservaDeClase } from '../types'
+import type { LayoutConfig, MiReservaDeClase } from '../types'
 import { estadoDeMiReserva, miLugarEn, useMisClases, type MisClases, type VentanaDelHorario } from './useMisClases'
 
 vi.mock('../api/booking', () => ({ getCustomerCredits: vi.fn(), getMisReservasDeClase: vi.fn() }))
@@ -144,6 +144,17 @@ describe('su reserva en una clase', () => {
     expect(l.lugares).toEqual(['3', '4'])
     expect(l.reservas).toHaveLength(3)
     expect(miLugarEn([])).toBeNull()
+  })
+
+  // hz:dfe25992:D18: decía «Reservada · lugar r3c3», el id interno del mapa, en vez del número que eligió.
+  it('el lugar se dice con su número del mapa; el id interno nunca', () => {
+    const mapa: LayoutConfig = { iconType: 'bike', rows: 4, cols: 5, spots: [
+      { id: 'r3c3', row: 3, col: 3, label: '16', enabled: true }, { id: 'r3c4', row: 3, col: 4, label: '17', enabled: true },
+    ] }
+    expect(miLugarEn([mia('s', { spotIds: ['r3c3', 'r3c4'] })], mapa)).toMatchObject({ lugar: '16', lugares: ['16', '17'] })
+    expect(miLugarEn([mia('s', { spotIds: ['r9c9'] })], mapa)!.lugar).toBeNull() // el estudio quitó ese lugar
+    expect(miLugarEn([mia('s', { spotIds: ['r3c3'] })])!.lugar).toBeNull() // sin mapa
+    expect(miLugarEn([mia('s', { spotIds: ['3'] })])!.lugar).toBe('3')
   })
 })
 

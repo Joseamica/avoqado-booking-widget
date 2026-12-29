@@ -10,7 +10,7 @@ vi.mock('../api/booking', () => pendingModule(() => vi.importActual('../api/book
 vi.mock('../api/venueChat', () => pendingModule(() => vi.importActual('../api/venueChat')))
 vi.mock('./api', async () => {
   const actual = await vi.importActual<typeof import('./api')>('./api')
-  return { ...actual, getInfo: vi.fn(), getMenu: vi.fn(), getTracking: vi.fn(), createOrder: vi.fn(), abandonPayment: vi.fn(() => new Promise(() => {})) }
+  return { ...actual, resolveOrder: vi.fn(async () => ({ estado: 'CERRADO' })), getInfo: vi.fn(), getMenu: vi.fn(), getTracking: vi.fn(), createOrder: vi.fn(), abandonPayment: vi.fn(() => new Promise(() => {})) }
 })
 import '../widget'
 import * as booking from '../state/booking'

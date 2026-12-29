@@ -4,7 +4,7 @@ import { PortalApp } from './components/PortalApp'
 import { BookButtonApp } from './components/BookButtonApp'
 import { CompraConfirmada } from './components/CompraConfirmada'
 import type { WidgetProps } from './types'
-import { createShadowContainer, readCommonAttrs } from './shared-styles'
+import { createShadowContainer, readCommonAttrs, venueDe } from './shared-styles'
 import { AvisoDelPaquete } from './components/ui/AvisoDelPaquete'
 import { OrderApp } from './order/components/OrderApp'
 import { OrderStoreContext, createOrderStore, type OrderStore } from './order/store'
@@ -23,7 +23,7 @@ import { createT, fijarIdioma } from './i18n'
  */
 const widgetsDeReservas = new Set<AvoqadoBookingWidget>()
 function negocioQueMandaEnLaPagina(): string | null {
-  for (const w of widgetsDeReservas) if (w.isConnected) return w.getAttribute('venue') ?? ''
+  for (const w of widgetsDeReservas) if (w.isConnected) return venueDe(w)
   return null
 }
 
@@ -124,7 +124,7 @@ class AvoqadoBookingWidget extends HTMLElement {
 
   private _render() {
     if (!this._container) return
-    const venue = this.getAttribute('venue') ?? ''
+    const venue = venueDe(this)
     const manda = negocioQueMandaEnLaPagina()
     this._cedido = manda !== null && manda !== venue
     if (this._cedido) {
@@ -257,7 +257,7 @@ class AvoqadoOrderWidget extends HTMLElement {
   private _render() {
     const container = this._container
     if (!container) return
-    const venue = this.getAttribute('venue') ?? ''
+    const venue = venueDe(this)
     const locale = this.getAttribute('locale') === 'en' ? 'en' : 'es'
     fijarIdioma(locale)
     const tracking = this.getAttribute('tracking') || null
@@ -272,11 +272,13 @@ class AvoqadoOrderWidget extends HTMLElement {
       this.store = venue
         ? createOrderStore(venue, {
             locale, trackingToken: tracking, host: this, channel,
+            abrir: this.getAttribute('abrir'),
             paymentReturn: !tracking || !pago ? null : pago === 'cancelado' ? 'cancelled' : 'returned',
             salida: salida ? { codigo: salida, verTienda: this._verTienda, verSalida: this._verSalida } : null,
           })
         : null
       this.storeKey = key
+      this.removeAttribute('abrir') // sólo la primera vez: cambiar el idioma no lo vuelve a abrir
     }
     if (!this.store) return void render(null, container)
     container.setAttribute('data-avq-theme', this.getAttribute('theme') ?? 'light')
@@ -296,7 +298,7 @@ class AvoqadoCompraWidget extends HTMLElement {
 
   connectedCallback() {
     if (!this._container) this._container = createShadowContainer(this).container
-    render(h(CompraConfirmada, { venue: this.getAttribute('venue') ?? '', sesion: this.getAttribute('sesion') }), this._container)
+    render(h(CompraConfirmada, { venue: venueDe(this), sesion: this.getAttribute('sesion') }), this._container)
   }
 
   disconnectedCallback() {

@@ -236,8 +236,6 @@
     "payAtCounter": "Pagas en caja: tarjeta o efectivo.",
     "nothingToPay": "No tienes que pagar nada",
     "cardNeedsAccount": "Para pagar en línea, entra a tu cuenta.",
-    "payLocked": "Tu pedido sigue en camino: reintenta o empieza de nuevo.",
-    "payLockedSesion": "Tu pedido sigue en camino: entra otra vez o empieza de nuevo.",
     "payLockedSolo": "Tu pedido sigue en camino: puedes empezar de nuevo.",
     "payLockedCard": "Tu pedido sigue en camino: reintenta para saber si llegó.",
     "payLockedCardSesion": "Tu pedido sigue en camino: entra otra vez para saber si llegó.",
@@ -261,6 +259,20 @@
     "sesionCambio": "Tu sesión cambió mientras se mandaba tu pedido. Si llegó, lo ves en «Mi cuenta» al entrar."
   },
   "checkout": {
+    "enviando": "Enviando tu pedido…",
+    "comprobando": "Comprobando tu pedido…",
+    "comprobandoAyuda": "No vuelvas a pedir: en un momento te decimos si llegó.",
+    "comprobandoSinRed": "Sin conexión. En cuanto vuelva, te decimos si tu pedido llegó.",
+    "tarda": "Todavía no sabemos si llegó tu pedido",
+    "tardaAyuda": "Seguimos comprobando y aquí te decimos. No lo pidas otra vez.",
+    "tardaTelefono": "¿Tienes prisa? Pregúntale al negocio:",
+    "comprobarAhora": "Comprobar ahora",
+    "carritoCambio": "Tu carrito cambió en otra pestaña. Revísalo.",
+    "carritoVacio": "Tu carrito cambió en otra pestaña: ahora está vacío.",
+    "noLlego": "Tu pedido no llegó; confírmalo otra vez.",
+    "noLlegoVacio": "Tu pedido anterior no llegó al negocio. Si todavía lo quieres, vuelve a pedirlo.",
+    "yaMandado": "Este pedido ya lo habías mandado. Lo que estabas pidiendo sigue en tu carrito.",
+    "yaMandadoVacio": "Este pedido ya lo habías mandado. Si cambiaste algo después, no va en él.",
     "alLlegar": { "submit": "Pedir y pagar al llegar", "estimado": "Total estimado {{total}} · tu cupón y tus puntos se aplican al pagar en caja", "estimadoSinBeneficios": "Total estimado {{total}} · pagas al llegar a caja", "cambio": "Cambió cómo puedes pedir en este momento. Revisa tu pedido y confirma otra vez.", "enEspera": "Ya tienes varios pedidos en espera o sin terminar de pagar en este negocio. Recógelos o termínalos antes de pedir otro, o pide directo en caja.", "actualizando": "Actualizando…" },
     "pending": "Tu pedido anterior no se confirmó por la conexión. Reintenta para saber si llegó.",
     "pendingSesion": "Se cerró tu sesión antes de confirmar tu pedido anterior. Ya entraste: reintenta para terminarlo.",
@@ -282,7 +294,6 @@
     "cardNotAcceptedOnly": "Este negocio ya no acepta tarjeta en línea.",
     "cardAmountOutOfRange": "El total no se puede pagar con tarjeta en línea (mínimo $10, máximo $50,000).",
     "cardAmountCovered": "Agrega algo más o quita el extra.",
-    "cardProviderUnavailable": "No pudimos abrir el pago. Intenta de nuevo.",
     "cardNadieUnavailable": "Pagar en línea no está disponible ahora. Puedes pagar en caja.",
     "cardNadieBusy": "Ahora hay muchos pagos en línea. Puedes pagar en caja o intentar en unos minutos.",
     "cardNadiePending": "Ya tienes pagos con tarjeta sin terminar en este negocio. Paga en caja o espera unos minutos.",
@@ -401,6 +412,9 @@
         "TRANSFERENCIA": "por transferencia"
       }
     },
+    "paymentDue": "Falta tu pago",
+    "continuePayment": "Continuar al pago",
+    "continuePaymentFailed": "No pudimos abrir tu pago. Intenta de nuevo en un momento.",
     "cancelPayment": "Cancelar el pago",
     "checkedAt": "Actualizado a las {{time}}",
     "folio": {

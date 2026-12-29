@@ -4,14 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
-  return { ...actual, createOrder: vi.fn(), requestOrderingOtp: vi.fn(), verifyOrderingOtp: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn(), quote: vi.fn() }
+  return { ...actual, resolveOrder: vi.fn(async () => ({ estado: 'CERRADO' })), createOrder: vi.fn(), requestOrderingOtp: vi.fn(), verifyOrderingOtp: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn(), quote: vi.fn() }
 })
-import { ApiError, createOrder, quote, requestOrderingOtp, verifyOrderingOtp } from '../api'
-import { autorizarIntento, beginAttempt, pendingAttempt } from '../attempt'
+import { ApiError, createOrder, quote, requestOrderingOtp, resolveOrder, verifyOrderingOtp } from '../api'
+import { abrirIntento, autorizarIntento, beginAttempt, pendingAttempt } from '../attempt'
 import { setAparte } from '../cart'
 import { checkoutOf } from '../checkout'
 import { loadSession } from '../session'
-import { fijarPagina, guardarSesion, leerSesion, paginaDe, registrarSalida, soltarLaPagina } from '../../lib/sesionDeCliente'
+import { borrarSesion, fijarPagina, guardarSesion, leerSesion, paginaDe, registrarSalida, soltarLaPagina } from '../../lib/sesionDeCliente'
 import { OtpScreen } from './OtpScreen'
 import { infoOf, makeStore, menuOf, withStore } from './testKit'
 import type { CreateOrderBody, Quote } from '../types'
@@ -39,6 +39,7 @@ const body: CreateOrderBody = {
 }
 function show() {
   const s = makeStore(infoOf(), menuOf())
+  s.cart.value = [{ lineId: 'a', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 2, note: null, modifiers: [] }] // lo que dice `body`
   checkoutOf(s).lastBody.value = body
   s.go('otp')
   render(withStore(s, <OtpScreen />))
@@ -177,7 +178,7 @@ describe('código de WhatsApp', () => {
     fireEvent.input(screen.getAllByRole('textbox')[0], { target: { value: '123456' } })
     await flush()
     expect(createOrder).toHaveBeenCalledTimes(1)
-    await act(async () => { registrarSalida(s.slug) }) // «Cerrar sesión» en otra pestaña o en el portal de al lado
+    await act(async () => { registrarSalida(s.slug); borrarSesion(s.slug) }) // «Cerrar sesión» en otra pestaña o en el portal de al lado
     await act(async () => {
       responder({
         orderId: 'o1', onlineOrderId: 'oo1', trackingToken: 'T'.repeat(32), status: 'PENDING_ACCEPTANCE', orderNumber: '7',
@@ -196,7 +197,9 @@ describe('código de WhatsApp', () => {
     await flush()
     fireEvent.input(screen.getAllByRole('textbox')[0], { target: { value: '123456' } })
     await flush()
+    // La pregunta del código vuelve a abrirse con el aviso.
     expect(s.screen.value).toBe('otp')
+    expect(checkoutOf(s).feedback.value).toMatchObject({ kind: 'error', message: 'No pudimos usar tu verificación en este navegador. Revisa tu número o ábrelo fuera del modo privado.' })
     expect(screen.getByText('No pudimos usar tu verificación en este navegador. Revisa tu número o ábrelo fuera del modo privado.')).toBeTruthy()
   })
 
@@ -599,14 +602,14 @@ describe('hz:a5bfc2b4:D1: al verificar el código, lo que su paquete cubre no se
     expect(createOrder).not.toHaveBeenCalled()
   })
 
-  it('con un pedido sin respuesta no se cotiza: sale ése, con su misma llave', async () => {
+  it('hz:16b4e757:D4: quedó otro sin respuesta: igual se cotiza con su sesión; aquél se averigua y, si no llegó, «Tus datos» lo dice para que lo confirme: nada sale solo', async () => {
     const { s } = enElCodigo()
-    const intento = beginAttempt(s.ambito, body, null)!
-    autorizarIntento(s.ambito, { requiereEntrar: true })
+    const previo = abrirIntento(s.slug, body)!
     await escribir()
-    expect(quote).not.toHaveBeenCalled()
-    expect(vi.mocked(createOrder).mock.calls[0]).toMatchObject([s.slug, body, { idempotencyKey: intento.key }])
-    expect(pendingAttempt(s.ambito)?.key).toBe(intento.key)
+    expect(quote).toHaveBeenCalledTimes(1)
+    expect(resolveOrder).toHaveBeenCalledWith(s.slug, previo.key)
+    expect([vi.mocked(createOrder).mock.calls.length, s.screen.value, s.cart.value.length]).toEqual([0, 'details', 1])
+    expect([s.quote.value !== null, JSON.stringify(checkoutOf(s).feedback.value)]).toEqual([true, expect.stringContaining('Tu pedido no llegó')])
   })
 
   it('tocó «Cambiar número» mientras cotizaba: no sale solo, y «Tus datos» ya trae el precio con su paquete', async () => {

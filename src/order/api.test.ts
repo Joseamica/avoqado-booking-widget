@@ -303,6 +303,7 @@ describe('regresión de la r9a: el 401 que pide teléfono no suelta una sesión 
     store.cart.value = [{ lineId: 'l1', productId: 'p1', name: 'Flautas', unitPrice: 85, quantity: 1, note: null, modifiers: [] }]
     store.quote.value = { ok: true, lines: [], subtotal: 85, total: 85, minOrderAmount: 0, issues: [] }
     fetchMock.mockResolvedValueOnce(json(401, { success: false, code: 'PHONE_VERIFICATION_REQUIRED', error: 'Verifica tu teléfono' }))
+    fetchMock.mockResolvedValueOnce(json(200, { success: true, data: { estado: 'CERRADO' } })) // hz:16b4e757:D4: cómo terminó
     const r = await submitOrder(store, buildOrderBody(store, { customer: { name: 'Ana' }, note: null }))
     expect(r).toEqual({ kind: 'needsPhone' })
     expect(leerSesion('r9a')?.token).toBe('tok-A')
