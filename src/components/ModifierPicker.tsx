@@ -33,10 +33,13 @@ export function ModifierPicker({ productId, group, selections, onChange, t, maxP
   const selectedFor = (modifierId: string) =>
     selections.find(s => s.productId === productId && s.modifierId === modifierId)
 
-  // Las reglas viven en `state/modifierSelection`. Con el grupo lleno devuelve la MISMA lista: nada cambió, no se avisa.
+  // Las reglas viven en `state/modifierSelection`. Con el grupo lleno devuelve la MISMA lista: nada cambió, no se avisa. Tampoco cambia al
+  // tocar la ya elegida de un grupo obligatorio de una sola. Devuelve si cambió.
   const toggle = (modifierId: string) => {
+    if (group.required && !group.allowMultiple && selectedFor(modifierId)) return false
     const next = toggleModifier(selections, productId, group, modifierId)
     if (next !== selections) onChange(next)
+    return next !== selections
   }
 
   const setQuantity = (modifierId: string, qty: number) =>
@@ -98,7 +101,8 @@ export function ModifierPicker({ productId, group, selections, onChange, t, maxP
                     type={group.allowMultiple ? 'checkbox' : 'radio'}
                     name={inputName}
                     checked={!!selected}
-                    onChange={() => toggle(m.id)}
+                    // `click` y no `change`: tocar el radio ya elegido no dispara `change` y no había cómo quitarlo (como la tienda).
+                    onClick={e => { if (!toggle(m.id)) e.preventDefault() }}
                   />
                   <span>{m.name}</span>
                 </span>

@@ -9,7 +9,7 @@ import { ManageBooking } from './ManageBooking'
 import { AppointmentConfirmation } from './AppointmentConfirmation'
 import { DatePicker } from './DatePicker'
 import { borrarSesion, guardarSesion, leerSesion } from '../lib/sesionDeCliente'
-import { entroAqui } from '../state/booking'
+import { entroAqui, selectedModifiers } from '../state/booking'
 
 vi.mock('../api/booking', () => ({
   getReservation: vi.fn(), cancelReservation: vi.fn(), cancelHold: vi.fn(),
@@ -447,6 +447,20 @@ describe('ninguna fecha con « De » (Task 14)', () => {
     render(<DatePicker selectedDate={null} onSelect={vi.fn()} timezone={venue.timezone} t={createT('en')} />)
     expect(screen.getByText('October 2026')).toBeTruthy()
   })
+})
+
+// hz:dfe25992:D17: con 60 min + un complemento de 20 desde las 10:00, el segundo servicio decía 11:00.
+it('confirmación de una cita: la hora del segundo servicio suma los minutos de los complementos del primero', () => {
+  const extra = { id: 'm', name: 'Masaje', price: 0, durationMin: 20, active: true }
+  const servicio = (id: string, name: string) => ({ id, name, price: 100, duration: 60, type: 'APPOINTMENTS_SERVICE', modifierGroups: [{
+    id: `g-${id}`, name: 'Extras', description: null, required: false, allowMultiple: true, minSelections: 0, maxSelections: null, displayOrder: 0, modifiers: [extra],
+  }] }) as any
+  selectedModifiers.value = [{ productId: 'a', modifierId: 'm', quantity: 1 }]
+  render(<AppointmentConfirmation venueInfo={venue} selectedProducts={[servicio('a', 'Corte'), servicio('b', 'Tinte')]} locale="es" t={t}
+    booking={{ confirmationCode: 'C', cancelSecret: 's', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T18:20:00Z', status: 'CONFIRMED', depositRequired: false, depositAmount: null }}
+    onReschedule={vi.fn()} onCancel={vi.fn()} onBookAgain={vi.fn()} />)
+  selectedModifiers.value = []
+  expect(texto()).toMatch(/Tinte11:20/)
 })
 
 // hz:cf6cbc51:D1: la confirmación de una cita enseña lo que guardó el SERVIDOR (`cobro`), no sólo el prepago que no se cobró.
