@@ -4,7 +4,7 @@ import { PortalApp } from './components/PortalApp'
 import { BookButtonApp } from './components/BookButtonApp'
 import { CompraConfirmada } from './components/CompraConfirmada'
 import type { WidgetProps } from './types'
-import { createShadowContainer, readCommonAttrs } from './shared-styles'
+import { createShadowContainer, readCommonAttrs, venueDe } from './shared-styles'
 import { AvisoDelPaquete } from './components/ui/AvisoDelPaquete'
 import { OrderApp } from './order/components/OrderApp'
 import { OrderStoreContext, createOrderStore, type OrderStore } from './order/store'
@@ -23,7 +23,7 @@ import { createT, fijarIdioma } from './i18n'
  */
 const widgetsDeReservas = new Set<AvoqadoBookingWidget>()
 function negocioQueMandaEnLaPagina(): string | null {
-  for (const w of widgetsDeReservas) if (w.isConnected) return w.getAttribute('venue') ?? ''
+  for (const w of widgetsDeReservas) if (w.isConnected) return venueDe(w)
   return null
 }
 
@@ -121,7 +121,7 @@ class AvoqadoBookingWidget extends HTMLElement {
 
   private _render() {
     if (!this._container) return
-    const venue = this.getAttribute('venue') ?? ''
+    const venue = venueDe(this)
     const manda = negocioQueMandaEnLaPagina()
     this._cedido = manda !== null && manda !== venue
     if (this._cedido) {
@@ -254,7 +254,7 @@ class AvoqadoOrderWidget extends HTMLElement {
   private _render() {
     const container = this._container
     if (!container) return
-    const venue = this.getAttribute('venue') ?? ''
+    const venue = venueDe(this)
     const locale = this.getAttribute('locale') === 'en' ? 'en' : 'es'
     fijarIdioma(locale)
     const tracking = this.getAttribute('tracking') || null
@@ -293,7 +293,7 @@ class AvoqadoCompraWidget extends HTMLElement {
 
   connectedCallback() {
     if (!this._container) this._container = createShadowContainer(this).container
-    render(h(CompraConfirmada, { venue: this.getAttribute('venue') ?? '', sesion: this.getAttribute('sesion') }), this._container)
+    render(h(CompraConfirmada, { venue: venueDe(this), sesion: this.getAttribute('sesion') }), this._container)
   }
 
   disconnectedCallback() {

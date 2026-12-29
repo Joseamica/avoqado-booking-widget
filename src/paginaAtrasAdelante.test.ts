@@ -373,13 +373,13 @@ describe('W1: en el celular, «Escríbenos» va en la barra de abajo y la burbuj
 })
 
 describe('textos de la página (hz:0ce0cab8:D4)', () => {
-  it('una liga con acento se lee bien, y el widget recibe la liga tal cual', async () => {
+  it('una liga con acento se lee bien, y el widget recibe el nombre legible (hz:dfe25992:D23)', async () => {
     window.history.replaceState({}, '', '/derm%C3%A9dica')
     new Function(scriptDeLaPagina())()
     await esperar()
     expect(document.getElementById('nav-venue-name')?.textContent).toBe('Dermédica')
     expect(document.getElementById('drawer-venue-name')?.textContent).toBe('Dermédica')
-    expect(widget().getAttribute('venue')).toBe('derm%C3%A9dica')
+    expect(widget().getAttribute('venue')).toBe('dermédica')
   })
 
   it('una liga mal escrita no tira la página', async () => {
