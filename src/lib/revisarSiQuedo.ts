@@ -1,31 +1,28 @@
 /**
  * Task 13 (founder, 27-nov; ajustado por Codex r5 y r6): tras un error de red o un 5xx al tocar «Confirmar reserva», la reserva y
- * el canje pudieron ocurrir aunque la respuesta se perdió. Antes de dejar «Intentar de nuevo» (que gastaría otra sesión), se revisan
- * dos veces las reservas de la clienta en ESA clase. Puro: quien llama da la lectura, la cuenta y el reloj.
+ * el canje pudieron ocurrir aunque la respuesta se perdió. Antes de dejar «Intentar de nuevo», se leen dos veces las reservas de la
+ * clienta y se busca la de ESTE envío: el SERVIDOR dice de cuál es cada una, y la página no la deduce de su clase ni de sus lugares
+ * (founder, 26-dic, hz:0f02ba7c:D5). Revisar nunca reserva. Puro: quien llama da la lectura, la cuenta y el reloj.
  */
 
 /** Una reserva de clase de la clienta (la forma de `MiReservaDeClase`, Task 10: se asigna sin convertir). */
 export type ReservaPropia = {
-  classSessionId: string
   confirmationCode: string
   cancelSecret: string
-  spotIds: string[]
   status: 'PENDING' | 'CONFIRMED' | 'CHECKED_IN'
   depositStatus: string | null
+  envio?: string | null
 }
 
 /**
- * Se fija al tocar «Confirmar reserva», ANTES del POST (r5 #5): de qué estudio, cuenta e instancia de `<avoqado-booking>` es, qué
- * clase y qué lugares se pidieron, y los códigos que ya tenía en esa clase según la última lectura del horario (`null` si no la hubo).
- * Sin lectura extra antes del POST: sale al tocar, como hoy (r6 #2 y #4).
+ * Se fija al tocar «Confirmar reserva», ANTES del POST (r5 #5): de qué estudio, cuenta e instancia de `<avoqado-booking>` es, y la
+ * marca del envío (el final de su número), que se pone al mandarlo.
  */
 export type Intento = {
   slug: string
   identidad: string
   instancia: string
-  classSessionId: string
-  spotIds: string[]
-  antes: ReadonlySet<string> | null
+  envio?: string
 }
 
 export type ResultadoDeLaRevision =
@@ -51,24 +48,6 @@ export function esResultadoIncierto(err: unknown): boolean {
   return status === null || status >= 500
 }
 
-const mismosLugares = (a: readonly string[], b: readonly string[]) => {
-  const x = [...a].sort()
-  const y = [...b].sort()
-  return x.length === y.length && x.every((v, i) => v === y[i])
-}
-
-/**
- * La reserva que apareció por ESTE intento: de esa clase (nunca de otra, r6 #1), con un código que no estaba en `antes` y, si se
- * eligieron lugares, con esos mismos lugares. `null` si no hay.
- */
-export function reservaNueva(intento: Intento, despues: readonly ReservaPropia[]): ReservaPropia | null {
-  return despues.find(r =>
-    r.classSessionId === intento.classSessionId
-    && !intento.antes?.has(r.confirmationCode)
-    && (intento.spotIds.length === 0 || mismosLugares(r.spotIds, intento.spotIds)),
-  ) ?? null
-}
-
 /**
  * Sesión cerrada (401, 403) o SERVIDOR viejo sin la ruta (404): no se puede revisar, y volver a probar no lo arregla (r5 #4). Lo mismo
  * cualquier otro 4xx, salvo los pasajeros: 408 (tardó), 429 (demasiadas lecturas, r6 #3) y 409 (la sesión cambió mientras leía: lo
@@ -83,7 +62,7 @@ const dormirDeVerdad = (ms: number) => new Promise<void>(resolve => setTimeout(r
  * Revisa si la reserva quedó: espera cada plazo de `esperasMs` (por default 2 s y luego 5 s) y lee TODAS sus reservas de la ventana.
  * - Antes y después de cada lectura, si `sigueSiendoEl()` es falso (otra cuenta, otro estudio u otra instancia) ⇒ `cambio-de-cuenta`,
  *   sin enseñar nada.
- * - Una lectura con `reservaNueva` ⇒ `quedo`.
+ * - Una lectura con la de este envío ⇒ `quedo`. Si hay reservas y el SERVIDOR no dice de qué envío son (uno de antes) ⇒ `no-disponible`.
  * - Una lectura con 401, 403 o 404 (u otro 4xx que no sea pasajero) ⇒ `no-disponible` de inmediato. Un 408, 429, 5xx o sin red es
  *   falla pasajera: sigue la siguiente.
  * - Al final manda la ÚLTIMA lectura: bien y sin nada nuevo ⇒ `no-quedo`; fallida ⇒ `sin-red` (todavía no se sabe).
@@ -114,8 +93,9 @@ export async function revisarSiQuedo(o: {
       continue
     }
     if (!o.sigueSiendoEl()) return { estado: 'cambio-de-cuenta' }
-    const reserva = reservaNueva(o.intento, lista)
+    const reserva = lista.find(r => r.envio && r.envio === o.intento.envio)
     if (reserva) return { estado: 'quedo', reserva }
+    if (lista.some(r => r.envio === undefined)) return { estado: 'no-disponible' }
     ultimaFallo = false
   }
   return ultimaFallo ? { estado: 'sin-red' } : { estado: 'no-quedo' }

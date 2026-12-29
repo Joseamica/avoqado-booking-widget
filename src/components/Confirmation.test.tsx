@@ -3,13 +3,13 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createT } from '../i18n'
 import * as api from '../api/booking'
-import type { PublicBookingResult, PublicReservationDetail, PublicVenueInfo } from '../types'
+import type { PublicBookingResult, PublicCancellationPolicy, PublicReservationDetail, PublicVenueInfo } from '../types'
 import { Confirmation, ConfirmacionDeClase } from './Confirmation'
 import { ManageBooking } from './ManageBooking'
 import { AppointmentConfirmation } from './AppointmentConfirmation'
 import { DatePicker } from './DatePicker'
 import { borrarSesion, guardarSesion, leerSesion } from '../lib/sesionDeCliente'
-import { entroAqui } from '../state/booking'
+import { entroAqui, selectedModifiers } from '../state/booking'
 
 vi.mock('../api/booking', () => ({
   getReservation: vi.fn(), cancelReservation: vi.fn(), cancelHold: vi.fn(),
@@ -417,6 +417,14 @@ describe('ninguna fecha con « De » (Task 14)', () => {
     sinCapitalize(container)
   })
 
+  // hz:3b3000c9:D1: decía «Pagás al llegar al estudio», escrito a mano, en cualquier giro y también en inglés.
+  it.each([
+    ['es', 'FITNESS', 'Pagas en el estudio'], ['es', 'SPA', 'Pagas al llegar'], ['en', 'SPA', 'You pay when you arrive'],
+  ] as const)('Confirmation con saldo por pagar (%s, %s): «%s»', (idioma, giro, aviso) => {
+    render(<Confirmation booking={{ ...reserva, owesAtVenue: true, depositAmount: 200 }} venueInfo={venue} onManageBooking={vi.fn()} onNewBooking={vi.fn()} t={createT(idioma, giro)} />)
+    expect(screen.getByText(aviso)).toBeTruthy()
+  })
+
   it('«Gestionar»: «Jueves, 8 de octubre de 2026»', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({
       confirmationCode: 'OWN-A', status: 'CONFIRMED', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T17:00:00Z',
@@ -447,6 +455,20 @@ describe('ninguna fecha con « De » (Task 14)', () => {
     render(<DatePicker selectedDate={null} onSelect={vi.fn()} timezone={venue.timezone} t={createT('en')} />)
     expect(screen.getByText('October 2026')).toBeTruthy()
   })
+})
+
+// hz:dfe25992:D17: con 60 min + un complemento de 20 desde las 10:00, el segundo servicio decía 11:00.
+it('confirmación de una cita: la hora del segundo servicio suma los minutos de los complementos del primero', () => {
+  const extra = { id: 'm', name: 'Masaje', price: 0, durationMin: 20, active: true }
+  const servicio = (id: string, name: string) => ({ id, name, price: 100, duration: 60, type: 'APPOINTMENTS_SERVICE', modifierGroups: [{
+    id: `g-${id}`, name: 'Extras', description: null, required: false, allowMultiple: true, minSelections: 0, maxSelections: null, displayOrder: 0, modifiers: [extra],
+  }] }) as any
+  selectedModifiers.value = [{ productId: 'a', modifierId: 'm', quantity: 1 }]
+  render(<AppointmentConfirmation venueInfo={venue} selectedProducts={[servicio('a', 'Corte'), servicio('b', 'Tinte')]} locale="es" t={t}
+    booking={{ confirmationCode: 'C', cancelSecret: 's', startsAt: '2026-10-08T16:00:00Z', endsAt: '2026-10-08T18:20:00Z', status: 'CONFIRMED', depositRequired: false, depositAmount: null }}
+    onReschedule={vi.fn()} onCancel={vi.fn()} onBookAgain={vi.fn()} />)
+  selectedModifiers.value = []
+  expect(texto()).toMatch(/Tinte11:20/)
 })
 
 // hz:cf6cbc51:D1: la confirmación de una cita enseña lo que guardó el SERVIDOR (`cobro`), no sólo el prepago que no se cobró.
@@ -494,6 +516,68 @@ describe('D1 · confirmación de la cita con el cobro del SERVIDOR', () => {
       cobro: { aPagarHoy: 0, aPagarEnLaCita: 650, total: 650, precioVariable: false, forma: 'EN_EL_LOCAL' },
     })
     expect(container.textContent).toContain('Solicitud recibida')
+  })
+})
+
+// hz:dfe25992:D36: decía siempre «Puedes cancelar o reprogramar tu cita antes de que comience», aunque el negocio pidiera horas de aviso.
+describe('la confirmación dice la política de cancelación de ESE negocio', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-06T18:00:00Z')) })
+  const EN_3_DIAS = '2026-10-09T18:00:00Z' // viernes 9, 12:00 en CDMX y 11:00 en Tijuana
+  const EN_3_HORAS = '2026-10-06T21:00:00Z'
+  const politica = (extra: Partial<PublicCancellationPolicy> = {}): PublicCancellationPolicy => ({
+    allowCustomerCancel: true, minHoursBeforeStart: 24, creditRefundMode: 'TIME_BASED', creditFreeRefundHoursBefore: 48, creditLateRefundPercent: 50, ...extra,
+  })
+  const pinta = (p: PublicCancellationPolicy | null | undefined, startsAt = EN_3_DIAS, o: { locale?: 'es' | 'en'; timezone?: string; booking?: Partial<PublicBookingResult> } = {}) => {
+    const locale = o.locale ?? 'es'
+    render(
+      <AppointmentConfirmation
+        booking={{ confirmationCode: 'C-4', cancelSecret: 's-4', startsAt, endsAt: startsAt, status: 'CONFIRMED', depositRequired: false, depositAmount: null, ...o.booking }}
+        venueInfo={{ ...venue, timezone: o.timezone ?? venue.timezone, cancellationPolicy: p }} selectedProducts={[]}
+        onReschedule={vi.fn()} onCancel={vi.fn()} onBookAgain={vi.fn()} locale={locale} t={createT(locale)} />,
+    )
+    // La tarjeta completa: el título y la regla, sin ninguna liga ni otra promesa.
+    return screen.queryByRole('heading', { name: /Política de cancelación|Cancellation policy/ })?.closest('section') ?? null
+  }
+
+  it.each([
+    ['24 h de aviso y faltan 3 días', politica(), EN_3_DIAS, {}, 'Puedes cancelar en línea hasta el jueves 8 a las 12:00.'],
+    ['la hora es la del NEGOCIO', politica(), EN_3_DIAS, { timezone: 'America/Tijuana' }, 'Puedes cancelar en línea hasta el jueves 8 a las 11:00.'],
+    ['24 h de aviso y es en 3 h', politica(), EN_3_HORAS, {}, 'Ya no se puede cancelar en línea. Si necesitas cancelar, contacta al negocio.'],
+    ['sin horas de aviso', politica({ minHoursBeforeStart: null }), EN_3_DIAS, {}, 'Puedes cancelar en línea hasta el viernes 9 a las 12:00.'],
+    ['cancelar en línea apagado', politica({ allowCustomerCancel: false }), EN_3_DIAS, {}, 'Para cancelar, contacta al negocio.'],
+    // Pagada con paquete: aquí no se sabe si es un Ilimitado ni cuánto regresa de cada paquete; lo dice «Cancelar», con la cuenta del SERVIDOR.
+    ['pagada con paquete: no promete la sesión', politica(), EN_3_DIAS, { booking: { creditRedeemed: true, creditsUsed: 2 } }, 'Puedes cancelar en línea hasta el jueves 8 a las 12:00.'],
+  ])('%s', (_caso, p, startsAt, o, regla) => {
+    const tarjeta = pinta(p, startsAt, o)!
+    expect(tarjeta.textContent).toBe(`Política de cancelación${regla}`)
+    expect(document.querySelector('a[href="#"]')).toBeNull()
+  })
+
+  it.each([
+    ['24 h de aviso y faltan 3 días', politica(), EN_3_DIAS, 'You can cancel online until Thursday, Oct 8 at 12:00 PM.'],
+    ['24 h de aviso y es en 3 h', politica(), EN_3_HORAS, 'Online cancellation is no longer available. If you need to cancel, contact the business.'],
+    ['cancelar en línea apagado', politica({ allowCustomerCancel: false }), EN_3_DIAS, 'To cancel, contact the business.'],
+  ])('en inglés: %s', (_caso, p, startsAt, regla) => {
+    expect(pinta(p, startsAt, { locale: 'en' })!.textContent).toBe(`Cancellation policy${regla}`)
+    expect(document.querySelector('a[href="#"]')).toBeNull()
+  })
+
+  // Los dos botones abren «Gestionar», donde salen apagados y sin decir por qué: mejor no ofrecerlos. El plazo es el mismo para los dos.
+  it.each([
+    ['a tiempo', politica(), EN_3_DIAS, ['Reprogramar', 'Cancelar', 'Reservar de nuevo']],
+    ['pasado el plazo', politica(), EN_3_HORAS, ['Reservar de nuevo']],
+    ['cancelar en línea apagado', politica({ allowCustomerCancel: false }), EN_3_DIAS, ['Reprogramar', 'Reservar de nuevo']],
+    ['apagado y pasado el plazo', politica({ allowCustomerCancel: false }), EN_3_HORAS, ['Reservar de nuevo']],
+    ['SERVIDOR sin política (viejo)', undefined, EN_3_HORAS, ['Reprogramar', 'Cancelar', 'Reservar de nuevo']],
+  ])('los botones dicen lo mismo que la regla: %s', (_caso, p, startsAt, botones) => {
+    pinta(p, startsAt)
+    expect(screen.getAllByRole('button').map(b => b.textContent).filter(x => x !== 'Añadir al calendario')).toEqual(botones)
+  })
+
+  it.each([['no la manda (viejo)', undefined], ['la manda incompleta', null]])('si el SERVIDOR %s, no sale la tarjeta: no se inventa', (_caso, p) => {
+    expect(pinta(p)).toBeNull()
+    expect(texto()).toContain('Gracias por tu reserva')
+    expect(texto()).not.toMatch(/antes de que comience|política/i)
   })
 })
 

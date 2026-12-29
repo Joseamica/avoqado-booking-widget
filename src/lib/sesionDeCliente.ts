@@ -183,8 +183,8 @@ export function salidaDe(slug: string): string | null {
 
 /**
  * D661 (ronda 3): la compra con tarjeta que la tienda comparte entre pestañas (`order/attempt.ts`) lleva los datos y la sesión de quien la
- * empezó: «Cerrar sesión» la borra (`soltarLaPagina`). Ronda 4 (Ruling 54 extendida): también el intento pendiente de la pestaña (su
- * cuerpo y su token): quien entre después no lo reenvía con «Reintentar».
+ * empezó: «Cerrar sesión» la borra (`soltarLaPagina`). Ronda 4 (Ruling 54 extendida): también los intentos de salidas de clase de la pestaña;
+ * al de la tienda normal le quita los datos y le deja la llave, para saber cómo terminó (hz:16b4e757:D4).
  */
 export const llaveCompraConTarjeta = (slug: string) => `avq_card_attempt:${slug}`
 export const llaveIntentoDePedido = (slug: string) => `avq_order_attempt:${slug}`
@@ -366,7 +366,7 @@ export function renovarLaPagina(slug: string, s: Superficie, enviado: string, le
 }
 
 /**
- * Sin `tokenQueFallo`: «Cerrar sesión» (también borra la compra con tarjeta compartida y el intento pendiente de la pestaña, D661). Con
+ * Sin `tokenQueFallo`: «Cerrar sesión» (también lo que dice `llaveCompraConTarjeta`). Con
  * él: un 401 (el intento se queda: espera a que ella entre otra vez). La superficie queda sin sesión (si era suya), y lo guardado se borra
  * SÓLO si sigue siendo esa misma sesión: el token que falló, o la sesión de la superficie con su renovación (misma identidad; codex-r5 E5,
  * r6 #2). Una sesión más nueva que guardó otra superficie u otra pestaña nunca se borra, y una respuesta tardía de una sesión anterior no
@@ -385,12 +385,24 @@ export function soltarLaPagina(slug: string, s: Superficie, tokenQueFallo: strin
     } catch {
       /* sin almacenamiento no hubo compra compartida */
     }
+    const suyo = llaveIntentoDePedido(slug)
     try {
-      const suyo = llaveIntentoDePedido(slug)
-      sessionStorage.removeItem(suyo)
       for (const k of Object.keys(sessionStorage)) if (k.startsWith(ambitoDeSalida(suyo, ''))) sessionStorage.removeItem(k)
     } catch {
       /* sin almacenamiento no hubo intento */
+    }
+    // hz:16b4e757:D4: los de la tienda normal quizá sí se crearon. Se quedan su llave y su ficha; su pedido, sus datos (la identidad trae su
+    // teléfono y su correo) y su token, no.
+    for (const almacen of ['localStorage', 'sessionStorage'] as const) {
+      try {
+        const crudo = JSON.parse(window[almacen].getItem(suyo) ?? 'null')
+        if (!crudo) continue
+        window[almacen].setItem(suyo, JSON.stringify((Array.isArray(crudo) ? crudo : [crudo]).map(({ body, token, identidad, ...resto }) => ({
+          ...resto, cliente: resto.cliente ?? (token ? clienteDelToken(token) : null), salio: resto.salio ?? null,
+        }))))
+      } catch {
+        /* dañado o sin almacenamiento: no hay intento */
+      }
     }
   }
   if (deLaPagina) fijarPagina(slug, s, null)

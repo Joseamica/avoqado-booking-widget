@@ -42,7 +42,8 @@ type ModalState =
 
 interface Props {
   venueSlug: string
-  venuePhone: string | null
+  /** `undefined`: todavía no se lee el negocio; `null`: no tiene teléfono. */
+  venuePhone: string | null | undefined
   flowOrigin?: 'appointments' | 'classes' | 'packs'
   // i18n-lite: the widget already chose a locale upstream; we accept Spanish
   // by default and let the parent override if it ever localizes the FAB.
@@ -192,7 +193,7 @@ export function VenueChatModal({ venueSlug, venuePhone, flowOrigin = 'appointmen
 
 interface FormViewProps {
   venueSlug: string
-  venuePhone: string | null
+  venuePhone: string | null | undefined
   flowOrigin: 'appointments' | 'classes' | 'packs'
   submitting: boolean
   error: string | null
@@ -222,7 +223,7 @@ function FormView({ venueSlug, venuePhone, flowOrigin, submitting, error, setSub
       const result = await createSession({ venueSlug, name, email, message, flowOrigin, clientSessionNonce })
       onCreated(result)
     } catch (err) {
-      if (err instanceof VenueNotAvailableError) {
+      if (err instanceof VenueNotAvailableError && venuePhone !== undefined) {
         // Venue not in RELAY → fallback to wa.me with the venue's phone.
         if (venuePhone) {
           const url = `https://wa.me/${venuePhone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`

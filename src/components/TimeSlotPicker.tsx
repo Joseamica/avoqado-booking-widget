@@ -1,7 +1,8 @@
-import { h } from 'preact'
+import { h, type ComponentChildren } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import type { PublicSlot } from '../types'
 import type { TFunction } from '../i18n'
+import { horaDelNegocio, momentoDelDia, tituloDeMadrugada, type Momento } from '../lib/noche'
 import { Spinner } from './ui/Spinner'
 
 interface TimeSlotPickerProps {
@@ -10,19 +11,15 @@ interface TimeSlotPickerProps {
   onSelect: (slot: PublicSlot) => void
   timezone: string
   isLoading?: boolean
+  /** Lo que se dice sin horas, en lugar de «No hay horarios…» (hz:dfe25992:D32: la lista no llegó). */
+  sinHoras?: ComponentChildren
+  /** El día que eligió («2027-01-15»): lo que ya cae en el siguiente va en su propio grupo, al final (hz:dfe25992:D33). */
+  diaElegido?: string | null
   t: TFunction
 }
 
-type TimePeriod = 'morning' | 'afternoon' | 'evening'
-
-function getTimePeriod(hour: number): TimePeriod {
-  if (hour < 12) return 'morning'
-  if (hour < 18) return 'afternoon'
-  return 'evening'
-}
-
 /** Time period icons */
-function PeriodIcon({ period }: { period: TimePeriod }) {
+function PeriodIcon({ period }: { period: Momento }) {
   if (period === 'morning') {
     // Sun rising
     return (
@@ -54,24 +51,18 @@ function shouldShowRemaining(slot: PublicSlot): boolean {
   return slot.remaining / slot.capacity < 0.3
 }
 
-export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoading, t }: TimeSlotPickerProps) {
+export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoading, sinHoras, diaElegido, t }: TimeSlotPickerProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
 
   const slotsByPeriod = useMemo(() => {
-    const groups: Record<TimePeriod, PublicSlot[]> = { morning: [], afternoon: [], evening: [] }
+    const groups: Record<Momento, PublicSlot[]> = { early: [], morning: [], afternoon: [], evening: [], late: [] }
     const now = Date.now()
     for (const slot of slots) {
-      const date = new Date(slot.startsAt)
-      if (date.getTime() <= now) continue
-      // Get hour in venue timezone
-      const hourStr = date.toLocaleTimeString('en-US', {
-        hour: 'numeric', hour12: false, timeZone: timezone,
-      })
-      const hour = parseInt(hourStr, 10)
-      groups[getTimePeriod(hour)].push(slot)
+      if (new Date(slot.startsAt).getTime() <= now) continue
+      groups[momentoDelDia(slot.startsAt, timezone, diaElegido)].push(slot)
     }
     return groups
-  }, [slots, timezone])
+  }, [slots, timezone, diaElegido])
 
   if (isLoading) {
     return (
@@ -82,7 +73,9 @@ export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoad
     )
   }
 
-  const hasAnySlot = slotsByPeriod.morning.length + slotsByPeriod.afternoon.length + slotsByPeriod.evening.length > 0
+  const hasAnySlot = Object.values(slotsByPeriod).some(horas => horas.length > 0)
+
+  if (!hasAnySlot && sinHoras) return <div style={{ padding: '48px 0', textAlign: 'center' }}>{sinHoras}</div>
 
   if (!hasAnySlot) {
     return (
@@ -95,8 +88,10 @@ export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoad
     )
   }
 
-  const periodOrder: TimePeriod[] = ['morning', 'afternoon', 'evening']
-  const periodLabels: Record<TimePeriod, string> = {
+  const periodOrder: Momento[] = ['early', 'morning', 'afternoon', 'evening', 'late']
+  const periodLabels: Record<Momento, string> = {
+    early: t('time.early'),
+    late: slotsByPeriod.late[0] ? tituloDeMadrugada(slotsByPeriod.late[0].startsAt, timezone, t) : '',
     morning: t('time.morning'),
     afternoon: t('time.afternoon'),
     evening: t('time.evening'),
@@ -126,9 +121,7 @@ export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoad
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 {periodSlots.map(slot => {
                   const key = slot.startsAt
-                  const time = new Date(slot.startsAt).toLocaleTimeString('en-US', {
-                    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone,
-                  })
+                  const time = horaDelNegocio(slot.startsAt, timezone)
                   const isSelected = selectedSlot?.startsAt === key
                   const isHov = hoveredKey === key
                   const isClass = slot.classSessionId != null
@@ -163,7 +156,7 @@ export function TimeSlotPicker({ slots, selectedSlot, onSelect, timezone, isLoad
                         cursor: isFull ? 'not-allowed' : 'pointer',
                         opacity: isFull ? 0.55 : 1,
                         transition: 'all 0.15s ease',
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px',
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
                         boxShadow: isSelected
                           ? '0 0 0 3px color-mix(in srgb, var(--avq-accent, #6366f1) 8%, transparent)'
                           : isHov && !isFull ? 'var(--avq-card-shadow, 0 1px 3px rgba(0,0,0,0.04))' : 'none',

@@ -7,6 +7,7 @@ import { branding } from '../state/booking'
 import { Spinner } from './ui/Spinner'
 import { CalendarView } from './CalendarView'
 import { ListaDelHorario } from './ListaDelHorario'
+import { porQueFallaron } from './HorasFallaron'
 import type { CubreSesion, MiReserva, PrecioDeLaFila } from './ListaDelHorario'
 import { etiquetaDePrecio } from '../lib/paquetes'
 
@@ -84,6 +85,9 @@ interface ClassSessionListProps {
    * `dateFrom`/`dateTo`: el SERVIDOR las lee con la misma función, así que toda clase suya del horario sale en esa lectura.
    */
   onVentana?: (ventana: { dateFrom: string; dateTo: string }) => void
+  /** La clase de la liga con que llegó (`?clase=`): se busca en toda la ventana y se avisa con ella, o con `null` si ya no está. */
+  claseDeLaLiga?: string | null
+  onClaseDeLaLiga?: (slot: PublicClassSessionSlot | null) => void
   t: TFunction
 }
 
@@ -111,12 +115,13 @@ export function ventanaDesdeHoy(timezone: string, dias: number = INITIAL_DAYS): 
  * una llena sólo si ya es suya. Used when flowType=classes.
  */
 export function ClassSessionList({
-  venueSlug, timezone, onSelect, onExit, venuePhone, onBuyPack, products, cubreSesion, miReserva, franja, onVentana, t,
+  venueSlug, timezone, onSelect, onExit, venuePhone, onBuyPack, products, cubreSesion, miReserva, franja, onVentana,
+  claseDeLaLiga, onClaseDeLaLiga, t,
 }: ClassSessionListProps) {
   const [slots, setSlots] = useState<PublicClassSessionSlot[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [windowDays, setWindowDays] = useState(INITIAL_DAYS)
+  const [windowDays, setWindowDays] = useState(claseDeLaLiga ? MAX_DAYS : INITIAL_DAYS)
   const [refetchKey, setRefetchKey] = useState(0)
   /** Último día que de verdad llegó (no el pedido): sólo hasta ahí un día vacío es «Sin clases». */
   const [cargadoHasta, setCargadoHasta] = useState<string | null>(null)
@@ -148,11 +153,12 @@ export function ClassSessionList({
         setSlots(res.slots)
         // Si el SERVIDOR recortó el rango, cuenta lo que dice que mandó.
         setCargadoHasta(res.dateTo && res.dateTo < dateTo ? res.dateTo : dateTo)
+        if (claseDeLaLiga) onClaseDeLaLiga?.(res.slots.find(s => s.classSessionId === claseDeLaLiga) ?? null)
       })
       .catch(err => {
         if (cancelled) return
         // Show a friendly message but keep the empty state visible.
-        setError(err?.data?.message ?? 'Error')
+        setError(porQueFallaron(err, t))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -221,7 +227,7 @@ export function ClassSessionList({
   if (error && slots.length === 0) {
     return (
       <div class="avq-animate-in" style={{ padding: '48px 0', textAlign: 'center' }}>
-        <p style={{ fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)', marginBottom: '12px' }}>{error}</p>
+        <p role="alert" style={{ fontSize: '14px', color: 'var(--avq-muted-fg, #6b7280)', marginBottom: '12px' }}>{error}</p>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '20px' }}>
           <button
             type="button"

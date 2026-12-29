@@ -65,6 +65,13 @@ function cuando(
 }
 
 /**
+ * El último momento (epoch ms) para cancelar o cambiar la hora en línea: el SERVIDOR usa el mismo plazo para las dos y deja mientras falten al
+ * menos `minHoursBeforeStart` horas.
+ */
+export const limiteEnLinea = (p: PublicCancellationPolicy, startsAt: string) =>
+  new Date(startsAt).getTime() - (p.minHoursBeforeStart ?? 0) * HORA_MS;
+
+/**
  * La regla de cancelación en una línea, con la misma cuenta que el SERVIDOR (`porcentajeDeDevolucion` y lo que regresa:
  * `Math.floor(sesiones × % / 100)`). Dos plazos cuando difieren: hasta cuándo regresa todo y hasta cuándo se puede cancelar en
  * línea (`minHoursBeforeStart`; sin plazo, hasta la hora de la clase). Con tarjeta, en el estudio o gratis no promete
@@ -91,10 +98,9 @@ export function lineaDePolitica(
 
   const inicio = new Date(ctx.startsAt).getTime();
   const fecha = (ms: number) => cuando(t, ms, ctx.timeZone, ctx.locale);
-  // El SERVIDOR deja cancelar mientras falten al menos `minHoursBeforeStart` horas; éste es el último momento.
-  const limiteEnLinea = inicio - (p.minHoursBeforeStart ?? 0) * HORA_MS;
-  if (ctx.ahora >= limiteEnLinea) return t(`${K}.yaNoEnLinea`);
-  const hastaCancelar = fecha(limiteEnLinea);
+  const limite = limiteEnLinea(p, ctx.startsAt);
+  if (ctx.ahora >= limite) return t(`${K}.yaNoEnLinea`);
+  const hastaCancelar = fecha(limite);
   const enLinea = t(`${K}.enLinea`, { fecha: hastaCancelar });
 
   if (
@@ -104,7 +110,7 @@ export function lineaDePolitica(
   )
     return enLinea;
 
-  const alUltimo = porcentajeDeDevolucion(p, inicio, limiteEnLinea);
+  const alUltimo = porcentajeDeDevolucion(p, inicio, limite);
   // Sólo existe un tramo tardío (TIME_BASED) si se puede cancelar en línea después de este momento.
   const limiteGratis = inicio - p.creditFreeRefundHoursBefore * HORA_MS;
   const yaEsTarde = ctx.ahora >= limiteGratis;
@@ -152,4 +158,32 @@ export function lineaDePolitica(
           total: ctx.sesiones,
         });
   return `${t(gratis, { fecha: fecha(limiteGratis) })} ${segunda}`;
+}
+
+/**
+ * hz:0e9fdf20:D4: qué puede perder de lo que paga en línea, depósito o anticipo. Única frase para las tres pantallas. `horas` sin dato
+ * (un SERVIDOR sin D4): no hay frase. 0 o `null`: sólo si no asiste. `monto` ya con formato; `null` = precios escondidos o
+ * ya pagado: «tu pago».
+ */
+export function lineaDelDeposito(
+  t: TFunction,
+  horas: number | null | undefined,
+  monto: string | null,
+): string | null {
+  if (horas === undefined) return null;
+  const que =
+    monto === null
+      ? t("deposit.forfeitPaid")
+      : t("deposit.forfeitAmount", { monto });
+  return horas !== null && horas > 0
+    ? t("deposit.forfeitWindow", { horas, monto: que })
+    : t("deposit.forfeitNoShow", { monto: que });
+}
+
+/** Antes de reservar: lo mismo que el SERVIDOR manda después en `depositForfeitHours`. */
+export function horasDelDeposito(
+  p: PublicCancellationPolicy | null | undefined,
+): number | null | undefined {
+  if (p?.forfeitDeposit === undefined) return undefined;
+  return p.forfeitDeposit ? (p.minHoursBeforeStart ?? 0) : null;
 }

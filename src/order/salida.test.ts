@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE, ApiError, getMenu, quote } from './api'
 import { cuandoSales, getSalida, ligaDeSalida, lineaDeEspera, modoDeSalida } from './salida'
-import { beginAttempt, pendingAttempt, settleAttempt } from './attempt'
+import { abrirIntento, beginAttempt, intentosSinResolver, pendingAttempt, soltarIntento } from './attempt'
 import { abrirPagina, ambitoDeSalida, guardarSesion, leerSesion, paginaDe, soltarLaPagina } from '../lib/sesionDeCliente'
 import { horaDeLaClase } from '../components/ClassDetailView'
 import { createT } from '../i18n'
@@ -128,25 +128,25 @@ describe('el intento de una salida, aparte del de la tienda y del de otra salida
 
   it('cada uno recupera sólo el suyo, y soltar uno no toca los demás', () => {
     const { modalidad, salidaCodigo, salidaVista, ...normal } = cuerpo()
-    const tienda = beginAttempt('studio-a', normal, 'tok')!
+    const tienda = abrirIntento('studio-a', normal)!
     expect(pendingAttempt(UNA)).toBeNull()
     const una = beginAttempt(UNA, cuerpo(), 'tok')!
     const otra = beginAttempt(OTRA, cuerpo({ salidaCodigo: 'OK-2' }), 'tok')!
     expect(new Set([tienda.key, una.key, otra.key]).size).toBe(3)
-    settleAttempt(UNA)
+    soltarIntento(UNA)
     expect(pendingAttempt(UNA)).toBeNull()
     expect(pendingAttempt(OTRA)?.key).toBe(otra.key)
-    expect(pendingAttempt('studio-a')?.key).toBe(tienda.key)
+    expect(intentosSinResolver('studio-a').map(i => i.key)).toEqual([tienda.key])
   })
 
-  it('no se comparte entre pestañas (el SERVIDOR ya admite uno por reserva); «al llegar» sin salida, sí', () => {
+  it('no se comparte entre pestañas (el SERVIDOR ya admite uno por reserva); el de la tienda normal, sí', () => {
     const { salidaCodigo, salidaVista, ...sinSalida } = cuerpo()
-    const una = beginAttempt(UNA, cuerpo(), 'tok', 'id-ana')!
-    const tienda = beginAttempt('studio-a', sinSalida, 'tok', 'id-ana')!
-    expect(beginAttempt(UNA, cuerpo(), 'tok', 'id-ana')!.key).toBe(una.key) // en su pestaña, el mismo
+    const una = beginAttempt(UNA, cuerpo(), 'tok')!
+    const tienda = abrirIntento('studio-a', sinSalida)!
+    expect(beginAttempt(UNA, cuerpo(), 'tok')!.key).toBe(una.key) // en su pestaña, el mismo
     sessionStorage.clear() // otra pestaña del mismo navegador
-    expect(beginAttempt(UNA, cuerpo(), 'tok', 'id-ana')!.key).not.toBe(una.key)
-    expect(beginAttempt('studio-a', sinSalida, 'tok-renovado', 'id-ana')!.key).toBe(tienda.key)
+    expect(beginAttempt(UNA, cuerpo(), 'tok')!.key).not.toBe(una.key)
+    expect(intentosSinResolver('studio-a').map(i => i.key)).toEqual([tienda.key])
   })
 
   it('«Cerrar sesión» se lleva los de todas las salidas de ese negocio (sus datos y su sesión), no los de otro', () => {

@@ -40,17 +40,62 @@ describe('reservation language matches the widget', () => {
     expect(screen.getByText(date)).toBeTruthy()
     expect(screen.getByText(time)).toBeTruthy()
   })
+})
+
+// hz:dfe25992:D37: salían apagados y la razón iba en el `title`: en un teléfono no se ve.
+describe('lo que ya no puede hacer en línea se lee en la página, no en el title de un botón gris', () => {
+  type Motivo = NonNullable<PublicReservationDetail['cancellation']>['reason']
+  const abre = async (cancela: boolean, reason: Motivo, cambia: boolean, o: { locale?: 'es' | 'en'; phone?: string; status?: string; motivoCambio?: string } = {}) => {
+    const locale = o.locale ?? 'es', r = detail('PAID', o.status)
+    r.cancellation = { ...r.cancellation!, allowed: cancela, reason }
+    r.reschedule = { allowed: cambia, kind: 'appointment', minHoursBeforeStart: 2, productId: 'p', ...(o.motivoCambio && { reason: o.motivoCambio }) }
+    vi.mocked(api.getReservation).mockResolvedValue(r)
+    const { container } = render(<ManageBooking {...props} venueInfo={{ ...venue, phone: o.phone ?? null }} locale={locale} t={createT(locale)} />); await flush()
+    return container
+  }
+  const botones = () => (screen.getAllByRole('button') as HTMLButtonElement[])
+    .filter(b => /Cambiar horario|Cancelar|Change time|Cancel/.test(b.textContent!)).map(b => b.textContent + (b.disabled ? ' (gris)' : ''))
+  const YA_NO = 'Ya no se puede cambiar ni cancelar en línea. Si lo necesitas, contacta al negocio.'
 
   it.each([
-    ['es', 'Cancelar Reservación', 'Solo puedes cancelar hasta 2h antes del inicio.'],
-    ['en', 'Cancel Reservation', 'You can only cancel until 2h before the start.'],
-  ] as const)('explains a disabled cancellation in %s', async (locale, button, explanation) => {
-    const reservation = detail()
-    reservation.cancellation!.allowed = false
-    vi.mocked(api.getReservation).mockResolvedValue(reservation)
-    render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
-    expect(screen.getByRole('button', { name: button }).getAttribute('title')).toBe(explanation)
-    expect(api.cancelReservation).not.toHaveBeenCalled()
+    ['a tiempo', true, null, true, {}, ['Cambiar horario', 'Cancelar Reservación'], null],
+    ['pasó el plazo', false, 'TOO_LATE', false, {}, [], YA_NO],
+    ['ya empezó', false, 'ALREADY_STARTED', false, { motivoCambio: 'ALREADY_STARTED' }, [], YA_NO],
+    ['ya llegó', false, 'NOT_CANCELLABLE_STATUS', false, { status: 'CHECKED_IN' }, [], YA_NO],
+    ['falta el anticipo y ya pasó el plazo: pagar no lo arregla', false, 'TOO_LATE', false, { motivoCambio: 'DEPOSIT_PENDING' }, [], YA_NO],
+    ['falta el anticipo y cancelar está apagado', false, 'NOT_ALLOWED', false, { motivoCambio: 'DEPOSIT_PENDING' }, [], 'Para cambiar o cancelar, contacta al negocio.'],
+    ['cancelar apagado', false, 'NOT_ALLOWED', true, {}, ['Cambiar horario'], 'Para cancelar, contacta al negocio.'],
+    ['cancelar apagado y ya no la puede cambiar', false, 'NOT_ALLOWED', false, {}, [], 'Para cambiar o cancelar, contacta al negocio.'],
+    ['cambiar apagado', true, null, false, {}, ['Cancelar Reservación'], 'Para cambiarla, llama al negocio'],
+    ['pasó el plazo, en inglés', false, 'TOO_LATE', false, { locale: 'en' }, [], 'You can no longer change or cancel online. If you need to, contact the business.'],
+    ['cancelar apagado, en inglés', false, 'NOT_ALLOWED', true, { locale: 'en' }, ['Change time'], 'To cancel, contact the business.'],
+    ['los dos apagados, en inglés', false, 'NOT_ALLOWED', false, { locale: 'en' }, [], 'To change or cancel, contact the business.'],
+    // Recién movida o un SERVIDOR sin razón: no se sabe por qué, así que no se inventa.
+    ['sin razón', false, null, false, {}, ['Cambiar horario (gris)', 'Cancelar Reservación (gris)'], null],
+  ] as const)('%s', async (_caso, cancela, reason, cambia, o, quedan, frase) => {
+    const c = await abre(cancela, reason, cambia, o)
+    expect(botones()).toEqual(quedan)
+    if (frase) expect(screen.getAllByText(frase)).toHaveLength(1)
+    expect(c.textContent!.match(/contacta al negocio|llama al negocio|contact the business|call the business/g)?.length ?? 0).toBe(frase ? 1 : 0)
+    expect(c.querySelector('button[title]')).toBeNull()
+  })
+
+  it('la movieron mientras cancelaba y ya no se puede: el aviso no le pide reintentar', async () => {
+    await abre(true, null, true)
+    const ahora = detail('PAID'); ahora.cancellation = { ...ahora.cancellation!, allowed: false, reason: 'TOO_LATE' }; ahora.reschedule = { allowed: false, minHoursBeforeStart: 2, productId: 'p' }
+    vi.mocked(api.getReservation).mockResolvedValue(ahora)
+    vi.mocked(api.cancelReservation).mockRejectedValue(Object.assign(new Error('x'), { status: 409, data: { code: 'RESERVATION_CHANGED' } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: createT('es')('manage.cancelConfirm') })); await flush()
+    expect(screen.getByText(YA_NO)).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe('Tu reserva cambió. Revisa cómo quedó.')
+  })
+
+  it('con teléfono se puede llamar desde ahí; sin nada que explicar, no sale', async () => {
+    await abre(false, 'TOO_LATE', false, { phone: '+52 55 1234 5678' })
+    expect(screen.getByRole('link', { name: '+52 55 1234 5678' }).getAttribute('href')).toBe('tel:+525512345678')
+    cleanup(); await abre(true, null, true, { phone: '+52 55 1234 5678' })
+    expect(screen.queryByRole('link')).toBeNull()
   })
 })
 
@@ -66,8 +111,8 @@ describe('financial source of truth and one bounded read round', () => {
   it.each([
     ['PAID', 'CANCELLED', 'Pago recibido'], ['PENDING', 'CONFIRMED', 'Aún no se confirma'],
     ['PENDING', 'PENDING', 'Esperando tu pago. Si no lo terminas, tu lugar se libera solo cuando venza el enlace de pago'],
-    ['REFUNDED', 'CONFIRMED', 'Depósito reembolsado'], ['FORFEITED', 'CONFIRMED', 'Depósito retenido'],
-    ['EXPIRED', 'CONFIRMED', 'El plazo del depósito expiró'], ['DISPUTED', 'CONFIRMED', 'Depósito en disputa'],
+    ['REFUNDED', 'CONFIRMED', 'Depósito reembolsado'], ['FORFEITED', 'CONFIRMED', 'El negocio se quedó con tu depósito.'],
+    ['EXPIRED', 'CONFIRMED', 'El plazo del depósito expiró'], ['DISPUTED', 'CONFIRMED', 'Reclamaste este pago a tu banco.'],
     ['CARD_HOLD', 'CONFIRMED', 'Retención de tarjeta'],
     ['NEW_STATUS', 'CONFIRMED', 'Aún no pudimos confirmar el estado del depósito'],
     ['constructor', 'CONFIRMED', 'Aún no pudimos confirmar el estado del depósito'],
@@ -121,7 +166,7 @@ describe('financial source of truth and one bounded read round', () => {
   })
   it.each([
     ['REFUNDED', 'CANCELLED', 'Depósito reembolsado'], ['PAID', 'CONFIRMED', 'Pago recibido'], ['PAID', 'CANCELLED', 'Pago recibido'],
-    ['EXPIRED', 'CANCELLED', 'El plazo del depósito expiró'], ['FORFEITED', 'CANCELLED', 'Depósito retenido'],
+    ['EXPIRED', 'CANCELLED', 'El plazo del depósito expiró'], ['FORFEITED', 'CANCELLED', 'El negocio se quedó con tu depósito.'],
     ['PENDING', 'CANCELLED', 'Aún no se confirma'],
   ])('D681 (Codex #6): volvió por «atrás» pero el depósito está %s y la reserva %s: manda el depósito, nunca «No se completó»', async (financial, administrative, notice) => {
     vi.mocked(api.getReservation).mockResolvedValue(detail(financial, administrative))
@@ -296,6 +341,89 @@ describe('D679 · cancelar una reserva pagada con un Ilimitado', () => {
   })
 })
 
+// hz:0e9fdf20:D4: lo que pagó al reservar en línea también lo puede perder; se lo dice la misma frase que leyó antes de pagar, ya sin
+// cifra: el negocio pudo devolverle una parte desde su propio Stripe y ya no tiene los $300.
+describe('D4 · qué puede perder de lo que ya pagó en línea', () => {
+  const pagado = (cambios: Partial<PublicReservationDetail> = {}) => ({ ...detail('PAID'), depositAmount: 300, depositForfeitHours: 2, ...cambios })
+  const abrir = async (reserva: PublicReservationDetail) => {
+    vi.mocked(api.getReservation).mockResolvedValue(reserva)
+    render(<ManageBooking {...props} />); await flush()
+  }
+
+  it.each([
+    ['una cita', { status: 'CONFIRMED' }],
+    ['una cita por confirmar', { status: 'PENDING' }],
+    ['una clase', { status: 'CONFIRMED', className: 'Lagree', reschedule: { allowed: true, kind: 'class' as const, minHoursBeforeStart: 2, productId: 'p' } }],
+  ])('%s ya pagada: la frase sin cifra, también con el cuadro de cancelar abierto', async (_caso, cambios) => {
+    vi.mocked(api.getReservation).mockResolvedValue(pagado(cambios))
+    for (const [locale, frase] of [
+      ['es', 'Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con tu pago.'],
+      ['en', 'If you cancel less than 2 h before or don’t show up, the business may keep your payment.'],
+    ] as const) {
+      const t = createT(locale)
+      render(<ManageBooking {...props} locale={locale} t={t} />); await flush()
+      const sinCifra = () => { expect(screen.getByText(frase)).toBeTruthy(); expect(document.body.textContent).not.toContain('$') }
+      sinCifra()
+      fireEvent.click(screen.getByRole('button', { name: t('manage.cancelButton') })); await flush()
+      expect(screen.getByRole('button', { name: t('manage.cancelConfirm') })).toBeTruthy()
+      sinCifra()
+      cleanup()
+    }
+  })
+
+  it.each([
+    ['cancelada', { status: 'CANCELLED' }],
+    ['no asistió', { status: 'NO_SHOW' }],
+    ['ya llegó', { status: 'CHECKED_IN' }],
+    ['terminada', { status: 'COMPLETED' }],
+    ['en devolución', { refundStatus: 'PENDING' }],
+    ['devolución rechazada', { refundStatus: 'FAILED' }],
+    ['retenido', { depositStatus: 'FORFEITED' }],
+    ['sin pagar todavía', { depositStatus: 'PENDING', status: 'PENDING' }],
+    ['un SERVIDOR sin D4 no manda `depositForfeitHours`', { depositForfeitHours: undefined }],
+  ])('sin la frase: %s', async (_caso, cambios) => {
+    await abrir(pagado(cambios))
+    expect(screen.getByText('OWN-A')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('puede quedarse')
+  })
+
+  it('mientras cancela y no sabemos cómo quedó: sin la frase', async () => {
+    vi.mocked(api.cancelReservation).mockReturnValue(new Promise(() => {}))
+    await abrir(pagado())
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(document.body.textContent).not.toContain('puede quedarse')
+  })
+})
+
+// hz:0e9fdf20:D4: pagó, ya no va a ir y el negocio no ha dicho qué hace con el dinero: «Pago recibido» no le contestaba nada.
+// Ni sin decidir ni ya decidido dice cuánto: el negocio pudo devolver una parte desde su propio Stripe y la cifra sería falsa.
+describe('D4 · el negocio todavía no decide qué pasa con su dinero', () => {
+  // Con el anticipo que pidió el personal: `ManageBooking.anticipo.test.tsx`, «sin decidir».
+  it.each(['CANCELLED', 'NO_SHOW'])('%s: lo dice, sin «Pago recibido»', async status => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', status), depositAmount: 300, depositPendingDecision: true, depositForfeitHours: 2 })
+    for (const [locale, texto] of [
+      ['es', 'El negocio todavía no decide qué pasa con tu depósito.'], ['en', 'The business hasn’t decided yet what happens with your deposit.'],
+    ] as const) {
+      render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
+      expect(screen.getByRole('status').textContent).toBe(texto)
+      expect(document.body.textContent).not.toMatch(/Pago recibido|Payment received|puede quedarse|may keep|\$/)
+      cleanup()
+    }
+  })
+  it.each([['ya decidido', false], ['un SERVIDOR sin D4', undefined]])('%s: como hoy', async (_caso, depositPendingDecision) => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', 'CANCELLED'), depositPendingDecision })
+    render(<ManageBooking {...props} />); await flush()
+    expect(screen.getByRole('status').textContent).toBe('Pago recibido')
+  })
+  it.each([['es', 'El negocio se quedó con tu depósito.'], ['en', 'The business kept your deposit.']] as const)('ya decidió quedárselo (%s)', async (locale, texto) => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('FORFEITED', 'CANCELLED'), depositAmount: 300, depositPendingDecision: false })
+    render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
+    expect(screen.getByRole('status').textContent).toBe(texto)
+    expect(document.body.textContent).not.toContain('$')
+  })
+})
+
 // hz:cf6cbc51:D1 r3 #6: al volver de Stripe, «Tu Reservación» dice también lo que falta pagar en la cita.
 describe('D1 · lo que falta pagar en la cita', () => {
   it('con anticipo pagado y saldo de $250 → «Pago recibido» y «Pagas $250 en la cita»', async () => {
@@ -303,6 +431,20 @@ describe('D1 · lo que falta pagar en la cita', () => {
     render(<ManageBooking {...props} />); await flush()
     expect(screen.getByRole('status').textContent).toContain('Pago recibido')
     expect(screen.getByRole('status').textContent).toContain('Pagas $250 en la cita')
+  })
+  // hz:0e9fdf20:D4: a una clase se llega, no se «paga en la cita».
+  it('una clase a la que ya le devolvieron el pago: «Depósito reembolsado» y «Pagas $300 al llegar a tu clase»', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('REFUNDED', 'CONFIRMED'), className: 'Lagree', aPagarEnLaCita: 300 })
+    for (const [locale, textos] of [['es', 'Depósito reembolsadoPagas $300 al llegar a tu clase'], ['en', 'Deposit refundedYou pay MX$300 when you arrive for your class']] as const) {
+      render(<ManageBooking {...props} locale={locale} t={createT(locale)} />); await flush()
+      expect(screen.getByRole('status').textContent).toBe(textos)
+      cleanup()
+    }
+  })
+  it('una clase pagada completa: nada por pagar', async () => {
+    vi.mocked(api.getReservation).mockResolvedValue({ ...detail('PAID', 'CONFIRMED'), className: 'Lagree', aPagarEnLaCita: null })
+    render(<ManageBooking {...props} />); await flush()
+    expect(screen.getByRole('status').textContent).toBe('Pago recibido')
   })
   // r5 #5: la cancelación ya dijo «CANCELLED»; si la consulta siguiente falla, la ficha no puede seguir en «Confirmada» con saldo.
   it('r5 #5: cancela y falla la consulta siguiente → «Cancelada», sin «Pagas $250 en la cita»', async () => {
@@ -573,6 +715,251 @@ describe('cambiar de clase sin respuesta', () => {
   })
 })
 
+// hz:dfe25992:D31: el SERVIDOR ya contestó que sí, con la hora nueva, y la página tiraba esa respuesta: la ficha seguía con la hora de
+// antes hasta volver a consultar (3 s con internet lento; para siempre si esa consulta fallaba) y nunca decía que el cambio quedó.
+describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la consulta', () => {
+  const scroll = vi.fn()
+  beforeEach(() => { vi.setSystemTime(new Date('2026-10-06T18:00:00Z')); Element.prototype.scrollIntoView = scroll })
+  afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView })
+
+  const cita = { ...detail(null), product: { id: 'p-corte', name: 'Corte', price: 250 },
+    reschedule: { allowed: true, kind: 'appointment', minHoursBeforeStart: 2, productId: 'p-corte' } } as PublicReservationDetail
+  const clase = { ...detail(null), product: { id: 'p-yoga', name: 'Yoga', price: null }, classSessionId: 'cs-actual',
+    reschedule: { allowed: true, kind: 'class', minHoursBeforeStart: 2, productId: 'p-yoga' } } as unknown as PublicReservationDetail
+  const viernes = { startsAt: '2026-10-09T22:00:00Z', endsAt: '2026-10-09T23:00:00Z' }
+  // El texto completo: en Chrome la hora ya termina en punto, y con otro al final se leía «p.m..».
+  const LISTO = 'Listo: tu reserva quedó para el vie 9 de oct a las 04:00 p.m.'
+  const sinLlegar = () => new Promise<PublicReservationDetail>(() => {})
+
+  /** Abre la liga, elige el día 9 a `hora` y confirma. `consulta`: lo que pasa con la lectura de después; `contesta`: cómo la dejó el SERVIDOR. */
+  async function cambiar(reserva: PublicReservationDetail, consulta: () => Promise<PublicReservationDetail>,
+    { locale = 'es' as 'es' | 'en', hora = viernes, contesta = {}, timezone = venue.timezone, confirma = undefined as undefined | (() => ReturnType<typeof api.rescheduleAppointment>) } = {}) {
+    const [cambiarHorario, confirmar] = locale === 'es' ? ['Cambiar horario', 'Confirmar cambio'] : ['Change time', 'Confirm change']
+    vi.mocked(api.getReservation).mockResolvedValueOnce(reserva).mockImplementation(consulta)
+    vi.mocked(api.getAvailability).mockResolvedValue({ date: '2026-10-09', slots: [{ ...hora, available: true, classSessionId: 'cs-otra', capacity: 10, remaining: 5 }] } as any)
+    vi.mocked(api.getRescheduleAvailability).mockResolvedValue({ date: '2026-10-09', slots: [{ ...hora, available: true }] })
+    vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'own-hold', expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 })
+    vi.mocked(api.rescheduleAppointment).mockImplementation(confirma ?? (async () => ({ ...hora, confirmationCode: 'OWN-A', status: 'CONFIRMED', ...contesta })))
+    vi.mocked(api.rescheduleReservation).mockResolvedValue({ ...hora, confirmationCode: 'NEW-C', status: 'CONFIRMED', partySize: 1, spotIds: [], ...contesta })
+    const view = render(<ManageBooking {...props} locale={locale} t={createT(locale)} timezone={timezone} venueInfo={{ ...venue, timezone }} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: cambiarHorario })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: '9' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /^\d\d:\d\d$/ })); await flush()
+    if (reserva.reschedule!.kind === 'appointment') { fireEvent.click(screen.getByRole('button', { name: confirmar })); await flush() }
+    return view
+  }
+  /** La ficha dice el horario nuevo y ya no el de antes (jueves 8, 10 a.m.). */
+  function ensenaElNuevo(folio: string) {
+    expect(screen.getByText('Viernes, 9 de octubre de 2026')).toBeTruthy()
+    expect(screen.getByText('04:00 p.m. - 05:00 p.m.')).toBeTruthy()
+    expect(screen.getByText(folio)).toBeTruthy()
+    expect(screen.getByText('Confirmada')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/8 de oct|10:00/)
+  }
+
+  it('cita, con la consulta sin llegar: la hora nueva y el aviso, nunca la hora de antes', async () => {
+    await cambiar(cita, sinLlegar)
+    ensenaElNuevo('OWN-A')
+    expect(screen.getByRole('status').textContent).toBe(LISTO)
+    expect(api.getReservation).toHaveBeenCalledTimes(2)
+  })
+
+  it('la consulta falla: la hora nueva y el aviso siguen', async () => {
+    await cambiar(cita, () => Promise.reject(new TypeError('Failed to fetch')))
+    expect(screen.getByRole('alert').textContent).toBe('No pudimos consultar la reserva')
+    ensenaElNuevo('OWN-A')
+    expect(screen.getByRole('status').textContent).toBe(LISTO)
+  })
+
+  it('dice la hora que contestó el SERVIDOR, no la que tocó', async () => {
+    await cambiar(cita, sinLlegar, { contesta: { startsAt: '2026-10-09T23:30:00Z', endsAt: '2026-10-10T00:30:00Z' } })
+    expect(screen.getByText('05:30 p.m. - 06:30 p.m.')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('Listo: tu reserva quedó para el vie 9 de oct a las 05:30 p.m.')
+  })
+
+  const avisos = () => screen.queryAllByRole('status').map(s => s.textContent)
+  const SE_CAMBIO = 'Tu reserva se cambió a la clase del vie 9 de oct a las 04:00 p.m.'
+  // La ficha de una clase cambiada trae `changedFrom` y su propio aviso («se cambió a la clase del…»): nunca los dos.
+  it.each([['primer cambio', clase], ['segundo cambio (la ficha ya decía «se cambió…»)', { ...clase, changedFrom: { confirmationCode: 'OLD-A' } }]])(
+    'clase, %s: «Listo» al momento, y sigue siendo el único aviso al llegar la consulta', async (_, reserva) => {
+      const consulta = deferred<PublicReservationDetail>()
+      await cambiar({ ...reserva, status: 'PENDING' }, () => consulta.promise)
+      ensenaElNuevo('NEW-C')
+      expect(avisos()).toEqual([LISTO])
+      consulta.resolve({ ...clase, ...viernes, confirmationCode: 'NEW-C', changedFrom: { confirmationCode: 'OWN-A' } }); await flush()
+      ensenaElNuevo('NEW-C')
+      expect(avisos()).toEqual([LISTO])
+      fireEvent.click(screen.getByRole('button', { name: 'Cambiar horario' })); await flush()
+      expect(avisos()).toEqual([SE_CAMBIO])
+    })
+
+  // Auditoría r1 #1 y #2: el plazo, la devolución y la clase que se excluye eran los de la hora de antes.
+  it.each([['cita', cita], ['clase', clase]])('%s: no deja cancelar ni cambiar con las condiciones de la hora de antes; al llegar la consulta, con las de ahora', async (_, reserva) => {
+    const consulta = deferred<PublicReservationDetail>()
+    const botones = () => ['Cambiar horario', 'Cancelar Reservación'].map(name => screen.getByRole('button', { name }) as HTMLButtonElement)
+    await cambiar({ ...reserva, cancellation: { ...reserva.cancellation!, creditsUsed: 1, creditsRefundable: 1 } }, () => consulta.promise)
+    expect(botones().map(b => [b.disabled, b.title])).toEqual([[true, ''], [true, '']])
+    consulta.resolve({ ...reserva, ...viernes, cancellation: { ...reserva.cancellation!, creditsUsed: 1, creditsRefundable: 0 } }); await flush()
+    expect(botones().map(b => b.disabled)).toEqual([false, false])
+    fireEvent.click(botones()[1])
+    expect(document.body.textContent).not.toContain('te devolvemos 1 de 1')
+  })
+
+  // Auditoría r1 #4: «Listo» es de la hora que eligió ella, no de la que puso RECEPCIÓN después.
+  it.each<[string, PublicReservationDetail, string[]]>([
+    ['cita', cita, []],
+    ['clase', { ...clase, changedFrom: { confirmationCode: 'OWN-A' } }, ['Tu reserva se cambió a la clase del vie 9 de oct a las 05:00 p.m.']],
+  ])('%s: si el negocio la mueve después, al consultar de nuevo ya no dice «Listo»', async (_, reserva, quedan) => {
+    await cambiar(reserva, () => Promise.resolve({ ...reserva, ...viernes }))
+    expect(avisos()).toEqual([LISTO])
+    vi.mocked(api.getReservation).mockResolvedValue({ ...reserva, startsAt: '2026-10-09T23:00:00Z', endsAt: '2026-10-10T00:00:00Z' })
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar de nuevo' })); await flush()
+    expect(screen.getByText('05:00 p.m. - 06:00 p.m.')).toBeTruthy()
+    expect(avisos()).toEqual(quedan)
+  })
+
+  it('la lleva al aviso, una sola vez: el cuadro se cierra con ella hasta abajo', async () => {
+    const consulta = deferred<PublicReservationDetail>()
+    await cambiar(cita, () => consulta.promise)
+    expect(scroll.mock.contexts).toEqual([screen.getByRole('status')])
+    expect(scroll.mock.calls).toEqual([[{ block: 'center', behavior: 'instant' }]])
+    // Con el foco también lo lee un lector de pantalla.
+    expect(document.activeElement).toBe(screen.getByRole('status'))
+    consulta.resolve({ ...cita, ...viernes }); await flush()
+    expect(screen.getByRole('status').textContent).toBe(LISTO)
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+
+  const vencido = { ...cita, cancellation: { ...cita.cancellation!, creditsUsed: 1, creditsLostToExpiry: 1 } }
+  const boton = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  it.each<[string, PublicReservationDetail, (view: { rerender: (ui: any) => void }) => void]>([
+    ['abre «Cambiar horario» otra vez', cita, () => boton('Cambiar horario')],
+    ['lo abre desde el cuadro de cancelar', vencido, () => { boton('Cancelar Reservación'); boton('Cambiar horario') }],
+    ['cancela', cita, () => { boton('Cancelar Reservación'); boton('Confirmar Cancelación') }],
+    ['la página abre otra reserva', cita, view => view.rerender(<ManageBooking {...props} cancelSecret="local-b" />)],
+  ])('el aviso se va si %s', async (_caso, reserva, hace) => {
+    vi.mocked(api.cancelReservation).mockReturnValue(new Promise(() => {}))
+    const view = await cambiar(reserva, () => Promise.resolve({ ...reserva, ...viernes }))
+    expect(screen.getByText(LISTO)).toBeTruthy()
+    hace(view); await flush()
+    expect(screen.queryByText(LISTO)).toBeNull()
+  })
+
+  const NO_SUPIMOS = 'No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa tu reserva antes de repetirlo.'
+  // Como la clase (hz:ea4f509b:D2): la cita decía «Ese horario ya no está disponible» con la hora de antes, y el cambio sí había quedado.
+  // La consulta puede adelantarse al SERVIDOR (Codex r2 #1): enseña la de antes con el aviso, sin soltarle la hora que está confirmando.
+  it.each([
+    ['se pierde la respuesta', new TypeError('Failed to fetch')],
+    ['el SERVIDOR falla', Object.assign(new Error('x'), { status: 503, data: { message: 'Error interno' } })],
+  ])('cita: si %s al confirmar, no dice que la hora se fue ni «Listo»: enseña la reserva como está y, al consultar de nuevo, como quedó', async (_, error) => {
+    let quedo = cita
+    await cambiar(cita, async () => quedo, { confirma: () => Promise.reject(error) })
+    expect(api.getReservation).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert').textContent).toBe(NO_SUPIMOS)
+    expect(screen.getByText('10:00 a.m. - 11:00 a.m.')).toBeTruthy()
+    expect(avisos()).toEqual([])
+    expect(api.rescheduleAppointment).toHaveBeenCalledTimes(1)
+    expect(api.cancelHold).not.toHaveBeenCalled()
+    quedo = { ...cita, ...viernes }
+    boton('Consultar de nuevo'); await flush()
+    ensenaElNuevo('OWN-A')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(avisos()).toEqual([])
+  })
+
+  it('cita: se pierde la respuesta pero el cambio sí quedó: la ficha enseña lo que releyó, con el mismo aviso', async () => {
+    await cambiar(cita, async () => ({ ...cita, ...viernes }), { confirma: () => Promise.reject(new TypeError('Failed to fetch')) })
+    ensenaElNuevo('OWN-A')
+    expect(screen.getByRole('alert').textContent).toBe(NO_SUPIMOS)
+    expect(avisos()).toEqual([])
+  })
+
+  // Visto en una tableta acostada: con la pantalla bajita, la ficha se releía sin que la página volviera arriba y el aviso quedaba sin verse.
+  it.each<[string, () => Promise<PublicReservationDetail>]>([
+    ['al llegar la consulta', async () => cita],
+    ['aunque la consulta también falle', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('cita: si se pierde la respuesta, la lleva a ese aviso %s', async (_, consulta) => {
+    await cambiar(cita, consulta, { confirma: () => Promise.reject(new TypeError('Failed to fetch')) })
+    const aviso = screen.getByText(NO_SUPIMOS)
+    expect(scroll.mock.contexts).toEqual([aviso])
+    expect(document.activeElement).toBe(aviso)
+  })
+
+  const sueltos = () => vi.mocked(api.cancelHold).mock.calls.map(c => c[1])
+  // Codex r2 #2 y #3: desde que se manda la confirmación, la hora apartada es del SERVIDOR.
+  it('cita: si el apartado vence mientras se confirma, ni dice que se agotó el tiempo ni suelta la hora: espera la respuesta', async () => {
+    const respuesta = deferred<Awaited<ReturnType<typeof api.rescheduleAppointment>>>()
+    await cambiar(cita, sinLlegar, { confirma: () => respuesta.promise })
+    await advance(11 * 60_000)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('Aplicando cambio…')).toBeTruthy()
+    respuesta.resolve({ ...viernes, confirmationCode: 'OWN-A', status: 'CONFIRMED' }); await flush()
+    ensenaElNuevo('OWN-A')
+    expect(avisos()).toEqual([LISTO])
+    expect(api.cancelHold).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, () => unknown]>([
+    ['al vencer', async () => {
+      await advance(9 * 60_000)
+      expect(sueltos()).not.toContain('otro-hold')
+      await advance(2 * 60_000)
+      expect(screen.getByRole('alert').textContent).toBe('Se agotó el tiempo para confirmar. Elige el horario de nuevo.')
+    }],
+    ['si elige otro horario', () => boton('Elegir otro horario')],
+    ['si cierra el cambio', () => boton('Atrás')],
+  ])('cita: si el SERVIDOR dice que no, lo dice y suelta la hora; la siguiente que aparta es suya y se suelta %s', async (_, sale) => {
+    const no = 'Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'
+    await cambiar(cita, sinLlegar, { confirma: () => Promise.reject(Object.assign(new Error('x'), { status: 409, data: { message: no } })) })
+    expect(screen.getByRole('alert').textContent).toBe(no)
+    expect(sueltos()).toContain('own-hold')
+    vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'otro-hold', expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 })
+    fireEvent.click(screen.getByRole('button', { name: '9' })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /16:00/ })); await flush()
+    expect(screen.getByText(/^Horario reservado por/)).toBeTruthy()
+    expect(sueltos()).not.toContain('otro-hold')
+    await sale(); await flush()
+    expect(sueltos()).toContain('otro-hold')
+  })
+
+  // Codex r1 #2 con los ids que manda el SERVIDOR: la clase que se quita de la lista es en la que quedó, no la de antes.
+  it('clase: el segundo cambio ya no ofrece la clase en la que quedó y vuelve a ofrecer la de antes', async () => {
+    await cambiar(clase, async () => ({ ...clase, ...viernes, confirmationCode: 'NEW-C', classSessionId: 'cs-otra' }) as PublicReservationDetail)
+    const turno = { available: true, capacity: 10, remaining: 5 }
+    vi.mocked(api.getAvailability).mockResolvedValue({ date: '2026-10-09', slots: [
+      { ...turno, startsAt: '2026-10-09T18:00:00Z', endsAt: '2026-10-09T19:00:00Z', classSessionId: 'cs-actual' }, { ...turno, ...viernes, classSessionId: 'cs-otra' },
+    ] } as any)
+    boton('Cambiar horario'); await flush()
+    fireEvent.click(screen.getByRole('button', { name: '9' })); await flush()
+    expect(screen.getAllByRole('button', { name: /^\d\d:\d\d$/ }).map(b => b.textContent)).toEqual(['12:00'])
+  })
+
+  // Codex r5 #2: también si la hora coincide, con «No se presentó» o ya atendida «Listo» se contradice con la ficha.
+  it.each([['Cancelada', 'CANCELLED'], ['No se presentó', 'NO_SHOW'], ['Llegó', 'CHECKED_IN'], ['Completada', 'COMPLETED']])('la consulta la trae como «%s»: ya no dice «Listo»', async (letrero, status) => {
+    await cambiar(cita, () => Promise.resolve({ ...cita, ...viernes, status }))
+    expect(screen.getByText(letrero)).toBeTruthy()
+    expect(screen.queryByText(/Listo/)).toBeNull()
+  })
+
+  // Codex r6: la confirmación repetida de una clase contesta cómo está hoy, y pudo haber llegado ya. Ni un instante de «Listo».
+  it.each([['Llegó', 'CHECKED_IN'], ['Completada', 'COMPLETED']])('clase: el SERVIDOR contesta que está «%s» → sin «Listo», aunque la consulta no llegue', async (letrero, status) => {
+    await cambiar(clase, sinLlegar, { contesta: { status } })
+    expect(screen.getByText(letrero)).toBeTruthy()
+    expect(screen.queryByText(/Listo/)).toBeNull()
+  })
+
+  it('en inglés', async () => {
+    await cambiar(cita, sinLlegar, { locale: 'en' })
+    expect(screen.getByRole('status').textContent).toBe('Done: your reservation is now on Fri, Oct 9 at 04:00 PM.')
+  })
+
+  it('con el teléfono en otra zona, el día y la hora son los del negocio', async () => {
+    // 11:30 p.m. del viernes en Tijuana; en el teléfono (CDMX) ya son las 12:30 a.m. del sábado.
+    await cambiar(cita, sinLlegar, { timezone: 'America/Tijuana', hora: { startsAt: '2026-10-10T06:30:00Z', endsAt: '2026-10-10T07:30:00Z' } })
+    expect(screen.getByRole('status').textContent).toBe('Listo: tu reserva quedó para el vie 9 de oct a las 11:30 p.m.')
+  })
+})
+
 describe('liga de una reserva cambiada de clase', () => {
   it('enseña la reserva vigente con el aviso de a qué clase pasó, y se puede gestionar', async () => {
     vi.mocked(api.getReservation).mockResolvedValue({
@@ -628,10 +1015,42 @@ describe('liga de una reserva cambiada de clase', () => {
     render(<ManageBooking {...props} />); await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
-    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa y vuelve a intentarlo.')).toBeTruthy()
+    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa cómo quedó.')).toBeTruthy()
     expect(screen.getByText('NEW-C')).toBeTruthy()
     expect(api.getReservation).toHaveBeenCalledTimes(2)
     expect(api.cancelReservation).toHaveBeenCalledTimes(1)
+  })
+
+  // hz:dfe25992:D31 (Codex r2 #4): el aviso es de lo que se leyó entonces; con otra hora en la ficha se contradecían.
+  it('si el negocio la vuelve a mover, al consultar de nuevo sólo se lee la hora de ahora', async () => {
+    const nueva = (startsAt: string) => ({ ...detail(null, 'CONFIRMED'), confirmationCode: 'NEW-C', startsAt, changedFrom: { confirmationCode: 'OWN-A' } }) as PublicReservationDetail
+    vi.mocked(api.getReservation).mockResolvedValueOnce(detail(null, 'CONFIRMED')).mockResolvedValueOnce(nueva('2026-10-10T16:00:00Z')).mockResolvedValue(nueva('2026-10-10T15:00:00Z'))
+    vi.mocked(api.cancelReservation).mockRejectedValue(Object.assign(new Error('La reserva cambió'), {
+      status: 409,
+      data: { code: 'RESERVATION_CHANGED', message: 'La reserva cambió', details: { confirmationCode: 'NEW-C', status: 'CONFIRMED', startsAt: '2026-10-10T16:00:00Z', className: 'Yoga' } },
+    }))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getByRole('alert').textContent).toContain('10:00 a.m.')
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar de nuevo' })); await flush()
+    expect(screen.getByText('Tu reserva se cambió a la clase del sáb 10 de oct a las 09:00 a.m.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('10:00')
+  })
+
+  // Codex r3 #2: el aviso traía la hora del rechazo y la ficha la de la lectura siguiente.
+  it('si el negocio la mueve otra vez justo antes de releer, el aviso dice la hora que enseña la ficha', async () => {
+    vi.mocked(api.getReservation).mockResolvedValueOnce(detail(null, 'CONFIRMED'))
+      .mockResolvedValue({ ...detail(null, 'CONFIRMED'), confirmationCode: 'NEW-D', startsAt: '2026-10-10T17:00:00Z' })
+    vi.mocked(api.cancelReservation).mockRejectedValue(Object.assign(new Error('La reserva cambió'), {
+      status: 409,
+      data: { code: 'RESERVATION_CHANGED', message: 'La reserva cambió', details: { confirmationCode: 'NEW-C', status: 'CONFIRMED', startsAt: '2026-10-10T16:00:00Z', className: 'Yoga' } },
+    }))
+    render(<ManageBooking {...props} />); await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar Reservación' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar Cancelación' })); await flush()
+    expect(screen.getByRole('alert').textContent).toBe('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 11:00 a.m.). Revisa cómo quedó.')
+    expect(screen.getByText('NEW-D')).toBeTruthy()
   })
 
   // Con hz:cf6cbc51:D1: un 409 RESERVATION_CHANGED es final aunque antes hubo una respuesta perdida. No se repite: aviso con la vigente.
@@ -650,7 +1069,7 @@ describe('liga de una reserva cambiada de clase', () => {
     await advance(3_000); await flush()
     expect(api.cancelReservation).toHaveBeenCalledTimes(2)
     expect(vi.mocked(api.cancelReservation).mock.calls.map(c => c[3])).toEqual(['OWN-A', 'OWN-A'])
-    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa y vuelve a intentarlo.')).toBeTruthy()
+    expect(screen.getByText('Tu reserva cambió: ahora es Yoga (sáb 10 de oct, 10:00 a.m.). Revisa cómo quedó.')).toBeTruthy()
     expect(screen.getByText('NEW-C')).toBeTruthy()
     expect(document.body.textContent).not.toContain('Reintentando')
     expect(document.body.textContent).not.toContain('No pudimos confirmar')

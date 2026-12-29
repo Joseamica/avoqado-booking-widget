@@ -236,8 +236,6 @@
     "payAtCounter": "You pay at the counter: card or cash.",
     "nothingToPay": "You don't have to pay anything",
     "cardNeedsAccount": "To pay online, sign in to your account.",
-    "payLocked": "Your order is still on its way: retry or start over.",
-    "payLockedSesion": "Your order is still on its way: sign in again or start over.",
     "payLockedSolo": "Your order is still on its way: you can start over.",
     "payLockedCard": "Your order is still on its way: retry to find out whether it arrived.",
     "payLockedCardSesion": "Your order is still on its way: sign in again to find out whether it arrived.",
@@ -261,6 +259,20 @@
     "sesionCambio": "Your session changed while your order was being sent. If it arrived, you’ll see it in “My account” when you sign in."
   },
   "checkout": {
+    "enviando": "Sending your order…",
+    "comprobando": "Checking your order…",
+    "comprobandoAyuda": "Don't order again: we'll tell you in a moment if it went through.",
+    "comprobandoSinRed": "No connection. As soon as it's back, we'll tell you if your order went through.",
+    "tarda": "We still don't know if your order went through",
+    "tardaAyuda": "We're still checking and will tell you here. Don't order again.",
+    "tardaTelefono": "In a hurry? Ask the business:",
+    "comprobarAhora": "Check now",
+    "carritoCambio": "Your cart changed in another tab. Please review it.",
+    "carritoVacio": "Your cart changed in another tab: it's now empty.",
+    "noLlego": "Your order didn't go through; please confirm it again.",
+    "noLlegoVacio": "Your previous order didn't reach the business. If you still want it, order it again.",
+    "yaMandado": "You had already sent this order. What you were ordering is still in your cart.",
+    "yaMandadoVacio": "You had already sent this order. Anything you changed after that is not in it.",
     "alLlegar": { "submit": "Order and pay on arrival", "estimado": "Estimated total {{total}} · your coupon and points are applied when you pay at the counter", "estimadoSinBeneficios": "Estimated total {{total}} · you pay when you arrive at the counter", "cambio": "How you can order has changed. Review your order and confirm again.", "enEspera": "You already have several orders waiting or with an unfinished payment at this business. Pick them up or finish them before ordering again, or order directly at the counter.", "actualizando": "Updating…" },
     "pending": "Your previous order was not confirmed because of the connection. Retry to find out if it went through.",
     "pendingSesion": "Your session ended before your previous order was confirmed. You're signed in now: retry to finish it.",
@@ -282,7 +294,6 @@
     "cardNotAcceptedOnly": "This business no longer takes cards online.",
     "cardAmountOutOfRange": "This total can't be paid by card online (minimum $10, maximum $50,000).",
     "cardAmountCovered": "Add something else or remove the extra.",
-    "cardProviderUnavailable": "We couldn't open the payment. Try again.",
     "cardNadieUnavailable": "Paying online isn't available right now. You can pay at the counter.",
     "cardNadieBusy": "There are many online payments right now. You can pay at the counter or try again in a few minutes.",
     "cardNadiePending": "You already have unfinished card payments at this business. Pay at the counter or wait a few minutes.",
@@ -401,6 +412,9 @@
         "TRANSFERENCIA": "by bank transfer"
       }
     },
+    "paymentDue": "Your payment is pending",
+    "continuePayment": "Continue to payment",
+    "continuePaymentFailed": "We couldn’t open your payment. Try again in a moment.",
     "cancelPayment": "Cancel the payment",
     "checkedAt": "Updated at {{time}}",
     "folio": {

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Las mismas funciones simuladas sobreviven a `vi.resetModules()` (la «recarga» de la página).
 const api = vi.hoisted(() => ({
   createOrder: vi.fn(),
+  // Sin decir otra cosa, el SERVIDOR contesta que ese pedido no llegó (y su llave queda cerrada).
+  resolveOrder: vi.fn(async (): Promise<import('./api').Desenlace> => ({ estado: 'CERRADO' })),
   requestOrderingOtp: vi.fn(),
   verifyOrderingOtp: vi.fn(),
   getInfo: vi.fn(),
@@ -13,7 +15,7 @@ vi.mock('./api', async () => ({ ...(await vi.importActual<typeof import('./api')
 
 import { ApiError } from './api'
 import {
-  buildOrderBody, checkoutOf, cotizar, cuerpoFijo, entroEnLaTienda, isDefinitive, nav, phoneToVerify, pideRevisar, retry, salioEnLaTienda, send,
+  averiguarAlVolver, buildOrderBody, checkoutOf, cotizar, cuerpoFijo, entroEnLaTienda, isDefinitive, nav, phoneToVerify, pideRevisar, retry, salioEnLaTienda, send,
   storageWorks, submitOrder, verifyPhone,
 } from './checkout'
 import { setAparte, toQuoteItems } from './cart'
@@ -21,10 +23,13 @@ import { createOrderStore, type OrderStore } from './store'
 import { loadLastOrder, loadSession, saveSession } from './session'
 import { aplicarRenovacion, borrarSesion, documentoNuevoParaPruebas, guardarSesion, leerSesion, paginaDe, registrarSalida } from '../lib/sesionDeCliente'
 import { clearCustomerSession, setCustomerSession, tokenParaMandar } from '../state/booking'
-import { beginAttempt, pendingAttempt } from './attempt'
+import { abrirIntento, beginAttempt, intentosSinResolver } from './attempt'
 import { phoneE164 } from './phone'
 import type { CartLine, ProductLine } from './cart'
 import type { CreateOrderBody, CreatedCardOrder, CreatedOrder, Quote, QuoteLine, StoreInfo } from './types'
+
+/** El que no se sabe cómo terminó (aquí hay a lo más uno). */
+const pendingAttempt = (slug: string) => intentosSinResolver(slug)[0] ?? null
 
 const KEY_RE = /^[A-Za-z0-9_-]{32,64}$/
 const PHONE = phoneE164('52', '55 4442 2262')
@@ -134,7 +139,7 @@ describe('submitOrder', () => {
     const { store, body } = setup()
     api.createOrder.mockResolvedValueOnce(created())
     const r = await submitOrder(store, body)
-    expect(r).toEqual({ kind: 'created', order: created() })
+    expect(r).toEqual({ kind: 'created', llave: sent().key, order: created(), items: body.items })
     expect(api.requestOrderingOtp).not.toHaveBeenCalled()
     expect(sent().body).toEqual(body)
     expect(sent().key).toMatch(KEY_RE)
@@ -150,39 +155,6 @@ describe('submitOrder', () => {
     expect(await submitOrder(other.store, other.body)).toEqual({ kind: 'needsOtp' })
     expect(api.createOrder).not.toHaveBeenCalled()
     expect(pendingAttempt(store.slug)).toBeNull()
-  })
-
-  it('red caída y reintento ⇒ misma llave y mismo cuerpo, aunque se le pase otro', async () => {
-    const { store, body } = setup()
-    api.createOrder.mockRejectedValueOnce(offline()).mockResolvedValueOnce(created({ replay: true }))
-    const r1 = await submitOrder(store, body)
-    expect(r1).toEqual({ kind: 'error', message: 'Sin conexión. Revisa tu internet y vuelve a intentar.', retryable: true })
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
-    const r2 = await submitOrder(store, { ...body, expectedTotal: '999.00' })
-    expect(r2.kind).toBe('created')
-    expect(sent(1).key).toBe(sent(0).key)
-    expect(sent(1).body).toEqual(sent(0).body)
-  })
-
-  it('red caída, recarga (módulos nuevos) y carrito editado ⇒ el siguiente envío lleva el cuerpo y la llave ORIGINALES', async () => {
-    const { store, body } = setup()
-    api.createOrder.mockRejectedValueOnce(offline())
-    await submitOrder(store, body)
-    const original = sent(0)
-
-    vi.resetModules()
-    const fresh = await import('./checkout')
-    const { createOrderStore: freshStore } = await import('./store')
-    const reloaded = freshStore(store.slug, { locale: 'es' })
-    reloaded.cart.value = [line({ productId: 'p-taco', quantity: 5 })]
-    reloaded.quote.value = quoteOf(300)
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-
-    const r = await fresh.submitOrder(reloaded, fresh.buildOrderBody(reloaded, { customer: { name: 'Otro', phone: PHONE }, note: null }))
-    expect(r.kind).toBe('created')
-    expect(sent(1).key).toBe(original.key)
-    expect(sent(1).body).toEqual(original.body)
-    expect(sent(1).body.items[0].productId).toBe('p-flauta')
   })
 
   it('PRICE_CHANGED ⇒ devuelve la cotización nueva, borra el intento y NO vuelve a llamar sin un toque', async () => {
@@ -203,33 +175,35 @@ describe('submitOrder', () => {
     expect(pendingAttempt(store.slug)).toBeNull()
   })
 
-  it('401 ⇒ borra la sesión, conserva el intento y, tras verificar, reintenta el MISMO intento con el token nuevo', async () => {
+  it('401 ⇒ borra la sesión y pide el código; tras verificar, sale otro intento con lo mismo y la sesión nueva', async () => {
     const { store, body } = setup()
     api.createOrder.mockRejectedValueOnce(new ApiError('Token inválido', 401, 'CUSTOMER_TOKEN_INVALID'))
     expect(await submitOrder(store, body)).toEqual({ kind: 'needsOtp' })
     expect(loadSession(store.slug)).toBeNull()
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
+    expect(api.resolveOrder).toHaveBeenCalledWith(store.slug, sent(0).key) // nada se creó: ese intento quedó cerrado
+    expect(pendingAttempt(store.slug)).toBeNull()
 
     api.verifyOrderingOtp.mockResolvedValueOnce(sesion('tok-2'))
     await verifyPhone(store, phoneToVerify(store)!, '123456')
     api.createOrder.mockResolvedValueOnce(created())
     expect((await submitOrder(store, body)).kind).toBe('created')
-    expect(sent(1).key).toBe(sent(0).key)
+    expect(sent(1).key).not.toBe(sent(0).key)
     expect(sent(1).body).toEqual(sent(0).body)
     expect(sent(1).token).toBe('tok-2')
     // W2: el código deja la sesión ÚNICA (la que también abre «Mi cuenta» y reservas), no la de pedidos de hoy.
     expect(leerSesion(store.slug)).toMatchObject({ token: 'tok-2', contactos: [{ tipo: 'PHONE', valor: PHONE }] })
     expect(localStorage.getItem(`avq_order_session:${store.slug}`)).toBeNull()
 
-    // W1: un 401 con la sesión única la borra (y se pide el código otra vez), sin perder el intento.
+    // W1: un 401 con la sesión única la borra (y se pide el código otra vez). Otra compra: con sus propios renglones.
+    store.cart.value = [line({ lineId: 'otra' })]
     api.createOrder.mockRejectedValueOnce(new ApiError('Sesión vieja', 401, 'CUSTOMER_TOKEN_INVALID'))
     expect(await submitOrder(store, body)).toEqual({ kind: 'needsOtp' })
     expect(sent(2).token).toBe('tok-2')
     expect(leerSesion(store.slug)).toBeNull()
-    expect(pendingAttempt(store.slug)).not.toBeNull()
+    expect(pendingAttempt(store.slug)).toBeNull()
   })
 
-  it('alcance A: un 401 con la sesión vieja pide el código sin reenviar (ni con otra sesión ni con la vieja) y conserva carrito e intento', async () => {
+  it('alcance A: un 401 con la sesión vieja pide el código sin reenviar (ni con otra sesión ni con la vieja) y conserva el carrito', async () => {
     const { store, body } = setup({ sessionPhone: null, antes: slug => guardarSesion(slug, { ...sesion('tok-vieja'), guardadaEn: Date.now() } as any) })
     api.createOrder.mockImplementationOnce(async () => {
       // Otra pestaña entró (otra prueba del teléfono: otra sesión, no una renovación).
@@ -238,7 +212,7 @@ describe('submitOrder', () => {
     })
     expect(await submitOrder(store, body)).toEqual({ kind: 'needsOtp' })
     expect(api.createOrder).toHaveBeenCalledTimes(1)
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
+    expect(pendingAttempt(store.slug)).toBeNull()
     expect(store.cart.value).toHaveLength(1)
     expect(leerSesion(store.slug)?.token).toBe('tok-nueva') // la de la otra pestaña no se borra
   })
@@ -264,12 +238,12 @@ describe('submitOrder', () => {
     expect((await import('./session')).loadSession(store.slug)).toBeNull()
   })
 
-  it('codex-r4 R4-4: 401 CUSTOMER_INACTIVE también suelta la sesión rechazada (el intento queda)', async () => {
+  it('codex-r4 R4-4: 401 CUSTOMER_INACTIVE también suelta la sesión rechazada', async () => {
     const { store, body } = setup({ sessionPhone: null, antes: slug => guardarSesion(slug, { ...sesion('tok-1'), guardadaEn: Date.now() } as any) })
     api.createOrder.mockRejectedValueOnce(new ApiError('Esta cuenta está desactivada', 401, 'CUSTOMER_INACTIVE'))
     expect((await submitOrder(store, body)).kind).toBe('error')
     expect(leerSesion(store.slug)).toBeNull()
-    expect(pendingAttempt(store.slug)).not.toBeNull()
+    expect(pendingAttempt(store.slug)).toBeNull()
   })
 
   it('codex-r2: pedir en «Mi equipo» manda la sesión vigente al momento de mandar', async () => {
@@ -279,10 +253,10 @@ describe('submitOrder', () => {
     expect(sent().token).toBe('tok-vigente')
   })
 
-  it('200 replay:true (el reintento recupera su pedido, aun con el plan vencido) ⇒ created', async () => {
+  it('200 replay:true ⇒ created', async () => {
     const { store, body } = setup()
     api.createOrder.mockResolvedValueOnce(created({ replay: true, status: 'ACCEPTED' }))
-    expect(await submitOrder(store, body)).toEqual({ kind: 'created', order: created({ replay: true, status: 'ACCEPTED' }) })
+    expect(await submitOrder(store, body)).toMatchObject({ kind: 'created', order: created({ replay: true, status: 'ACCEPTED' }) })
     expect(pendingAttempt(store.slug)).toBeNull()
   })
 
@@ -299,19 +273,11 @@ describe('submitOrder', () => {
     expect(api.createOrder).not.toHaveBeenCalled()
   })
 
-  it('502 de un proxy ⇒ no definitivo: el intento queda y se puede reintentar igual', async () => {
-    const { store, body } = setup()
-    api.createOrder.mockRejectedValueOnce(new ApiError('HTTP 502', 502))
-    const r = await submitOrder(store, body)
-    expect(r).toMatchObject({ kind: 'error', retryable: true })
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
-  })
-
-  it('429 en texto plano («HTTP 429») ⇒ el texto sale del code, no del message; el intento queda', async () => {
+  it('429 en texto plano («HTTP 429») ⇒ el texto sale del code, no del message; antes se cierra esa llave', async () => {
     const { store, body } = setup()
     api.createOrder.mockRejectedValueOnce(new ApiError('HTTP 429', 429, 'RATE_LIMIT_EXCEEDED'))
-    expect(await submitOrder(store, body)).toEqual({ kind: 'error', message: 'Demasiados intentos. Espera un minuto.', retryable: true })
-    expect(pendingAttempt(store.slug)).not.toBeNull()
+    expect(await submitOrder(store, body)).toEqual({ kind: 'error', message: 'Demasiados intentos. Espera un minuto.', retryable: false })
+    expect(pendingAttempt(store.slug)).toBeNull()
   })
 
   it('TOO_MANY_PENDING_ORDERS ⇒ su texto y el intento se borra', async () => {
@@ -330,24 +296,14 @@ describe('submitOrder', () => {
     expect(pendingAttempt(store.slug)).toBeNull()
   })
 
-  it('W1: 404 VENUE_NOT_FOUND SIN marca final ⇒ el intento NO se resuelve (misma llave), error con «Reintentar» y el texto del restaurante', async () => {
+  it('W1: 404 VENUE_NOT_FOUND SIN marca final no decide solo: se cierra la llave y luego se dice, con el texto del restaurante', async () => {
     const { store, body } = setup()
     api.createOrder.mockRejectedValueOnce(new ApiError('Negocio no encontrado', 404, 'VENUE_NOT_FOUND'))
     const r = await submitOrder(store, body)
-    expect(r).toEqual({ kind: 'error', message: 'No encontramos este negocio.', retryable: true })
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
-    expect(loadLastOrder(store.slug)).toBeNull()
-  })
-
-  it('W1: tras un 404 sin marca, el reintento (aunque vuelva el slug) lleva la MISMA llave y el MISMO cuerpo, y recupera el pedido', async () => {
-    const { store, body } = setup()
-    api.createOrder.mockRejectedValueOnce(new ApiError('x', 404, 'VENUE_NOT_FOUND')).mockResolvedValueOnce(created({ replay: true }))
-    await submitOrder(store, body)
-    const r = await submitOrder(store, { ...body, expectedTotal: '999.00' })
-    expect(r.kind).toBe('created')
-    expect(sent(1).key).toBe(sent(0).key)
-    expect(sent(1).body).toEqual(sent(0).body)
+    expect(r).toEqual({ kind: 'error', message: 'No encontramos este negocio.', retryable: false })
+    expect(api.resolveOrder).toHaveBeenCalledWith(store.slug, sent(0).key)
     expect(pendingAttempt(store.slug)).toBeNull()
+    expect(loadLastOrder(store.slug)).toBeNull()
   })
 
   it('W1: 404 con final:true ⇒ el intento SÍ se resuelve (el rechazo quedó guardado) y no hay «Reintentar»', async () => {
@@ -452,34 +408,6 @@ describe('send (lo que ve la tienda)', () => {
     store.dispose()
   })
 
-  it('con un intento pendiente (también tras recargar) el aviso aparece y «Reintentar» manda ese intento', async () => {
-    const { store, body } = setup()
-    api.createOrder.mockRejectedValueOnce(offline())
-    await send(store, body)
-    vi.resetModules()
-    const fresh = await import('./checkout')
-    const { createOrderStore: freshStore } = await import('./store')
-    const reloaded: OrderStore = freshStore(store.slug, { locale: 'es' })
-    expect(fresh.checkoutOf(reloaded).pending.value).toBe(true)
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    await fresh.retry(reloaded)
-    expect(sent(1).key).toBe(sent(0).key)
-    expect(fresh.checkoutOf(reloaded).pending.value).toBe(false)
-  })
-
-  it('W1: 404 sin marca ⇒ la tienda muestra el error con «Reintentar», el intento sigue pendiente y reintentar manda la misma llave', async () => {
-    const { store, body } = setup()
-    api.createOrder.mockRejectedValueOnce(new ApiError('x', 404, 'VENUE_NOT_FOUND'))
-    await send(store, body)
-    expect(checkoutOf(store).feedback.value).toEqual({ kind: 'error', message: 'No encontramos este negocio.', retryable: true })
-    expect(checkoutOf(store).pending.value).toBe(true)
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    await retry(store)
-    expect(sent(1).key).toBe(sent(0).key)
-    expect(store.screen.value).toBe('tracking')
-    expect(checkoutOf(store).pending.value).toBe(false)
-  })
-
   it('«Reintentar» sin intento pendiente no inventa uno nuevo', async () => {
     const { store } = setup()
     await retry(store)
@@ -516,45 +444,32 @@ describe('ronda 1 de arreglos', () => {
     expect((await submitOrder(store, body)).kind).toBe('created')
   })
 
-  it('401 CUSTOMER_INACTIVE ⇒ «Tu cuenta está desactivada…», sin pedir código, y el intento queda', async () => {
+  it('401 CUSTOMER_INACTIVE ⇒ «Tu cuenta está desactivada…», sin pedir código', async () => {
     const { store, body } = setup()
     api.createOrder.mockRejectedValueOnce(new ApiError('Cuenta desactivada', 401, 'CUSTOMER_INACTIVE'))
     expect(await submitOrder(store, body)).toEqual({
       kind: 'error', message: 'Tu cuenta está desactivada en este negocio.', retryable: false,
     })
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
+    expect(pendingAttempt(store.slug)).toBeNull()
   })
 
-  it('created de un intento viejo con el carrito ya editado ⇒ el carrito nuevo NO se vacía', async () => {
+  it('W8: PRICE_CHANGED de lo que ya no es el carrito de la pantalla ⇒ no ofrece «Confirmar» lo viejo: «revisa tu pedido» y al carrito', async () => {
     const { store, body } = setup()
-    api.createOrder.mockRejectedValueOnce(offline())
-    await send(store, body)
     const edited = [line({ productId: 'p-taco', quantity: 4 })]
-    store.cart.value = edited
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    await retry(store)
-    expect(store.screen.value).toBe('tracking')
-    expect(store.cart.value).toEqual(edited)
-  })
-
-  it('W8: PRICE_CHANGED de un intento viejo con el carrito ya editado ⇒ no ofrece «Confirmar» lo viejo: «revisa tu pedido» y al carrito', async () => {
-    const { store, body } = setup()
-    api.createOrder.mockRejectedValueOnce(offline())
-    await send(store, body)
-    const edited = [line({ productId: 'p-taco', quantity: 4 })]
-    store.cart.value = edited
-    store.quote.value = quoteOf(400)
     store.go('details')
-    api.createOrder.mockRejectedValueOnce(new ApiError('x', 409, 'PRICE_CHANGED', { quote: quoteOf(190) }))
-    await retry(store)
+    api.createOrder.mockImplementationOnce(async () => {
+      store.cart.value = edited
+      store.quote.value = quoteOf(400)
+      throw new ApiError('x', 409, 'PRICE_CHANGED', { quote: quoteOf(190) })
+    })
+    await send(store, body)
     expect(checkoutOf(store).feedback.value).toEqual({ kind: 'error', message: 'El precio cambió; revisa tu pedido.', retryable: false })
     expect(store.screen.value).toBe('cart')
     expect(store.quote.value).toBeNull()
     expect(store.cart.value).toEqual(edited)
-    // El intento viejo quedó resuelto (el servidor no creó nada) y nadie lo vuelve a mandar.
     expect(pendingAttempt(store.slug)).toBeNull()
     await flush()
-    expect(api.createOrder).toHaveBeenCalledTimes(2)
+    expect(api.createOrder).toHaveBeenCalledTimes(1)
   })
 
   it('W3: 409 ORDERING_PAUSED después de verificar el código ⇒ vuelve al carrito, intacto, con el estado nuevo de la tienda', async () => {
@@ -575,7 +490,7 @@ describe('ronda 1 de arreglos', () => {
 
   it('send deja busy en false aunque algo lance', async () => {
     const { store } = setup()
-    await expect(send(store, null as any)).rejects.toThrow()
+    await expect(send(store, { items: toQuoteItems(store.cart.value) } as any)).rejects.toThrow()
     expect(checkoutOf(store).busy.value).toBe(false)
   })
 })
@@ -654,20 +569,6 @@ describe('fase 2: pagar con tarjeta', () => {
     await send(store, body)
     expect(assign).not.toHaveBeenCalled()
     expect(store.screen.value).toBe('tracking')
-  })
-
-  it('502 CARD_PROVIDER_UNAVAILABLE ⇒ «No pudimos abrir el pago…» con «Reintentar»; el reintento lleva la MISMA llave', async () => {
-    const { store, body, assign } = card()
-    api.createOrder.mockRejectedValueOnce(new ApiError('No pudimos abrir la página de pago.', 502, 'CARD_PROVIDER_UNAVAILABLE'))
-    await send(store, body)
-    expect(checkoutOf(store).feedback.value).toEqual({ kind: 'error', message: 'No pudimos abrir el pago. Intenta de nuevo.', retryable: true })
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
-    api.createOrder.mockResolvedValueOnce(draft({ replay: true }))
-    await retry(store)
-    expect(sent(1).key).toBe(sent(0).key)
-    expect(sent(1).body).toEqual(sent(0).body)
-    expect(sent(1).token).toBeUndefined()
-    expect(assign).toHaveBeenCalledWith(URL_PAGO)
   })
 
   it('400 CARD_AMOUNT_OUT_OF_RANGE ⇒ su texto, sin «Reintentar», y el intento se borra', async () => {
@@ -792,16 +693,6 @@ describe('fase 2: pagar con tarjeta', () => {
       expect(assign).toHaveBeenLastCalledWith(URL_PAGO)
     })
 
-    it('la respuesta de la primera se perdió (su intento sigue pendiente): la segunda manda ESA llave', async () => {
-      const { store, body } = card()
-      api.createOrder.mockRejectedValueOnce(offline())
-      await send(store, body)
-      const tab2 = otraPestana(store.slug)
-      api.createOrder.mockResolvedValueOnce(draft())
-      await send(tab2.store, tab2.body)
-      expect(sent(1).key).toBe(sent(0).key)
-    })
-
     it('otro carrito: otra compra, con su llave', async () => {
       const { store, body } = card()
       api.createOrder.mockResolvedValueOnce(draft())
@@ -831,22 +722,13 @@ describe('fase 2: pagar con tarjeta', () => {
       expect(sent(3).key).toBe(sent(2).key)
       expect(b2.store.screen.value).toBe('tracking')
       const b3 = otraPestana(b.store.slug)
+      b3.store.cart.value = [line({ lineId: 'otra' })] // con los mismos renglones sería la duplicada: vería ése (`desenlace.test.ts`)
       api.createOrder.mockResolvedValueOnce(draft({ trackingToken: 'F'.repeat(32) }))
       await send(b3.store, b3.body)
       expect(sent(4).key).not.toBe(sent(2).key)
     })
   })
 
-  it('un intento pendiente de tarjeta tras recargar se reintenta igual, sin pedir el código', async () => {
-    const { store, body } = card()
-    api.createOrder.mockRejectedValueOnce(offline())
-    await send(store, body)
-    api.createOrder.mockResolvedValueOnce(draft({ replay: true }))
-    // Otro cuerpo (al recoger) en pantalla: se manda el pendiente, con su modo y su llave.
-    await submitOrder(store, buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null }))
-    expect(sent(1).body.paymentMode).toBe('CARD_ONLINE')
-    expect(sent(1).key).toBe(sent(0).key)
-  })
 })
 
 describe('«Nadie»: pedido anónimo (sin teléfono)', () => {
@@ -866,54 +748,12 @@ describe('«Nadie»: pedido anónimo (sin teléfono)', () => {
     expect(sent().token).toBeUndefined()
   })
 
-  it('reintento anónimo: el negocio cambió a «Mi equipo» y la clienta recargó ⇒ MISMO cuerpo y MISMA llave, sin pedir código, y recibe SU folio', async () => {
+  it('401 PHONE_VERIFICATION_REQUIRED (el negocio pasó a «Mi equipo») ⇒ pide sus datos, sin dejar un intento', async () => {
     const { store, body } = anon()
-    api.createOrder.mockRejectedValueOnce(offline())
-    await send(store, body)
-    const first = sent(0)
-    expect(pendingAttempt(store.slug)).not.toBeNull()
-    // Recarga: tienda nueva con el mismo slug, y /info ya dice «Mi equipo».
-    vi.resetModules()
-    const again = await import('./checkout')
-    const { createOrderStore: mk } = await import('./store')
-    const reloaded = mk(store.slug, { locale: 'es' })
-    reloaded.cart.value = [line()]
-    reloaded.quote.value = quoteOf(170)
-    reloaded.info.value = { ...info, requiresAcceptance: true } as StoreInfo
-    api.createOrder.mockResolvedValueOnce(created({ replay: true, orderNumber: 'W7KQ2' }))
-    const r = await again.retry(reloaded)
-    expect(r?.kind).toBe('created')
-    expect(api.createOrder).toHaveBeenCalledTimes(2)
-    expect(sent(1).body).toEqual(first.body)
-    expect(sent(1).key).toBe(first.key)
-    expect(sent(1).token).toBeUndefined()
-    expect(reloaded.screen.value).toBe('tracking')
-    expect(loadLastOrder(store.slug)?.orderNumber).toBe('W7KQ2')
-  })
-
-  it('R79 #1: el reintento recibe el folio REPETIDO (200 replay) tras pasar a «Mi equipo» ⇒ seguimiento de ESE folio, sin intento nuevo ni "needsPhone"', async () => {
-    const { store, body } = anon()
-    api.createOrder.mockRejectedValueOnce(offline())
-    await send(store, body)
-    api.getInfo.mockResolvedValue({ ...info, requiresAcceptance: true })
-    api.createOrder.mockResolvedValueOnce(created({ replay: true, orderNumber: 'W7KQ2' }))
-    const r = await retry(store)
-    expect(r?.kind).toBe('created')
-    expect(api.createOrder).toHaveBeenCalledTimes(2)
-    expect(pendingAttempt(store.slug)).toBeNull() // el intento se resolvió: no queda uno para crear otro folio
-    expect(loadLastOrder(store.slug)?.orderNumber).toBe('W7KQ2')
-    expect(store.screen.value).toBe('tracking')
-    expect(checkoutOf(store).feedback.value).not.toMatchObject({ kind: 'error' })
-  })
-
-  it('401 PHONE_VERIFICATION_REQUIRED al reintento ⇒ suelta el intento y pide los datos de «Mi equipo»', async () => {
-    const { store, body } = anon()
-    api.createOrder.mockRejectedValueOnce(offline())
-    await send(store, body)
     api.getInfo.mockResolvedValue({ ...info, requiresAcceptance: true })
     api.createOrder.mockRejectedValueOnce(new ApiError('x', 401, 'PHONE_VERIFICATION_REQUIRED'))
-    const r = await retry(store)
-    expect(r?.kind).toBe('needsPhone')
+    const r = await send(store, body)
+    expect(r.kind).toBe('needsPhone')
     expect(pendingAttempt(store.slug)).toBeNull()
     expect(checkoutOf(store).pending.value).toBe(false)
     expect(store.screen.value).toBe('details')
@@ -1034,133 +874,11 @@ describe('W3: pedir con beneficios', () => {
         setCustomerSession(store.slug, bea.token, bea.customer, null, bea.contactos) // entró Bea en reservas, en la misma página
         throw new ApiError('Sesión vencida', 401, 'CUSTOMER_TOKEN_INVALID')
       })
-    expect((await send(store, body)).kind).toBe('needsSesion')
+    expect((await send(store, body)).kind).toBe('sesionCerrada')
     expect(api.createOrder).toHaveBeenCalledTimes(1)
     expect(sent(0).token).toBe('tok-A')
     expect(leerSesion(store.slug)?.token).toBe('tok-B') // nunca se borra la sesión más nueva que guardó otra superficie
     expect(tokenParaMandar(store.slug)).toBe('tok-B') // reservas sigue con Bea
-  })
-
-  it('W3-r3 regla: un reintento reenvía LA MISMA petición — llave, cuerpo y token guardados al confirmar —, nunca la sesión de ahora', async () => {
-    const { store, body } = nadie({ eleccion: { premioId: 'pr1' } })
-    api.createOrder.mockRejectedValueOnce(offline()) // el folio pudo crearse con Ana; la respuesta se perdió
-    expect((await submitOrder(store, body)).kind).toBe('error')
-    borrarSesion(store.slug) // otra pestaña cerró su sesión (sólo en el navegador: el token sigue valiendo en el SERVIDOR)
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    expect((await submitOrder(store, body)).kind).toBe('created')
-    expect(sent(1)).toMatchObject({ key: sent(0).key, body: sent(0).body, token: 'tok-A' })
-    expect(pendingAttempt(store.slug)).toBeNull() // resuelto: se borra lo guardado, también el token
-  })
-
-  it('codex-w3-r3 #1: un intento de antes del cambio (sin token) sale como en producción: «Nadie» sin sesión, «Mi equipo» con la de ahora', async () => {
-    const { store, body } = nadie({ eleccion: { premioId: 'pr1' } })
-    sessionStorage.setItem(`avq_order_attempt:${store.slug}`, JSON.stringify({ key: 'K'.repeat(43), body, startedAt: Date.now() }))
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    await submitOrder(store, body)
-    expect(sent(0)).toMatchObject({ key: 'K'.repeat(43), token: undefined })
-    const mi = setup() // «Mi equipo», con la sesión de hoy del teléfono
-    sessionStorage.setItem(`avq_order_attempt:${mi.store.slug}`, JSON.stringify({ key: 'M'.repeat(43), body: mi.body, startedAt: Date.now() }))
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    await submitOrder(mi.store, mi.body)
-    expect(sent(1)).toMatchObject({ key: 'M'.repeat(43), token: 'tok-1' })
-    const t = nadie({ mode: 'CARD_ONLINE' }) // tarjeta: en producción salía sin token
-    sessionStorage.setItem(`avq_order_attempt:${t.store.slug}`, JSON.stringify({ key: 'T'.repeat(43), body: t.body, startedAt: Date.now() }))
-    api.createOrder.mockResolvedValueOnce({ trackingToken: 'T'.repeat(32), checkoutUrl: '', status: 'PENDING', total: '105.00', replay: true })
-    nav.assign = vi.fn()
-    await submitOrder(t.store, t.body)
-    expect(sent(2)).toMatchObject({ key: 'T'.repeat(43), token: undefined })
-  })
-
-  it('codex-w3-r4 #1: un intento viejo de «Mi equipo» lee la sesión UNA vez: si otra pestaña escribe B justo después, sale con la que leyó', async () => {
-    const mi = setup() // «Mi equipo», con la sesión de hoy del teléfono (tok-1)
-    sessionStorage.setItem(`avq_order_attempt:${mi.store.slug}`, JSON.stringify({ key: 'M'.repeat(43), body: mi.body, startedAt: Date.now() }))
-    checkoutOf(mi.store)
-    intercalar(mi.store.slug, sesionB(), 'leer')
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    await submitOrder(mi.store, mi.body)
-    vi.restoreAllMocks()
-    expect(sent(0)).toMatchObject({ key: 'M'.repeat(43), token: 'tok-1' })
-  })
-
-  it('codex-w3-r2 #1: recargar con el pedido en vuelo y la sesión cerrada en otra pestaña reenvía con el token guardado', async () => {
-    const { store, body } = nadie({ eleccion: { premioId: 'pr1' } })
-    api.createOrder.mockImplementationOnce(() => new Promise(() => {})) // en vuelo
-    void submitOrder(store, body)
-    await flush()
-    vi.resetModules() // recarga
-    const fresh = await import('./checkout')
-    const { createOrderStore: freshStore } = await import('./store')
-    borrarSesion(store.slug)
-    const reloaded = freshStore(store.slug, { locale: 'es' })
-    reloaded.info.value = nadieInfo
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    expect((await fresh.retry(reloaded))?.kind).toBe('created')
-    expect(sent(1)).toMatchObject({ key: sent(0).key, token: 'tok-A' })
-  })
-
-  it('codex-w3-r2 #2: con tarjeta, volver a entrar con correo a la misma ficha no cambia el token del reintento', async () => {
-    const { store, body } = nadie({ eleccion: { premioId: 'pr1' }, mode: 'CARD_ONLINE' })
-    api.createOrder.mockRejectedValueOnce(offline())
-    await submitOrder(store, body)
-    borrarSesion(store.slug)
-    const porCorreo = { ...sesion('tok-correo'), contactos: [{ tipo: 'EMAIL', valor: 'ana@correo.mx', metodo: 'EMAIL_CODE', probadoEn: 3 }] }
-    guardarSesion(store.slug, { ...porCorreo, guardadaEn: Date.now() } as any)
-    entroEnLaTienda(store, porCorreo as any)
-    api.createOrder.mockResolvedValueOnce({ trackingToken: 'T'.repeat(32), checkoutUrl: '', status: 'PENDING', total: '105.00', replay: true })
-    nav.assign = vi.fn()
-    await submitOrder(store, body)
-    expect(sent(1)).toMatchObject({ key: sent(0).key, token: 'tok-A' })
-  })
-
-  it('codex-w3-r2 #3: un intento con el token viejo de pedidos se reenvía con ese token aunque haya entrado con la sesión nueva', async () => {
-    const slug = `ben${++n}`
-    saveSession(slug, { token: 'tok-viejo', phone: PHONE, name: 'Ana', savedAt: Date.now() })
-    const store = createOrderStore(slug, { locale: 'es' })
-    store.cart.value = [line()]
-    store.info.value = nadieInfo
-    store.quote.value = quoteOf(170)
-    const body = buildOrderBody(store, { customer: { name: 'Ana' }, note: null })
-    api.createOrder.mockRejectedValueOnce(offline())
-    await submitOrder(store, body)
-    expect(sent(0).token).toBe('tok-viejo')
-    guardarSesion(slug, { ...sesion('tok-nuevo'), guardadaEn: Date.now() } as any)
-    entroEnLaTienda(store, sesion('tok-nuevo') as any)
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    expect((await submitOrder(store, body)).kind).toBe('created')
-    expect(sent(1)).toMatchObject({ key: sent(0).key, token: 'tok-viejo' })
-  })
-
-  it('un intento que salió SIN sesión se reenvía sin sesión aunque la página ya tenga una', async () => {
-    const slug = `ben${++n}`
-    const store = createOrderStore(slug, { locale: 'es' })
-    store.cart.value = [line()]
-    store.info.value = nadieInfo
-    store.quote.value = quoteOf(170)
-    const body = buildOrderBody(store, { customer: { name: 'Ana' }, note: null })
-    api.createOrder.mockRejectedValueOnce(offline())
-    await submitOrder(store, body)
-    expect(sent(0).token).toBeUndefined()
-    guardarSesion(slug, { ...sesion('tok-A'), guardadaEn: Date.now() } as any)
-    entroEnLaTienda(store, sesion('tok-A') as any) // entró después
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    await submitOrder(store, body)
-    expect(sent(1)).toMatchObject({ key: sent(0).key, token: undefined })
-  })
-
-  it('el token guardado recibe 401 (revocado): «Entra otra vez para terminar tu pedido», el intento se queda; al entrar, sale con la sesión nueva y la misma llave', async () => {
-    const { store, body } = nadie({ eleccion: { premioId: 'pr1' } })
-    api.createOrder.mockRejectedValueOnce(offline())
-    await submitOrder(store, body)
-    api.createOrder.mockRejectedValueOnce(new ApiError('Sesión revocada', 401, 'CUSTOMER_TOKEN_INVALID'))
-    expect(await submitOrder(store, body)).toEqual({ kind: 'needsSesion' })
-    expect(await submitOrder(store, body)).toEqual({ kind: 'needsSesion' }) // sin entrar no se reenvía
-    expect(api.createOrder).toHaveBeenCalledTimes(2)
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
-    guardarSesion(store.slug, { ...sesion('tok-A2'), guardadaEn: Date.now() } as any)
-    entroEnLaTienda(store, sesion('tok-A2') as any)
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    expect((await submitOrder(store, body)).kind).toBe('created')
-    expect(sent(2)).toMatchObject({ key: sent(0).key, token: 'tok-A2' })
   })
 
   it('codex-w3-r2 #4: un PRICE_CHANGED con dos descartados los quita a los dos de lo elegido', async () => {
@@ -1249,14 +967,15 @@ describe('W3: pedir con beneficios', () => {
     expect((c.feedback.value as any).body.beneficios).toBeUndefined()
   })
 
-  it('W3-r3: 401 en «Nadie» suelta la sesión, NO reenvía sin ella y pide entrar para terminar; el intento se queda', async () => {
+  it('W3-r3: 401 en «Nadie» suelta la sesión y NO reenvía sin ella: vuelve a su carrito, que lo dice y se cotiza sin beneficios', async () => {
     const { store, body, c } = nadie({ eleccion: { premioId: 'pr1' } })
     api.createOrder.mockRejectedValueOnce(new ApiError('Sesión vencida', 401, 'CUSTOMER_TOKEN_INVALID'))
-    expect((await send(store, body)).kind).toBe('needsSesion')
+    expect((await send(store, body)).kind).toBe('sesionCerrada')
     expect(api.createOrder).toHaveBeenCalledTimes(1)
     expect(leerSesion(store.slug)).toBeNull()
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
-    expect(c.feedback.value).toMatchObject({ kind: 'sesionParaTerminar' }) // con la sesión de la que es (`gen`, pasada por familias)
+    expect(pendingAttempt(store.slug)).toBeNull()
+    expect([store.screen.value, c.sesionCerrada.value, c.feedback.value]).toEqual(['cart', true, null]) // el carrito lo dice con calma
+    expect(store.cart.value).toHaveLength(1)
   })
 
   it('hz:a5bfc2b4:D1: en $0 nunca se manda con tarjeta, aunque la hubiera elegido (el SERVIDOR la rechaza); con algo que pagar, la suya', () => {
@@ -1325,21 +1044,17 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     expect(store.cart.value).toEqual([line()])
   })
 
-  it('ronda 1 M4 (a): un intento con tarjeta de «Mi equipo» (teléfono, sin sesión) que al reintentar recibe 401 PHONE_VERIFICATION_REQUIRED ⇒ se suelta y lleva a entrar', async () => {
-    // El negocio pasó a «Nadie» con el intento en vuelo: ahora la tarjeta pide su cuenta. «Reintentar» no debe repetirlo para siempre.
+  it('ronda 1 M4 (a): la tarjeta de «Mi equipo» (teléfono, sin sesión) que recibe 401 PHONE_VERIFICATION_REQUIRED ⇒ lleva a entrar', async () => {
+    // El negocio pasó a «Nadie» con la pantalla abierta: ahora la tarjeta pide su cuenta.
     const { store } = setup({ sessionPhone: null })
     store.info.value = { ...info, paymentModes: { payAtPickup: true, cardOnline: true } } as StoreInfo
     const body = buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null, paymentMode: 'CARD_ONLINE' })
-    api.createOrder.mockRejectedValueOnce(offline())
-    await send(store, body)
-    expect(pendingAttempt(store.slug)).not.toBeNull()
-    expect(sent(0).token).toBeUndefined()
     api.getInfo.mockResolvedValue(nadieCardInfo)
     api.createOrder.mockRejectedValueOnce(new ApiError('Entra a tu cuenta para pagar con tarjeta en línea.', 401, 'PHONE_VERIFICATION_REQUIRED'))
-    const r = await retry(store)
+    const r = await send(store, body)
     await flush()
-    expect(r?.kind).toBe('entrarParaPagar')
-    expect(pendingAttempt(store.slug)).toBeNull() // nunca se creó: el intento se suelta
+    expect(r.kind).toBe('entrarParaPagar')
+    expect(pendingAttempt(store.slug)).toBeNull() // nunca se creó
     const c = checkoutOf(store)
     expect(c.pending.value).toBe(false)
     expect(c.paraPagar).toBe(true) // al entrar regresa a «Tus datos»
@@ -1347,7 +1062,7 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
     // La pantalla se pone al día: ya es «Nadie» (sin WhatsApp; la tarjeta va con su cuenta).
     expect(store.info.value?.requiresAcceptance).toBe(false)
     expect(api.getInfo).toHaveBeenCalledTimes(1)
-    expect(api.createOrder).toHaveBeenCalledTimes(2)
+    expect(api.createOrder).toHaveBeenCalledTimes(1)
   })
 
   it('ronda 1 M4 (b): la tarjeta de «Nadie» con el negocio ya en «Mi equipo» recibe el 400 sin código «Escribe tu teléfono» ⇒ pide WhatsApp, como needsPhone', async () => {
@@ -1453,7 +1168,7 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
       await send(tab2.store, tab2.body)
       expect(sent(1).key).toBe(sent(0).key)
       expect(sent(1).body).toEqual(sent(0).body)
-      expect(sent(1).token).toBe('tok-A') // la misma petición (la renovada es de la misma clienta)
+      expect(sent(1).token).toBe('tok-A2') // la renovada es de la misma clienta: para el SERVIDOR, la misma petición
       expect(assign).toHaveBeenCalledTimes(2)
       expect(assign).toHaveBeenLastCalledWith(URL_PAGO) // la MISMA página de pago: un solo borrador
       // Bea entra en el mismo navegador y pide exactamente lo mismo (el mismo carrito y el mismo nombre: sólo la sesión las distingue).
@@ -1485,32 +1200,6 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
       expect(assign).toHaveBeenLastCalledWith(URL_PAGO) // la página de X, no una nueva
     })
 
-    it('Ruling 54 extendida: con la respuesta perdida, «Cerrar sesión» suelta el intento de la pestaña: quien entra después no reenvía lo de la otra', async () => {
-      const { store, body } = nadieCard()
-      api.createOrder.mockRejectedValueOnce(offline())
-      await send(store, body)
-      const c = checkoutOf(store)
-      expect(pendingAttempt(store.slug)).not.toBeNull()
-      expect(c.feedback.value).toMatchObject({ kind: 'error', retryable: true }) // «Reintentar»
-      salioEnLaTienda(store)
-      expect(pendingAttempt(store.slug)).toBeNull()
-      // La pantalla ya no ofrece «Reintentar» lo de Ana ni deja «Pedir» bloqueado por eso.
-      expect(c.pending.value).toBe(false)
-      expect(c.feedback.value).toBeNull()
-      // Bea entra en esa pestaña: «Reintentar» ya no manda el cuerpo ni el token de Ana (ni, con tarjeta, la lleva a su página de pago).
-      guardarSesion(store.slug, sesionB() as any)
-      entroEnLaTienda(store, sesionB() as any, null)
-      expect(await retry(store)).toBeNull()
-      expect(api.createOrder).toHaveBeenCalledTimes(1)
-      // Su «Pedir» es SU compra: otra llave, con su sesión.
-      vi.spyOn(nav, 'assign').mockImplementation(() => {})
-      store.quote.value = quoteOf(170) // la tienda vuelve a cotizar al cambiar de sesión
-      api.createOrder.mockResolvedValueOnce(borrador({ trackingToken: 'B'.repeat(32) }))
-      await send(store, buildOrderBody(store, { customer: { name: 'Bea' }, note: null, paymentMode: 'CARD_ONLINE' }))
-      expect(sent(1).key).not.toBe(sent(0).key)
-      expect(sent(1).token).toBe('tok-B')
-      expect(sent(1).body.customer).toEqual({ name: 'Bea' })
-    })
   })
 
   describe('ronda 5: lo de Ana no se queda para quien sigue', () => {
@@ -1531,38 +1220,6 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
       expect(store.cart.value).toEqual([line()])
     })
 
-    it('(3) el intento que espera entrar (su token recibió 401) es de SU clienta: si entra otra, se suelta y no se le entrega', async () => {
-      const ana = jwt('c1', 1)
-      const { store, body } = nadieCard({ token: ana })
-      api.createOrder.mockRejectedValueOnce(sesionVencida())
-      expect((await send(store, body)).kind).toBe('needsSesion')
-      expect(pendingAttempt(store.slug)).toMatchObject({ requiereEntrar: true, token: ana })
-      // Entra Bea en esa pestaña: ni el cuerpo ni la llave de Ana son suyos.
-      const bea = { ...sesionB(), token: jwt('c2', 2) }
-      guardarSesion(store.slug, bea as any)
-      entroEnLaTienda(store, bea as any, 'details')
-      expect(pendingAttempt(store.slug)).toBeNull()
-      const c = checkoutOf(store)
-      expect(c.pending.value).toBe(false) // ni «Entra otra vez para terminar tu pedido» ni «Pedir» bloqueado
-      expect(c.feedback.value).toBeNull()
-      expect(await retry(store)).toBeNull()
-      expect(api.createOrder).toHaveBeenCalledTimes(1)
-    })
-
-    it('(3) si entra ella otra vez (otro token, la misma ficha), su pedido sale como hoy: su sesión nueva, la misma llave y el mismo cuerpo', async () => {
-      const { store, body } = nadieCard({ token: jwt('c1', 1) })
-      api.createOrder.mockRejectedValueOnce(sesionVencida())
-      await send(store, body)
-      const otraVez = { ...sesion(jwt('c1', 3)), guardadaEn: Date.now() }
-      guardarSesion(store.slug, otraVez as any)
-      entroEnLaTienda(store, otraVez as any, 'details')
-      expect(pendingAttempt(store.slug)).toMatchObject({ token: otraVez.token, requiereEntrar: false, porSesion: true })
-      vi.spyOn(nav, 'assign').mockImplementation(() => {})
-      api.createOrder.mockResolvedValueOnce({ trackingToken: 'D'.repeat(32), checkoutUrl: URL_PAGO, status: 'AWAITING_PAYMENT', total: '170.00', replay: false })
-      await retry(store)
-      expect(sent(1)).toMatchObject({ key: sent(0).key, token: otraVez.token })
-      expect(sent(1).body).toEqual(sent(0).body)
-    })
   })
 
   describe('pasada por familias (Ruling 84): una respuesta es de la sesión que la mandó', () => {
@@ -1598,7 +1255,7 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
       nadaDeAna(store, assign)
       expect(r.kind).toBe('ajena')
       expect(store.screen.value).toBe('menu')
-      expect(pendingAttempt(store.slug)).toBeNull()
+      expect(Object.keys(pendingAttempt(store.slug)!).sort()).toEqual(['cliente', 'key', 'salio', 'startedAt']) // espera a que Ana vuelva, sin sus datos
     })
 
     it('llega la sesión de OTRA clienta mientras va (entra en esta pestaña): tampoco se le enseña ni la lleva a pagar lo de Ana', async () => {
@@ -1614,7 +1271,7 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
       const r = await enVuelo
       nadaDeAna(store, assign)
       expect(r.kind).toBe('ajena')
-      expect(pendingAttempt(store.slug)).toBeNull() // el SERVIDOR contestó: el intento se resolvió
+      expect(pendingAttempt(store.slug)).toMatchObject({ cliente: 'c1' }) // espera a que Ana vuelva
     })
 
     it('«Cerrar sesión» en OTRA pestaña mientras va: la respuesta tampoco abre el pago', async () => {
@@ -1631,38 +1288,15 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
       expect(r.kind).toBe('ajena')
     })
 
-    it('el reintento de lo de Ana con la sesión de Bea ya en la página (sin «Cerrar sesión» aquí): su respuesta no se le enseña a Bea', async () => {
-      const ana = jwt('c1', 1)
-      const { store, body } = nadieCard({ token: ana })
-      const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
-      api.createOrder.mockRejectedValueOnce(offline())
-      await send(store, body) // la respuesta se perdió: el intento de Ana sigue en esta pestaña
-      // En otra pestaña cambió la sesión guardada (sin el «Cerrar sesión» de ésta) y Bea entra aquí: el intento sin 401 se queda (ronda 5).
-      const bea = { ...sesionB(), token: jwt('c2', 2) }
-      guardarSesion(store.slug, bea as any)
-      entroEnLaTienda(store, bea as any, null)
-      expect(pendingAttempt(store.slug)?.token).toBe(ana)
-      api.createOrder.mockResolvedValueOnce(borrador())
-      const r = await retry(store)
-      expect(sent(1)).toMatchObject({ key: sent(0).key, token: ana }) // el mismo pedido de Ana (nunca uno nuevo)
-      nadaDeAna(store, assign)
-      expect(r?.kind).toBe('ajena')
-      expect(pendingAttempt(store.slug)).toBeNull()
-    })
-
-    it('lo que dejó una respuesta de Ana (la pregunta del precio, «entra para terminar») se va cuando cambia la sesión del negocio en la página', async () => {
-      for (const que of ['priceChanged', 'sesionParaTerminar'] as const) {
-        const { store, body } = nadieCard({ token: jwt('c1', 1) })
-        if (que === 'priceChanged') api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(190) }))
-        else api.createOrder.mockRejectedValueOnce(new ApiError('Tu sesión ya no es válida.', 401, 'CUSTOMER_TOKEN_INVALID'))
-        await send(store, body)
-        const c = checkoutOf(store)
-        expect(c.feedback.value?.kind, que).toBe(que)
-        // Ana sale en el widget de reservas de esta misma página: su pregunta ya no es de nadie (su «Confirmar» mandaría su nombre y sus
-        // beneficios con la sesión de quien siga, o el código a su WhatsApp).
-        clearCustomerSession(store.slug)
-        expect(c.feedback.value, que).toBeNull()
-      }
+    it('la pregunta del precio que dejó una respuesta de Ana se va cuando cambia la sesión del negocio en la página', async () => {
+      const ana = nadieCard({ token: jwt('c1', 1) })
+      api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(190) }))
+      await send(ana.store, ana.body)
+      expect(checkoutOf(ana.store).feedback.value?.kind).toBe('priceChanged')
+      // Ana sale en el widget de reservas de esta misma página: su pregunta ya no es de nadie (su «Confirmar» mandaría su nombre y sus
+      // beneficios con la sesión de quien siga, o el código a su WhatsApp).
+      clearCustomerSession(ana.store.slug)
+      expect(checkoutOf(ana.store).feedback.value).toBeNull()
       // La misma sesión renovada no es otra: la pregunta se queda.
       const { store, body } = nadieCard({ token: jwt('c1', 1) })
       api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(190) }))
@@ -1689,28 +1323,6 @@ describe('D661: pagar con tarjeta en línea en «Nadie»', () => {
   describe('limpieza final (Ruling 77)', () => {
     const jwt = (sub: string, n: number) => `h.${btoa(JSON.stringify({ sub, n }))}.s`
     const vacio = { note: '', name: '', dial: '52', national: '', email: '', accepted: false }
-
-    it('(1) con el código de WhatsApp, el intento que esperaba entrar sale con la MISMA llave aunque el teléfono resuelva a otra ficha: nunca un segundo pedido', async () => {
-      const slug = `l77${++n}`
-      guardarSesion(slug, { ...sesion(jwt('c1', 1)), guardadaEn: Date.now() } as any)
-      const store = createOrderStore(slug, { locale: 'es' })
-      store.cart.value = [line()]
-      store.quote.value = quoteOf(170)
-      store.info.value = info // «Mi equipo», pagar al recoger
-      const body = buildOrderBody(store, { customer: { name: ' Ana López ', phone: PHONE }, note: null })
-      api.createOrder.mockRejectedValueOnce(offline()) // la respuesta se perdió: el pedido quizá ya existe
-      await send(store, body)
-      api.createOrder.mockRejectedValueOnce(new ApiError('Tu sesión ya no es válida.', 401, 'CUSTOMER_TOKEN_INVALID'))
-      expect((await retry(store))?.kind).toBe('needsOtp')
-      // Como OtpScreen: toma el cuerpo antes de verificar y lo manda después. El código del MISMO teléfono resuelve a otra ficha (c3).
-      const cuerpo = pendingAttempt(slug)?.body ?? checkoutOf(store).lastBody.value!
-      api.verifyOrderingOtp.mockResolvedValueOnce({ ...sesion(jwt('c3', 3)), customer: { ...sesion('x').customer, id: 'c3' } })
-      expect(await verifyPhone(store, PHONE, '123456')).toBe(true)
-      api.createOrder.mockRejectedValueOnce(new ApiError('x', 409, 'IDEMPOTENCY_KEY_CONFLICT', undefined, false, true))
-      await send(store, cuerpo)
-      expect(api.createOrder).toHaveBeenCalledTimes(3)
-      expect([sent(1).key, sent(2).key]).toEqual([sent(0).key, sent(0).key]) // la misma llave: el SERVIDOR nunca crea otro
-    })
 
     it('(2) llega la sesión de OTRA clienta sin el «Cerrar sesión» de la tienda (tras un 401, o tras salir en reservas): lo de Ana se vacía', async () => {
       const deAna = { note: 'sin cebolla', name: 'Ana López', dial: '52', national: '5544422262', email: 'ana@correo.mx', accepted: true }
@@ -1819,15 +1431,14 @@ describe('pedir y pagar al llegar', () => {
     const { store, body } = setupAl({ antes: slug => saveSession(slug, { token: jwt('c1', 1), phone: PHONE, name: 'Ana', savedAt: Date.now() }) })
     api.createOrder.mockResolvedValueOnce(created({ guardado: { valeHasta: VALE, abrimos: null } } as any))
     expect((await send(store, body)).kind).toBe('created')
-    expect(loadLastOrder(store.slug)).toEqual({ trackingToken: 'T'.repeat(32), orderNumber: expect.any(String), cliente: 'c1' })
+    expect(loadLastOrder(store.slug)).toEqual({ trackingToken: 'T'.repeat(32), orderNumber: expect.any(String), cliente: 'c1', salio: null })
   })
 
-  it('Plan 2 r3 #2: cierra sesión con la respuesta del guardado en camino ⇒ no se pinta, pero su referencia queda con la ficha que lo pidió', async () => {
+  it('Plan 2 r3 #2: cierra sesión con la respuesta del guardado en camino ⇒ no se pinta, y su llave queda con la ficha que lo pidió: al volver ella, se averigua', async () => {
     const jwt = (sub: string, n: number) => `h.${btoa(JSON.stringify({ sub, n }))}.s`
     const { store, body } = setupAl({ antes: slug => saveSession(slug, { token: jwt('c1', 1), phone: PHONE, name: 'Ana', savedAt: Date.now() }) })
     let responder: (o: CreatedOrder) => void = () => {}
     api.createOrder.mockImplementationOnce(() => new Promise(ok => { responder = ok }))
-    const antes = checkoutOf(store).referencia.value
     const enVuelo = send(store, body)
     await flush()
     salioEnLaTienda(store)
@@ -1835,8 +1446,7 @@ describe('pedir y pagar al llegar', () => {
     expect((await enVuelo).kind).toBe('ajena')
     expect(store.screen.value).not.toBe('tracking')
     expect(store.trackingToken.value).toBeNull()
-    expect(loadLastOrder(store.slug)).toEqual({ trackingToken: 'T'.repeat(32), orderNumber: expect.any(String), cliente: 'c1' })
-    expect(checkoutOf(store).referencia.value).toBe(antes + 1) // la tienda vuelve a mirar el último pedido
+    expect([loadLastOrder(store.slug), pendingAttempt(store.slug)]).toEqual([null, expect.objectContaining({ key: sent().key, cliente: 'c1' })])
   })
 
   it('Plan 2 r3 #2: un pedido de otra sesión que NO quedó guardado (o sin ficha legible) sigue sin dejar referencia', async () => {
@@ -1895,38 +1505,65 @@ describe('pedir y pagar al llegar', () => {
       expect(armar(cerrada, 'PAY_AT_PICKUP').body).toMatchObject({ paymentMode: 'PAY_AT_PICKUP', modalidad: 'AL_LLEGAR', abrimosVisto: null, valeHastaVisto: VALE })
     })
 
-    it('respuesta perdida: el reintento lleva la ventana que vio y su misma llave, aunque /info ya diga otra', async () => {
+    it('hz:16b4e757:D4: respuesta perdida y sí llegó: se le abre ESA página de pago, sin mandar otro', async () => {
       const { store, body } = armar(cerrada, 'CARD_ONLINE')
-      api.createOrder.mockRejectedValueOnce(offline())
-      await send(store, body)
-      expect(checkoutOf(store).pending.value).toBe(true)
-      store.info.value = { ...cerrada, status: 'OPEN', reason: null, paymentModes: { payAtPickup: true, cardOnline: true }, alLlegar: null, tarjetaAlLlegar: null } as StoreInfo
       const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
-      api.createOrder.mockResolvedValueOnce({ ...borrador, replay: true })
-      await retry(store)
-      expect(api.createOrder).toHaveBeenCalledTimes(2)
-      expect(sent(1)).toEqual(sent(0))
-      expect(sent(1).body.valeHastaVisto).toBe(TARJETA.valeHasta)
-      expect(assign).toHaveBeenCalledTimes(1)
+      api.createOrder.mockRejectedValueOnce(offline())
+      api.resolveOrder.mockResolvedValueOnce({ estado: 'EXISTE', trackingToken: borrador.trackingToken, orderNumber: '', status: 'AWAITING_PAYMENT', checkoutUrl: borrador.checkoutUrl })
+      expect((await send(store, body)).kind).toBe('created')
+      expect(api.createOrder).toHaveBeenCalledTimes(1)
+      expect(assign).toHaveBeenCalledWith(borrador.checkoutUrl)
+      expect(store.cart.value).toEqual([])
     })
 
-    it('su sesión vence a medio camino: al entrar otra vez sale el MISMO pedido (llave y cuerpo), nunca un segundo cobro', async () => {
+    it('hz:16b4e757:D4: respuesta perdida y ya estaba pagado, esperándola: ve su pedido; el banco no se abre otra vez', async () => {
+      for (const pagado of [true, false]) {
+        const { store, body } = armar(cerrada, 'CARD_ONLINE')
+        const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
+        api.createOrder.mockReset().mockRejectedValueOnce(offline())
+        api.resolveOrder.mockResolvedValueOnce({
+          estado: 'EXISTE', trackingToken: borrador.trackingToken, orderNumber: '', status: 'ACCEPTED', alLlegar: { pagado, valeHasta: TARJETA.valeHasta, vencido: false },
+        })
+        await send(store, body)
+        expect(store.screen.value).toBe('tracking')
+        expect(assign).not.toHaveBeenCalled()
+        // El banco todavía confirma: la misma compra retoma su llave (otra abriría un segundo pago). Pagado: otra igual ya es nueva.
+        const llave = sent(0).key
+        store.cart.value = [line()]
+        expect(abrirIntento(store.slug, body)!.key === llave, `pagado ${pagado}`).toBe(!pagado)
+      }
+    })
+
+    it('hz:16b4e757:D4: respuesta perdida y no llegó: nada sale solo; su siguiente «Pedir» lleva lo que ve AHORA (ya abrió la caja) y otra llave', async () => {
       const { store, body } = armar(cerrada, 'CARD_ONLINE')
-      api.createOrder.mockRejectedValueOnce(offline()) // pudo llegar
-      await send(store, body)
+      api.createOrder.mockRejectedValueOnce(offline())
+      expect((await send(store, body)).kind).toBe('noLlego')
+      expect(api.createOrder).toHaveBeenCalledTimes(1)
+      expect(store.screen.value).toBe('details')
+      store.info.value = { ...cerrada, status: 'OPEN', reason: null, paymentModes: { payAtPickup: true, cardOnline: true }, alLlegar: null, tarjetaAlLlegar: null } as StoreInfo
+      vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce(borrador)
+      await send(store, buildOrderBody(store, { customer: { name: 'Ana' }, note: null, paymentMode: 'CARD_ONLINE' }))
+      expect(sent(1).body).not.toHaveProperty('valeHastaVisto')
+      expect(sent(1).key).not.toBe(sent(0).key)
+    })
+
+    it('su sesión vence al pedir: ese envío queda cerrado antes de pedirle entrar; nunca un segundo cobro', async () => {
+      const { store, body } = armar(cerrada, 'CARD_ONLINE')
       api.createOrder.mockRejectedValueOnce(new ApiError('Tu sesión ya no es válida.', 401, 'CUSTOMER_TOKEN_INVALID'))
-      await retry(store)
-      expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'sesionParaTerminar' })
-      store.info.value = { ...cerrada, tarjetaAlLlegar: { valeHasta: '2026-12-06T04:00:00.000Z', abrimos: null } } as StoreInfo
+      await send(store, body)
+      expect(api.resolveOrder).toHaveBeenLastCalledWith(store.slug, sent(0).key)
+      expect(store.screen.value).toBe('cart')
+      expect(checkoutOf(store).sesionCerrada.value).toBe(true)
       guardarSesion(store.slug, { ...sesion('tok-A2'), guardadaEn: Date.now() } as any)
       entroEnLaTienda(store, sesion('tok-A2') as any)
-      const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {})
-      api.createOrder.mockResolvedValueOnce({ ...borrador, replay: true })
-      await retry(store)
-      expect(api.createOrder).toHaveBeenCalledTimes(3)
-      expect(sent(2)).toEqual({ ...sent(0), token: 'tok-A2' })
-      expect(sent(2).body.valeHastaVisto).toBe(TARJETA.valeHasta)
-      expect(assign).toHaveBeenCalledTimes(1)
+      await flush()
+      expect(api.createOrder).toHaveBeenCalledTimes(1) // entrar no manda nada
+      vi.spyOn(nav, 'assign').mockImplementation(() => {})
+      api.createOrder.mockResolvedValueOnce(borrador)
+      await send(store, body)
+      expect(sent(1).token).toBe('tok-A2')
+      expect(sent(1).key).not.toBe(sent(0).key)
     })
 
     it('sin sesión: a entrar, sin mandar ni guardar nada (como la tarjeta de «Nadie» de hoy)', async () => {
@@ -2011,7 +1648,9 @@ describe('pedir y pagar al llegar', () => {
     const body = buildOrderBody(store, { customer: { name: 'Ana', phone: PHONE }, note: null, paymentMode: 'CARD_ONLINE' })
     expect(body).toEqual(hoy)
     expect('modalidad' in body).toBe(false)
-    api.createOrder.mockRejectedValueOnce(offline())
+    vi.spyOn(nav, 'assign').mockImplementation(() => {})
+    const borrador = { trackingToken: 'D'.repeat(32), checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_1', status: 'AWAITING_PAYMENT', total: '170.00', replay: false }
+    api.createOrder.mockResolvedValueOnce(borrador)
     await send(store, body)
     // Otra pestaña, ya con el interruptor apagado (sin alLlegar): la misma compra recupera la misma llave.
     sessionStorage.clear()
@@ -2019,7 +1658,7 @@ describe('pedir y pagar al llegar', () => {
     tab2.cart.value = [line()]
     tab2.quote.value = quoteOf(170)
     tab2.info.value = info
-    api.createOrder.mockRejectedValueOnce(offline())
+    api.createOrder.mockResolvedValueOnce({ ...borrador, replay: true })
     await send(tab2, buildOrderBody(tab2, { customer: { name: 'Ana', phone: PHONE }, note: null, paymentMode: 'CARD_ONLINE' }))
     expect(sent(1).key).toBe(sent(0).key)
     expect(sent(1).body).toEqual(sent(0).body)
@@ -2133,47 +1772,21 @@ describe('pedir y pagar al llegar', () => {
     expect(sent().token).toBe('tok-otp')
   })
 
-  it('(f) reintento tras un error de red: misma llave y mismo cuerpo (con la modalidad de la primera vez) aunque /info haya cambiado', async () => {
-    const { store, body } = setupAl()
-    api.createOrder.mockRejectedValueOnce(offline())
-    await send(store, body)
-    store.info.value = abierta
-    api.createOrder.mockResolvedValueOnce(created())
-    await retry(store)
-    expect(sent(1).key).toBe(sent(0).key)
-    expect(sent(1).body).toEqual(sent(0).body)
-    expect(sent(1).body.modalidad).toBe('AL_LLEGAR')
-  })
-
-  it('(g) 401 PHONE_VERIFICATION_REQUIRED en un intento «al llegar» ⇒ needsOtp, el intento se queda; tras verificar, misma llave y mismo cuerpo', async () => {
+  it('(g) 401 PHONE_VERIFICATION_REQUIRED en un pedido «al llegar» ⇒ needsOtp; tras verificar, el mismo cuerpo (la modalidad y la ventana vistas)', async () => {
     const { store, body } = setupAl()
     api.createOrder.mockRejectedValueOnce(new ApiError('Verifica tu teléfono', 401, 'PHONE_VERIFICATION_REQUIRED'))
     expect((await send(store, body)).kind).toBe('needsOtp')
     expect(store.screen.value).toBe('otp')
-    expect(pendingAttempt(store.slug)?.key).toBe(sent(0).key)
+    expect(pendingAttempt(store.slug)).toBeNull()
     api.verifyOrderingOtp.mockResolvedValueOnce(sesion('tok-2'))
     await verifyPhone(store, phoneToVerify(store)!, '123456')
     api.createOrder.mockResolvedValueOnce(created())
-    expect((await send(store, pendingAttempt(store.slug)!.body)).kind).toBe('created')
-    expect(sent(1).key).toBe(sent(0).key)
+    expect((await send(store, checkoutOf(store).lastBody.value)).kind).toBe('created')
+    expect(sent(1).key).not.toBe(sent(0).key)
     expect(sent(1).body).toEqual(sent(0).body)
     expect(sent(1).token).toBe('tok-2')
   })
 
-  it('(g) …también si el intento salió sin token: nunca se suelta (la rama anónima es sólo para cuerpos sin AL_LLEGAR)', async () => {
-    const { store, body } = setupAl({ sessionPhone: null })
-    const { beginAttempt } = await import('./attempt')
-    const a = beginAttempt(store.slug, body, null)!
-    api.createOrder.mockRejectedValueOnce(new ApiError('Verifica tu teléfono', 401, 'PHONE_VERIFICATION_REQUIRED'))
-    expect(await submitOrder(store, body)).toEqual({ kind: 'needsOtp' })
-    expect(pendingAttempt(store.slug)?.key).toBe(a.key)
-    api.verifyOrderingOtp.mockResolvedValueOnce(sesion('tok-3'))
-    await verifyPhone(store, phoneToVerify(store)!, '123456')
-    api.createOrder.mockResolvedValueOnce(created())
-    expect((await submitOrder(store, body)).kind).toBe('created')
-    expect(sent(1).key).toBe(a.key)
-    expect(sent(1).token).toBe('tok-3')
-  })
 })
 
 describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () => {
@@ -2306,25 +1919,10 @@ describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () =
       expect(buildOrderBody(store, { customer: { name: 'Ana' }, note: null }).items[0].packVersion).toBe('v-recarga')
     })
 
-    it('respuesta perdida ⇒ «Reintentar» manda la MISMA llave y versión; si entonces el paquete cambió, pregunta (el carrito es el mismo)', async () => {
+    it('si ya no es el carrito de la pantalla ⇒ no ofrece «Confirmar» lo viejo: «revisa tu pedido», con el texto del paquete, y al carrito', async () => {
       const { store, body } = conPaquete()
-      api.createOrder.mockRejectedValueOnce(offline())
+      api.createOrder.mockImplementationOnce(async () => { store.cart.value = [paquete]; throw cambio(cotizado(pk('v-5', 5))) })
       await send(store, body)
-      api.createOrder.mockRejectedValueOnce(cambio(cotizado(pk('v-5', 5))))
-      await retry(store)
-      expect(sent(1)).toEqual(sent(0))
-      expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'priceChanged', paquetes: [{ packVersion: 'v-5' }] })
-      expect(store.quote.value?.packs?.[0].packVersion).toBe('v-5')
-      expect(store.screen.value).toBe('details')
-    })
-
-    it('un intento viejo con otro carrito ⇒ no ofrece «Confirmar» lo viejo: «revisa tu pedido», con el texto del paquete, y al carrito', async () => {
-      const { store, body } = conPaquete()
-      api.createOrder.mockRejectedValueOnce(offline())
-      await send(store, body)
-      store.cart.value = [paquete]
-      api.createOrder.mockRejectedValueOnce(cambio(cotizado(pk('v-5', 5))))
-      await retry(store)
       expect(checkoutOf(store).feedback.value).toEqual({ kind: 'error', message: 'El paquete cambió; revisa tu pedido.', retryable: false })
       expect(store.screen.value).toBe('cart')
       expect(store.quote.value).toBeNull()
@@ -2361,15 +1959,15 @@ describe('paquete en el folio: el pedido con un paquete (hz:433063d4:D18)', () =
         expect(api.createOrder).toHaveBeenCalledTimes(1)
       })
 
-      it('de un intento viejo con otro carrito ⇒ también al carrito, pero sin pintarle avisos que son de otros renglones', async () => {
+      it('si ya no es el carrito de la pantalla ⇒ también al carrito, pero sin pintarle avisos que son de otros renglones', async () => {
         const { store, body } = conPaquete()
-        api.createOrder.mockRejectedValueOnce(offline())
-        await send(store, body)
-        store.cart.value = [paquete]
         const suya = quoteOf(1500, { packs: [pk('v-5', 5)] })
-        store.quote.value = suya
-        api.createOrder.mockRejectedValueOnce(fin(409, 'PACK_CHANGED', { quote: conAviso() }))
-        await retry(store)
+        api.createOrder.mockImplementationOnce(async () => {
+          store.cart.value = [paquete]
+          store.quote.value = suya
+          throw fin(409, 'PACK_CHANGED', { quote: conAviso() })
+        })
+        await send(store, body)
         expect(store.screen.value).toBe('cart')
         expect(store.quote.value).toEqual(suya)
         expect(checkoutOf(store).feedback.value).toBeNull()
@@ -2450,15 +2048,21 @@ describe('lo que cubre su paquete (hz:a5bfc2b4:D1)', () => {
     expect(sent(1).key).not.toBe(sent(0).key)
   })
 
-  it('respuesta perdida: «Reintentar» manda el MISMO cuerpo y la misma llave aunque la cotización de ahora ya no lo cubra; al crearse, se vacía el carrito', async () => {
-    const { store, body } = conCubierto([shake], [ql(0, 2)])
-    api.createOrder.mockRejectedValueOnce(offline()).mockResolvedValueOnce(created({ replay: true }))
-    await send(store, body)
-    store.quote.value = quoteOf(190, { lines: [ql(0)] })
-    await retry(store)
-    expect(sent(0).body.items[0].conPaquete).toBe(2)
-    expect(sent(1)).toEqual(sent(0))
-    expect(store.cart.value).toEqual([])
+  it('hz:16b4e757:D4: respuesta perdida: si sí llegó, se vacía su carrito; si no, el siguiente «Pedir» lleva lo que cubre AHORA', async () => {
+    for (const llego of [true, false]) {
+      const { store, body } = conCubierto([shake], [ql(0, 2)])
+      api.createOrder.mockReset().mockRejectedValueOnce(offline()).mockResolvedValueOnce(created())
+      if (llego) api.resolveOrder.mockResolvedValueOnce({ estado: 'EXISTE', trackingToken: 'T'.repeat(32), orderNumber: '101' })
+      await send(store, body)
+      expect(sent(0).body.items[0].conPaquete).toBe(2)
+      expect(store.cart.value.length).toBe(llego ? 0 : 1)
+      expect(api.createOrder).toHaveBeenCalledTimes(1)
+      if (llego) continue
+      store.quote.value = quoteOf(190, { lines: [ql(0)] })
+      await send(store, buildOrderBody(store, datos))
+      expect(sent(1).body.items[0]).not.toHaveProperty('conPaquete')
+      expect(sent(1).body.expectedTotal).toBe('190.00')
+    }
   })
 
   it('para una salida, al recargar: lo cubierto no es un cambio de ella; «Pagarlo aparte» sí', () => {
@@ -2559,13 +2163,30 @@ describe('revisión de hz:a5bfc2b4:D1: entra a su cuenta a media compra', () => 
     expect(store.screen.value).toBe('cart')
   })
 
-  it('con un pedido sin respuesta no se cotiza: ése sale igual', async () => {
-    const { store, c } = await aEntrar()
-    beginAttempt(store.ambito, setup().body, null)
+  it('hz:16b4e757:D4: entra y el suyo había quedado sin respuesta: primero se averigua, y si no llegó, a su carrito (que cotiza con su sesión); nada sale solo', async () => {
+    const { store, c, pedir } = await aEntrar()
+    abrirIntento(store.slug, pedir())
+    const dejar = averiguarAlVolver(store)
     entra(store)
+    await vi.waitFor(() => expect(c.feedback.value).not.toBeNull())
+    dejar()
+    expect(api.resolveOrder).toHaveBeenCalledTimes(1)
+    expect(api.createOrder).not.toHaveBeenCalled()
+    expect([c.busy.value, store.quote.value, store.screen.value]).toEqual([false, null, 'cart'])
+  })
+
+  it('hz:16b4e757:D4: mientras cotiza no va ningún pedido (la tienda no dice «Enviando…»), y si otra pestaña cambia su carrito, lo ve', async () => {
+    const { store, c } = await aEntrar()
+    let llega!: (q: Quote) => void
+    api.quote.mockReturnValueOnce(new Promise(ok => { llega = ok })).mockResolvedValue(quoteOf(255))
+    entra(store)
+    expect([c.busy.value, c.recotiza.value]).toEqual([true, true])
+    store.cart.value = [line({ quantity: 3 })]
+    store.cambioAfuera.value++
+    llega(quoteOf(170))
     await flush()
-    expect(api.quote).not.toHaveBeenCalled()
-    expect([c.busy.value, c.pending.value, store.screen.value]).toEqual([false, true, 'details'])
+    expect([c.busy.value, c.recotiza.value, store.screen.value]).toEqual([false, false, 'cart'])
+    expect(c.feedback.value).toMatchObject({ kind: 'error', tono: 'warn', message: 'Tu carrito cambió en otra pestaña. Revísalo.' })
   })
 
   it('se va al carrito mientras cotiza: esa respuesta no la regresa ni pisa la cotización del carrito', async () => {
@@ -2665,18 +2286,19 @@ describe('revisión de hz:a5bfc2b4:D1: el 409 que cruza $0', () => {
 })
 
 describe('revisión de hz:a5bfc2b4:D1: el carrito se vacía después de pedir', () => {
-  it('su pedido llevaba algo aparte y, antes de «Reintentar», entró otra clienta: al crearse, el carrito se vacía (no se pide dos veces)', async () => {
+  it('su pedido llevaba algo aparte y, mientras se averiguaba, entró otra clienta en esta tienda: al crearse, el carrito se vacía (no se pide dos veces)', async () => {
     const { store } = setup()
     checkoutOf(store)
     store.cart.value = setAparte([line()], 'l1', true)
     store.quote.value = quoteOf(170)
     const body = buildOrderBody(store, { customer: { name: 'Ana López', phone: PHONE }, note: null })
-    api.createOrder.mockRejectedValueOnce(offline())
+    expect(body.items).toMatchObject([{ aparte: true }])
+    api.createOrder.mockImplementationOnce(async () => {
+      store.cart.value = setAparte(store.cart.value, 'l1', false) // `vaciarLoSuyo`
+      throw offline()
+    })
+    api.resolveOrder.mockResolvedValueOnce({ estado: 'EXISTE', trackingToken: 'T'.repeat(32), orderNumber: '101' })
     await send(store, body)
-    store.cart.value = setAparte(store.cart.value, 'l1', false) // `vaciarLoSuyo`
-    api.createOrder.mockResolvedValueOnce(created({ replay: true }))
-    await retry(store)
-    expect(sent(1).body.items).toMatchObject([{ aparte: true }])
     expect(store.cart.value).toEqual([])
   })
 
@@ -2685,11 +2307,11 @@ describe('revisión de hz:a5bfc2b4:D1: el carrito se vacía después de pedir', 
     checkoutOf(store)
     store.cart.value = setAparte([line()], 'l1', true)
     store.quote.value = quoteOf(170)
-    api.createOrder.mockRejectedValueOnce(offline())
+    api.createOrder.mockImplementationOnce(async () => {
+      store.cart.value = setAparte(store.cart.value, 'l1', false)
+      throw fin(409, 'PRICE_CHANGED', { quote: quoteOf(190) })
+    })
     await send(store, buildOrderBody(store, { customer: { name: 'Ana López', phone: PHONE }, note: null }))
-    store.cart.value = setAparte(store.cart.value, 'l1', false)
-    api.createOrder.mockRejectedValueOnce(fin(409, 'PRICE_CHANGED', { quote: quoteOf(190) }))
-    await retry(store)
     expect(checkoutOf(store).feedback.value).toMatchObject({ kind: 'error' })
     expect(store.screen.value).toBe('cart')
   })

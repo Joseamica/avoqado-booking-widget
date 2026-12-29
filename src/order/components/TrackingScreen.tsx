@@ -2,14 +2,14 @@ import { h } from 'preact'
 import { useContext, useEffect, useId, useRef, useState } from 'preact/hooks'
 import { textoDeEspera } from '../alLlegar'
 import { ApiError, abandonPayment, cancelOrder, getTracking } from '../api'
-import { errorText, nav } from '../checkout'
-import { avisarSiCambio } from '../events'
+import { checkoutOf, continuarAlPago, errorText, nav } from '../checkout'
+import { avisarSiCambio, emitMenuAbierto } from '../events'
 import { formatTime } from '../hours'
 import { createOrderT } from '../i18n'
 import { formatMXN } from '../money'
 import { aQueHora, lineaDeEspera, urlDeSalida } from '../salida'
-import { abandonPending, clearAbandon, clearLastOrder, loadLastOrder, markAbandon, salidaDelPedido } from '../session'
-import { soltarCompraConTarjeta } from '../attempt'
+import { abandonPending, clearAbandon, clearLastOrder, loadLastOrder, markAbandon, salidaDelPedido, saveLastOrder } from '../session'
+import { llaveDelPedido, soltarCompraConTarjeta } from '../attempt'
 import { OrderStoreContext } from '../store'
 import { Icono } from '../../components/ui/Icono'
 import { isFinalStatus, type GuardadoVista, type OnlineOrderStatus, type Tracking, type TrackingResponse } from '../types'
@@ -153,6 +153,28 @@ export function TrackingScreen() {
   const retryAbandon = useRef<() => void>(() => {})
   /** «Cancelar el pago» del borrador (volvió de Stripe con «atrás», sin `?pago`): el mismo abandono. */
   const startAbandon = useRef<() => void>(() => {})
+  /** hz:16b4e757:D4: «Continuar al pago» del borrador, desde el navegador que lo mandó. */
+  const [pagando, setPagando] = useState(false)
+  const [pagoError, setPagoError] = useState<string | null>(null)
+  /** Cambia al irse de este seguimiento. */
+  const visita = useRef(0)
+  const seguirAlPago = async () => {
+    if (pagando || !token) return
+    const esta = visita.current
+    setPagando(true)
+    setPagoError(null)
+    try {
+      // Si no se abrió, quizá ya se pagó, se canceló o venció: se relee, y si de verdad falta, se dice.
+      if (!(await continuarAlPago(store, token, () => visita.current === esta))) {
+        setPagoError(t('tracking.continuePaymentFailed'))
+        void refresh.current(true)
+      }
+    } catch (e) {
+      setPagoError(errorText(t, e))
+    } finally {
+      setPagando(false)
+    }
+  }
 
   useEffect(() => {
     if (!token) return
@@ -286,8 +308,8 @@ export function TrackingScreen() {
       epoch++
       if (stopped) return
       if (r && 'guardado' in r) apply(r)
-      // hz:a5bfc2b4:D1: la cuenta de una salida, con el estado que contestó: ya no le pide pagar, aunque falle la lectura siguiente.
-      else if (r && lastValid?.salida) apply({ ...lastValid, status: r.status as OnlineOrderStatus, canCancel: false })
+      // hz:a5bfc2b4:D1 y hz:16b4e757:D4: la cuenta, con el estado que contestó: ya no le pide pagar, aunque falle la lectura siguiente.
+      else if (r && lastValid) apply({ ...lastValid, status: r.status as OnlineOrderStatus, canCancel: false })
       else {
         setTrasCancelar(r ? 'CANCELADA' : 'EN_DUDA')
         every = POLL_MS // mientras no se sabe cómo quedó no espera el minuto de un guardado (`apply` lo regresa)
@@ -308,6 +330,7 @@ export function TrackingScreen() {
     void (cancelling ? abandon() : run())
     return () => {
       stopped = true
+      visita.current++
       if (timer) clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
@@ -378,6 +401,7 @@ export function TrackingScreen() {
       return store.go('cuenta')
     }
     store.go('menu')
+    if (store.host && !store.salida) emitMenuAbierto(store.host)
   }
   const orderMore = (
     <div class="avq-o-track__more">
@@ -512,6 +536,8 @@ export function TrackingScreen() {
       return [t(released ? 'tracking.nadie.head.goneFree' : 'tracking.nadie.head.gone', negocio), null]
     return null
   }
+  // De regreso de pagar no: su pago se está confirmando.
+  const porPagar = tracking.status === 'AWAITING_PAYMENT' && entry.ret !== 'returned' && !!token && !!llaveDelPedido(store.slug, token)
   const [head, sub] = (espera ? [espera.titulo, espera.detalle] as const : null) ?? folioHead() ?? nadieHead() ?? ((): [string, string | null] => {
     switch (tracking.status) {
       case 'PENDING_ACCEPTANCE': return [t('tracking.head.PENDING_ACCEPTANCE'), t('tracking.sub.waiting', { time: time(tracking.acceptDeadlineAt) })]
@@ -519,7 +545,7 @@ export function TrackingScreen() {
         return [t('tracking.head.ACCEPTED'), tracking.estimatedReadyAt ? t('tracking.sub.eta', { time: time(tracking.estimatedReadyAt) }) : null]
       case 'READY': return [t('tracking.head.READY'), t('tracking.sub.ready')]
       case 'COMPLETED': return [t('tracking.head.COMPLETED'), t('tracking.sub.completed')]
-      case 'AWAITING_PAYMENT': return [t('tracking.head.AWAITING_PAYMENT'), t('tracking.sub.paidWait')]
+      case 'AWAITING_PAYMENT': return [t(porPagar ? 'tracking.paymentDue' : 'tracking.head.AWAITING_PAYMENT'), t('tracking.sub.paidWait')]
       // Sin liberar todavía (o cobrada afuera): el titular no promete «No se te cobró nada»; la línea del dinero dice qué pasa.
       case 'PAYMENT_NOT_COMPLETED': {
         const nuevo = tracking.precioNuevo
@@ -614,7 +640,14 @@ export function TrackingScreen() {
     setCancelMsg(null)
     if (guardado) pausar.current(true)
     try {
-      afterCancel.current(await cancelOrder(store.slug, token))
+      const r = await cancelOrder(store.slug, token)
+      // También si ya salió de esta pantalla: el menú deja de pedirle el pago. Se sigue recordando por si un pago llegó tarde.
+      const ultimo = loadLastOrder(store.ambito)
+      if (ultimo?.trackingToken === token) {
+        saveLastOrder(store.ambito, { ...ultimo, cancelado: true })
+        checkoutOf(store).referencia.value++
+      }
+      afterCancel.current(r)
     } catch (e) {
       afterCancel.current(null)
       const code = e instanceof ApiError ? e.code : undefined
@@ -667,8 +700,12 @@ export function TrackingScreen() {
       )}
       {/* Volvió de Stripe con «atrás» (sin `?pago`): puede soltar la página de pago; si ya pagó, el servidor responde el pedido. */}
       {tracking.status === 'AWAITING_PAYMENT' && (
-        <div class="avq-o-track__cancel">
-          <button type="button" class="avq-o-btn avq-o-btn--neutral" onClick={() => startAbandon.current()}>{t('tracking.cancelPayment')}</button>
+        <div class="avq-o-track__pay">
+          {pagoError && <Notice tone="warn" icon={pagoError === t('common.offline') ? 'cloudOff' : undefined} text={pagoError} />}
+          {porPagar && (
+            <button type="button" class="avq-o-btn avq-o-btn--primary" disabled={pagando} aria-busy={pagando} onClick={() => void seguirAlPago()}>{t('tracking.continuePayment')}</button>
+          )}
+          <button type="button" class="avq-o-btn avq-o-btn--neutral" disabled={pagando} onClick={() => startAbandon.current()}>{t('tracking.cancelPayment')}</button>
         </div>
       )}
       {step !== undefined && (

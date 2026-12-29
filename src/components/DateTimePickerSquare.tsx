@@ -1,20 +1,19 @@
-import { h } from 'preact'
+import { h, type ComponentChildren } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval, format, isSameMonth, isSameDay,
-  addMonths, subMonths, isBefore, isAfter, getDay, addDays,
+  addMonths, subMonths, isBefore, isAfter, addDays,
 } from 'date-fns'
 import { es as esLocale } from 'date-fns/locale'
 import type { OperatingHours, PublicSlot } from '../types'
 import type { TFunction } from '../i18n'
+import { diaCerrado, enElNegocio, horaDelNegocio, momentoDelDia, tituloDeMadrugada, type Momento } from '../lib/noche'
+import { useCambioDeDia } from './useCambioDeDia'
 import { Spinner } from './ui/Spinner'
 
-const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
 const WEEKDAY_HEADERS_ES = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
 const WEEKDAY_HEADERS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-
-type Period = 'morning' | 'afternoon' | 'evening'
 
 interface DateTimePickerSquareProps {
   selectedDate: string | null
@@ -29,6 +28,8 @@ interface DateTimePickerSquareProps {
   /** When the venue exposes a real waitlist endpoint, route this somewhere
    *  meaningful. For now it's a stub — clicking shows a toast. */
   onJoinWaitlist?: () => void
+  /** Lo que se dice cuando ese día no trae horas, en lugar de «No hay disponibilidad hasta…» (hz:dfe25992:D32: la lista no llegó). */
+  sinHoras?: ComponentChildren
   locale: 'en' | 'es'
   t: TFunction
 }
@@ -51,14 +52,16 @@ export function DateTimePickerSquare({
   operatingHours,
   maxAdvanceDays = 30,
   onJoinWaitlist,
+  sinHoras,
   locale,
   t,
 }: DateTimePickerSquareProps) {
-  const venueNow = new Date(new Date().toLocaleString('en-US', { timeZone: timezone }))
-  const today = new Date(venueNow.getFullYear(), venueNow.getMonth(), venueNow.getDate())
+  useCambioDeDia(timezone)
+  const venueNow = enElNegocio(new Date(), timezone)
+  const today = new Date(`${venueNow.dia}T00:00:00`)
   const maxDate = addDays(today, maxAdvanceDays)
 
-  const [viewMonth, setViewMonth] = useState(() => startOfMonth(today))
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(selectedDate ? new Date(`${selectedDate}T00:00:00`) : today))
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
 
   const monthStart = startOfMonth(viewMonth)
@@ -68,16 +71,8 @@ export function DateTimePickerSquare({
     end: endOfWeek(monthEnd, { weekStartsOn: 1 }),
   })
 
-  const closedWeekdays = useMemo(() => {
-    const set = new Set<number>()
-    if (operatingHours) {
-      DAY_KEYS.forEach((name, i) => { if (!operatingHours[name]?.enabled) set.add(i) })
-    }
-    return set
-  }, [operatingHours])
-
   function isUnavailable(day: Date): boolean {
-    return isBefore(day, today) || isAfter(day, maxDate) || closedWeekdays.has(getDay(day))
+    return isBefore(day, today) || isAfter(day, maxDate) || diaCerrado(operatingHours, day, venueNow)
   }
 
   const selectedDateObj = selectedDate ? new Date(selectedDate + 'T00:00:00') : null
@@ -90,20 +85,16 @@ export function DateTimePickerSquare({
 
   // Group slots by period
   const slotsByPeriod = useMemo(() => {
-    const groups: Record<Period, PublicSlot[]> = { morning: [], afternoon: [], evening: [] }
+    const groups: Record<Momento, PublicSlot[]> = { early: [], morning: [], afternoon: [], evening: [], late: [] }
     const now = Date.now()
     for (const slot of slots) {
-      const date = new Date(slot.startsAt)
-      if (date.getTime() <= now) continue
-      const hourStr = date.toLocaleTimeString('en-US', { hour: 'numeric', hour12: false, timeZone: timezone })
-      const hour = parseInt(hourStr, 10)
-      const period: Period = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'
-      groups[period].push(slot)
+      if (new Date(slot.startsAt).getTime() <= now) continue
+      groups[momentoDelDia(slot.startsAt, timezone, selectedDate)].push(slot)
     }
     return groups
-  }, [slots, timezone])
+  }, [slots, timezone, selectedDate])
 
-  const hasAnySlot = slotsByPeriod.morning.length + slotsByPeriod.afternoon.length + slotsByPeriod.evening.length > 0
+  const hasAnySlot = Object.values(slotsByPeriod).some(horas => horas.length > 0)
 
   // Find next available day with open hours (for "Ir a siguiente disponible")
   const nextAvailableDay = useMemo(() => {
@@ -196,7 +187,7 @@ export function DateTimePickerSquare({
 
         {/* Weekday headers */}
         <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)',
+          display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
           marginBottom: '12px',
         }}>
           {orderedHeaders.map(d => (
@@ -212,7 +203,7 @@ export function DateTimePickerSquare({
         </div>
 
         {/* Days grid — Square uses bigger gaps between days for breathing room */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', rowGap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', rowGap: '12px' }}>
           {days.map(day => {
             const key = format(day, 'yyyy-MM-dd')
             const notThisMonth = !isSameMonth(day, viewMonth)
@@ -234,7 +225,7 @@ export function DateTimePickerSquare({
                   aria-pressed={isSelected}
                   aria-label={format(day, 'PPP', { locale: dateFnsLocale })}
                   style={{
-                    width: '40px', height: '40px',
+                    width: '100%', maxWidth: '40px', height: '40px',
                     borderRadius: '50%', padding: 0,
                     border: isSelected ? 'none' : (isTodayDate && !unavailable ? '1.5px solid var(--avq-fg, #111827)' : 'none'),
                     background: isSelected ? '#0f0f10' : isHov ? '#f3f4f6' : 'transparent',
@@ -310,10 +301,10 @@ export function DateTimePickerSquare({
               <Spinner size={20} />
               <span style={{ fontSize: '13px' }}>{t('time.loading')}</span>
             </div>
-          ) : !hasAnySlot ? (
+          ) : !hasAnySlot && sinHoras ? sinHoras : !hasAnySlot ? (
             <NoAvailabilityBlock
               nextAvailableDay={nextAvailableDay}
-              onPickNext={(d) => onSelectDate(format(d, 'yyyy-MM-dd'))}
+              onPickNext={(d) => { setViewMonth(startOfMonth(d)); onSelectDate(format(d, 'yyyy-MM-dd')) }}
               onJoinWaitlist={onJoinWaitlist}
               locale={locale}
               dateFnsLocale={dateFnsLocale}
@@ -357,6 +348,7 @@ function NoAvailabilityBlock({
 
   return (
     <div>
+      {!nextLabel && <p style={{ margin: 0, fontSize: '14px', color: 'var(--avq-fg, #111827)' }}>{t('time.noSlots')}</p>}
       {nextLabel && (
         <p style={{
           margin: '0 0 16px', fontSize: '14px',
@@ -425,7 +417,7 @@ function PeriodGroups({
   locale,
   t,
 }: {
-  groups: Record<Period, PublicSlot[]>
+  groups: Record<Momento, PublicSlot[]>
   selectedSlot: PublicSlot | null
   onSelectSlot: (slot: PublicSlot) => void
   timezone: string
@@ -433,8 +425,12 @@ function PeriodGroups({
   locale: 'en' | 'es'
   t: TFunction
 }) {
-  const periodOrder: Period[] = ['morning', 'afternoon', 'evening']
-  const periodLabels: Record<Period, string> = {
+  // La madrugada sólo sale si trae horas: un negocio que cierra de día no la ve.
+  const periodOrder = (['early', 'morning', 'afternoon', 'evening', 'late'] as const)
+    .filter(p => groups[p].length > 0 || (p !== 'early' && p !== 'late'))
+  const periodLabels: Record<Momento, string> = {
+    early: t('time.early'),
+    late: groups.late[0] ? tituloDeMadrugada(groups.late[0].startsAt, timezone, t) : '',
     morning: t('time.morning'),
     afternoon: t('time.afternoon'),
     evening: t('time.evening'),
@@ -467,9 +463,7 @@ function PeriodGroups({
                 maxWidth: '560px',
               }}>
                 {periodSlots.map(slot => {
-                  const time = new Date(slot.startsAt).toLocaleTimeString('en-US', {
-                    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone,
-                  })
+                  const time = horaDelNegocio(slot.startsAt, timezone)
                   const isSelected = selectedSlot?.startsAt === slot.startsAt
                   const isFull = slot.available === false
                   return (

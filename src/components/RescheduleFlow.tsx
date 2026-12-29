@@ -1,15 +1,18 @@
 import { h } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { PublicReservationDetail, PublicSlot, PublicVenueInfo } from '../types'
 import type { TFunction } from '../i18n'
 import * as api from '../api/booking'
+import { serviciosDeLaReserva } from '../lib/serviciosDeLaReserva'
 import { DatePicker } from './DatePicker'
 import { TimeSlotPicker } from './TimeSlotPicker'
+import { HorasFallaron, porQueFallaron } from './HorasFallaron'
 import { SeatPicker } from './SeatPicker'
 import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { newAttemptKey } from '../order/attempt'
 import { esRespuestaDudosa } from '../api/respuestaDudosa'
+import { conLaNoche } from '../lib/noche'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -17,10 +20,11 @@ interface RescheduleFlowProps {
   reservation: PublicReservationDetail
   venueInfo: PublicVenueInfo
   t: TFunction
-  onSuccess: () => void
+  /** hz:dfe25992:D31: con lo que contestó el SERVIDOR (cómo quedó la reserva), para enseñarla sin esperar a consultarla. */
+  onSuccess: (r: Pick<PublicReservationDetail, 'confirmationCode' | 'status' | 'startsAt' | 'endsAt'>) => void
   /** hz:ea4f509b:D2: la reserva ya había cambiado (409 RESERVATION_CHANGED, no se tocó nada): la gestión avisa y relee la vigente. */
   onChanged: (err: unknown) => void
-  /** Dirección A (7-dic): tras el reenvío corto sigue sin saberse si el cambio quedó: la gestión relee la reserva y lo dice. */
+  /** Sin respuesta no se sabe si el cambio quedó: la gestión relee la reserva y lo dice. */
   onDudosa: () => void
   onCancel: () => void
 }
@@ -83,7 +87,7 @@ function RescheduleContextBanner({
       <div style={{ color: 'var(--avq-muted-fg, #6b7280)', fontSize: '12px' }}>
         {t('reschedule.context', {
           defaultValue: '{{product}} · {{date}} {{time}}',
-          product: reservation.product?.name ?? '',
+          product: serviciosDeLaReserva(reservation).join(', '),
           date: oldDate,
           time: oldTime,
         })}
@@ -125,6 +129,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<PublicSlot[]>([])
   const [slotsLoading, setSlotsLoading] = useState(false)
+  const [horasFallaron, setHorasFallaron] = useState<string | null>(null) // hz:dfe25992:D32: no llegó la lista: no es «no hay»
   const [selectedSlot, setSelectedSlot] = useState<PublicSlot | null>(null)
   const [selectedSpotIds, setSelectedSpotIds] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
@@ -138,9 +143,11 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
   // (la respuesta se perdió) manda la misma y el SERVIDOR contesta la nueva que ya hizo; otra clase, otra hora u otros lugares, otra llave.
   const llaveDelCambio = useRef<{ firma: string; llave: string } | null>(null)
 
-  useEffect(() => {
+  // Antes de pintar: si no, un cuadro decía «No hay horarios» sin haber preguntado (hz:dfe25992:D32).
+  useLayoutEffect(() => {
     if (!selectedDate || !productId) return
     setSlotsLoading(true)
+    setHorasFallaron(null)
     setSelectedSlot(null)
     api
       .getAvailability(venueSlug, { date: selectedDate, productId, duration: product?.duration ?? undefined, partySize: seatCount })
@@ -149,7 +156,10 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
         const filtered = res.slots.filter(s => s.classSessionId !== (reservation as any).classSessionId)
         setSlots(filtered)
       })
-      .catch(() => setSlots([]))
+      .catch(err => {
+        setSlots([])
+        setHorasFallaron(porQueFallaron(err, t))
+      })
       .finally(() => setSlotsLoading(false))
   }, [selectedDate, productId, lectura])
 
@@ -171,8 +181,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
     }
     try {
       // r13: un solo envío, con plazo. Si la clienta lo repite tras perder la respuesta, la misma llave contesta la nueva que ya se hizo.
-      await api.rescheduleReservation(venueSlug, cancelSecret, cuerpo)
-      onSuccess()
+      onSuccess(await api.rescheduleReservation(venueSlug, cancelSecret, cuerpo))
     } catch (err: any) {
       // No se sabe (sin respuesta, plazo vencido, 5xx o 429): sale de «Aplicando cambio…» y la gestión relee la reserva y lo dice.
       if (esRespuestaDudosa(err)) return onDudosa()
@@ -222,7 +231,8 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
           }}
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}
           timezone={venueInfo.timezone}
-          operatingHours={venueInfo.operatingHours}
+          operatingHours={venueInfo.operatingHoursSetByVenue === false ? undefined : venueInfo.operatingHours}
+          porFechaVerdadera
           t={t}
         />
       )}
@@ -242,6 +252,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
           }}
           timezone={venueInfo.timezone}
           isLoading={slotsLoading}
+          sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => setLectura(n => n + 1)} t={t} /> : undefined}
           t={t}
         />
       )}
@@ -275,11 +286,12 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
 // APPOINTMENT reschedule (pick new slot → hold 10 min → confirm)
 // ============================================================================
 
-function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onCancel }: RescheduleFlowProps) {
+function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, t, onSuccess, onDudosa, onCancel }: RescheduleFlowProps) {
   const [step, setStep] = useState<'date' | 'time' | 'confirm'>('date')
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<PublicSlot[]>([])
   const [slotsLoading, setSlotsLoading] = useState(false)
+  const [horasFallaron, setHorasFallaron] = useState<string | null>(null) // hz:dfe25992:D32: no llegó la lista: no es «no hay»
   const [selectedSlot, setSelectedSlot] = useState<PublicSlot | null>(null)
   const [holdId, setHoldId] = useState<string | null>(null)
   const [holdExpiresAt, setHoldExpiresAt] = useState<number | null>(null)
@@ -287,18 +299,26 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   const [holding, setHolding] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // hz:dfe25992:D31: desde que se manda la confirmación, la hora apartada es del SERVIDOR hasta que diga que no: ni el contador ni cerrar esto la sueltan.
+  const confirmando = useRef(false)
+  const [lectura, setLectura] = useState(0) // sube para volver a pedir las horas del mismo día
 
   // Fetch offered slots (excludes this reservation server-side) when date changes.
-  useEffect(() => {
+  // Antes de pintar: si no, un cuadro decía «No hay horarios» sin haber preguntado (hz:dfe25992:D32).
+  useLayoutEffect(() => {
     if (!selectedDate) return
     setSlotsLoading(true)
+    setHorasFallaron(null)
     setSelectedSlot(null)
     api
       .getRescheduleAvailability(venueSlug, cancelSecret, { date: selectedDate })
       .then(res => setSlots(res.slots))
-      .catch(() => setSlots([]))
+      .catch(err => {
+        setSlots([])
+        setHorasFallaron(porQueFallaron(err, t))
+      })
       .finally(() => setSlotsLoading(false))
-  }, [selectedDate])
+  }, [selectedDate, lectura])
 
   // Hold countdown. When it hits zero, release + bounce back to date picking.
   useEffect(() => {
@@ -306,7 +326,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
     const tick = () => {
       const secs = Math.max(0, Math.round((holdExpiresAt - Date.now()) / 1000))
       setRemainingSec(secs)
-      if (secs <= 0) {
+      if (secs <= 0 && !confirmando.current) {
         if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
         setHoldId(null)
         setHoldExpiresAt(null)
@@ -323,7 +343,7 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
   // Release any active hold on unmount.
   useEffect(() => {
     return () => {
-      if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
+      if (holdId && !confirmando.current) api.cancelHold(venueSlug, holdId).catch(() => {})
     }
   }, [holdId])
 
@@ -351,12 +371,15 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
 
   async function confirm() {
     if (!selectedSlot) return
+    confirmando.current = true
     setSubmitting(true)
     setError(null)
     try {
-      await api.rescheduleAppointment(venueSlug, cancelSecret, { startsAt: selectedSlot.startsAt, holdId: holdId ?? undefined })
-      onSuccess()
+      onSuccess(await api.rescheduleAppointment(venueSlug, cancelSecret, { startsAt: selectedSlot.startsAt, holdId: holdId ?? undefined }))
     } catch (err: any) {
+      // Como la clase: no se sabe si el cambio quedó; la gestión relee la reserva y lo dice. El apartado no se toca: vence solo.
+      if (esRespuestaDudosa(err)) return onDudosa()
+      confirmando.current = false
       // Hold expired or slot taken → release + send back to pick again.
       if (holdId) api.cancelHold(venueSlug, holdId).catch(() => {})
       setHoldId(null)
@@ -411,11 +434,13 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
         <TimeSlotPicker
           slots={slots}
           selectedSlot={selectedSlot}
+          diaElegido={selectedDate}
           onSelect={slot => {
             if (!holding) pickTime(slot)
           }}
           timezone={venueInfo.timezone}
           isLoading={slotsLoading || holding}
+          sinHoras={horasFallaron ? <HorasFallaron texto={horasFallaron} onRetry={() => setLectura(n => n + 1)} t={t} /> : undefined}
           t={t}
         />
       )}
@@ -434,14 +459,14 @@ function AppointmentRescheduleFlow({ venueSlug, cancelSecret, reservation, venue
               {t('reschedule.newTimeLabel', { defaultValue: 'Nuevo horario' })}
             </div>
             <div style={{ fontSize: '16px', fontWeight: '700', color: 'var(--avq-fg, #111827)' }}>
-              {new Date(selectedSlot.startsAt).toLocaleString(t('cuenta.intl'), {
+              {conLaNoche(new Date(selectedSlot.startsAt).toLocaleString(t('cuenta.intl'), {
                 weekday: 'long',
                 day: 'numeric',
                 month: 'long',
                 hour: '2-digit',
                 minute: '2-digit',
                 timeZone: venueInfo.timezone,
-              })}
+              }), selectedSlot.startsAt, venueInfo.operatingHours, venueInfo.timezone, t)}
             </div>
             {remainingSec > 0 && (
               <div style={{ marginTop: '8px', fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)' }}>

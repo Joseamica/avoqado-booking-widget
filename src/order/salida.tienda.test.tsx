@@ -6,6 +6,7 @@ import pagina from '../../public/index.html?raw'
 import '../widget'
 import { borrarSesion, documentoNuevoParaPruebas, fijarPagina, guardarSesion, leerSesion, registrarSalida, soltarLaPagina } from '../lib/sesionDeCliente'
 import { infoOf, menuOf, product } from './components/testKit'
+import { toQuoteItems } from './cart'
 import { checkoutOf, nav, salioEnLaTienda, send, submitOrder } from './checkout'
 import { loadSession } from './session'
 import type { OrderStore } from './store'
@@ -28,7 +29,7 @@ type Respuesta = { status: number; body: unknown } | 'sin red'
 interface Peticion { ruta: string; method: string; headers: Record<string, string>; body: any }
 
 /** Lo que contesta cada ruta; cada prueba cambia la suya. */
-let server: Record<'info' | 'salida' | 'menu' | 'quote' | 'orders' | 'tracking' | 'cancel' | 'verify' | 'pideNumero' | 'confirmaNumero' | 'cuenta', (p: Peticion) => Respuesta | Promise<Respuesta>>
+let server: Record<'info' | 'salida' | 'menu' | 'quote' | 'orders' | 'desenlace' | 'tracking' | 'cancel' | 'verify' | 'pideNumero' | 'confirmaNumero' | 'cuenta', (p: Peticion) => Respuesta | Promise<Respuesta>>
 let pedidas: Peticion[]
 const a = (ruta: RegExp) => pedidas.filter(p => ruta.test(p.ruta))
 const SHAKE = product({ id: 'p1', name: 'Shake de fresa', price: 100 })
@@ -150,6 +151,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   pedidas = []
   server = {
+    desenlace: () => bien({ estado: 'CERRADO' }),
     // Cerrada ahora mismo, con tarjeta en línea: nada de eso cuenta para su salida.
     info: () => bien(infoOf({
       venue: { slug: SLUG, name: 'Studio A', timezone: 'America/Mexico_City', currency: 'MXN' },
@@ -172,6 +174,7 @@ beforeEach(() => {
     const p: Peticion = { ruta, method: init.method ?? 'GET', headers: init.headers as any, body: init.body ? JSON.parse(String(init.body)) : undefined }
     pedidas.push(p)
     const cual = /\/salida\//.test(ruta) ? 'salida' : /\/menu/.test(ruta) ? 'menu' : /\/quote$/.test(ruta) ? 'quote' : /\/orders$/.test(ruta) ? 'orders'
+      : /\/orders\/resolve$/.test(ruta) ? 'desenlace'
       : /\/cancel$/.test(ruta) ? 'cancel' : /customer\/phone\/request$/.test(ruta) ? 'pideNumero' : /customer\/phone\/verify$/.test(ruta) ? 'confirmaNumero'
       : /\/orders\//.test(ruta) ? 'tracking' : /ordering\/info$/.test(ruta) ? 'info' : /otp\/verify$/.test(ruta) ? 'verify'
       : /customer\/portal$/.test(ruta) ? 'cuenta' : null
@@ -1278,11 +1281,12 @@ describe('pedir para su salida', () => {
         server.tracking = () => cobrandose({ status: 'CANCELLED_BY_CUSTOMER', canCancel: false })
         await pasan(10_000)
         expect(texto()).toContain('Cancelaste tu pedido.')
-        // Uno de la tienda normal, igual que en producción: espera la lectura.
+        // Uno de la tienda normal: igual (hz:16b4e757:D4).
         server.tracking = () => cobrandose({ salida: undefined })
         await recargaElSeguimiento()
         await loCancela(bien({ status: 'CANCELLED_BY_CUSTOMER' }), 'sin red')
-        expect(texto()).toContain('Pasa a pagar en caja')
+        expect(texto()).toContain('Cancelaste tu pedido.')
+        expect(texto()).not.toContain('Pasa a pagar en caja')
         server.tracking = () => bien(folio({ status: 'REJECTED', paymentMode: 'CARD_ONLINE', cardStatus: 'RELEASED' }))
         await recargaElSeguimiento()
         server.tracking = () => 'sin red'
@@ -2543,34 +2547,28 @@ describe('nunca dos pedidos', () => {
       expect(segundo.headers['Idempotency-Key']).toBe(primero.headers['Idempotency-Key'])
     })
 
-    it('en la tienda normal, igual que siempre: «Reintentar» sigue, con su llave y su cuerpo (ahí no hay «uno por reserva»)', async () => {
-      const cuerpo = { items: [{ productId: 'p1', quantity: 1 }], paymentMode: 'PAY_AT_PICKUP' as const, expectedTotal: '100.00', customer: { name: 'Ana López' } }
+    it('en la tienda normal no hay «Reintentar» (hz:16b4e757:D4): se averigua cómo terminó y «Pedir» manda otro, con lo que ve', async () => {
+      const cuerpo = { paymentMode: 'PAY_AT_PICKUP' as const, expectedTotal: '100.00', customer: { name: 'Ana López' } }
       for (const modo of [{}, { modalidad: 'AL_LLEGAR' as const }]) {
         pedidas = []
         sessionStorage.clear()
+        localStorage.removeItem(`avq_order_attempt:${SLUG}`) // el del modo anterior, hecho con estos mismos renglones
         adentro()
         await abrir(`/${SLUG}?app=order`)
         await conCarrito()
         server.orders = () => 'sin red'
-        await act(async () => { await send(store(), { ...cuerpo, ...modo, ...(modo.modalidad ? { customer: { name: 'Ana López', phone: TEL } } : {}) }) })
-        await act(async () => {
-          const { draft, eleccion } = checkoutOf(store())
-          store().cart.value = [{ ...linea, quantity: 2 }]
-          draft.value = { ...draft.value, name: 'Ana Lopez', email: 'otra@x.mx', note: 'Sin azúcar' }
-          eleccion.value = { premioId: 'pr1' }
-        })
+        const suyo = { ...cuerpo, items: toQuoteItems(store().cart.value), ...modo, ...(modo.modalidad ? { customer: { name: 'Ana López', phone: TEL } } : {}) }
+        await act(async () => { await send(store(), suyo) })
         await flush()
-        await toca('Reintentar')
-        await recargar()
-        await toca('Reintentar')
-        server.orders = () => ({ status: 200, body: { success: true, data: { ...creado, replay: true } } })
-        await toca('Reintentar')
-        const [primero, ...otros] = a(/orders$/)
-        expect(otros).toHaveLength(3)
-        for (const otro of otros) {
-          expect(otro.body).toEqual(primero.body)
-          expect(otro.headers['Idempotency-Key']).toBe(primero.headers['Idempotency-Key'])
-        }
+        expect(texto()).toContain('Tu pedido no llegó; confírmalo otra vez.')
+        expect(ui().queryByRole('button', { name: 'Reintentar' })).toBeNull()
+        server.orders = () => ({ status: 201, body: { success: true, data: creado } })
+        await act(async () => { await send(store(), { ...suyo, note: 'Sin azúcar' }) })
+        const [primero, segundo, ...mas] = a(/orders$/)
+        expect(mas).toEqual([])
+        expect(segundo.body.note).toBe('Sin azúcar')
+        expect(segundo.headers['Idempotency-Key']).not.toBe(primero.headers['Idempotency-Key'])
+        expect(a(/resolve$/).map(p => p.headers['Idempotency-Key'])).toEqual([primero.headers['Idempotency-Key']])
         await otraVez()
       }
     })
@@ -2663,6 +2661,7 @@ describe('nunca dos pedidos', () => {
     await flush()
     const { modalidad, salidaCodigo, salidaVista, ...normal } = a(/orders$/)[0].body
     server.orders = () => mal(409, 'ORDERING_CLOSED')
+    store().cart.value = [linea] // el mismo, en la tienda normal
     const r = await submitOrder(store(), normal)
     expect(r.kind).toBe('storeUnavailable')
     expect(a(/orders$/)).toHaveLength(2)
@@ -2927,20 +2926,22 @@ describe('sin `?salida=`, la tienda de siempre', () => {
     expect(pedidas.every(p => !p.headers.Authorization)).toBe(true)
     expect(store().salida).toBeNull()
     await conCarrito()
-    expect(Object.keys(sessionStorage).filter(k => k.startsWith('avq_order'))).toEqual([`avq_order_cart:${SLUG}`])
+    expect(Object.keys(sessionStorage).filter(k => k.startsWith('avq_order'))).toEqual([])
+    expect(Object.keys(localStorage).filter(k => k.startsWith('avq_order'))).toEqual([`avq_order_cart:${SLUG}`])
   })
 
   it('su pedido no recuerda ninguna salida', async () => {
     adentro()
     await abrir(`/${SLUG}?app=order`)
+    await conCarrito()
     const r = await submitOrder(store(), {
-      items: [{ productId: 'p1', quantity: 1 }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '100.00', customer: { name: 'Ana López' }, modalidad: 'AL_LLEGAR',
+      items: toQuoteItems(store().cart.value), paymentMode: 'PAY_AT_PICKUP', expectedTotal: '100.00', customer: { name: 'Ana López' }, modalidad: 'AL_LLEGAR',
     })
     expect(r.kind).toBe('created')
     expect(Object.keys(localStorage).filter(k => k.includes('salida'))).toEqual([])
   })
 
-  it('la nota, donde siempre: con «Nadie» no sale en el carrito, y al recargar con un pedido sin respuesta nace vacía (quien sigue puede ser otra)', async () => {
+  it('la nota, donde siempre: con «Nadie» no sale en el carrito, y al recargar nace vacía (quien sigue puede ser otra)', async () => {
     const { info } = server
     server.info = p => { const r: any = info(p); Object.assign(r.body.data, { status: 'OPEN', reason: null, paymentModes: { payAtPickup: true } }); return r }
     adentro()
@@ -2956,12 +2957,11 @@ describe('sin `?salida=`, la tienda de siempre', () => {
     expect(nota()).toBeNull()
     await pasan(350)
     await toca(/^Continuar/)
-    expect(ui().getByRole('button', { name: 'Reintentar' })).toBeTruthy()
     expect(nota()!.value).toBe('')
   })
 
   // hz:a5bfc2b4:D1: lo de un pedido no pasa a otro en el seguimiento.
-  it('mientras se manda uno, ve el anterior y lo cancela; llega el nuevo y se pierde la respuesta de cancelar: el nuevo no queda en duda', async () => {
+  it('ve su pedido anterior y lo cancela mientras otro va en camino: al llegar el nuevo no la saca de ahí, y perder la respuesta de cancelar no toca al nuevo', async () => {
     const B = 'B'.repeat(32)
     localStorage.setItem(`avq_order_last:${SLUG}`, JSON.stringify({ trackingToken: T, orderNumber: 'W4K7', cliente: 'c1' }))
     server.tracking = p => bien(guardado({ salida: undefined, folio: p.ruta.includes(B) ? 'B222' : 'W4K7' }))
@@ -2971,20 +2971,21 @@ describe('sin `?salida=`, la tienda de siempre', () => {
     let falla!: (r: Respuesta) => void
     server.orders = () => new Promise(ok => { llega = ok })
     server.cancel = () => new Promise(ok => { falla = ok })
-    void send(store(), { items: [{ productId: 'p1', quantity: 1 }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '100.00', customer: { name: 'Ana López' } })
+    await conCarrito()
     await toca('Ver')
+    void send(store(), { items: toQuoteItems(store().cart.value), paymentMode: 'PAY_AT_PICKUP', expectedTotal: '100.00', customer: { name: 'Ana López' } })
     await toca('Cancelar pedido')
     await toca('Sí, cancelar')
     llega({ status: 201, body: { success: true, data: { ...creado, trackingToken: B, orderNumber: 'B222' } } })
     await flush()
-    expect(ui().getByRole('heading', { name: 'Tu pedido B222' })).toBeTruthy()
+    expect(ui().getByRole('heading', { name: 'Tu pedido W4K7' })).toBeTruthy()
     server.tracking = () => 'sin red'
     falla('sin red')
     await flush()
-    expect(ui().getByRole('heading', { name: 'Tu pedido B222' })).toBeTruthy()
-    expect(texto()).not.toMatch(/Estamos revisando|Sin conexión/)
-    expect(ui().getByRole('button', { name: 'Cancelar pedido' })).toBeTruthy()
+    expect(texto()).toMatch(/Estamos revisando/)
     expect(a(/cancel$/).map(p => p.ruta.includes(T))).toEqual([true])
+    expect(JSON.parse(localStorage.getItem(`avq_order_last:${SLUG}`)!)).toMatchObject({ trackingToken: B, orderNumber: 'B222' })
+    expect(localStorage.getItem(`avq_order_last:${SLUG}`)).not.toContain('cancelado')
   })
 
   it('el seguimiento de un pedido no entra a este modo aunque la liga traiga `salida`', async () => {

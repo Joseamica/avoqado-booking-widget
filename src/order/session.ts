@@ -15,6 +15,10 @@ export interface LastOrder {
   trackingToken: string; orderNumber: string; /** Para el folio de «Nadie»: el nombre con que se pidió (el seguimiento no lo trae). */ name?: string
   /** Plan 2 r2 #2: la ficha (`sub` del token) de la sesión que lo pidió: un folio guardado sale en «Mi cuenta» sólo para ella. */
   cliente?: string
+  /** hz:16b4e757:D4: el SERVIDOR confirmó que lo canceló: ya no se le pide pagarlo, aunque una lectura falle o llegue una de antes. */
+  cancelado?: true
+  /** hz:16b4e757:D4: la marca de «Cerrar sesión» de cuando se pidió: si alguien salió después, sin sesión ya no se enseña el de `cliente`. */
+  salio?: string | null
 }
 
 const TTL_MS = 29 * 24 * 60 * 60 * 1000
@@ -74,12 +78,19 @@ const last10 = (p: string) => p.replace(/\D/g, '').slice(-10)
 export const samePhone = (a: string, b: string): boolean => last10(a).length === 10 && last10(a) === last10(b)
 
 export const saveLastOrder = (slug: string, o: LastOrder): void => write(lKey(slug), o)
+/** Avisa cuando OTRA pestaña cambia el último pedido; devuelve cómo dejar de oír. */
+export function alCambiarElUltimoEnOtra(slug: string, avisa: () => void): () => void {
+  const oye = (e: StorageEvent) => { if (e.key === lKey(slug)) avisa() }
+  window.addEventListener('storage', oye)
+  return () => window.removeEventListener('storage', oye)
+}
 export function loadLastOrder(slug: string): LastOrder | null {
   const o = read(lKey(slug))
   return o && typeof o.trackingToken === 'string' && typeof o.orderNumber === 'string'
     ? {
         trackingToken: o.trackingToken, orderNumber: o.orderNumber, ...(typeof o.name === 'string' && o.name ? { name: o.name } : {}),
-        ...(typeof o.cliente === 'string' && o.cliente ? { cliente: o.cliente } : {}),
+        ...(typeof o.cliente === 'string' && o.cliente ? { cliente: o.cliente } : {}), ...(o.cancelado === true ? { cancelado: true } : {}),
+        ...(typeof o.salio === 'string' || o.salio === null ? { salio: o.salio } : {}),
       }
     : null
 }

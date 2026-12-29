@@ -3,12 +3,12 @@ import { useState } from 'preact/hooks'
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval, format, isSameMonth, isSameDay,
-  addMonths, subMonths, isBefore, isAfter, getDay,
+  addMonths, subMonths, isBefore, isAfter,
 } from 'date-fns'
 import type { OperatingHours } from '../types'
 import type { TFunction } from '../i18n'
-
-const DAY_MAP = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
+import { diaCerrado, enElNegocio } from '../lib/noche'
+import { useCambioDeDia } from './useCambioDeDia'
 
 /**
  * «Octubre de 2026» («October 2026») en el idioma del widget, sólo con la primera letra en mayúscula (Task 14): `format` sin
@@ -23,22 +23,28 @@ function nombreDelMes(mes: Date, intl: string): string {
   }
 }
 
+/** Las letras y los números, en la misma rejilla. `minmax(0, …)`: con `1fr` solo, el botón no la dejaba encoger en el teléfono (hz:dfe25992:D28). */
+const SIETE_DIAS = { display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', columnGap: '2px' }
+
 interface DatePickerProps {
   selectedDate: string | null
   onSelect: (date: string) => void
   maxAdvanceDays?: number
   timezone: string
   operatingHours?: OperatingHours
+  /** Las clases van por su fecha verdadera: el sábado se puede tocar si la noche del viernes llega a él (hz:dfe25992:D33). */
+  porFechaVerdadera?: boolean
   t: TFunction
 }
 
-export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezone, operatingHours, t }: DatePickerProps) {
-  const venueNow = new Date(new Date().toLocaleString('en-US', { timeZone: timezone }))
-  const today = new Date(venueNow.getFullYear(), venueNow.getMonth(), venueNow.getDate())
+export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezone, operatingHours, porFechaVerdadera, t }: DatePickerProps) {
+  useCambioDeDia(timezone)
+  const venueNow = enElNegocio(new Date(), timezone)
+  const today = new Date(`${venueNow.dia}T00:00:00`)
   const maxDate = new Date(today)
   maxDate.setDate(maxDate.getDate() + maxAdvanceDays)
 
-  const [viewMonth, setViewMonth] = useState(() => startOfMonth(today))
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(selectedDate ? new Date(`${selectedDate}T00:00:00`) : today))
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
   const [prevHovered, setPrevHovered] = useState(false)
   const [nextHovered, setNextHovered] = useState(false)
@@ -50,13 +56,8 @@ export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezo
     end: endOfWeek(monthEnd, { weekStartsOn: 0 }),
   })
 
-  const closedDays = new Set<number>()
-  if (operatingHours) {
-    DAY_MAP.forEach((name, i) => { if (!operatingHours[name]?.enabled) closedDays.add(i) })
-  }
-
   function isDisabled(day: Date): boolean {
-    return isBefore(day, today) || isAfter(day, maxDate) || closedDays.has(getDay(day))
+    return isBefore(day, today) || isAfter(day, maxDate) || diaCerrado(operatingHours, day, venueNow, porFechaVerdadera)
   }
 
   const selectedDateObj = selectedDate ? new Date(selectedDate + 'T00:00:00') : null
@@ -116,7 +117,7 @@ export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezo
         </div>
 
         {/* Week headers */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', marginBottom: '6px' }}>
+        <div style={{ ...SIETE_DIAS, marginBottom: '6px' }}>
           {WEEK_HEADERS.map(d => (
             <div key={d} style={{
               textAlign: 'center', fontSize: '12px', fontWeight: '600',
@@ -129,7 +130,7 @@ export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezo
         </div>
 
         {/* Days grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px' }}>
+        <div style={{ ...SIETE_DIAS, rowGap: '2px' }}>
           {days.map(day => {
             const key = format(day, 'yyyy-MM-dd')
             const notThisMonth = !isSameMonth(day, viewMonth)
@@ -149,7 +150,7 @@ export function DatePicker({ selectedDate, onSelect, maxAdvanceDays = 30, timezo
                   onMouseEnter={() => !disabled && setHoveredKey(key)}
                   onMouseLeave={() => setHoveredKey(null)}
                   style={{
-                    width: '38px', height: '38px', borderRadius: '10px', padding: 0,
+                    width: '100%', maxWidth: '38px', height: '38px', borderRadius: '10px', padding: 0,
                     border: isTodayDate && !isSelected ? '1.5px solid var(--avq-accent, #6366f1)' : 'none',
                     background: isSelected
                       ? 'var(--avq-accent, #6366f1)'

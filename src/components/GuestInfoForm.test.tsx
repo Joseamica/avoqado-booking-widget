@@ -81,3 +81,15 @@ describe('Falta un dato: la vista y el foco van al primer campo con error', () =
     expect(document.activeElement).toBe(campo('avq-party'))
   })
 })
+
+// hz:341cde6e:D1 (Codex r20 #3): escribió como invitada, volvió a elegir hora y entró con otra cuenta: veía el correo de la cuenta y se mandaba el que escribió.
+it('con su cuenta abierta manda el contacto que ve, no el que escribió antes', () => {
+  const onSubmit = vi.fn()
+  const { container } = render(<GuestInfoForm venueInfo={negocio} onSubmit={onSubmit} isSubmitting={false} t={createT('es')} hidePartySize
+    initialData={{ guestName: 'Ana', guestPhone: '5511111111', guestEmail: 'ana@ejemplo.mx' }}
+    loggedInCustomer={{ id: 'c9', firstName: 'Bea', lastName: null, email: 'bea@ejemplo.mx', phone: '5522222222' } as any} />)
+  expect(container.textContent).toContain('bea@ejemplo.mx')
+  fireEvent.submit(container.querySelector('form')!)
+  expect(onSubmit.mock.calls[0][0]).toMatchObject({ guestPhone: '5522222222', guestEmail: 'bea@ejemplo.mx' })
+  expect(container.textContent).toContain(`Reservando como ${onSubmit.mock.calls[0][0].guestName}`)
+})

@@ -373,13 +373,13 @@ describe('W1: en el celular, «Escríbenos» va en la barra de abajo y la burbuj
 })
 
 describe('textos de la página (hz:0ce0cab8:D4)', () => {
-  it('una liga con acento se lee bien, y el widget recibe la liga tal cual', async () => {
+  it('una liga con acento se lee bien, y el widget recibe el nombre legible (hz:dfe25992:D23)', async () => {
     window.history.replaceState({}, '', '/derm%C3%A9dica')
     new Function(scriptDeLaPagina())()
     await esperar()
     expect(document.getElementById('nav-venue-name')?.textContent).toBe('Dermédica')
     expect(document.getElementById('drawer-venue-name')?.textContent).toBe('Dermédica')
-    expect(widget().getAttribute('venue')).toBe('derm%C3%A9dica')
+    expect(widget().getAttribute('venue')).toBe('dermédica')
   })
 
   it('una liga mal escrita no tira la página', async () => {
@@ -391,5 +391,25 @@ describe('textos de la página (hz:0ce0cab8:D4)', () => {
 
   it('los avisos del QR de llegadas dicen «registro», no «check-in»', () => {
     expect(paginaHospedada).not.toMatch(/\b(El|tu) check-in\b/)
+  })
+})
+
+// hz:7adb287b:D3
+describe('el horario del cajón', () => {
+  it('🔴 cambia cuando el widget lo repite, también con el cajón abierto; sin horario se esconde', async () => {
+    new Function(scriptDeLaPagina())()
+    await esperar()
+    const avisar = (tipo: string, detail: object) => widget().dispatchEvent(new CustomEvent(`avoqado:${tipo}`, { detail }))
+    const texto = () => {
+      const fila = document.getElementById('drawer-hours-row')!
+      return fila.hidden ? null : document.getElementById('drawer-hours')!.textContent
+    }
+    avisar('venue-loaded', { venue: { name: 'Un estudio', hoursLabel: 'Abierto · Cierra a las 22:00' } })
+    document.getElementById('nav-hamburger')!.click()
+    expect(texto()).toBe('Abierto · Cierra a las 22:00')
+    avisar('hours-label', { hoursLabel: 'Cerrado · Abre el lunes a las 09:00' })
+    expect(texto()).toBe('Cerrado · Abre el lunes a las 09:00')
+    avisar('hours-label', { hoursLabel: null })
+    expect(texto()).toBe(null)
   })
 })

@@ -102,6 +102,15 @@ describe('W5b: la liga de seguimiento no lleva canal=qr', () => {
   })
 })
 
+describe('hz:16b4e757:D4: al volver al menú la barra vuelve a la de la tienda', () => {
+  it('recargar ya no abre el pedido anterior; conserva lo demás', () => {
+    window.history.replaceState({}, '', `/studio-a/pedido/${'T'.repeat(32)}?app=order&locale=en`)
+    new Function(script())()
+    document.querySelector('avoqado-order')!.dispatchEvent(new CustomEvent('avoqado:menu-abierto', { bubbles: true }))
+    expect(window.location.pathname + window.location.search).toBe('/studio-a?app=order&locale=en')
+  })
+})
+
 describe('hz:a5bfc2b4:D1: la liga de seguimiento no lleva la reserva', () => {
   const T = 'T'.repeat(32)
   it('al abrir, `?salida=` se queda en la barra (recargar conserva el modo); al crear el pedido se quita', () => {

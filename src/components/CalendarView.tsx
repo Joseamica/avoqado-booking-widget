@@ -228,7 +228,7 @@ const ESTILOS = `
   .avq-semana-dia { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .avq-semana-cabeza { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: var(--avq-muted-fg, #78716c);
     text-align: center; padding-bottom: 6px; border-bottom: 1px solid var(--avq-border, #ece9e6); white-space: nowrap; }
-  .avq-semana-cabeza--hoy { color: var(--avq-accent, #3b2a4a); }
+  .avq-semana-cabeza--hoy { color: var(--avq-accent-letra, var(--avq-accent, #3b2a4a)); }
   .avq-semana-vacio { padding: 16px 4px; text-align: center; font-size: 12px; color: var(--avq-muted-fg, #a8a29e); }
   .avq-tarjeta { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 8px 10px;
     text-align: left; border: 1px solid var(--avq-border, #ece9e6); border-radius: 10px; background: var(--avq-bg, #ffffff);

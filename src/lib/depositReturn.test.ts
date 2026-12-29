@@ -16,6 +16,12 @@ describe('depositCheckoutUrl', () => {
     window.history.replaceState({}, '', '/un-estudio?packs=citas')
     expect(new URL(depositCheckoutUrl('cancelled')).searchParams.get('packs')).toBe('citas')
   })
+  it('hz:0e9fdf20:D1: con la cita que se paga, `manage` viaja sólo si la dirección ya lo traía, y es el de ESA cita', () => {
+    window.history.replaceState({}, '', '/un-estudio?manage=otra')
+    expect(new URL(depositCheckoutUrl('success', 'r1', 'esta')).searchParams.get('manage')).toBe('esta')
+    window.history.replaceState({}, '', '/un-estudio')
+    expect(new URL(depositCheckoutUrl('success', 'r1', 'esta')).searchParams.get('manage')).toBeNull()
+  })
 })
 
 describe('depositNotice (hz:cf6cbc51:D3)', () => {
@@ -48,5 +54,10 @@ describe('depositNotice (hz:cf6cbc51:D3)', () => {
     expect(depositNotice('PAID', false, false, 'FAILED')).toBe('deposit.refundFailed')
     expect(depositNotice('PAID', false, false, null)).toBe('deposit.paid')
     expect(depositNotice('REFUNDED', false, false, 'SUCCEEDED')).toBe('deposit.refunded')
+  })
+  // hz:0e9fdf20:D5: el negocio no devolvió nada. Un SERVIDOR anterior no manda `refundStatus`: ahí se queda lo de siempre.
+  it('devuelto sin una devolución del negocio: se lo regresó su banco', () => {
+    expect(depositNotice('REFUNDED', false, false, null)).toBe('deposit.refundedByBank')
+    expect(depositNotice('REFUNDED', false, false)).toBe('deposit.refunded')
   })
 })

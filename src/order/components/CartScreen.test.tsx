@@ -4,11 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
-  return { ...actual, quote: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn() }
+  return { ...actual, resolveOrder: vi.fn(async () => ({ estado: 'CERRADO' })), quote: vi.fn(), getInfo: vi.fn(), getMenu: vi.fn() }
 })
 import { ApiError, quote } from '../api'
-import { checkoutOf, entroEnLaTienda, retry } from '../checkout'
-import { beginAttempt } from '../attempt'
+import { checkoutOf, entroEnLaTienda, send } from '../checkout'
 import { borrarSesion, fijarPagina, guardarSesion, leerSesion, paginaDe, soltarLaPagina } from '../../lib/sesionDeCliente'
 import { setCustomerSession } from '../../state/booking'
 import { loadSession } from '../session'
@@ -740,18 +739,19 @@ describe('W3: el carrito con sus beneficios', () => {
     expect(document.querySelector('.avq-o-notice--error')).toBeNull()
   })
 
-  it('r12 «Reintentar» tras perder la sesión (otra pestaña la cerró) y sin red: reenvía la petición guardada y el carrito deja de enseñar los premios', async () => {
+  it('r12 al pedir, su sesión ya no estaba (otra pestaña la cerró): el pedido sale sin ella y el carrito deja de enseñar los premios', async () => {
     const fetchMock = vi.fn(() => Promise.reject(new Error('sin red')))
     vi.stubGlobal('fetch', fetchMock)
     try {
       const s = await conSesion(opts => quoteOf(170, opts.token ? { oferta: oferta() } : {}), infoOf({ requiresAcceptance: false }))
       expect(screen.getByText('¡Tienes café gratis! ¿Lo usas?')).toBeTruthy()
-      beginAttempt(s.slug, { items: [{ productId: 'p1', quantity: 2, modifiers: [] }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '170.00', customer: { name: 'Ana' } }, 'tok-A')
       await act(async () => { borrarSesion(s.slug) }) // otra pestaña cerró su sesión
-      await act(async () => { await retry(s) }) // «Reintentar»: vuelve a fallar la red
+      await act(async () => {
+        await send(s, { items: [{ productId: 'p1', quantity: 2, modifiers: [] }], paymentMode: 'PAY_AT_PICKUP', expectedTotal: '170.00', customer: { name: 'Ana' } })
+      })
       await flush()
       await flush()
-      expect((fetchMock.mock.calls[0] as any)[1].headers.Authorization).toBe('Bearer tok-A') // W3-r3: la misma petición
+      expect((fetchMock.mock.calls[0] as any)[1].headers.Authorization).toBeUndefined()
       expect(screen.queryByText('¡Tienes café gratis! ¿Lo usas?')).toBeNull()
       expect(screen.getByText('Tu sesión se cerró')).toBeTruthy()
       expect(vi.mocked(quote).mock.lastCall![2]?.token).toBeFalsy()

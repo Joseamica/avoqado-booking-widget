@@ -31,6 +31,15 @@ describe('dos widgets de reservas en una página', () => {
     expect(b.shadowRoot!.textContent).toContain('Para reservar en este negocio')
   })
 
+  it('pagó un paquete del que no se monta: se lo dice junto a su liga, aunque el otro haya leído la dirección (hz:8c06746c:D2, codex r3 #3)', async () => {
+    window.history.replaceState({}, '', '/?avq_credits=success&avq_de=negocio-b')
+    const a = await montar('negocio-a')
+    const b = await montar('negocio-b')
+    expect(a.shadowRoot!.textContent).not.toContain('Recibimos tu pago')
+    expect(b.shadowRoot!.querySelector('[role=status]')?.textContent).toContain('Recibimos tu pago')
+    expect(window.location.search).toBe('')
+  })
+
   it('dos del MISMO negocio se montan los dos (como hoy)', async () => {
     const a = await montar('negocio-a')
     const b = await montar('negocio-a')

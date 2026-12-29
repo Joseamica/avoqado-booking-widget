@@ -89,7 +89,8 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
   // logged-in customers paying with credits to silently redeem TWO credits
   // per single-service appointment. Caught in QA: Carla redeemed 2 credits
   // from her Iyashi pack for one session.
-  const [partySize, setPartySize] = useState(String(initialData?.partySize ?? 1))
+  // hz:0e9fdf20:D4: escondido (clases) es uno: las personas de una cita que no salió apartaban y cobraban de más sin verse.
+  const [partySize, setPartySize] = useState(String((!hidePartySize && initialData?.partySize) || 1))
   const [requests, setRequests] = useState(initialData?.specialRequests ?? '')
   useEffect(() => { onPartySizeChange?.(Number(partySize) || 1) }, [partySize])
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -99,10 +100,11 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
   // closes over fresh state, but the function identity itself is stable.
   const submitRef = useRef<(() => void) | null>(null)
   const draftRef = useRef<GuestFormData>({ guestPhone: '', guestName: '' })
+  // Con su cuenta abierta, el teléfono y el correo de la cuenta no se editan aquí: se manda el que se ve, no uno escrito antes de entrar.
   draftRef.current = {
-    guestPhone: phone,
+    guestPhone: loggedInCustomer?.phone || phone,
     guestName: name,
-    guestEmail: email || undefined,
+    guestEmail: loggedInCustomer?.email || email || undefined,
     partySize: partySize ? Number(partySize) : undefined,
     specialRequests: requests || undefined,
   }

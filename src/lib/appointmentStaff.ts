@@ -1,4 +1,5 @@
 import type { ModifierSelection, Product, PublicBookingStaff, PublicSlot, PublicVenueInfo } from '../types'
+import { enRecuadro } from './recuadro'
 
 /** Staff who can perform every selected service, preserving the first
  * service's deterministic server order. */
@@ -49,11 +50,11 @@ export function baseWindowForSlot(
 }
 
 /** ¿Se pasa por la lista de servicios? Con uno solo se salta, salvo que tenga complementos: se eligen en su ficha, que se abre desde ahí
- *  (como Square, que con un solo servicio también enseña la lista; hz:dfe25992:D13). */
+ *  (como Square, que con un solo servicio también enseña la lista; hz:dfe25992:D13). En un recuadro nunca se salta: es lo que se toca. */
 export function pasaPorServicios(visibles: Product[]): boolean {
   const [unico] = visibles
   return visibles.length > 1
-    || (unico?.type !== 'CLASS' && !!unico?.modifierGroups?.some(group => group.modifiers.length > 0))
+    || (!!unico && unico.type !== 'CLASS' && (enRecuadro() || !!unico.modifierGroups?.some(group => group.modifiers.length > 0)))
 }
 
 /** Rebind selected catalog objects to a refreshed payload and discard

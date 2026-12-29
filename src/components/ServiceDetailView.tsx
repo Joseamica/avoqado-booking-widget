@@ -45,7 +45,11 @@ export function ServiceDetailView({
   // hz:dfe25992:D12: lo palomeado es un borrador de ESTE servicio. Salir sin «Añadir» ni «Actualizar» lo descarta: si no, viajaba
   // con otro servicio y el SERVIDOR rechazaba la cita.
   const [draft, setDraft] = useState<{ product: Product; selections: ModifierSelection[] } | null>(null)
-  const selections = draft?.product === product ? draft.selections : selectedModifiers.value
+  // Si el catálogo llega con la ficha abierta, su borrador sigue, sin lo que ya no se ofrece (hz:341cde6e:D1).
+  const seOfrecen = new Set(product.modifierGroups?.flatMap(g => g.modifiers.filter(m => m.active !== false).map(m => m.id)))
+  const selections = draft?.product.id === product.id
+    ? draft.product === product ? draft.selections : draft.selections.filter(s => s.productId !== product.id || seOfrecen.has(s.modifierId))
+    : selectedModifiers.value
 
   const canSubmit = areRequiredModifiersSatisfied(product.modifierGroups, product.id, selections)
 

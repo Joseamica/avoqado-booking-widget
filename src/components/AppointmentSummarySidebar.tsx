@@ -1,9 +1,10 @@
 import { h } from 'preact'
 import { useState } from 'preact/hooks'
-import type { Product, PublicSlot } from '../types'
+import type { OperatingHours, Product, PublicSlot } from '../types'
 import type { TFunction } from '../i18n'
 import { selectedModifiers } from '../state/booking'
 import { precio } from '../lib/precio'
+import { conLaNoche } from '../lib/noche'
 
 /** Format MXN with thousand separators, no decimals. Mirrors ServiceSelector. */
 function formatPriceMXN(amount: number): string {
@@ -29,6 +30,8 @@ interface AppointmentSummarySidebarProps {
   selectedSlot?: PublicSlot | null
   /** La zona del negocio: el horario es el de allá, no el del teléfono (hz:dfe25992:D11). */
   timezone: string
+  /** Para decir «noche del viernes» cuando la hora ya cae en el sábado (hz:dfe25992:D33). */
+  operatingHours?: OperatingHours
   /** Customer-facing staff choice (specific name or localized "anyone"). */
   staffLabel?: string
   /** Override the card title ("Resumen de la cita" by default). Used by
@@ -84,6 +87,7 @@ export function AppointmentSummarySidebar({
   selectedDate,
   selectedSlot,
   timezone,
+  operatingHours,
   staffLabel,
   title,
   countLabel: countLabelOverride,
@@ -138,9 +142,9 @@ export function AppointmentSummarySidebar({
         // El horario de clases en inglés va en 12 h; el de las citas, siempre en 24.
         const hour12 = products[0]?.type === 'CLASS' && t('cuenta.intl') === 'en-US'
         const timePart = new Intl.DateTimeFormat(t('cuenta.intl'), {
-          hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hour12, timeZone: timezone,
+          hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hourCycle: hour12 ? 'h12' : 'h23', timeZone: timezone,
         }).format(d)
-        scheduleLabel = `${datePart} · ${timePart}`
+        scheduleLabel = conLaNoche(`${datePart} · ${timePart}`, selectedSlot.startsAt, operatingHours, timezone, t)
       } catch {
         scheduleLabel = d.toLocaleString()
       }

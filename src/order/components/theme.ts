@@ -38,21 +38,44 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
+/** Un `#rgb` o `#rrggbb` ya validado, en sus tres números, y de regreso. */
+const aRgb = (color: string) => (color.length === 4 ? color.slice(1).replace(/./g, '$&$&') : color.slice(1)).match(/../g)!.map(v => parseInt(v, 16))
+const aHex = (rgb: number[]) => '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('')
+
 /**
  * Reservas (book.avoqado.io): el MISMO tono de la marca, oscurecido lo justo para que el texto blanco encima dé 4.5:1. A diferencia de
  * `accentFor` (que cae a negro), aquí se conserva el tono: el rosa de Mindform (#cda2a2, 2.3:1 con blanco) sale rosa más oscuro, no
  * negro. Lo que no sea `#rgb`/`#rrggbb` se queda como viene.
+ *
+ * `oscuro` (hz:dfe25992:D19): ahí el acento también es letra y borde sobre un fondo casi negro («Mi cuenta», «Reservar» de cada clase), y
+ * una marca negra no se veía: se aclara lo más que aguante el texto blanco de los botones.
  */
-export function acentoLegible(color: string): string
-export function acentoLegible(color: string | null | undefined): string | undefined
-export function acentoLegible(color: string | null | undefined): string | undefined {
+export function acentoLegible(color: string, oscuro?: boolean): string
+export function acentoLegible(color: string | null | undefined, oscuro?: boolean): string | undefined
+export function acentoLegible(color: string | null | undefined, oscuro = false): string | undefined {
   if (!color || !HEX.test(color)) return color ?? undefined
-  let h = color.slice(1)
-  if (h.length === 3) h = h.replace(/./g, '$&$&')
-  let rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16))
-  const hex = () => '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('')
-  for (let i = 0; i < 60 && 1.05 / (luminance(hex()) + 0.05) < 4.5; i++) rgb = rgb.map(v => v * 0.96)
-  return hex()
+  let rgb = aRgb(color)
+  const hex = () => aHex(rgb)
+  const conBlanco = () => 1.05 / (luminance(hex()) + 0.05)
+  for (let i = 0; i < 60 && conBlanco() < 4.5; i++) rgb = rgb.map(v => v * 0.96)
+  if (!oscuro) return hex()
+  let claro = hex()
+  for (let i = 0; i < 60 && conBlanco() >= 4.5; i++) { claro = hex(); rgb = rgb.map(v => v + (255 - v) * 0.03) }
+  return claro
+}
+
+/**
+ * En oscuro, el color de «Mi cuenta», «Reservar» de cada clase y «HOY» (hz:dfe25992:D19): la marca tal cual si da 4.5:1 sobre el fondo, y
+ * si no, aclarada lo justo. No lleva el tope de `acentoLegible`, que es para el texto blanco de los botones y bajaba el naranja y el rosa.
+ * Una marca muy oscura (negro, azul marino) va con la letra normal: aclarada salía gris y «Reservar» parecía un botón apagado.
+ */
+export function letraDeMarca(color: string): string {
+  if (!HEX.test(color)) return color
+  if (luminance(color) < 0.1) return 'var(--avq-fg)'
+  const minima = 4.5 * (luminance('#0f172a') + 0.05) - 0.05 // --avq-bg en oscuro (shared-styles.ts)
+  let rgb = aRgb(color)
+  while (luminance(aHex(rgb)) < minima) rgb = rgb.map(v => v + (255 - v) * 0.03)
+  return aHex(rgb)
 }
 
 /**
@@ -369,7 +392,7 @@ textarea.avq-o-input{min-height:0;padding:12px 14px;resize:none}
 .avq-o-ticket{position:relative;margin:26px 16px 0;border-radius:20px;background:${T.card};overflow:hidden}
 .avq-o-ticket__folio{display:flex;flex-direction:column;align-items:center;gap:2px;padding:22px 20px 20px;text-align:center}
 .avq-o-ticket__label{color:${T.muted};font-size:14px}
-.avq-o-ticket__n{max-width:100%;font-family:var(--avq-o-display);font-weight:800;font-size:64px;line-height:1;letter-spacing:.05em;overflow-wrap:anywhere}
+.avq-o-ticket__n{max-width:100%;font-family:var(--avq-o-display);font-weight:800;font-size:min(64px,16vw);line-height:1;letter-spacing:.05em;overflow-wrap:anywhere}
 .avq-o-ticket__n--folio{letter-spacing:.14em;padding-left:.14em}
 .avq-o-ticket__n--void{text-decoration:line-through;color:${T.muted}}
 .avq-o-ticket__price{flex:none;white-space:nowrap}
@@ -404,6 +427,8 @@ textarea.avq-o-input{min-height:0;padding:12px 14px;resize:none}
 .avq-o-where__actions>a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;background:${T.surface};color:${T.ink};font-weight:600;text-decoration:none}
 .avq-o-where__actions>a>svg{flex:none}
 .avq-o-track__cancel{padding-top:20px}
+.avq-o-track__pay{display:flex;flex-direction:column;gap:10px;padding:20px 16px 0}
+.avq-o-track__pay>.avq-o-notice{margin:0}
 .avq-o-track__cancel>.avq-o-btn--quiet{margin:0 8px}
 .avq-o-track__ask{display:flex;flex-direction:column;gap:12px;margin:0 16px}
 .avq-o-track__ask>p{margin:0;font-weight:600}

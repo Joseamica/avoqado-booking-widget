@@ -6,9 +6,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import * as api from '../api/booking'
-import type { CustomerCreditBalance, MiReservaDeClase, Product, PublicClassSessionSlot } from '../types'
+import type { CustomerCreditBalance, LayoutConfig, MiReservaDeClase, Product, PublicClassSessionSlot } from '../types'
 import type { CustomerInfo } from '../state/booking'
 import { alCambiarLaPagina, identidadDe, leerSesion, paginaDe } from '../lib/sesionDeCliente'
+import { numerosDeLugares } from '../lib/lugares'
 import { opcionesQueCubren, type OpcionDePaquete } from '../lib/eleccionDePaquete'
 import type { CubreSesion, EstadoDeMiReserva, MiReserva, ReservaEnLaSesion } from './ListaDelHorario'
 
@@ -60,12 +61,12 @@ export interface MiLugarEnLaClase extends ReservaEnLaSesion {
 
 const PRIORIDAD: Record<EstadoDeMiReserva, number> = { reservada: 0, faltaPagar: 1, porAprobar: 2 }
 
-export function miLugarEn(reservas: MiReservaDeClase[]): MiLugarEnLaClase | null {
+export function miLugarEn(reservas: MiReservaDeClase[], mapa?: LayoutConfig | null): MiLugarEnLaClase | null {
   if (reservas.length === 0) return null
   const principal = [...reservas].sort((a, b) => PRIORIDAD[estadoDeMiReserva(a)] - PRIORIDAD[estadoDeMiReserva(b)])[0]
   const estado = estadoDeMiReserva(principal)
   // Los lugares de sus reservas en el mismo estado: dos lugares confirmados dicen «lugares 3, 4».
-  const lugares = reservas.filter(r => estadoDeMiReserva(r) === estado).flatMap(r => r.spotIds)
+  const lugares = numerosDeLugares(reservas.filter(r => estadoDeMiReserva(r) === estado).flatMap(r => r.spotIds), mapa)
   return { lugar: lugares[0] ?? null, ...(lugares.length > 1 ? { lugares } : {}), estado, principal, reservas }
 }
 
@@ -144,7 +145,7 @@ export interface MisClases {
   /** Su reserva en cada sesión. Sin lectura, `undefined` (sin marcas). */
   miReserva?: MiReserva
   /** Su lugar en esa clase (para el detalle de Task 11). */
-  reservaDe: (slot: Pick<PublicClassSessionSlot, 'classSessionId'> | null | undefined) => MiLugarEnLaClase | null
+  reservaDe: (slot: (Pick<PublicClassSessionSlot, 'classSessionId'> & { productId?: string }) | null | undefined) => MiLugarEnLaClase | null
   /** La franja de arriba del horario: el paquete de la primera clase del negocio que su saldo paga. */
   franja: { opciones: OpcionDePaquete[]; nombreClase: string } | null
   paraRevisar: ParaRevisarSiQuedo | null
@@ -173,7 +174,7 @@ export interface MisClases {
    * de AHORA de este estudio y las mismas guardas (lo que llega de otra cuenta o de otro estudio no se pinta). No hace nada si este
    * widget nunca las leyó (otro flujo) o ya no hay sesión.
    */
-  refrescar: () => void
+  refrescar: (cargando?: boolean) => void
 }
 
 interface Leido<T> {
@@ -212,6 +213,8 @@ export function useMisClases(
   const turnoReservas = useRef(0)
   /** Este widget ya leyó lo de la clienta (estuvo en el horario): sólo entonces `refrescar` vuelve a leer. */
   const yaLeyo = useRef(false)
+  /** Llegó un paquete y todavía no se lee: si la lectura falla, lo de antes ya no vale (diría que no tiene y ofrecería cobrar la clase). */
+  const faltaElNuevo = useRef(false)
   const slugVivo = useRef(slug)
   slugVivo.current = slug
 
@@ -274,7 +277,11 @@ export function useMisClases(
     if (saldo) {
       setCreditos({ ...pedida, datos: saldo })
       setFalloSaldo(null)
-    } else if (fallo) setFalloSaldo({ ...pedida, datos: true })
+      faltaElNuevo.current = false
+    } else if (fallo) {
+      if (faltaElNuevo.current) setCreditos(null)
+      setFalloSaldo({ ...pedida, datos: true })
+    }
     setSaldoIntentado({ ...pedida, datos: true })
   }
   const leerReservas = (c: CuentaDelEstudio, ventana: VentanaDelHorario) =>
@@ -306,10 +313,15 @@ export function useMisClases(
     void leerSaldo(c)
   }
 
-  const refrescar = () => {
+  /** `cargando`: acaba de llegar un paquete; hasta releer, la confirmación espera en vez de ofrecer cobrar la clase (hz:8c06746c:D2). */
+  const refrescar = (cargando = false) => {
     if (!yaLeyo.current) return
     const c = cuentaDelEstudio(slugVivo.current)
     if (!c) return
+    if (cargando) {
+      faltaElNuevo.current = true
+      setSaldoIntentado(null)
+    }
     void leerSaldo(c)
     const v = ventanaViva.current
     if (v) void leerReservas(c, v)
@@ -348,8 +360,10 @@ export function useMisClases(
           yaUsoIlimitadoEnLaSesion: !!slot.classSessionId && usados.has(slot.classSessionId),
         })
       : []
-  const reservaDe = (slot: Pick<PublicClassSessionSlot, 'classSessionId'> | null | undefined) =>
-    slot?.classSessionId ? miLugarEn(porSesion.get(slot.classSessionId) ?? []) : null
+  const reservaDe: MisClases['reservaDe'] = slot =>
+    slot?.classSessionId
+      ? miLugarEn(porSesion.get(slot.classSessionId) ?? [], o.productos.find(p => p.id === slot.productId)?.layoutConfig)
+      : null
 
   const ventana = desde && hasta ? { dateFrom: desde, dateTo: hasta } : null
   const paraRevisar: ParaRevisarSiQuedo | null =

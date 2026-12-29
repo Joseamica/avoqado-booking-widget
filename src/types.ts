@@ -103,6 +103,8 @@ export type PublicCancellationPolicy = {
   creditRefundMode: 'NEVER' | 'ALWAYS' | 'TIME_BASED'
   creditFreeRefundHoursBefore: number
   creditLateRefundPercent: number
+  /** hz:0e9fdf20:D4: el negocio puede quedarse con lo pagado en línea si cancela tarde. Opcional: un SERVIDOR sin D4 no lo manda. */
+  forfeitDeposit?: boolean
 }
 
 export interface PublicVenueInfo {
@@ -146,6 +148,8 @@ export interface PublicVenueInfo {
     staffByProductId: Record<string, PublicBookingStaff[]>
   }
   operatingHours?: OperatingHours
+  /** hz:7adb287b:D4: `false` = el dueño nunca puso su horario y ese es el de fábrica, que no esconde clases. Un SERVIDOR de antes no lo manda. */
+  operatingHoursSetByVenue?: boolean
   /**
    * Type-aware upfront defaults the venue admin configured. Widget uses these
    * for messaging when a product itself has no override. (Resolved policy
@@ -438,6 +442,8 @@ export interface PublicReservationDetail {
   partySize: number
   guestName: string | null
   product: { id: string; name: string; price: number | null } | null
+  /** Todos los servicios de la cita, en su orden (`product` es el primero). Opcional: un SERVIDOR anterior no lo manda. */
+  services?: { id: string; name: string; price: number | null; duration: number | null }[]
   assignedStaff: { firstName: string; lastName: string } | null
   table: { number: string } | null
   specialRequests: string | null
@@ -445,14 +451,25 @@ export interface PublicReservationDetail {
   depositStatus: string | null
   /** hz:ea4f509b:D2: la devolución del depósito al cancelar (`PENDING` = en proceso). Opcional: un SERVIDOR previo no la manda. */
   refundStatus?: string | null
-  /** hz:cf6cbc51:D1 r3 #6: con anticipo en línea, lo que queda para pagar en la cita (servicios + extras − anticipo). */
+  /** Pagó, ya no va a ir y el negocio todavía no dice qué hace con su dinero (hz:0e9fdf20:D4). Opcional: un SERVIDOR sin D4 no lo manda. */
+  depositPendingDecision?: boolean
+  /**
+   * hz:cf6cbc51:D1 r3 #6: con anticipo en línea, lo que queda para pagar en la cita (servicios + extras − anticipo). En una clase
+   * (hz:0e9fdf20:D4) sólo si ya no está lo que pagó.
+   */
   aPagarEnLaCita?: number | null
+  /** hz:0e9fdf20:D1: el anticipo lo pidió el personal (no nació al reservar en línea). Opcionales: un SERVIDOR previo no los manda. */
+  depositRequestedByStaff?: boolean
+  /** Si ese anticipo se puede pagar ahora; si no, por qué. */
+  depositPayable?: { ok: boolean; motivo: string | null }
+  /** Si cancela con menos de estas horas o no asiste, el negocio puede quedarse con lo que pagó; 0 o null (ajuste apagado) = sólo si no asiste. */
+  depositForfeitHours?: number | null
   cancellation?: {
     /** Full decision (venue toggle + status + time window). Disable the cancel
      *  control when false — never re-derive this client-side. */
     allowed: boolean
     /** Why cancellation is blocked when `allowed` is false. null when allowed. */
-    reason?: 'NOT_ALLOWED' | 'TOO_LATE' | 'NOT_CANCELLABLE_STATUS' | null
+    reason?: 'NOT_ALLOWED' | 'TOO_LATE' | 'NOT_CANCELLABLE_STATUS' | 'ALREADY_STARTED' | null
     /** Raw venue toggle, separate from `allowed`, so the UI can tell apart
      *  "venue never allows online cancel" from "too late this time". */
     allowCustomerCancel?: boolean
@@ -476,6 +493,8 @@ export interface PublicReservationDetail {
     kind?: 'class' | 'appointment'
     minHoursBeforeStart: number | null
     productId: string | null
+    /** hz:0e9fdf20:D1 y D4: `ALREADY_STARTED`; sólo en una clase `DEPOSIT_PENDING` o `DEPOSIT_REFUNDED`; u otro que esta página no conozca. */
+    reason?: string | null
   }
   modifiers?: {
     id: string
@@ -524,6 +543,9 @@ export interface WidgetProps {
    *  nombre, dirección y «Escríbenos») y es dueña de su liga: «Clases | Citas» le pide cambiarla con `avoqado:navigate`.
    *  Pegado en el sitio de otro negocio (sin el atributo) no se pinta la identidad ni se toca la URL de ese sitio. */
   showIdentity?: boolean
+  /** hz:0f02ba7c:D11: vive en la ventana de `<avoqado-book-button>`, que al volver de pagar está cerrada: quien pagó vuelve a la página
+   *  general de reservas, que le dice cómo quedó. «‹ Regresar» sigue volviendo al sitio: ahí se guarda su «Pagar». */
+  enVentana?: boolean
   hostElement: HTMLElement
 }
 
@@ -541,6 +563,8 @@ export interface CustomerPortalData {
     stampsEarned: number
     stampsRequired: number
     rewardLabel: string
+    /** `false`: el plan del negocio ya no trae lealtad y la ruta del pase contesta 403. Un servidor viejo no lo manda: se ofrece como siempre. */
+    canSave?: boolean
   }
   customer: {
     id: string
@@ -642,6 +666,8 @@ export interface MiReservaDeClase {
   depositStatus: string | null
   /** Se pagó con un saldo Ilimitado. */
   usedUnlimited: boolean
+  /** La marca del envío con que se reservó (hz:0f02ba7c:D5); `null` sin número. Sin el campo: un SERVIDOR de antes. */
+  envio?: string | null
 }
 /** Una página (100, la impone el SERVIDOR; `nextCursor` = hay más). */
 export interface PaginaDeMisReservasDeClase {

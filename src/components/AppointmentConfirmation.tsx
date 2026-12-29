@@ -2,8 +2,11 @@ import { h } from 'preact'
 import type { PublicBookingResult, PublicVenueInfo, Product } from '../types'
 import type { TFunction } from '../i18n'
 import { selectedModifiers } from '../state/booking'
+import { modifierDurationDelta } from '../lib/appointmentStaff'
 import { precio } from '../lib/precio'
+import { lineaDePolitica, limiteEnLinea } from '../lib/politica'
 import { downloadIcs } from './Confirmation'
+import { conLaNoche, horaDelNegocio } from '../lib/noche'
 
 function formatPriceMXN(amount: number): string {
   return precio(amount) // diseño 18-nov: un solo formato (src/lib/precio.ts)
@@ -51,7 +54,7 @@ export function AppointmentConfirmation({
     weekday: 'long', month: 'short', day: 'numeric', timeZone: venueInfo.timezone,
   })
   const dateHeading = fechaDeLaCita.charAt(0).toLocaleUpperCase() + fechaDeLaCita.slice(1)
-  const timeRange = `${formatTime(startDate, venueInfo.timezone)}–${formatTime(endDate, venueInfo.timezone)}`
+  const timeRange = conLaNoche(`${formatTime(startDate, venueInfo.timezone)}–${formatTime(endDate, venueInfo.timezone)}`, booking.startsAt, venueInfo.operatingHours, venueInfo.timezone, t)
 
   // Compute per-service timeslots from selectedProducts durations. When backend
   // multi-service support lands, we'll prefer server-supplied per-service start
@@ -61,7 +64,7 @@ export function AppointmentConfirmation({
     let cursor = startDate.getTime()
     for (const product of selectedProducts) {
       times.push({ product, startsAt: new Date(cursor) })
-      cursor += (product.duration ?? 0) * 60 * 1000
+      cursor += ((product.duration ?? 0) + modifierDurationDelta([product], selectedModifiers.value)) * 60 * 1000
     }
     return times
   })()
@@ -88,6 +91,16 @@ export function AppointmentConfirmation({
     booking.status === 'PENDING' && !booking.checkoutUrl &&
     (booking.cobro ? booking.cobro.forma !== 'EN_LINEA' : booking.depositAmount == null && !booking.owesAtVenue)
 
+  // hz:dfe25992:D36: la regla real del negocio; sin política del SERVIDOR (viejo) no hay tarjeta. `estudio` = sólo hasta cuándo se cancela en
+  // línea: si pagó con paquete, esta respuesta no dice si es un Ilimitado ni cuánto regresa de cada uno; eso lo enseña «Cancelar». De
+  // «Reprogramar» no se dice nada: tiene su propio interruptor en el SERVIDOR y no llega aquí.
+  const regla = venueInfo.cancellationPolicy
+  const politica = lineaDePolitica(t, regla, {
+    startsAt: booking.startsAt, timeZone: venueInfo.timezone, pagaCon: 'estudio', sesiones: 1, locale, ahora: Date.now(),
+  })
+  // «Gestionar» apaga esos dos botones pasado el plazo, sin decir por qué: aquí no se ofrecen. Sin política (SERVIDOR viejo), como siempre.
+  const aTiempo = !regla || Date.now() < limiteEnLinea(regla, booking.startsAt)
+
   const tx = locale === 'en'
     ? {
       thanks: 'Thanks for your reservation',
@@ -107,8 +120,6 @@ export function AppointmentConfirmation({
         : 'You will pay at the appointment.',
       variableNote: 'This appointment includes a service with variable pricing. The amount will be set at the venue.',
       policyTitle: 'Cancellation policy',
-      policyBody: 'You can cancel or reschedule your appointment before it starts.',
-      readPolicy: 'Read the full policy',
     }
     : {
       thanks: 'Gracias por tu reserva',
@@ -128,8 +139,6 @@ export function AppointmentConfirmation({
         : 'Pagarás en la cita.',
       variableNote: 'Esta cita incluye un servicio con un precio variable. El importe se determinará en la cita.',
       policyTitle: 'Política de cancelación',
-      policyBody: 'Puedes cancelar o reprogramar tu cita antes de que comience.',
-      readPolicy: 'Lee la política completa',
     }
 
   return (
@@ -270,8 +279,8 @@ export function AppointmentConfirmation({
           </button>
 
           <div style={{ display: 'flex', gap: '8px' }}>
-            <ActionButton icon={<ClockIcon />} label={tx.reschedule} onClick={onReschedule} />
-            <ActionButton icon={<XCircleIcon />} label={tx.cancel} onClick={onCancel} />
+            {aTiempo && <ActionButton icon={<ClockIcon />} label={tx.reschedule} onClick={onReschedule} />}
+            {aTiempo && regla?.allowCustomerCancel !== false && <ActionButton icon={<XCircleIcon />} label={tx.cancel} onClick={onCancel} />}
             <ActionButton icon={<RepeatIcon />} label={tx.bookAgain} onClick={onBookAgain} />
           </div>
         </div>
@@ -337,41 +346,29 @@ export function AppointmentConfirmation({
       )}
 
       {/* Card 4 — Política de cancelación */}
-      <Card>
-        <div style={{ padding: '20px 22px' }}>
-          <h3 style={{
-            margin: '0 0 8px', fontSize: '15px', fontWeight: '700',
-            color: 'var(--avq-fg, #111827)',
-          }}>
-            {tx.policyTitle}
-          </h3>
-          <p style={{
-            margin: '0 0 8px', fontSize: '14px',
-            color: 'var(--avq-fg, #111827)', lineHeight: 1.5,
-          }}>
-            {tx.policyBody}
-          </p>
-          <a
-            href="#"
-            onClick={e => e.preventDefault()}
-            style={{
-              fontSize: '14px', color: 'var(--avq-accent, #2563eb)', fontWeight: '500',
-              textDecoration: 'none',
-            }}
-          >
-            {tx.readPolicy}
-          </a>
-        </div>
-      </Card>
+      {politica && (
+        <Card>
+          <div style={{ padding: '20px 22px' }}>
+            <h3 style={{
+              margin: '0 0 8px', fontSize: '15px', fontWeight: '700',
+              color: 'var(--avq-fg, #111827)',
+            }}>
+              {tx.policyTitle}
+            </h3>
+            <p style={{
+              margin: 0, fontSize: '14px',
+              color: 'var(--avq-fg, #111827)', lineHeight: 1.5,
+            }}>
+              {politica}
+            </p>
+          </div>
+        </Card>
+      )}
     </div>
   )
 }
 
-function formatTime(date: Date, timezone: string): string {
-  return date.toLocaleTimeString('en-US', {
-    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone,
-  })
-}
+const formatTime = (date: Date, timezone: string) => horaDelNegocio(date, timezone)
 
 function tzShortLabel(timezone: string): string {
   try {
