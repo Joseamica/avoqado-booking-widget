@@ -288,7 +288,7 @@ describe('STORE_CSS', () => {
     const folio = rule('.avq-o-ticket__n')
     expect(folio).toMatch(/font-family:var\(--avq-o-display\)/)
     expect(folio).toMatch(/font-weight:800/)
-    expect(folio).toMatch(/font-size:64px/)
+    expect(folio).toMatch(/font-size:min\(64px,16vw\)/)
     expect(folio).toMatch(/letter-spacing:\.05em/)
     expect(folio).toMatch(/overflow-wrap:anywhere/)
     expect(rule('.avq-o-ticket__tear')).toMatch(/border-top:2px dashed/)
