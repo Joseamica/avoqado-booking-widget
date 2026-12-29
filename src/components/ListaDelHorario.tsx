@@ -337,7 +337,7 @@ const ESTILOS = `
   .avq-fila-meta, .avq-fila-precio { font-size: 14px; color: var(--avq-muted-fg, #6b7280); }
   .avq-fila-precio--incluida { color: var(--avq-success-fg, #15803d); font-weight: 600; }
   .avq-fila-accion { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; padding: 7px 14px; border-radius: 999px;
-    border: 1px solid var(--avq-accent, #3b2a4a); color: var(--avq-accent, #3b2a4a); font-size: 13px; font-weight: 700; white-space: nowrap; }
+    border: 1px solid; color: var(--avq-accent-letra, var(--avq-accent, #3b2a4a)); font-size: 13px; font-weight: 700; white-space: nowrap; }
   .avq-fila-accion--llena { border-color: var(--avq-border, #e7e5e4); color: var(--avq-muted-fg, #a8a29e); }
   .avq-fila-reservada { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 600;
     color: var(--avq-success-fg, #15803d); }

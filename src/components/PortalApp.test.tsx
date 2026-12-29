@@ -25,8 +25,8 @@ describe('PortalApp: el negocio no se pudo leer', () => {
   it('429 ⇒ «Hay mucha gente entrando…» con Reintentar (no gira para siempre); al reintentar, abre', async () => {
     vi.mocked(api.getVenueInfo)
       .mockRejectedValueOnce(Object.assign(new Error('Too many requests'), { status: 429, data: {} }))
-      .mockResolvedValueOnce({ slug: 'mindform', name: 'Mindform', timezone: 'America/Mexico_City' } as any)
-    render(<PortalApp venue="mindform" locale="es" theme="light" />)
+      .mockResolvedValueOnce({ slug: 'negocio-a', name: 'Negocio A', timezone: 'America/Mexico_City' } as any)
+    render(<PortalApp venue="negocio-a" locale="es" theme="light" hostElement={document.body} />)
     await flushAll()
     expect(screen.getByText(MUCHA_GENTE)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Intentar de Nuevo' }))
@@ -37,12 +37,12 @@ describe('PortalApp: el negocio no se pudo leer', () => {
 
   it('sin red ⇒ «Sin conexión…»; otro error ⇒ el genérico. Los dos con Reintentar', async () => {
     vi.mocked(api.getVenueInfo).mockRejectedValueOnce(new TypeError('Failed to fetch'))
-    render(<PortalApp venue="mindform" locale="es" theme="light" />)
+    render(<PortalApp venue="negocio-a" locale="es" theme="light" hostElement={document.body} />)
     await flushAll()
     expect(screen.getByText('Sin conexión. Revisa tu internet y vuelve a intentar.')).toBeTruthy()
     cleanup()
     vi.mocked(api.getVenueInfo).mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500, data: {} }))
-    render(<PortalApp venue="mindform" locale="es" theme="light" />)
+    render(<PortalApp venue="negocio-a" locale="es" theme="light" hostElement={document.body} />)
     await flushAll()
     expect(screen.getByText('Algo salió mal. Por favor intenta de nuevo.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Intentar de Nuevo' })).toBeTruthy()
@@ -56,7 +56,7 @@ describe('PortalApp: vuelve de pagar un paquete', () => {
   const vuelve = async (compro: string | null, venue = 'mindform', guardada = true) => {
     if (compro && guardada) sessionStorage.setItem('avq:compraDe', JSON.stringify({ venue: compro, cliente: 'c1' }))
     window.history.replaceState({ delSitio: 1 }, '', `/cuenta?campaign=fall&avq_credits=success${compro ? `&avq_de=${compro}` : ''}#abajo`)
-    const r = render(<PortalApp venue={venue} locale="es" theme="light" />); await flushAll(); return r
+    const r = render(<PortalApp venue={venue} locale="es" theme="light" hostElement={document.body} />); await flushAll(); return r
   }
   beforeEach(() => { sessionStorage.clear(); vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(mindform) })
   afterEach(() => { window.history.replaceState({}, '', '/') })
@@ -89,7 +89,7 @@ describe('PortalApp: vuelve de pagar un paquete', () => {
   it('la página general trae la ñ sin decodificar y la dirección de regreso, decodificada: es el mismo negocio, y sigue siéndolo si el sitio lo corrige (codex r4 #1, r5 #1)', async () => {
     const { rerender } = await vuelve('estudio-caña', 'estudio-ca%C3%B1a')
     expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
-    rerender(<PortalApp venue="estudio-caña" locale="es" theme="light" />); await flushAll()
+    rerender(<PortalApp venue="estudio-caña" locale="es" theme="light" hostElement={document.body} />); await flushAll()
     expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
     expect(paquetePagadoEn.value?.cliente).toBe('c1')
   })
@@ -109,7 +109,7 @@ describe('PortalApp: vuelve de pagar un paquete', () => {
   it('el sitio le pone el negocio después de montarla: sale cuando ya sabe cuál es', async () => {
     const { rerender } = await vuelve('mindform', '')
     expect(screen.queryByText(RECIBIDO)).toBeNull()
-    rerender(<PortalApp venue="mindform" locale="es" theme="light" />); await flushAll()
+    rerender(<PortalApp venue="mindform" locale="es" theme="light" hostElement={document.body} />); await flushAll()
     expect(screen.getAllByText(RECIBIDO)).toHaveLength(1)
   })
 })
