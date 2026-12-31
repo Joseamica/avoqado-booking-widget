@@ -1050,8 +1050,16 @@ describe('W3: el carrito con sus beneficios', () => {
       expect(screen.queryByText(nuevo)).toBeNull()
     })
 
-    it('Ronda 1: si el aviso nuevo no se dice (hay otro premio aplicable), no se calla el «ya no está disponible» de lo que eligió', async () => {
+    // hz:8095744c:D14 (Codex r1 #2): con dos premios, quitarle una pieza al que eligió no es perderlo.
+    it('eligió el premio, le falta SU pieza y otro premio sí aplica: dice qué agregar, no «ya no está disponible»', async () => {
       await eligioYLuegoLoDescartan({ premio: { id: 'pr3', etiqueta: 'Pan gratis' }, premioPorCompletar: porCompletar })
+      expect(screen.getByText(nuevo)).toBeTruthy()
+      expect(screen.queryByText(malo)).toBeNull()
+      expect(screen.getByText('¡Tienes pan gratis! ¿Lo usas?')).toBeTruthy()
+    })
+
+    it('regresión: el que eligió ya no está y otro premio aplica: sigue «Tu premio ya no está disponible.», sin decir qué agregar para un tercero', async () => {
+      await eligioYLuegoLoDescartan({ premio: { id: 'pr3', etiqueta: 'Pan gratis' }, premioPorCompletar: { ...porCompletar, premioId: 'pr2' } })
       expect(screen.getByText(malo)).toBeTruthy()
       expect(screen.queryByText(nuevo)).toBeNull()
     })
@@ -1161,6 +1169,37 @@ describe('D8: «Va en tu Latte» (lineIndex del premio)', () => {
     expect(within(rowOf('Latte')).getByText('Gratis')).toBeTruthy()
     expect(within(rowOf('10 clases')).queryByText('Gratis')).toBeNull()
     expect(within(rowOf('10 clases')).getByText('$1,500')).toBeTruthy()
+  })
+
+  // hz:8095744c:D14: un premio de varias partes no nombra UN renglón (`lineIndex`): el SERVIDOR dice cuáles regala y cuánto de cada uno.
+  describe('premio de varias partes (`renglones`)', () => {
+    const agua: CartLine = { lineId: 'g', productId: 'p-agua', name: 'Agua', unitPrice: 25, quantity: 1, note: null, modifiers: [] }
+    const combo = (renglones: { lineIndex: number; monto: number }[], latteTotal = 65) => (opts: any) => {
+      const base = { lines: [qline('p-agua', 25), qline('p-latte', latteTotal), qline('p-shake', 69)], subtotal: 94 + latteTotal, oferta: { premio: { id: 'pr1', etiqueta: 'Latte + shake' }, puntos: null, cupon: false } }
+      const monto = renglones.reduce((t, r) => t + r.monto, 0)
+      return opts.beneficios?.premioId
+        ? quoteOf(base.subtotal - monto, { ...base, aplicados: [{ tipo: 'PREMIO', nombre: 'Latte + shake', monto, renglones }] })
+        : quoteOf(base.subtotal, base)
+    }
+
+    it('la pregunta no nombra un producto; elegido, «… en tu pedido» y cada pieza regalada dice «Gratis», la otra no', async () => {
+      await conSesion([agua, latte, shake], combo([{ lineIndex: 1, monto: 65 }, { lineIndex: 2, monto: 69 }]))
+      expect(screen.getByText('¡Tienes latte + shake! ¿Lo usas?')).toBeTruthy()
+      expect(screen.queryByText(/Va en tu/)).toBeNull()
+      await elegir()
+      expect(screen.getByText('Latte + shake en tu pedido')).toBeTruthy()
+      expect(within(rowOf('Latte')).getByText('Gratis')).toBeTruthy()
+      expect(within(rowOf('Shake de proteína')).getByText('Gratis')).toBeTruthy()
+      expect(within(rowOf('Agua')).queryByText('Gratis')).toBeNull()
+      expect(continueBtn().textContent).toBe('Continuar $25')
+    })
+
+    it('una pieza que el premio cubre a medias (dos Lattes) no dice «Gratis»; la otra sí', async () => {
+      await conSesion([agua, { ...latte, quantity: 2 }, shake], combo([{ lineIndex: 1, monto: 65 }, { lineIndex: 2, monto: 69 }], 130))
+      await elegir()
+      expect(within(rowOf('Latte')).queryByText('Gratis')).toBeNull()
+      expect(within(rowOf('Shake de proteína')).getByText('Gratis')).toBeTruthy()
+    })
   })
 
   it('en inglés', async () => {
