@@ -1053,7 +1053,8 @@ describe('W3: el carrito con sus beneficios', () => {
     // hz:8095744c:D14 (Codex r1 #2): con dos premios, quitarle una pieza al que eligió no es perderlo.
     it('eligió el premio, le falta SU pieza y otro premio sí aplica: dice qué agregar, no «ya no está disponible»', async () => {
       await eligioYLuegoLoDescartan({ premio: { id: 'pr3', etiqueta: 'Pan gratis' }, premioPorCompletar: porCompletar })
-      expect(screen.getByText(nuevo)).toBeTruthy()
+      // Con otro premio a la vista dice de cuál habla.
+      expect(screen.getByText(nuevo).closest('.avq-o-notice')!.querySelector('.avq-o-notice__title')!.textContent).toBe('Café gratis')
       expect(screen.queryByText(malo)).toBeNull()
       expect(screen.getByText('¡Tienes pan gratis! ¿Lo usas?')).toBeTruthy()
     })

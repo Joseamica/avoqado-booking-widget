@@ -118,7 +118,8 @@ function Beneficios({ q }: { q: Quote }) {
             action={{ label: t('cart.benefits.premioYes'), onClick: () => set({ premioId: premio.id }) }} />)}
       {/* W1: dice qué agregar para usar el premio al que le falta una pieza (aviso, no botón: no agrega nada solo). */}
       {porCompletar && (
-        <Notice tone="neutral" text={t('cart.benefits.premioPorCompletar', { faltante: porCompletar.faltante, nombre: porCompletar.nombre })} />)}
+        <Notice tone="neutral" title={premio ? porCompletar.nombre : undefined}
+          text={t('cart.benefits.premioPorCompletar', { faltante: porCompletar.faltante, nombre: porCompletar.nombre })} />)}
       {e.premioId && fuera.includes('PREMIO') && !(esElElegido && porCompletar) && <p class="avq-o-ben__msg">{t('cart.benefits.premioBad')}</p>}
       {(uso || o.cupon) && <p class="avq-o-ben__title">{t('cart.benefits.more')}</p>}
       {/* Se piden todos (`maxPuntos`): el SERVIDOR quema sólo los que usa; la casilla dice ésos. */}
