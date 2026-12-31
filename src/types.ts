@@ -148,6 +148,8 @@ export interface PublicVenueInfo {
     staffByProductId: Record<string, PublicBookingStaff[]>
   }
   operatingHours?: OperatingHours
+  /** Los días con su propio horario. `getVenueInfo` los pega a `operatingHours.fechas`, que es donde se miran. */
+  specialDates?: SpecialDate[]
   /** hz:7adb287b:D4: `false` = el dueño nunca puso su horario y ese es el de fábrica, que no esconde clases. Un SERVIDOR de antes no lo manda. */
   operatingHoursSetByVenue?: boolean
   /**
@@ -207,11 +209,18 @@ export interface OperatingHours {
   friday?: DayHours
   saturday?: DayHours
   sunday?: DayHours
+  /** hz:nube0000:na2e9b25: un día cerrado, o con otro horario, le gana al de su día de la semana. */
+  fechas?: SpecialDate[]
 }
 
 export interface DayHours {
   enabled: boolean
   ranges?: Array<{ open: string; close: string }>
+}
+
+/** `date`: «2027-01-01», del negocio. */
+export interface SpecialDate extends DayHours {
+  date: string
 }
 
 export interface PublicSlot {

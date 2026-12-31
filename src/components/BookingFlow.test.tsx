@@ -4154,6 +4154,21 @@ describe('Task 12: entrar en una ventanita sin salir de la clase, y aviso cuando
       expect(screen.getByRole('button', { name: /Lagree.*16:00/ })).toBeTruthy()
       expect(enElHorario()).toBeNull()
     })
+
+    // hz:nube0000:na2e9b25: el dueño cerró ese día mientras ella confirmaba. No es «alguien tomó tu lugar».
+    it('409 CLASS_DATE_CLOSED ⇒ al horario, con el mensaje del SERVIDOR', async () => {
+      entrar()
+      const CERRO = 'Ese día el negocio cambió su horario. Elige otra clase.'
+      vi.mocked(api.createReservation).mockRejectedValueOnce(conflicto({ code: 'CLASS_DATE_CLOSED', message: CERRO }))
+      await abrirClase(lagree)
+      alReleer([])
+      fireEvent.click(boton('Reservar')); await flush(); await flush()
+      await confirmar()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      expect(aviso()).toBe(CERRO)
+      expect(state.selectedSlot.value).toBeNull()
+      expect(state.bookingResult.value).toBeNull()
+    })
   })
 })
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createT } from '../i18n'
 import type { OperatingHours } from '../types'
-import { conLaNoche, diaCerrado, enElNegocio, momentoDelDia } from './noche'
+import { conLaNoche, diaCerrado, enElNegocio, momentoDelDia, soloSusFechas } from './noche'
 
 const TZ = 'America/Mexico_City'
 const cerrado = { enabled: false, ranges: [] }
@@ -52,6 +52,29 @@ describe('diaCerrado', () => {
     const doce = { ...BAR, friday: { enabled: true, ranges: [{ open: '18:00', close: '00:00' }] } }
     expect(diaCerrado(doce, dia(16), lunes, true)).toBe(true)
     expect(diaCerrado(undefined, dia(16), lunes)).toBe(false)
+  })
+})
+
+describe('un día con su propio horario (hz:nube0000:na2e9b25)', () => {
+  const lunes = { dia: '2027-01-11', minuto: 12 * 60 }
+  const con = (...fechas: NonNullable<OperatingHours['fechas']>): OperatingHours => ({ ...BAR, fechas })
+  const noche = { enabled: true, ranges: [{ open: '20:00', close: '03:00' }] }
+  it('le gana al de su día de la semana, cerrado o abierto, y no toca los demás viernes', () => {
+    const hours = con({ date: '2027-01-15', ...cerrado }, { date: '2027-01-17', ...noche })
+    expect([15, 16, 17, 18, 22].map(d => diaCerrado(hours, dia(d), lunes))).toEqual([true, true, false, true, false])
+  })
+  it('si el viernes cerró, su madrugada tampoco abre; si abrió el domingo, la suya sí', () => {
+    const hours = con({ date: '2027-01-15', ...cerrado }, { date: '2027-01-17', ...noche })
+    expect(diaCerrado(hours, dia(16), lunes, true)).toBe(true)
+    expect(diaCerrado(hours, dia(18), lunes, true)).toBe(false)
+    const t = createT('es')
+    expect(conLaNoche('01:00', SAB_01, hours, TZ, t)).toBe('01:00')
+    expect(conLaNoche('01:00', '2027-01-18T07:00:00.000Z', hours, TZ, t)).toContain('noche del domingo')
+  })
+  it('quien nunca puso su semana recibe todos los días, menos los que cerró', () => {
+    const hours = soloSusFechas(con({ date: '2027-01-13', ...cerrado }))
+    expect([13, 14, 16].map(d => diaCerrado(hours, dia(d), lunes, true))).toEqual([true, false, false])
+    expect(soloSusFechas(BAR)).toBeUndefined()
   })
 })
 

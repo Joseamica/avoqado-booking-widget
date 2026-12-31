@@ -22,7 +22,8 @@ import { pedirSaldoNuevo, saldoNuevo } from '../state/saldoNuevo'
 import { resolveDepositReturn, savePendingReservation, clearPendingReservation, depositCheckoutUrl, olvidarCompra, pagoHecho, paquetePagadoAqui, paquetePagadoEnLaGeneral, recordarCompra, volvioDePagarPaquete } from '../lib/depositReturn'
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
-import { marcaOtraHora } from '../lib/fechas'
+import { marcaOtraHora, ymdEn } from '../lib/fechas'
+import { diaDeLaSemana, horarioDelDia, otroDia, semanaDeHoy } from '../lib/noche'
 import { horasDelDeposito, lineaDelDeposito, lineaDePolitica } from '../lib/politica'
 import { precio } from '../lib/precio'
 import { numerosDeLugares } from '../lib/lugares'
@@ -75,7 +76,7 @@ import { CreditPacksModal } from './CreditPacksModal'
 import { AppointmentConfirmation } from './AppointmentConfirmation'
 import type { GuestFormData } from './GuestInfoForm'
 import type { CobroDeLaCita, CreditPackPublic, Product, PublicReservationDetail } from '../types'
-import { closesAt, opensAt, weekdayKey } from '../order/hours'
+import { closesAt, opensAt } from '../order/hours'
 import {
   baseWindowForSlot,
   intersectEligibleStaff,
@@ -207,35 +208,32 @@ export function formatHoursLabel(
   locale: string | undefined,
 ): string | null {
   if (!hours) return null
-  const dayKeys: Array<keyof OperatingHours> = [
-    'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday',
-  ]
   const lang = locale === 'en' ? 'en' : 'es'
   const tx = lang === 'en'
     ? { open: 'Open', closed: 'Closed', closesAt: 'Closes at', opensAt: 'Opens at' }
     : { open: 'Abierto', closed: 'Cerrado', closesAt: 'Cierra a las', opensAt: 'Abre a las' }
-  const dayNames: Record<keyof OperatingHours, string> = lang === 'en'
+  const dayNames: Record<ReturnType<typeof diaDeLaSemana>, string> = lang === 'en'
     ? { sunday: 'Sunday', monday: 'Monday', tuesday: 'Tuesday', wednesday: 'Wednesday', thursday: 'Thursday', friday: 'Friday', saturday: 'Saturday' }
     : { sunday: 'domingo', monday: 'lunes', tuesday: 'martes', wednesday: 'miércoles', thursday: 'jueves', friday: 'viernes', saturday: 'sábado' }
 
   // hz:dfe25992:D33: las mismas cuentas que la tienda: la madrugada es de la noche de ayer («Abierto · Cierra a las 02:00»).
   const now = new Date()
-  const cierra = closesAt(hours, now, timezone)
+  let hoy = '2023-01-01' // zona inválida: desde un domingo
+  try {
+    hoy = ymdEn(now.getTime(), timezone)
+  } catch { /* se queda en domingo */ }
+  const semana = semanaDeHoy(hours, hoy)
+  const cierra = closesAt(semana, now, timezone)
   if (cierra) return `${tx.open} · ${tx.closesAt} ${cierra}`
-  const abre = opensAt(hours, now, timezone)
+  const abre = opensAt(semana, now, timezone)
   if (abre) return `${tx.closed} · ${tx.opensAt} ${abre}`
 
-  let todayIdx = 0
-  try {
-    todayIdx = dayKeys.indexOf(weekdayKey(now, timezone))
-  } catch { /* zona inválida: desde el domingo */ }
-
   for (let offset = 1; offset <= 7; offset++) {
-    const nextKey = dayKeys[(todayIdx + offset) % 7]
-    const next = hours[nextKey]
+    const ymd = otroDia(hoy, offset)
+    const next = horarioDelDia(hours, ymd)
     if (next?.enabled && next.ranges?.length) {
       const firstOpen = next.ranges.map(r => r.open).sort()[0]
-      const dayLabel = dayNames[nextKey]
+      const dayLabel = dayNames[diaDeLaSemana(ymd)]
       return lang === 'en'
         ? `${tx.closed} · Opens ${dayLabel} at ${firstOpen}`
         : `${tx.closed} · Abre el ${dayLabel} a las ${firstOpen}`
@@ -2707,7 +2705,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
       } else if (
         flowType.value === 'classes' &&
         (err?.data?.code === 'CREDIT_PACK_AFTER_EXPIRY' || err?.data?.code === 'CREDIT_UNLIMITED_AFTER_EXPIRY' ||
-          err?.data?.code === 'CLASS_TIME_CHANGED')
+          err?.data?.code === 'CLASS_TIME_CHANGED' || err?.data?.code === 'CLASS_DATE_CLOSED')
       ) {
         // hz:cc60a312:D1 (Codex código r1 #4): el estudio movió la clase a después de que vence su paquete. La pantalla traía la hora
         // vieja: se vuelve al horario (la clase sale con su hora nueva) con el porqué, en vez de repetir el mismo canje.
