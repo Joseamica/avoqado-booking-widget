@@ -28,7 +28,8 @@ interface DateTimePickerSquareProps {
   /** When the venue exposes a real waitlist endpoint, route this somewhere
    *  meaningful. For now it's a stub — clicking shows a toast. */
   onJoinWaitlist?: () => void
-  /** Lo que se dice cuando ese día no trae horas, en lugar de «No hay disponibilidad hasta…» (hz:dfe25992:D32: la lista no llegó). */
+  /** Lo que se dice cuando ese día no trae horas, en lugar de «No hay disponibilidad hasta…»: la lista no llegó (hz:dfe25992:D32), o es una
+   *  mesa y depende del grupo (hz:dfe25992:D21). */
   sinHoras?: ComponentChildren
   locale: 'en' | 'es'
   t: TFunction

@@ -197,6 +197,12 @@ export interface PublicVenueInfo {
     mode: 'RELAY' | 'WA_ME_FALLBACK' | 'DISABLED'
     canMessage: boolean
   }
+  /**
+   * hz:dfe25992:D21: el negocio recibe reservas de MESA en línea. Lo decide el SERVIDOR (giro, sin servicios y con un tope). `maxPartySize`
+   * son las personas de su mesa más grande; `null`, sin tope por mesa. `tableBooking: null` es un giro que recibe mesas y en línea no las
+   * ofrece; si no viene (otro giro o un SERVIDOR anterior), todo sigue como antes.
+   */
+  tableBooking?: { maxPartySize: number | null } | null
 }
 
 export interface OperatingHours {
@@ -340,6 +346,8 @@ export interface PublicBookingResult {
    * what the customer owes when they arrive. Show a "pay at venue" banner.
    */
   owesAtVenue?: boolean
+  /** De una MESA, para cuántas personas se pidió: lo pone esta página al reservar, no el SERVIDOR. */
+  partySize?: number
   /** hz:cf6cbc51:D1: el cobro con el que se guardó la cita (servidores viejos no lo mandan). */
   cobro?: CobroDeLaCita
   /**
@@ -546,6 +554,8 @@ export interface WidgetProps {
   /** hz:0f02ba7c:D11: vive en la ventana de `<avoqado-book-button>`, que al volver de pagar está cerrada: quien pagó vuelve a la página
    *  general de reservas, que le dice cómo quedó. «‹ Regresar» sigue volviendo al sitio: ahí se guarda su «Pagar». */
   enVentana?: boolean
+  /** Lo llena el formulario: si mandó algo y todavía no se sabe cómo quedó, con qué cuenta («» de invitada); si no, null (hz:dfe25992:D21). */
+  porSaber?: { current: () => string | null }
   hostElement: HTMLElement
 }
 

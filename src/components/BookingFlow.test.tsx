@@ -60,6 +60,7 @@ function resetSignals() {
   state.bookingAccess.value = null; state.showPortal.value = false; state.toastMessage.value = null
   state.branding.value = state.DEFAULT_BRANDING; state.flowType.value = 'unified'
   state.comprandoPaquete.clear() // D656: una compra que una prueba dejó colgada no frena a la siguiente
+  state.reservationSubmittingRef.current = false // … ni una reserva
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-06T18:00:00Z')); vi.resetAllMocks()
@@ -2929,9 +2930,10 @@ describe('hz:341cde6e:D1 · lo que ve es lo que se manda, aunque salga del formu
   })
 
   it('el sitio quita la página con su tiempo ya vencido y pone otra: empieza en el catálogo, sin «Intentar de Nuevo» de la anterior', async () => {
-    await openAppointmentForm(); cleanup(); state.slotHoldToken.value = 'hold-a'; state.slotHoldExpiresAt.value = Date.now() - 1000
+    await openAppointmentForm(); state.slotHoldToken.value = 'hold-a'; state.slotHoldExpiresAt.value = Date.now() - 1000
     let falla!: (e: unknown) => void, abre!: (v: unknown) => void
     vi.mocked(api.cancelHold).mockImplementation(() => new Promise((_, no) => { falla = no }) as any); vi.mocked(api.getVenueInfo).mockImplementation(() => new Promise(si => { abre = si }) as any)
+    cleanup() // al quitarla se suelta lo suyo (hz:dfe25992:D21)
     render(<BookingFlow props={{ ...props(), venue: 'studio-b' }} />); await flush(); await advance(1100)
     expect(falla).toBeTruthy(); await act(async () => falla(new TypeError('Failed to fetch'))); await flush()
     await act(async () => abre({ ...venue, slug: 'studio-b' })); await flush()
@@ -3085,6 +3087,79 @@ describe('Portada: identidad del negocio, horario directo y «Clases | Citas»',
     expect(push).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Citas' }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByText('Sesiones sólo para ti: eliges el servicio, el día y la hora')).toBeTruthy()
+  })
+
+  // hz:dfe25992:D21: un restaurante que sólo reserva mesas no tiene servicios; su portada decía «No hay servicios disponibles», sin nada que tocar.
+  // Si las recibe en línea lo dice el SERVIDOR (`tableBooking`), no el giro.
+  describe('sin servicios ni clases', () => {
+    beforeEach(() => { state.creditPacksLoaded.value = false })
+    const vacio = (type: string): PublicVenueInfo => ({ ...venue, type, products: [], canCharge: true })
+    const conMesas: PublicVenueInfo = { ...vacio('RESTAURANT'), tableBooking: { maxPartySize: 6 } }
+    const paquete = { id: 'p1', name: 'Cuatro catas', price: 900, currency: 'MXN',
+      items: [{ id: 'i1', quantity: 4, product: { id: 'cata', name: 'Cata', type: 'EVENT' } }] } as any
+    const calendario = () => screen.queryByRole('button', { name: '8 de octubre de 2026' })
+    const noRecibe = () => screen.queryByText('Este negocio no recibe reservas en línea por ahora.')
+
+    it('recibe reservas de mesa: abre directo en el calendario', async () => {
+      const { navegaciones } = montar(conMesas, { showIdentity: true }); await flush()
+      expect(noRecibe()).toBeNull()
+      expect(calendario()).toBeTruthy()
+      expect(navegaciones).toEqual([{ flow: 'appointments', replace: true }])
+    })
+
+    it.each(['RESTAURANT', 'NIGHTCLUB'])('%s que no recibe mesas en línea: lo dice', async type => {
+      montar({ ...vacio(type), tableBooking: null }); await flush()
+      expect(noRecibe()).toBeTruthy()
+      expect(calendario()).toBeNull()
+    })
+
+    it.each(['SALON', 'OTHER'])('%s: lo mismo de siempre', async type => {
+      montar(vacio(type)); await flush()
+      expect(screen.getByText('No hay servicios disponibles')).toBeTruthy()
+      expect(noRecibe()).toBeNull()
+    })
+
+    it('pegado en el sitio del restaurante: reserva hasta el final con sus personas y sin servicio', async () => {
+      const { navegaciones } = montar(conMesas); await flush()
+      expect(navegaciones).toEqual([])
+      fireEvent.change(screen.getByLabelText('¿Para cuántas personas?'), { target: { value: '4' } }); await flush()
+      fireEvent.click(calendario()!); await flush()
+      fireEvent.click(screen.getByRole('button', { name: /10:00/ })); await flush()
+      fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5500001234' } })
+      fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Reservar mesa' })); await flush()
+      expect(api.createReservation).toHaveBeenCalledTimes(1)
+      const pedido = vi.mocked(api.createReservation).mock.calls[0][1]
+      expect(pedido).toMatchObject({ partySize: 4, startsAt: detail.startsAt })
+      expect(pedido.productId).toBeUndefined()
+    })
+
+    it('restaurante con paquetes: siguen las dos pestañas y «Reservar» lleva al calendario', async () => {
+      vi.mocked(api.getCreditPacks).mockResolvedValue([paquete])
+      montar(conMesas); await flush()
+      expect(screen.getByRole('tab', { name: 'Comprar paquetes' })).toBeTruthy()
+      expect(noRecibe()).toBeNull()
+      expect(screen.queryByText('Citas')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: /Mesa/ })); await flush()
+      expect(calendario()).toBeTruthy()
+    })
+
+    it('restaurante que no recibe mesas en línea, con paquetes: «Reservar» lo dice y «Comprar paquetes» sigue sirviendo', async () => {
+      vi.mocked(api.getCreditPacks).mockResolvedValue([paquete])
+      montar({ ...vacio('RESTAURANT'), tableBooking: null }); await flush()
+      expect(noRecibe()).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /Mesa/ })).toBeNull()
+      fireEvent.click(screen.getByRole('tab', { name: 'Comprar paquetes' })); await flush()
+      expect(noRecibe()).toBeNull()
+      expect(screen.getByText('Cuatro catas')).toBeTruthy()
+    })
+
+    it('mientras no llegan los paquetes (internet lento), el restaurante que recibe mesas no lee que no recibe reservas', async () => {
+      vi.mocked(api.getCreditPacks).mockReturnValue(new Promise(() => {}))
+      montar(conMesas); await flush()
+      expect(noRecibe()).toBeNull()
+      expect(screen.getByRole('button', { name: /Mesa/ })).toBeTruthy()
+    })
   })
 
   it('incrustado en otro sitio: tocar «Citas» no cambia la URL del sitio; cambia el flujo por dentro con su servicio elegido', async () => {

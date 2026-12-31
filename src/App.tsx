@@ -6,7 +6,7 @@ import { AvisoDelPaquete } from './components/ui/AvisoDelPaquete'
 import { Toast } from './components/ui/Toast'
 import { VenueChatModal, abreWhatsApp } from './components/VenueChatModal'
 import { createT } from './i18n'
-import { branding, flowType } from './state/booking'
+import { branding, flowType, venueInfo } from './state/booking'
 import { loadBrandingFont } from './lib/brandingFont'
 import { acentoLegible, letraDeMarca } from './order/components/theme'
 import { useTema } from './lib/temaDelFondo'
@@ -40,7 +40,9 @@ export default function App(props: WidgetProps) {
   // Teléfono y chat salen de la lectura del negocio que hace `BookingFlow`: si falla y se repite, el chat regresa con ella.
   // El teléfono va con su negocio: si la página cambia el atributo `venue`, el del anterior no se usa ni un toque (codex r2 #7).
   const [telefonoDe, setTelefonoDe] = useState<{ venue: string; phone: string | null } | null>(null)
-  const venuePhone = telefonoDe?.venue === props.venue ? telefonoDe.phone : undefined // undefined: aún sin leer
+  // La ficha que ya leyó la reserva manda: es la que se vuelve a leer al regresar a la pestaña, y la que enseña el teléfono en la página.
+  const fichaDeLaReserva = venueInfo.value?.slug === props.venue ? venueInfo.value : null
+  const venuePhone = fichaDeLaReserva ? fichaDeLaReserva.phone ?? null : telefonoDe?.venue === props.venue ? telefonoDe.phone : undefined // undefined: aún sin leer
   // Whether a "message us" affordance can actually reach the venue (server-
   // resolved: RELAY, or WA_ME_FALLBACK with a phone). Defaults to true so we
   // fail-open when the read errors or an older server omits `chat` — the FAB
@@ -95,7 +97,8 @@ export default function App(props: WidgetProps) {
       <div class={'mx-auto px-4 py-6 ' + widthClass}>
         {/* En la ventana del botón no: se abre después, y su propia compra vuelve a la página general. */}
         {!props.enVentana && <AvisoDelPaquete venue={props.venue} t={createT(props.locale)} />}
-        <BookingFlow props={props} alLeerElNegocio={alLeerElNegocio} />
+        {/* Otro negocio es otro formulario: no hereda lo que ella escribió ni lo que venía en camino para el anterior. */}
+        <BookingFlow key={props.venue} props={props} alLeerElNegocio={alLeerElNegocio} />
       </div>
       <Toast />
       <VenueChatModal

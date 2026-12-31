@@ -1,9 +1,10 @@
 import { h } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import App from '../App'
 import type { WidgetProps } from '../types'
 import { createT } from '../i18n'
 import { useTema } from '../lib/temaDelFondo'
+import { quienEsta } from './useMisClases'
 
 interface BookButtonAppProps {
   venue: string
@@ -15,12 +16,40 @@ interface BookButtonAppProps {
   hostElement: HTMLElement
 }
 
+/** Por negocio, cómo abrir la ventana que se cerró sin saber cómo quedó su reserva: la reserva es una para toda la página, la toque donde la toque. */
+const escondidas = new Map<string, () => boolean>()
+
 /**
  * A button that opens a modal overlay with the full booking flow.
  * Used as <avoqado-book-button venue="slug"> on any page.
  */
 export function BookButtonApp(props: BookButtonAppProps) {
-  const [open, setOpen] = useState(false)
+  // hz:dfe25992:D21: si la cierra sin saber cómo quedó su reserva, se esconde en vez de quitarse. Su formulario es quien sabe qué mandó y a qué
+  // pago la llevó: al abrirla otra vez, ella ve cómo quedó y no manda otra.
+  const [ventana, setVentana] = useState<'cerrada' | 'escondida' | 'abierta'>('cerrada')
+  const porSaber = useRef<() => string | null>(() => null), deQuien = useRef<string | null>(null), hoja = useRef<HTMLDivElement>(null)
+  const [vez, setVez] = useState(0)
+  const cerrar = () => {
+    deQuien.current = porSaber.current()
+    setVentana(deQuien.current === null ? 'cerrada' : 'escondida')
+  }
+  const abrir = () => {
+    // Otra persona en el mismo aparato no ve la reserva de quien la cerró: empieza de cero.
+    if (ventana === 'escondida' && deQuien.current !== quienEsta(props.venue)) setVez(v => v + 1)
+    setVentana('abierta')
+  }
+  useEffect(() => {
+    if (ventana === 'abierta' && hoja.current) hoja.current.scrollTop = 0 // lo que cambió mientras estaba escondida se lee desde arriba
+    if (ventana !== 'escondida') return
+    const abreEsta = () => {
+      // Su botón está en un menú cerrado: ahí no se vería. Se quita, y el que tocó abre la suya de cero.
+      if (props.hostElement.checkVisibility?.() === false) { setVentana('cerrada'); return false }
+      abrir()
+      return true
+    }
+    escondidas.set(props.venue, abreEsta)
+    return () => { if (escondidas.get(props.venue) === abreEsta) escondidas.delete(props.venue) }
+  }, [ventana, props.venue])
   const tema = useTema(props.theme, props.hostElement)
   const t = createT(props.locale)
   const text = props.buttonText || t('actions.open')
@@ -33,6 +62,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
     mode: 'inline',
     serviceId: props.serviceId,
     enVentana: true,
+    porSaber,
     hostElement: props.hostElement,
   }
 
@@ -41,7 +71,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
       {/* Trigger button */}
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => { if (!escondidas.get(props.venue)?.()) abrir() }}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -70,21 +100,22 @@ export function BookButtonApp(props: BookButtonAppProps) {
       </button>
 
       {/* Modal overlay */}
-      {open && (
+      {ventana !== 'cerrada' && (
         <div
           style={{
             position: 'fixed', inset: 0, zIndex: 99999,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            display: ventana === 'abierta' ? 'flex' : 'none', alignItems: 'center', justifyContent: 'center',
           }}
         >
           {/* Backdrop */}
           <div
-            onClick={() => setOpen(false)}
+            onClick={cerrar}
             style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(2px)' }}
           />
 
           {/* Modal content */}
           <div
+            ref={hoja}
             class="avq-animate-scale"
             style={{
               position: 'relative', zIndex: 1,
@@ -99,7 +130,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
             {/* Close button */}
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={cerrar}
               style={{
                 position: 'sticky', top: '12px', float: 'right',
                 marginRight: '12px', marginTop: '12px',
@@ -115,7 +146,7 @@ export function BookButtonApp(props: BookButtonAppProps) {
               </svg>
             </button>
 
-            <App {...widgetProps} />
+            <App key={vez} {...widgetProps} />
           </div>
         </div>
       )}

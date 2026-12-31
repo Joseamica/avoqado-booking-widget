@@ -13,6 +13,8 @@ function formatPriceMXN(amount: number): string {
 }
 
 interface AppointmentConfirmationProps {
+  /** hz:dfe25992:D21: «Mesa para 4 personas». Con ella, ningún texto dice «cita» y sólo se habla de pago si algo se debe al llegar. */
+  mesa?: string
   booking: PublicBookingResult
   venueInfo: PublicVenueInfo
   selectedProducts: Product[]
@@ -36,6 +38,7 @@ interface AppointmentConfirmationProps {
  * ¿dudas o cambios? (teléfono del negocio), pago (pill + body), and cancellation policy.
  */
 export function AppointmentConfirmation({
+  mesa,
   booking,
   venueInfo,
   selectedProducts,
@@ -54,7 +57,9 @@ export function AppointmentConfirmation({
     weekday: 'long', month: 'short', day: 'numeric', timeZone: venueInfo.timezone,
   })
   const dateHeading = fechaDeLaCita.charAt(0).toLocaleUpperCase() + fechaDeLaCita.slice(1)
-  const timeRange = conLaNoche(`${formatTime(startDate, venueInfo.timezone)}–${formatTime(endDate, venueInfo.timezone)}`, booking.startsAt, venueInfo.operatingHours, venueInfo.timezone, t)
+  // De una mesa, sólo a qué hora llega: `endsAt` es el rato de la agenda, no lo que le dura la mesa (hz:dfe25992:D21).
+  const horas = formatTime(startDate, venueInfo.timezone) + (mesa ? '' : `–${formatTime(endDate, venueInfo.timezone)}`)
+  const timeRange = conLaNoche(horas, booking.startsAt, venueInfo.operatingHours, venueInfo.timezone, t)
 
   // Compute per-service timeslots from selectedProducts durations. When backend
   // multi-service support lands, we'll prefer server-supplied per-service start
@@ -72,7 +77,7 @@ export function AppointmentConfirmation({
   // hz:99e19f75:D2: una cita gratis no se paga en ningún lado; sin esto le decíamos «Pagarás en la cita». Manda el total, no la
   // forma: `SIN_COBRO` también es una cita de paga que se cobra al llegar.
   const esGratis = booking.cobro?.total === 0 && !booking.cobro.precioVariable
-  const isPayAtVenue = !esGratis && (booking.owesAtVenue || (booking.creditRedeemed ? !!aPagarEnLaCita : booking.depositAmount == null))
+  const isPayAtVenue = !esGratis && (booking.owesAtVenue || (!mesa && (booking.creditRedeemed ? !!aPagarEnLaCita : booking.depositAmount == null)))
   const hasVariablePrice = !booking.creditRedeemed && selectedProducts.some(p => p.price == null)
   // hz:cf6cbc51:D1: con el cobro del SERVIDOR, lo que se paga en la cita es TODO lo pendiente (servicios, personas y extras),
   // calculado allá. hz:cf6cbc51:D7: un SERVIDOR viejo no lo manda; entonces, sin nada cobrado en línea, es el total del servicio
@@ -87,9 +92,10 @@ export function AppointmentConfirmation({
   // approval (NOT a deposit/checkout-pending PENDING). Reflect that in the
   // heading so the customer doesn't think they're confirmed and show up.
   // hz:cf6cbc51:D1 (r2 #3): una cita que se paga en el local también puede esperar la aprobación del negocio.
+  // hz:dfe25992:D21: una mesa sin liga de pago sólo queda pendiente por eso, aunque deba algo al llegar.
   const awaitingApproval =
     booking.status === 'PENDING' && !booking.checkoutUrl &&
-    (booking.cobro ? booking.cobro.forma !== 'EN_LINEA' : booking.depositAmount == null && !booking.owesAtVenue)
+    (booking.cobro ? booking.cobro.forma !== 'EN_LINEA' : !!mesa || (booking.depositAmount == null && !booking.owesAtVenue))
 
   // hz:dfe25992:D36: la regla real del negocio; sin política del SERVIDOR (viejo) no hay tarjeta. `estudio` = sólo hasta cuándo se cancela en
   // línea: si pagó con paquete, esta respuesta no dice si es un Ilimitado ni cuánto regresa de cada uno; eso lo enseña «Cancelar». De
@@ -140,6 +146,23 @@ export function AppointmentConfirmation({
       variableNote: 'Esta cita incluye un servicio con un precio variable. El importe se determinará en la cita.',
       policyTitle: 'Política de cancelación',
     }
+  if (mesa) {
+    Object.assign(tx, locale === 'en'
+      ? {
+        almost: 'Your table is booked.',
+        pendingAlmost: 'Your reservation is pending confirmation by the venue. We\'ll let you know once it\'s approved.',
+        payAtVenuePill: owedAmountLabel ? `${owedAmountLabel} due on arrival` : 'Due on arrival',
+        payAtVenueBody: owedAmountLabel ? `You will pay ${owedAmountLabel} on arrival.` : 'You will pay on arrival.',
+        policyBody: 'You can cancel or reschedule your reservation before it starts.',
+      }
+      : {
+        almost: 'Tu mesa está reservada.',
+        pendingAlmost: 'Tu reserva está pendiente de confirmación por el negocio. Te avisaremos cuando la aprueben.',
+        payAtVenuePill: owedAmountLabel ? `${owedAmountLabel} a pagar al llegar` : 'A pagar al llegar',
+        payAtVenueBody: owedAmountLabel ? `Pagarás ${owedAmountLabel} al llegar.` : 'Pagarás al llegar.',
+        policyBody: 'Puedes cancelar o reprogramar tu reserva antes de que comience.',
+      })
+  }
 
   return (
     <div style={{ maxWidth: '720px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }} class="avq-animate-in">
@@ -179,6 +202,7 @@ export function AppointmentConfirmation({
         </div>
 
         <div style={{ padding: '16px 22px 20px' }}>
+          {mesa && <div style={{ fontSize: '15px', fontWeight: '600', color: 'var(--avq-fg, #111827)' }}>{mesa}</div>}
           {serviceTimes.map((entry, idx) => (
             <div key={entry.product.id + idx} style={{
               display: 'flex', alignItems: 'flex-start', gap: '12px',

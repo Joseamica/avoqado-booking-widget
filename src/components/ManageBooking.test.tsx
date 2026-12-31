@@ -851,7 +851,7 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
   it.each([
     ['se pierde la respuesta', new TypeError('Failed to fetch')],
     ['el SERVIDOR falla', Object.assign(new Error('x'), { status: 503, data: { message: 'Error interno' } })],
-  ])('cita: si %s al confirmar, no dice que la hora se fue ni «Listo»: enseña la reserva como está y, al consultar de nuevo, como quedó', async (_, error) => {
+  ])('cita: si %s al confirmar, no dice que la hora se fue ni «Listo»: enseña la reserva como está y, al consultar de nuevo, que sí quedó', async (_, error) => {
     let quedo = cita
     await cambiar(cita, async () => quedo, { confirma: () => Promise.reject(error) })
     expect(api.getReservation).toHaveBeenCalledTimes(2)
@@ -864,14 +864,14 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
     boton('Consultar de nuevo'); await flush()
     ensenaElNuevo('OWN-A')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(avisos()).toEqual([])
+    expect(avisos()).toEqual([LISTO])
   })
 
-  it('cita: se pierde la respuesta pero el cambio sí quedó: la ficha enseña lo que releyó, con el mismo aviso', async () => {
+  it('cita: se pierde la respuesta pero el cambio sí quedó: la que relee ya trae la hora que pidió, y se lo dice', async () => {
     await cambiar(cita, async () => ({ ...cita, ...viernes }), { confirma: () => Promise.reject(new TypeError('Failed to fetch')) })
     ensenaElNuevo('OWN-A')
-    expect(screen.getByRole('alert').textContent).toBe(NO_SUPIMOS)
-    expect(avisos()).toEqual([])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(avisos()).toEqual([LISTO])
   })
 
   // Visto en una tableta acostada: con la pantalla bajita, la ficha se releía sin que la página volviera arriba y el aviso quedaba sin verse.
@@ -914,8 +914,7 @@ describe('tras confirmar el cambio: la hora nueva y «Listo» sin esperar la con
     expect(screen.getByRole('alert').textContent).toBe(no)
     expect(sueltos()).toContain('own-hold')
     vi.mocked(api.createRescheduleHold).mockResolvedValue({ holdId: 'otro-hold', expiresAt: '2026-10-06T18:10:00Z', ttlSeconds: 600 })
-    fireEvent.click(screen.getByRole('button', { name: '9' })); await flush()
-    fireEvent.click(screen.getByRole('button', { name: /16:00/ })); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /16:00/ })); await flush() // hz:dfe25992:D21: tras el «no», ya están las horas de ese día, leídas otra vez
     expect(screen.getByText(/^Horario reservado por/)).toBeTruthy()
     expect(sueltos()).not.toContain('otro-hold')
     await sale(); await flush()

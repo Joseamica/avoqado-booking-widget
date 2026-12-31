@@ -89,6 +89,7 @@ export function PortalApp({ venue, locale, theme: elegido, accentColor, hostElem
         <CustomerPortal
           venueSlug={venue}
           timezone={info.timezone}
+          mesas={!!info.tableBooking}
           t={t}
           onBack={() => {
             // If there's a booking widget on the same page, navigate to it

@@ -43,6 +43,8 @@ interface GuestInfoFormProps {
    *  fixed at 1 in the payload. Used by /classes (one spot per booking) and
    *  any future flow where party size doesn't apply. */
   hidePartySize?: boolean
+  /** hz:dfe25992:D21: las de una MESA ya las dijo arriba del calendario: van en lo que manda (y en su borrador) sin volver a preguntarlas. */
+  personasDeLaMesa?: number
   /** Restores customer-entered data after a recoverable scheduling conflict
    *  sends the wizard back to availability. */
   initialData?: GuestFormData | null
@@ -79,7 +81,7 @@ function createSchema(requireEmail: boolean, requirePhone: boolean) {
   })
 }
 
-export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSubmit, isSubmitting, t, loggedInCustomer, hideSubmitButton, registerSubmit, registerDraft, hidePartySize, initialData, onPartySizeChange, sinPeticiones }: GuestInfoFormProps) {
+export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSubmit, isSubmitting, t, loggedInCustomer, hideSubmitButton, registerSubmit, registerDraft, hidePartySize, personasDeLaMesa, initialData, onPartySizeChange, sinPeticiones }: GuestInfoFormProps) {
   const [phone, setPhone] = useState(initialData?.guestPhone ?? '')
   const [name, setName] = useState(initialData?.guestName ?? '')
   const [email, setEmail] = useState(initialData?.guestEmail ?? '')
@@ -90,7 +92,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
   // per single-service appointment. Caught in QA: Carla redeemed 2 credits
   // from her Iyashi pack for one session.
   // hz:0e9fdf20:D4: escondido (clases) es uno: las personas de una cita que no salió apartaban y cobraban de más sin verse.
-  const [partySize, setPartySize] = useState(String((!hidePartySize && initialData?.partySize) || 1))
+  const [partySize, setPartySize] = useState(String(personasDeLaMesa ?? ((!hidePartySize && initialData?.partySize) || 1)))
   const [requests, setRequests] = useState(initialData?.specialRequests ?? '')
   useEffect(() => { onPartySizeChange?.(Number(partySize) || 1) }, [partySize])
   const [errors, setErrors] = useState<Record<string, string>>({})
