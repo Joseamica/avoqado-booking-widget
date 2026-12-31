@@ -123,6 +123,16 @@ describe('cuántas personas, antes de las horas', () => {
     expect(selector()!.value).toBe('6')
   })
 
+  // hz:nube0000:na2e9b25 junto con hz:dfe25992:D21: el restaurante cerró el jueves 8 con «Cambio único».
+  it('el día que el negocio cerró va apagado; el siguiente pide sus horas para ese grupo', async () => {
+    const abierto = { enabled: true, ranges: [{ open: '09:00', close: '22:00' }] }
+    const semana = Object.fromEntries(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(d => [d, abierto]))
+    await montar({ operatingHours: { ...semana, fechas: [{ date: '2026-10-08', enabled: false, ranges: [] }] } }); await elige(4)
+    expect((screen.getByRole('button', { name: DIA }) as HTMLButtonElement).disabled).toBe(true)
+    await toca('9 de octubre de 2026')
+    expect(pedidas()).toEqual([['2026-10-09', 4]])
+  })
+
   it('si la respuesta del grupo anterior llega tarde, no pisa las horas del nuevo', async () => {
     let tarde!: (r: { date: string; slots: PublicSlot[] }) => void
     vi.mocked(api.getAvailability).mockReturnValueOnce(new Promise(r => { tarde = r }))
@@ -283,7 +293,7 @@ describe('reservar la mesa', () => {
 
   it('el restaurante cambió su horario mientras ella estaba en otra pestaña: se lo dice sin hablar de «servicios»', async () => {
     await montar(); await elige(4); await toca(DIA)
-    await regresaCon({ operatingHours: {} as any })
+    await regresaCon({ operatingHours: { thursday: { enabled: true, ranges: [{ open: '09:00', close: '18:00' }] } } })
     expect(state.toastMessage.value?.text).toBe('El horario cambió. Vuelve a elegir tu día.')
     expect(screen.getByRole('button', { name: DIA })).toBeTruthy()
     expect(selector()!.value).toBe('4')
@@ -508,6 +518,13 @@ describe('«Tu Reservación» de una mesa', () => {
     cleanup(); await cuenta(false)
     expect(enLaPantalla()).not.toContain('Mesa para')
     expect(enLaPantalla()).toContain('11:00')
+    // hz:3b3000c9:D5: si la reserva sí trae servicios, los nombra todos en vez de la mesa
+    cleanup()
+    const conServicios = { ...reserva, cancelSecret: 'local-a', product: { id: 'p1', name: 'Cena' }, services: [{ id: 'p1', name: 'Cena' }, { id: 'p2', name: 'Cata' }] }
+    vi.mocked(api.getCustomerPortal).mockResolvedValue({ ...suCuenta, reservations: { upcoming: [conServicios], past: [] } } as any)
+    await cuenta(true)
+    expect(screen.getByText('Cena, Cata')).toBeTruthy()
+    expect(enLaPantalla()).not.toContain('Mesa para')
   })
 
   it('una cita sin servicio de otro negocio, o un evento del restaurante, se quedan como hoy', async () => {
