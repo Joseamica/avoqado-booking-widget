@@ -355,6 +355,38 @@ describe('cancelar', () => {
     expect(screen.getByText('Tu pedido ya no se puede cancelar.')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Lo están preparando' })).toBeTruthy()
   })
+  // hz:ac771187:D4: la primera petición lo canceló y la conexión se cortó: el navegador la reenvió solo (409), o ella ve «Sin conexión».
+  it('el intento falló pero sí se canceló: sólo «Cancelaste tu pedido.», sin el aviso del intento', async () => {
+    for (const e of [new ApiError('x', 409, 'ORDER_STATE_CHANGED'), new ApiError('Sin conexión', 0, undefined, undefined, true), new ApiError('x', 503)]) {
+      vi.mocked(cancelOrder).mockReset().mockRejectedValue(e)
+      vi.mocked(getTracking).mockResolvedValue(tr())
+      await show(tr())
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar pedido' }))
+      vi.mocked(getTracking).mockResolvedValue(tr({ status: 'CANCELLED_BY_CUSTOMER', canCancel: false }))
+      fireEvent.click(screen.getByRole('button', { name: 'Sí, cancelar' }))
+      await flush()
+      expect(screen.getByText('Cancelaste tu pedido.')).toBeTruthy()
+      expect(screen.queryByText(/ya no se puede cancelar|Sin conexión|No pudimos/), String(e.code ?? e.status)).toBeNull()
+      cleanup()
+    }
+  })
+  it('409 con la red lenta: sigue «Cancelando…» hasta saber cómo quedó; no lee de paso que ya no se puede', async () => {
+    vi.mocked(cancelOrder).mockRejectedValue(new ApiError('x', 409, 'ORDER_STATE_CHANGED'))
+    await show(tr())
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar pedido' }))
+    let llega!: (r: TrackingResponse) => void
+    vi.mocked(getTracking).mockReturnValueOnce(new Promise(ok => { llega = ok }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, cancelar' }))
+    await flush()
+    expect(screen.getByRole('button', { name: 'Cancelando…' })).toBeTruthy()
+    expect(screen.queryByText(/ya no se puede cancelar/)).toBeNull()
+    const cancelado = tr({ status: 'CANCELLED_BY_CUSTOMER', canCancel: false })
+    vi.mocked(getTracking).mockResolvedValue(cancelado)
+    llega(cancelado)
+    await flush()
+    expect(screen.getByText('Cancelaste tu pedido.')).toBeTruthy()
+    expect(screen.queryByText(/ya no se puede cancelar/)).toBeNull()
+  })
   it('409 ORDER_HAS_PAYMENTS: llama al restaurante', async () => {
     vi.mocked(cancelOrder).mockRejectedValue(new ApiError('x', 409, 'ORDER_HAS_PAYMENTS'))
     await show(tr())
@@ -2193,7 +2225,7 @@ describe('pedido guardado (pagar al llegar)', () => {
       cleanup()
     }
   })
-  it('sin red o con un 5xx y la relectura sí llega: ella dice cómo quedó, sin «Sin conexión…» ni «Intenta de nuevo»; lo que contestó el SERVIDOR se queda', async () => {
+  it('sin red o con un 5xx y la relectura sí llega: ella dice cómo quedó, sin «Sin conexión…» ni «Intenta de nuevo»; lo que contestó el SERVIDOR se queda, salvo si la canceló ella', async () => {
     const folioCancelado = tr({ orderNumber: 'W4K7', requiresAcceptance: false, status: 'CANCELLED_BY_CUSTOMER', canCancel: false })
     for (const [queda, dice] of [
       [{ guardado: gv({ status: 'CANCELADO' }) }, 'Pedido cancelado. No se cobró nada.'],
@@ -2207,7 +2239,9 @@ describe('pedido guardado (pagar al llegar)', () => {
         await confirmCancel()
         expect(screen.getByText(dice)).toBeTruthy()
         expect(screen.queryByText(/Sin conexión|No pudimos enviar tu pedido/), dice).toBeNull()
-        if (aviso) expect(screen.getByText(aviso), dice).toBeTruthy()
+        // hz:ac771187:D4: «Cancelaste tu pedido.» no lleva debajo «ya no se puede cancelar».
+        if (aviso && queda !== folioCancelado) expect(screen.getByText(aviso), dice).toBeTruthy()
+        else expect(screen.queryByText(/ya no se puede cancelar/), dice).toBeNull()
         cleanup()
       }
     }
