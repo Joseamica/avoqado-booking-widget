@@ -97,10 +97,10 @@ function Beneficios({ q }: { q: Quote }) {
   if (!o) return null
   const fuera = q.descartados ?? []
   const premio = o.premio
-  // W1: el aviso de «Agrega X…» sólo sale sin un premio aplicable. Si es del MISMO premio que ella eligió, ese premio sigue disponible
-  // (sólo le falta la pieza): se dice ese aviso y no «ya no está disponible» (un solo aviso, el correcto).
-  const porCompletar = !premio && o.premioPorCompletar?.faltante ? o.premioPorCompletar : undefined
-  const esElElegido = !!porCompletar && porCompletar.premioId === e.premioId
+  // W1: el aviso de «Agrega X…» sale sin un premio aplicable, o si es del MISMO premio que ella eligió (D14: aunque haya otro que sí aplica):
+  // ese premio sigue disponible, sólo le falta una pieza, así que se dice eso y no «ya no está disponible».
+  const esElElegido = !!e.premioId && o.premioPorCompletar?.premioId === e.premioId
+  const porCompletar = (!premio || esElElegido) && o.premioPorCompletar?.faltante ? o.premioPorCompletar : undefined
   const usaPremio = !!premio && e.premioId === premio.id && !fuera.includes('PREMIO')
   const enProducto = premio?.lineIndex !== undefined ? store.cart.value[premio.lineIndex]?.name : undefined
   const puntos = o.puntos
@@ -116,10 +116,11 @@ function Beneficios({ q }: { q: Quote }) {
               ? { title: t('cart.benefits.premioAsk', { premio: enFrase(premio.etiqueta) }), text: t('cart.benefits.vaEn', { producto: enProducto }) }
               : { text: t('cart.benefits.premioAsk', { premio: enFrase(premio.etiqueta) }) })}
             action={{ label: t('cart.benefits.premioYes'), onClick: () => set({ premioId: premio.id }) }} />)}
-      {/* W1: sin un premio que aplique, dice qué agregar para usar el que le falta una pieza (aviso, no botón: no agrega nada solo). */}
+      {/* W1: dice qué agregar para usar el premio al que le falta una pieza (aviso, no botón: no agrega nada solo). */}
       {porCompletar && (
-        <Notice tone="neutral" text={t('cart.benefits.premioPorCompletar', { faltante: porCompletar.faltante, nombre: porCompletar.nombre })} />)}
-      {e.premioId && fuera.includes('PREMIO') && !esElElegido && <p class="avq-o-ben__msg">{t('cart.benefits.premioBad')}</p>}
+        <Notice tone="neutral" title={premio || (e.premioId && !esElElegido) ? porCompletar.nombre : undefined}
+          text={t('cart.benefits.premioPorCompletar', { faltante: porCompletar.faltante, nombre: porCompletar.nombre })} />)}
+      {e.premioId && fuera.includes('PREMIO') && !(esElElegido && porCompletar) && <p class="avq-o-ben__msg">{t('cart.benefits.premioBad')}</p>}
       {(uso || o.cupon) && <p class="avq-o-ben__title">{t('cart.benefits.more')}</p>}
       {/* Se piden todos (`maxPuntos`): el SERVIDOR quema sólo los que usa; la casilla dice ésos. */}
       {puntos && uso && (
@@ -227,9 +228,11 @@ export function CartScreen() {
   // Cada importe cae en su renglón por `lineIndex`; un SERVIDOR viejo no lo manda y se camina por posición sin los renglones con aviso.
   const importes = importesPorRenglon(cart, q)
   const lineTotals = cart.map(l => importes.get(l.lineId))
-  // D8 (1h·2): el renglón donde quedó el premio dice «Gratis» sólo si el premio lo cubre entero (con 2 piezas o extras, no).
-  const premioAp = q?.aplicados?.find(a => a.tipo === 'PREMIO' && a.lineIndex !== undefined)
-  const gratis = (i: number) => !!premioAp && lineIdDelIndice(cart, premioAp.lineIndex) === cart[i]?.lineId && !!lineTotals[i] && toCents(premioAp.monto) >= toCents(lineTotals[i]!)
+  // D8 (1h·2): el renglón donde quedó el premio dice «Gratis» sólo si el premio lo cubre entero (con 2 piezas o extras, no). D14: un premio de
+  // varias partes trae `renglones`, y cada uno se mira igual.
+  const premioAp = q?.aplicados?.find(a => a.tipo === 'PREMIO')
+  const regalados = premioAp?.renglones ?? (premioAp?.lineIndex === undefined ? [] : [{ lineIndex: premioAp.lineIndex, monto: premioAp.monto }])
+  const gratis = (i: number) => !!lineTotals[i] && regalados.some(r => r.lineIndex === i && toCents(r.monto) >= toCents(lineTotals[i]!))
 
   // hz:a5bfc2b4:D1: lo último que el SERVIDOR dijo de cada renglón, por `lineId` (quitar otro no lo corre), para que el que lleva su paquete no
   // brinque mientras se vuelve a cotizar. Este efecto va DESPUÉS del que anula la cotización: la que dejó la visita anterior no se recuerda.

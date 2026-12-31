@@ -191,8 +191,17 @@ export interface Quote {
   // ── S10, opcionales y sólo con sesión.
   /** `calculados: false` = no se simularon (mucha carga): se calculan al pedir. */
   beneficios?: { calculados: boolean }
-  /** D8: `lineIndex` (sólo PREMIO de producto gratis) = el renglón (desde 0) de `items` donde cae. */
-  aplicados?: { tipo: 'DESCUENTO' | 'CUPON' | 'PREMIO' | 'PUNTOS'; nombre: string; monto: number; lineIndex?: number }[]
+  /**
+   * D8: `lineIndex` (sólo PREMIO de producto gratis) = el renglón (desde 0) de `items` donde cae. hz:8095744c:D14: un PREMIO de varias partes
+   * manda `renglones` en su lugar: cada renglón que regala y cuánto. Un SERVIDOR viejo no los manda.
+   */
+  aplicados?: {
+    tipo: 'DESCUENTO' | 'CUPON' | 'PREMIO' | 'PUNTOS'
+    nombre: string
+    monto: number
+    lineIndex?: number
+    renglones?: { lineIndex: number; monto: number }[]
+  }[]
   /** Lo que el negocio tiene prendido y ella puede usar. `cupon`: hay un cupón vigente que la tienda puede aplicar (se escribe). */
   oferta?: {
     /** D8: `lineIndex` = el renglón de `items` donde cae (si lo eligió) o caería (si no); falta si no es de producto gratis. */
