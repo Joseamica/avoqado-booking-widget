@@ -603,7 +603,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           {/* D687: con un Ilimitado no se «devuelven créditos»: el pase queda igual (como dijo el diálogo de cancelar). */}
           {reservation.cancellation.unlimited
             ? t('manage.unlimitedKept')
-            : t('manage.refundedSuccess', { count: reservation.cancellation.creditsRefundable })}
+            : t(reservation.cancellation.creditsRefundable === 1 ? 'manage.refundedSuccess_one' : 'manage.refundedSuccess', { count: reservation.cancellation.creditsRefundable })}
         </div>
       )}
 

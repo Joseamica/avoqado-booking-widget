@@ -296,7 +296,7 @@ export function GuestInfoForm({ venueInfo, selectedSlot, selectedSpotCount, onSu
             display: 'flex', alignItems: 'center', gap: '8px',
           }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--avq-accent, #6366f1)" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
-            {t('seats.selectedCount', { count: selectedSpotCount })}
+            {t(selectedSpotCount === 1 ? 'seats.selectedCount_one' : 'seats.selectedCount', { count: selectedSpotCount })}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
