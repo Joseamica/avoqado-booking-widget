@@ -12,7 +12,7 @@ import { Button } from './ui/Button'
 import { LlamaAlNegocio, dePersonas, queReservo } from './PersonasDeLaMesa'
 import { newAttemptKey } from '../order/attempt'
 import { esRespuestaDudosa } from '../api/respuestaDudosa'
-import { conLaNoche } from '../lib/noche'
+import { conLaNoche, soloSusFechas } from '../lib/noche'
 
 interface RescheduleFlowProps {
   venueSlug: string
@@ -254,7 +254,7 @@ function ClassRescheduleFlow({ venueSlug, cancelSecret, reservation, venueInfo, 
           }}
           maxAdvanceDays={venueInfo.scheduling?.maxAdvanceDays ?? 30}
           timezone={venueInfo.timezone}
-          operatingHours={venueInfo.operatingHoursSetByVenue === false ? undefined : venueInfo.operatingHours}
+          operatingHours={venueInfo.operatingHoursSetByVenue === false ? soloSusFechas(venueInfo.operatingHours) : venueInfo.operatingHours}
           porFechaVerdadera
           t={t}
         />
