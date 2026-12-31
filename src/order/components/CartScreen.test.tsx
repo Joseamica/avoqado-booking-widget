@@ -1041,7 +1041,8 @@ describe('W3: el carrito con sus beneficios', () => {
     it('Ronda 1: regresión, el aviso nuevo es de OTRO premio (otro id): «Tu premio ya no está disponible.» sigue saliendo', async () => {
       await eligioYLuegoLoDescartan({ premioPorCompletar: { ...porCompletar, premioId: 'pr2' } })
       expect(screen.getByText(malo)).toBeTruthy()
-      expect(screen.getByText(nuevo)).toBeTruthy()
+      // Los dos avisos hablan de premios distintos: el de lo que falta dice de cuál.
+      expect(screen.getByText(nuevo).closest('.avq-o-notice')!.querySelector('.avq-o-notice__title')!.textContent).toBe('Café gratis')
     })
 
     it('Ronda 1: regresión, SERVIDOR viejo sin el campo: «Tu premio ya no está disponible.» sigue saliendo', async () => {
