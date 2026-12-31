@@ -288,3 +288,37 @@ describe('hz:a5bfc2b4:D1: lo apuntado para su salida de clase', () => {
     expect(screen.queryByText(/W8G2D/)).toBeNull()
   })
 })
+
+describe('hz:3b3000c9:D5: cada cita dice todos los servicios que reservó', () => {
+  const CITA = (codigo: string, status: string, over: Record<string, unknown> = {}) => ({
+    confirmationCode: codigo, cancelSecret: `sec-${codigo}`, status, startsAt: '2099-01-14T16:00:00Z', endsAt: '2099-01-14T17:15:00Z',
+    duration: 75, partySize: 1, guestName: 'Ana', product: { id: 'p1', name: 'Corte', price: 300 }, ...over,
+  })
+  const DOS = [{ id: 'p1', name: 'Corte' }, { id: 'p2', name: 'Barba' }]
+  beforeEach(() => {
+    localStorage.clear()
+    state.bindCustomerSessionToVenue('studio-a')
+    cuentasNuevasParaPruebas()
+    vi.mocked(api.getCreditPacks).mockResolvedValue([])
+    anaAdentro()
+  })
+  afterEach(() => { cleanup(); borrarSesion('studio-a'); state.clearCustomerSession('studio-a') })
+
+  it('🔴 la próxima y la pasada nombran los dos, en su orden', async () => {
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({
+      reservations: { upcoming: [CITA('RES-1', 'CONFIRMED', { services: DOS })], past: [CITA('RES-2', 'COMPLETED', { services: [...DOS].reverse() })] },
+    }))
+    renderPortal()
+    expect(await screen.findByText('Corte, Barba')).toBeTruthy()
+    expect(screen.getByText('Barba, Corte')).toBeTruthy()
+  })
+
+  it('un SERVIDOR anterior no manda la lista: el nombre de siempre; y una mesa, sin servicio, el de quien reservó', async () => {
+    vi.mocked(api.getCustomerPortal).mockResolvedValue(PORTAL({
+      reservations: { upcoming: [CITA('RES-1', 'CONFIRMED')], past: [CITA('RES-2', 'COMPLETED', { product: null, services: [] })] },
+    }))
+    renderPortal()
+    expect(await screen.findByText('Corte')).toBeTruthy()
+    expect(screen.getByText('Ana', { selector: 'details p' })).toBeTruthy()
+  })
+})

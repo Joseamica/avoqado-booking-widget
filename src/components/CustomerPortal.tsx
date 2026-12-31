@@ -27,6 +27,7 @@ import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDe
 import { PedirParaLaSalida } from './PedirParaLaSalida'
 import { dePersonas } from './PersonasDeLaMesa'
 import { olvidarCompra, paquetePagadoAqui, paquetePagadoEnLaGeneral, sinMarcaDePago } from '../lib/depositReturn'
+import { serviciosDeLaReserva } from '../lib/serviciosDeLaReserva'
 
 interface CustomerPortalProps {
   venueSlug: string
@@ -1514,6 +1515,7 @@ export function CustomerPortal({
               const start = new Date(res.startsAt)
               const end = new Date(res.endsAt)
               const sc = statusConfig[res.status] ?? statusConfig.CONFIRMED
+              const servicios = serviciosDeLaReserva(res).join(', ')
               return (
                 <div key={res.confirmationCode} style={{ borderRadius: '12px', padding: '14px', border: '1px solid var(--avq-border, #e8eaed)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
@@ -1522,9 +1524,9 @@ export function CustomerPortal({
                     </span>
                     <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)', fontWeight: '500' }}>{res.confirmationCode}</span>
                   </div>
-                  {(res.product || mesas) && (
+                  {(servicios || mesas) && (
                     <p style={{ fontSize: '14px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 4px' }}>
-                      {res.product?.name ?? dePersonas(t, 'mesaPara', res.partySize)}
+                      {servicios || dePersonas(t, 'mesaPara', res.partySize)}
                     </p>
                   )}
                   <p style={{ fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)', margin: '0 0 10px' }}>
@@ -1575,7 +1577,7 @@ export function CustomerPortal({
               return (
                 <div key={res.confirmationCode} style={{ borderRadius: '10px', padding: '10px 14px', border: '1px solid var(--avq-border, #e8eaed)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', opacity: 0.8 }}>
                   <div>
-                    <p style={{ fontSize: '13px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 2px' }}>{res.product?.name ?? res.guestName}</p>
+                    <p style={{ fontSize: '13px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 2px' }}>{serviciosDeLaReserva(res).join(', ') || res.guestName}</p>
                     <p style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', margin: 0 }}>{start.toLocaleDateString(intl, { month: 'short', day: 'numeric', timeZone: timezone })}</p>
                   </div>
                   <span style={{ fontSize: '11px', fontWeight: '600', background: sc.bg, color: sc.text, padding: '2px 8px', borderRadius: '6px' }}>{t(`status.${res.status}`)}</span>

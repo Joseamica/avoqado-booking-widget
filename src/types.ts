@@ -630,6 +630,8 @@ export interface CustomerPortalData {
       partySize: number
       guestName: string | null
       product: { id: string; name: string; price: number | null } | null
+      /** Todos los servicios de la cita, en su orden. Opcional: un SERVIDOR anterior no lo manda. */
+      services?: { id: string; name: string }[]
       spotIds?: string[]
     }>
     past: Array<{
@@ -641,6 +643,8 @@ export interface CustomerPortalData {
       partySize: number
       guestName: string | null
       product: { id: string; name: string; price: number | null } | null
+      /** Todos los servicios de la cita, en su orden. Opcional: un SERVIDOR anterior no lo manda. */
+      services?: { id: string; name: string }[]
     }>
   }
   /** Fase 0.B — see `BookingAccess` in api/booking.ts. Optional: older servers omit it. */
