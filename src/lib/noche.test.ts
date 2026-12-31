@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createT } from '../i18n'
 import type { OperatingHours } from '../types'
-import { conLaNoche, diaCerrado, enElNegocio, momentoDelDia, soloSusFechas } from './noche'
+import { conLaNoche, diaCerrado, enElNegocio, mismoHorario, momentoDelDia, soloSusFechas } from './noche'
 
 const TZ = 'America/Mexico_City'
 const cerrado = { enabled: false, ranges: [] }
@@ -75,6 +75,13 @@ describe('un día con su propio horario (hz:nube0000:na2e9b25)', () => {
     const hours = soloSusFechas(con({ date: '2027-01-13', ...cerrado }))
     expect([13, 14, 16].map(d => diaCerrado(hours, dia(d), lunes, true))).toEqual([true, false, false])
     expect(soloSusFechas(BAR)).toBeUndefined()
+  })
+  it('🔴 que un día especial pase y deje de venir no es un cambio de horario: a la clienta no se le suelta su hora', () => {
+    const enDias = (n: number) => ({ date: new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10), ...cerrado })
+    expect(mismoHorario(con(enDias(-2)), BAR)).toBe(true)
+    expect(mismoHorario(con(enDias(-2), enDias(3)), con(enDias(3)))).toBe(true)
+    expect(mismoHorario(BAR, con(enDias(3)))).toBe(false)
+    expect(mismoHorario(BAR, { ...BAR, saturday: noche })).toBe(false)
   })
 })
 

@@ -23,7 +23,7 @@ import { resolveDepositReturn, savePendingReservation, clearPendingReservation, 
 import { leerSesion, type SesionEmitida } from '../lib/sesionDeCliente'
 import { alcanzaLaClase, avisoDelPaquete, cubreLaClase, noLoPaga, paqueteSirveParaLaReserva, reservaDe } from '../lib/credits'
 import { marcaOtraHora, ymdEn } from '../lib/fechas'
-import { diaDeLaSemana, horarioDelDia, otroDia, semanaDeHoy } from '../lib/noche'
+import { diaDeLaSemana, horarioDelDia, mismoHorario, otroDia, semanaDeHoy } from '../lib/noche'
 import { horasDelDeposito, lineaDelDeposito, lineaDePolitica } from '../lib/politica'
 import { precio } from '../lib/precio'
 import { numerosDeLugares } from '../lib/lugares'
@@ -1479,7 +1479,7 @@ export function BookingFlow({ props, alLeerElNegocio }: BookingFlowProps) {
         const prevSig = prev.products.map(sig).join('\n')
         const freshSig = fresh.products.map(sig).join('\n')
         const productsChanged = prevSig !== freshSig
-        const hoursChanged = JSON.stringify(prev.operatingHours) !== JSON.stringify(fresh.operatingHours)
+        const hoursChanged = !mismoHorario(prev.operatingHours, fresh.operatingHours)
         const staffCapabilityChanged =
           prev.appointmentWindowSemantics !== fresh.appointmentWindowSemantics ||
           JSON.stringify(prev.staffSelection) !== JSON.stringify(fresh.staffSelection)

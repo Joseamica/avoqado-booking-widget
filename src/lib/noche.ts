@@ -33,6 +33,13 @@ export const diaDeLaSemana = (ymd: string) => DIAS[new Date(`${ymd}T12:00:00Z`).
 export const horarioDelDia = (hours: OperatingHours, ymd: string): DayHours | undefined =>
   hours.fechas?.find(f => f.date === ymd) ?? hours[diaDeLaSemana(ymd)]
 
+/** ¿El dueño no ha cambiado su horario entre las dos lecturas? Un día con su propio horario que ya pasó y dejó de venir no es un cambio. */
+export function mismoHorario(antes: OperatingHours | undefined, ahora: OperatingHours | undefined): boolean {
+  const ayer = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+  const loQueViene = (h?: OperatingHours) => JSON.stringify({ ...h, fechas: h?.fechas?.filter(f => f.date >= ayer) ?? [] })
+  return loQueViene(antes) === loQueViene(ahora)
+}
+
 /** La semana con ayer, hoy y mañana como de verdad abren, para las cuentas de «Abierto · Cierra a las…». */
 export const semanaDeHoy = (hours: OperatingHours, hoy: string): OperatingHours =>
   Object.fromEntries([-1, 0, 1].map(n => otroDia(hoy, n)).map(ymd => [diaDeLaSemana(ymd), horarioDelDia(hours, ymd)]))
