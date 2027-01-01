@@ -7,7 +7,7 @@ import { Spinner } from './ui/Spinner'
 import { Button } from './ui/Button'
 import { Textarea } from './ui/Input'
 import * as api from '../api/booking'
-import { serviciosDeLaReserva } from '../lib/serviciosDeLaReserva'
+import { queReservo } from './PersonasDeLaMesa'
 import { RescheduleFlow } from './RescheduleFlow'
 import { avisoDelAnticipo, depositCheckoutUrl, depositNotice, savePendingReservation } from '../lib/depositReturn'
 import { lineaDelDeposito } from '../lib/politica'
@@ -455,7 +455,10 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: timezone,
   })
   const dateStr = fecha.charAt(0).toLocaleUpperCase() + fecha.slice(1)
-  const timeStr = conLaNoche(`${startDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })} - ${endDate.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}`, reservation.startsAt, venueInfo.operatingHours, timezone, t)
+  const enHora = (d: Date) => d.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit', timeZone: timezone })
+  // De una mesa, sólo a qué hora llega: `endsAt` es el rato de la agenda, no lo que le dura la mesa (hz:dfe25992:D21).
+  const horas = enHora(startDate) + (venueInfo.tableBooking && !reservation.className ? '' : ` - ${enHora(endDate)}`)
+  const timeStr = conLaNoche(horas, reservation.startsAt, venueInfo.operatingHours, timezone, t)
 
   const cuando = {
     date: startDate.toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: timezone }),
@@ -536,7 +539,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      {cambio && !(cambioDelPago && noticeKey && !reservation.depositPayable?.ok) && <p ref={avisoRef} role="alert" tabIndex={-1} style={{ outline: 'none' }}>{cambio}</p>}
+      {cambio && !quedo && !(cambioDelPago && noticeKey && !reservation.depositPayable?.ok) && <p ref={avisoRef} role="alert" tabIndex={-1} style={{ outline: 'none' }}>{cambio}</p>}
       {reintentando ? <p role="status">{t('manage.cancelRetrying')}</p> : sinConfirmar && <p role="alert">{t('errors.cancelUnconfirmed')}</p>}
 
       {/* Status (r14: oculto mientras no sabemos cómo quedó la cancelación) */}
@@ -600,7 +603,7 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           {/* D687: con un Ilimitado no se «devuelven créditos»: el pase queda igual (como dijo el diálogo de cancelar). */}
           {reservation.cancellation.unlimited
             ? t('manage.unlimitedKept')
-            : t('manage.refundedSuccess', { count: reservation.cancellation.creditsRefundable })}
+            : t(reservation.cancellation.creditsRefundable === 1 ? 'manage.refundedSuccess_one' : 'manage.refundedSuccess', { count: reservation.cancellation.creditsRefundable })}
         </div>
       )}
 
@@ -620,13 +623,13 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
           </div>
         </div>
 
-        {serviciosDeLaReserva(reservation).length > 0 && (
+        {queReservo(reservation, venueInfo, t).length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'var(--avq-muted, #f8f9fb)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--avq-muted-fg, #6b7280)" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             </div>
             <div>
-              {serviciosDeLaReserva(reservation).map((nombre, i) => (
+              {queReservo(reservation, venueInfo, t).map((nombre, i) => (
                 <p key={i} style={{ margin: i ? '2px 0 0' : 0, fontSize: '14px', color: 'var(--avq-fg, #111827)' }}>{nombre}</p>
               ))}
             </div>
@@ -764,8 +767,9 @@ export function ManageBooking({ venueSlug, cancelSecret, timezone, locale = 'es'
               if (renderSource !== sourceRef.current) return
               avisarCambio(err)
             }}
-            onDudosa={() => {
+            onDudosa={pedida => {
               if (renderSource !== sourceRef.current) return
+              if (pedida) setMovida(pedida) // si la que se lee ya trae esa hora, sí quedó
               // Dirección A (7-dic): no se supo si el cambio quedó; esta liga abre la reserva vigente (la nueva si sí quedó).
               releerConAviso(t('manage.rescheduleUnknownOutcome'))
             }}

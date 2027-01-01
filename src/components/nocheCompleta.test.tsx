@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createT } from '../i18n'
 import type { OperatingHours, PublicSlot } from '../types'
-import { getAvailability, getRescheduleAvailability } from '../api/booking'
+import { getAvailability, getRescheduleAvailability, getVenueInfo } from '../api/booking'
 import { AppointmentSummarySidebar } from './AppointmentSummarySidebar'
 import { formatHoursLabel } from './BookingFlow'
 import { DatePicker } from './DatePicker'
@@ -94,6 +94,26 @@ describe('la noche que pasa de las 12', () => {
   ])('el rótulo del negocio a las %s: %s', (ahora, texto) => {
     vi.setSystemTime(new Date(ahora))
     expect(formatHoursLabel(BAR, TZ, 'es')).toBe(texto)
+  })
+
+  it.each([
+    ['2027-01-15T18:00:00.000Z', 'Cerrado · Abre el sábado a las 20:00'], // viernes 12:00, cerrado por su fecha
+    ['2027-01-17T03:00:00.000Z', 'Abierto · Cierra a las 01:00'], // sábado 21:00, abierto por su fecha
+    ['2027-01-17T06:30:00.000Z', 'Abierto · Cierra a las 01:00'], // domingo 0:30, la noche de ese sábado
+    ['2027-01-17T08:00:00.000Z', 'Cerrado · Abre el viernes a las 18:00'], // domingo 2:00: el otro viernes sigue igual
+  ])('el rótulo con días de horario propio, a las %s: %s', (ahora, texto) => {
+    vi.setSystemTime(new Date(ahora))
+    const fechas = [{ date: '2027-01-15', enabled: false, ranges: [] }, { date: '2027-01-16', enabled: true, ranges: [{ open: '20:00', close: '01:00' }] }]
+    expect(formatHoursLabel({ ...BAR, fechas }, TZ, 'es')).toBe(texto)
+  })
+
+  it('las fechas del SERVIDOR quedan pegadas al horario, y sin ellas no cambia nada', async () => {
+    const responde = (cuerpo: object) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(cuerpo), { status: 200 })))
+    const specialDates = [{ date: '2027-01-15', enabled: false, ranges: [] }]
+    responde({ operatingHours: BAR, specialDates })
+    expect((await getVenueInfo('bar')).operatingHours).toEqual({ ...BAR, fechas: specialDates })
+    responde({ operatingHours: BAR })
+    expect((await getVenueInfo('bar')).operatingHours).toEqual(BAR)
   })
 
   it('le pide al servidor la noche completa, al reservar y al cambiar', async () => {

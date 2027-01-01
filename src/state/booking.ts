@@ -1,4 +1,4 @@
-import { signal, computed, effect } from '@preact/signals'
+import { batch, computed, effect, signal } from '@preact/signals'
 import { fijarGiro } from '../i18n'
 import {
   abrirPagina, alCambiarLaPagina, borrarSesion, entrarAqui, epocaDe as epocaDeLaPagina, fijarPagina, guardarSesion, identidadDe, lecturaDe,
@@ -52,6 +52,11 @@ export const selectedProducts = signal<Product[]>([])
 export const selectedStaffId = signal<string | null>(null)
 export const selectedDate = signal<string | null>(null)   // YYYY-MM-DD
 export const selectedSlot = signal<PublicSlot | null>(null)
+/**
+ * hz:dfe25992:D21: para cuántos es la MESA. Va aquí, con su día y su hora: dos formularios del mismo restaurante en una página son una sola reserva.
+ * No cambia sola aunque cambie la mesa mayor: si no caben, la página le dice a quién llamar y al guardar lo revisa el SERVIDOR. «Más de N» es Infinity.
+ */
+export const personasDeLaMesa = signal(2)
 export const selectedSpotIds = signal<string[]>([])
 /**
  * Task 11: la clienta ya tenía lugar en esta clase y tocó «Reservar otro lugar para alguien» en su detalle. Guarda el
@@ -69,6 +74,8 @@ export function esOtroLugarEnLaClase(): boolean {
  *  different services can be picked independently. Cleared on resetBooking,
  *  on removeSelectedProduct (for that product), and on replaceSelectedProduct. */
 export const selectedModifiers = signal<ModifierSelection[]>([])
+/** La reserva se está mandando. Es de la página, no del formulario: mientras va no se acaba ni se suelta su hora, aunque quiten el que la mandó. */
+export const reservationSubmittingRef = { current: false }
 export const bookingResult = signal<PublicBookingResult | null>(null)
 
 /** Hold token + expiry for the Square-style "Tienes 9:56 min para confirmar" timer.
@@ -334,8 +341,10 @@ export const visibleProducts = computed<Product[]>(() => {
 })
 
 export const hasServiceStep = computed(() => pasaPorServicios(visibleProducts.value))
+/** hz:dfe25992:D21: aquí se reserva una MESA (lo dice la ficha del negocio); no hay servicio ni profesionista que elegir. */
+export const mesaEnLinea = computed(() => (flowType.value === 'appointments' && venueInfo.value?.tableBooking) || undefined)
 export const hasStaffStep = computed(
-  () => flowType.value === 'appointments' && venueInfo.value?.staffSelection?.enabled === true,
+  () => flowType.value === 'appointments' && venueInfo.value?.staffSelection?.enabled === true && !mesaEnLinea.value,
 )
 
 /** Combined duration of all selected products PLUS picked modifier duration deltas,
@@ -510,18 +519,8 @@ export function getStepConfig(hasService: boolean, hasStaff: boolean = false) {
   return { totalSteps: confirmStep, serviceStep, staffStep, dateStep, timeStep, formStep, confirmStep }
 }
 
-/** `conservaCuenta`: el reinicio lo hizo la página sola (llegaron los datos del negocio), no la clienta: no le cierra «Mi cuenta». */
-export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false) {
-  // Recompute visible products with the active flowType so single-product venues
-  // skip the service step in flow-filtered scenarios too.
-  const all = venueData.products
-  const visible = flowType.value === 'unified'
-    ? all
-    : flowType.value === 'classes'
-      ? all.filter(p => p.type === 'CLASS')
-      : all.filter(p => p.type !== 'CLASS')
-  const staffSelectionEnabled = flowType.value === 'appointments' && venueData.staffSelection?.enabled === true
-  const config = getStepConfig(pasaPorServicios(visible), staffSelectionEnabled)
+/** Nada elegido ni reservado. */
+function vaciarReserva() {
   selectedSlot.value = null
   selectedSpotIds.value = []
   otroLugarEnLaClase.value = null
@@ -535,6 +534,32 @@ export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false)
   selectedCreditBalance.value = null
   slotHoldToken.value = null
   slotHoldExpiresAt.value = null
+}
+
+/** El sitio quitó de la página el último formulario: el que ponga después empieza limpio. `step` en 0 = todavía no empieza ninguna reserva. */
+export function olvidarReserva() {
+  batch(() => {
+    vaciarReserva()
+    step.value = 0
+    isLoading.value = false
+    apiError.value = null
+  })
+}
+
+/** `conservaCuenta`: el reinicio lo hizo la página sola (llegaron los datos del negocio), no la clienta: no le cierra «Mi cuenta». */
+export function resetBooking(venueData: PublicVenueInfo, conservaCuenta = false) {
+  // Recompute visible products with the active flowType so single-product venues
+  // skip the service step in flow-filtered scenarios too.
+  const all = venueData.products
+  const visible = flowType.value === 'unified'
+    ? all
+    : flowType.value === 'classes'
+      ? all.filter(p => p.type === 'CLASS')
+      : all.filter(p => p.type !== 'CLASS')
+  const staffSelectionEnabled = flowType.value === 'appointments' && venueData.staffSelection?.enabled === true && !venueData.tableBooking
+  const config = getStepConfig(pasaPorServicios(visible), staffSelectionEnabled)
+  vaciarReserva()
+  personasDeLaMesa.value = Math.min(2, venueData.tableBooking?.maxPartySize || 2)
   // Keep portalData & customerToken — they're session-level, not booking-level
   if (!conservaCuenta) showPortal.value = false
   // Class flow always lands on the date-first listing regardless of how many

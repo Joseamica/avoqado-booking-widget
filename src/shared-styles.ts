@@ -292,6 +292,8 @@ export const SHARED_CSS = `
 
 /** Create a Shadow DOM with shared styles and a render container. */
 export function createShadowContainer(host: HTMLElement): { shadow: ShadowRoot; container: HTMLDivElement } {
+  // Moverlo de lugar lo desconecta y lo vuelve a conectar: la sombra ya existe.
+  if (host.shadowRoot) return { shadow: host.shadowRoot, container: host.shadowRoot.lastElementChild as HTMLDivElement }
   const shadow = host.attachShadow({ mode: 'open' })
   const styleEl = document.createElement('style')
   styleEl.textContent = SHARED_CSS

@@ -73,8 +73,11 @@ class AvoqadoBookingWidget extends HTMLElement {
     for (const w of widgetsDeReservas) if (w._cedido) w._render()
   }
 
-  attributeChangedCallback() {
-    if (this._container) this._render()
+  attributeChangedCallback(atributo: string) {
+    if (!this._container) return
+    // Cambió el negocio que manda: primero ceden los demás, para que la reserva del anterior no siga abierta debajo de la nueva.
+    if (atributo === 'venue') for (const w of widgetsDeReservas) if (w !== this) w._render()
+    this._render()
   }
 
   open() { this.dispatchEvent(new CustomEvent('_avq_open', { bubbles: false })) }

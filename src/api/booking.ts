@@ -93,8 +93,10 @@ export function walletPassUrl(slug: string, customerId: string): string {
   return `${BASE}/venues/${encodeURIComponent(slug)}/wallet/apple/${encodeURIComponent(customerId)}`
 }
 
-export function getVenueInfo(slug: string): Promise<PublicVenueInfo> {
-  return request(`${BASE}/venues/${slug}/info`, { signal: conTope() })
+export async function getVenueInfo(slug: string): Promise<PublicVenueInfo> {
+  const info: PublicVenueInfo = await request(`${BASE}/venues/${slug}/info`, { signal: conTope() })
+  if (!info.specialDates?.length) return info
+  return { ...info, operatingHours: { ...info.operatingHours, fechas: info.specialDates } }
 }
 
 export function getAvailability(slug: string, params: {
@@ -228,7 +230,7 @@ export function getPackPurchase(slug: string, sessionId: string): Promise<Compra
   return request(`${BASE}/venues/${encodeURIComponent(slug)}/pack-purchase/${encodeURIComponent(sessionId)}`)
 }
 
-export function getReservation(slug: string, cancelSecret: string, signal?: AbortSignal): Promise<PublicReservationDetail> {
+export function getReservation(slug: string, cancelSecret: string, signal: AbortSignal = conTope()): Promise<PublicReservationDetail> {
   return request(`${BASE}/venues/${slug}/reservations/${cancelSecret}`, { signal })
 }
 

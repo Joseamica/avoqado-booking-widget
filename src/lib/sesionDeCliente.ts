@@ -77,6 +77,9 @@ export const guardadoVisible = (cliente: string | undefined, conSesion: boolean,
 export const identidadDe = (s: Pick<SesionDeCliente, 'token' | 'customer' | 'contactos'>): string =>
   `${s.customer.id}|v${versionDelToken(s.token) ?? ''}|${JSON.stringify(s.contactos)}`
 const enMemoria = new Map<string, SesionDeCliente>()
+/** Lo último que guardó o borró ESTA página en cada negocio (`identidadDe`; «» si salió). Si lo guardado es otra cosa, lo escribió otra pestaña. */
+const deEstaPagina = new Map<string, string>()
+export const loEscribioEstaPagina = (slug: string, identidad: string): boolean => deEstaPagina.get(slug) === identidad
 
 export const esDeAvoqado = (host: string = location.hostname): boolean => host === 'avoqado.io' || host.endsWith('.avoqado.io')
 
@@ -213,6 +216,7 @@ function quitarTokensDeHoy(slug: string): void {
  */
 export function guardarSesion(slug: string, s: SesionDeCliente): 'guardada' | 'memoria' | 'fallo' {
   const texto = JSON.stringify(s)
+  deEstaPagina.set(slug, identidadDe(s))
   let guardada = false
   try {
     if (esDeAvoqado()) {
@@ -235,13 +239,17 @@ export function guardarSesion(slug: string, s: SesionDeCliente): 'guardada' | 'm
     /* sin almacenamiento */
   }
   quitarTokensDeHoy(slug)
-  if (hayAlmacenamiento()) return 'fallo'
+  if (hayAlmacenamiento()) {
+    deEstaPagina.set(slug, '') // no quedó ninguna
+    return 'fallo'
+  }
   enMemoria.set(slug, s)
   return 'memoria'
 }
 
 /** «Salir»: la sesión única y los dos tokens de hoy de ese negocio. */
 export function borrarSesion(slug: string): void {
+  deEstaPagina.set(slug, '')
   enMemoria.delete(slug)
   try {
     if (esDeAvoqado()) {
@@ -411,6 +419,7 @@ export function soltarLaPagina(slug: string, s: Superficie, tokenQueFallo: strin
 /** Sólo para pruebas: un documento nuevo (cada prueba es una carga de página). */
 export function documentoNuevoParaPruebas(): void {
   paginas.clear()
+  deEstaPagina.clear()
   epocas.clear()
   cerroEnMemoria.clear()
 }

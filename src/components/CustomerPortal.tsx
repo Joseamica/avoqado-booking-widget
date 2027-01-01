@@ -25,13 +25,17 @@ import { listaDeNombres } from '../lib/palabras'
 import { EtiquetaDestacada, LineaDePrecio, atributosDePaquete, esDestacado } from './ui/PaqueteExtras'
 import { hayIlimitado, saldoRestante, textoDeVigencia, textoSinEstrenar, tiposDeLaCompra, venceEl } from '../lib/credits'
 import { PedirParaLaSalida } from './PedirParaLaSalida'
+import { dePersonas } from './PersonasDeLaMesa'
 import { olvidarCompra, paquetePagadoAqui, paquetePagadoEnLaGeneral, sinMarcaDePago } from '../lib/depositReturn'
+import { serviciosDeLaReserva } from '../lib/serviciosDeLaReserva'
 
 interface CustomerPortalProps {
   venueSlug: string
   timezone: string
   /** Venue phone — used in the empty state of "Buy credits" so customers can reach out, and to ask for a refund (hz:be9ff982:D1). */
   venuePhone?: string | null
+  /** Recibe reservas de mesa en línea: la suya dice para cuántos y a qué hora llega (hz:dfe25992:D21). */
+  mesas?: boolean
   t: TFunction
   onBack: () => void
   onManageBooking: (cancelSecret: string) => void
@@ -134,7 +138,7 @@ function useTokenDe(slug: string, sup: Superficie): string | null {
 }
 
 export function CustomerPortal({
-  venueSlug, timezone, venuePhone, t, onBack, onManageBooking, superficie = 'reservas', onVerPedido, pedidoDeHoy, alEntrar, alSalir, negocio,
+  venueSlug, timezone, venuePhone, mesas, t, onBack, onManageBooking, superficie = 'reservas', onVerPedido, pedidoDeHoy, alEntrar, alSalir, negocio,
   alCambiarAtras, enVentana = false,
 }: CustomerPortalProps) {
   const sup = superficie
@@ -1511,6 +1515,7 @@ export function CustomerPortal({
               const start = new Date(res.startsAt)
               const end = new Date(res.endsAt)
               const sc = statusConfig[res.status] ?? statusConfig.CONFIRMED
+              const servicios = serviciosDeLaReserva(res).join(', ')
               return (
                 <div key={res.confirmationCode} style={{ borderRadius: '12px', padding: '14px', border: '1px solid var(--avq-border, #e8eaed)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
@@ -1519,15 +1524,16 @@ export function CustomerPortal({
                     </span>
                     <span style={{ fontSize: '11px', color: 'var(--avq-muted-fg, #6b7280)', fontWeight: '500' }}>{res.confirmationCode}</span>
                   </div>
-                  {res.product && (
-                    <p style={{ fontSize: '14px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 4px' }}>{res.product.name}</p>
+                  {(servicios || mesas) && (
+                    <p style={{ fontSize: '14px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 4px' }}>
+                      {servicios || dePersonas(t, 'mesaPara', res.partySize)}
+                    </p>
                   )}
                   <p style={{ fontSize: '13px', color: 'var(--avq-muted-fg, #6b7280)', margin: '0 0 10px' }}>
                     {start.toLocaleDateString(intl, { weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone })}
                     {' '}
                     {start.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}
-                    {' - '}
-                    {end.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}
+                    {!mesas && ` - ${end.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZone: timezone })}`}
                   </p>
                   <button
                     type="button"
@@ -1571,7 +1577,7 @@ export function CustomerPortal({
               return (
                 <div key={res.confirmationCode} style={{ borderRadius: '10px', padding: '10px 14px', border: '1px solid var(--avq-border, #e8eaed)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', opacity: 0.8 }}>
                   <div>
-                    <p style={{ fontSize: '13px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 2px' }}>{res.product?.name ?? res.guestName}</p>
+                    <p style={{ fontSize: '13px', fontWeight: '500', color: 'var(--avq-fg, #111827)', margin: '0 0 2px' }}>{serviciosDeLaReserva(res).join(', ') || res.guestName}</p>
                     <p style={{ fontSize: '12px', color: 'var(--avq-muted-fg, #6b7280)', margin: 0 }}>{start.toLocaleDateString(intl, { month: 'short', day: 'numeric', timeZone: timezone })}</p>
                   </div>
                   <span style={{ fontSize: '11px', fontWeight: '600', background: sc.bg, color: sc.text, padding: '2px 8px', borderRadius: '6px' }}>{t(`status.${res.status}`)}</span>

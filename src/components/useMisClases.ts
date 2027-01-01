@@ -44,6 +44,12 @@ export function cuentaDelEstudio(slug: string): CuentaDelEstudio | null {
   return { slug, token: p.token, identidad: p.identidad, cliente }
 }
 
+/** De quién es ahora este aparato: la cuenta guardada, aunque haya entrado en otra pestaña y esta página no la tome; «» si no hay ninguna. */
+export function quienEsta(slug: string): string {
+  const guardada = leerSesion(slug)
+  return guardada ? identidadDe(guardada) : cuentaDelEstudio(slug)?.identidad ?? ''
+}
+
 /** r2 B5: confirmada o ya llegó ⇒ «Reservada»; `PENDING` con el depósito pendiente ⇒ «Falta pagar»; otro `PENDING` ⇒ «Por aprobar». */
 export function estadoDeMiReserva(r: Pick<MiReservaDeClase, 'status' | 'depositStatus'>): EstadoDeMiReserva {
   if (r.status !== 'PENDING') return 'reservada'

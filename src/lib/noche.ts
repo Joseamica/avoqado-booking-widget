@@ -2,8 +2,9 @@
  * hz:dfe25992:D33: un negocio que cierra después de la medianoche. El turno es del día en que ABRE: la 1:00 a. m. del sábado es de la
  * noche del viernes. Las citas se eligen por esa noche (el servidor la da completa con `serviceDay`); las clases, por su fecha verdadera.
  */
+import { format } from 'date-fns'
 import type { TFunction } from '../i18n'
-import type { OperatingHours } from '../types'
+import type { DayHours, OperatingHours } from '../types'
 import { ymdEn } from './fechas'
 
 const DIAS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
@@ -19,9 +20,37 @@ export const enElNegocio = (cuando: string | Date, timeZone: string) => ({
   minuto: minutos(horaDelNegocio(cuando, timeZone)),
 })
 
-/** Hasta qué minuto del día siguiente llega el turno que abre ese día de la semana; 0 si no pasa de la medianoche. */
-function madrugadaDe(hours: OperatingHours, diaDeLaSemana: number): number {
-  const dia = hours[DIAS[diaDeLaSemana]]
+/** El mismo día en el calendario, `n` días después («2027-01-16», -1 → «2027-01-15»). */
+export function otroDia(ymd: string, n: number): string {
+  const d = new Date(`${ymd}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+export const diaDeLaSemana = (ymd: string) => DIAS[new Date(`${ymd}T12:00:00Z`).getUTCDay()]
+
+/** El horario de esa fecha: el suyo si el dueño se lo puso (hz:nube0000:na2e9b25); si no, el de su día de la semana. */
+export const horarioDelDia = (hours: OperatingHours, ymd: string): DayHours | undefined =>
+  hours.fechas?.find(f => f.date === ymd) ?? hours[diaDeLaSemana(ymd)]
+
+/** ¿El dueño no ha cambiado su horario entre las dos lecturas? Un día con su propio horario que ya pasó y dejó de venir no es un cambio. */
+export function mismoHorario(antes: OperatingHours | undefined, ahora: OperatingHours | undefined): boolean {
+  const ayer = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+  const loQueViene = (h?: OperatingHours) => JSON.stringify({ ...h, fechas: h?.fechas?.filter(f => f.date >= ayer) ?? [] })
+  return loQueViene(antes) === loQueViene(ahora)
+}
+
+/** La semana con ayer, hoy y mañana como de verdad abren, para las cuentas de «Abierto · Cierra a las…». */
+export const semanaDeHoy = (hours: OperatingHours, hoy: string): OperatingHours =>
+  Object.fromEntries([-1, 0, 1].map(n => otroDia(hoy, n)).map(ymd => [diaDeLaSemana(ymd), horarioDelDia(hours, ymd)]))
+
+/** Quien nunca puso su horario de la semana recibe todos los días (`operatingHoursSetByVenue`), menos los que cerró por fecha. */
+export const soloSusFechas = (hours: OperatingHours | undefined): OperatingHours | undefined =>
+  hours?.fechas && { ...Object.fromEntries(DIAS.map(d => [d, { enabled: true, ranges: [] }])), fechas: hours.fechas }
+
+/** Hasta qué minuto del día siguiente llega el turno que abre en esa fecha; 0 si no pasa de la medianoche. */
+function madrugadaDe(hours: OperatingHours, ymd: string): number {
+  const dia = horarioDelDia(hours, ymd)
   return Math.max(0, ...(dia?.enabled ? dia.ranges ?? [] : []).filter(r => r.close < r.open).map(r => minutos(r.close)))
 }
 
@@ -50,20 +79,19 @@ export function diaCerrado(
   ahora: ReturnType<typeof enElNegocio>,
   porFechaVerdadera = false,
 ): boolean {
-  if (!hours || hours[DIAS[dia.getDay()]]?.enabled) return false
-  const esHoy = dia.toDateString() === new Date(`${ahora.dia}T00:00:00`).toDateString()
-  const desde = esHoy ? ahora.minuto : porFechaVerdadera ? 0 : Infinity
-  return madrugadaDe(hours, (dia.getDay() + 6) % 7) <= desde
+  const ymd = format(dia, 'yyyy-MM-dd')
+  if (!hours || horarioDelDia(hours, ymd)?.enabled) return false
+  const desde = ymd === ahora.dia ? ahora.minuto : porFechaVerdadera ? 0 : Infinity
+  return madrugadaDe(hours, otroDia(ymd, -1)) <= desde
 }
 
 /** «Sábado, 16 de enero · 01:00» → «… · noche del viernes» cuando esa hora es del turno que abrió el día anterior. */
 export function conLaNoche(texto: string, iso: string, hours: OperatingHours | undefined, timeZone: string, t: TFunction): string {
   if (!hours) return texto
   try {
-    const ayer = new Date(`${ymdEn(Date.parse(iso), timeZone)}T12:00:00Z`)
-    ayer.setUTCDate(ayer.getUTCDate() - 1)
-    if (madrugadaDe(hours, ayer.getUTCDay()) <= minutos(horaDelNegocio(iso, timeZone))) return texto
-    const dia = new Intl.DateTimeFormat(t('cuenta.intl'), { weekday: 'long', timeZone: 'UTC' }).format(ayer)
+    const ayer = otroDia(ymdEn(Date.parse(iso), timeZone), -1)
+    if (madrugadaDe(hours, ayer) <= minutos(horaDelNegocio(iso, timeZone))) return texto
+    const dia = new Intl.DateTimeFormat(t('cuenta.intl'), { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${ayer}T12:00:00Z`))
     return `${texto} · ${t('time.nightOf', { dia })}`
   } catch {
     return texto // fecha o zona inválida: es un adorno

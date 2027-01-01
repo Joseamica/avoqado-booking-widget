@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cancelHold, createReservation, getAvailability, getClassSessionsRange, getRescheduleAvailability, getVenueInfo } from './booking'
+import { cancelHold, createReservation, getAvailability, getClassSessionsRange, getRescheduleAvailability, getReservation, getVenueInfo } from './booking'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -11,6 +11,8 @@ it.each([
   ['soltar una hora apartada', () => cancelHold('m', 'c1')], // hz:341cde6e:D1; soltarla dos veces es lo mismo
   // hz:ebce2124:D2: sin sesión no tenía tope y «Reservando...» giraba para siempre. Repetirla lleva el mismo número: es la misma cita.
   ['reservar sin sesión', () => createReservation('m', {} as any)],
+  // r9 #1 (hz:dfe25992:D21): al revisar si su clase quedó, «Revisando si tu reserva quedó…» giraba para siempre.
+  ['cómo quedó su reserva', () => getReservation('m', 'sec')],
   ['horario de clases', () => getClassSessionsRange('m', { dateFrom: '2026-10-08' })],
 ])('%s: sin respuesta en 20 s se corta', async (_, pide) => {
   vi.useFakeTimers()

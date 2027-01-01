@@ -40,6 +40,7 @@ const reintenta = async () => { fireEvent.click(screen.getByRole('button', { nam
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-06T18:00:00Z')); vi.resetAllMocks()
   sessionStorage.clear(); localStorage.clear(); window.history.replaceState({}, '', '/studio-a/appointments')
+  state.reservationSubmittingRef.current = false // la prueba anterior pudo dejar una en camino
   state.resetBooking(venue); state.venueInfo.value = null; state.step.value = 0; state.toastMessage.value = null; state.flowType.value = 'unified'
   vi.mocked(api.getVenueInfo).mockResolvedValue(venue); vi.mocked(api.getCreditPacks).mockResolvedValue([])
   vi.mocked(api.nuevoNumeroDeApartado).mockReturnValue('c' + '0'.repeat(24))
@@ -532,13 +533,13 @@ describe('reservar una cita de cero', () => {
       expect(reservas).toHaveLength(0); expect(state.selectedSlot.value).toBe(suya)
       await reserva(); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush(); expect(reservas).toHaveLength(1) // la manda ella
     })
-    it('su reserva espera a soltar el de antes y cierra la página: ya no se manda', async () => {
+    it('su reserva espera a soltar el de antes y el sitio quita el formulario: ella ya tocó «Reserva cita», se manda igual (hz:dfe25992:D21)', async () => {
       let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
       const apartados = await enElFormulario(), sueltas = pendientes<void>(vi.mocked(api.cancelHold)), reservas = pendientes<any>(vi.mocked(api.createReservation))
       await atras(); await elige10(); await luego(() => apartados[1].no(sinRed()))
       for (let i = 0; i < 3; i++) await luego(() => { apartados[0].no(sinRed()); sueltas.forEach(x => x.no(sinRed())) })
       await reserva(); expect(reservas).toHaveLength(0); cleanup()
-      await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush(); expect(reservas).toHaveLength(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush(); expect(reservas).toHaveLength(1)
     })
     it('no supo si su reserva quedó y vuelve a la pestaña con el catálogo cambiado: tampoco le suelta su hora', async () => {
       const { primera } = await sinSaberSiQuedo()
@@ -792,21 +793,23 @@ describe('reservar una cita de cero', () => {
       expect(pagina()).toMatch(NO_HAY)
       expect(screen.queryByRole('alert')).toBeNull()
     })
-    it.each(['cambió', 'se cerró y abrió otra'] as const)('mandó su reserva en un negocio y, mientras esperaba el apartado, la página %s: al segundo no le llega nada del primero', async como => {
+    it.each(['cambió', 'se cerró y abrió otra'] as const)('mandó su reserva en un negocio y, mientras esperaba el apartado, la página %s: se manda, y el segundo empieza limpio cuando termina', async como => {
       vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(base); vi.mocked(api.getAvailability).mockResolvedValue(lista(LAS_10))
       pendientes(vi.mocked(api.createHold))
       const p: WidgetProps = { venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'appointments', hostElement: document.createElement('div') }
       const b = { ...base, slug: 'studio-b', products: [servicio('unas', 'Uñas', 45)] }
-      const { rerender, unmount } = render(<BookingFlow props={p} />); await flush(); await dia(8); await elige10()
+      const { rerender, unmount } = render(<BookingFlow key="studio-a" props={p} />); await flush(); await dia(8); await elige10()
       fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } }); fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
       fireEvent.click(screen.getByRole('button', { name: 'Reserva cita' })); await flush()
       vi.mocked(api.getVenueInfo).mockReset().mockImplementation(async slug => (slug === 'studio-b' ? b : con(30)))
-      if (como === 'cambió') rerender(<BookingFlow props={{ ...p, venue: 'studio-b' }} />)
-      else { unmount(); render(<BookingFlow props={{ ...p, venue: 'studio-b' }} />) }
-      await flush(); await dia(8); await elige10()
+      if (como === 'cambió') rerender(<BookingFlow key="studio-b" props={{ ...p, venue: 'studio-b' }} />)
+      else { unmount(); render(<BookingFlow key="studio-b" props={{ ...p, venue: 'studio-b' }} />) }
+      guarda(); await flush(); expect(screen.queryByRole('button', { name: '8 de octubre de 2026' })).toBeNull()
       await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }); await flush()
-      expect(api.createReservation).not.toHaveBeenCalled()
+      expect(vi.mocked(api.createReservation).mock.calls.map(c => c[0])).toEqual(['studio-a'])
+      await dia(8); await elige10()
       expect(vi.mocked(api.getVenueInfo).mock.calls.map(c => c[0])).toEqual(['studio-b'])
+      expect(state.bookingResult.value).toBeNull()
       expect(state.selectedProduct.value?.id).toBe('unas')
       expect(state.selectedSlot.value).toBeTruthy()
     })
@@ -819,12 +822,12 @@ describe('reservar una cita de cero', () => {
       const apartados = pendientes<any>(vi.mocked(api.createHold)), sueltos = pendientes<void>(vi.mocked(api.cancelHold))
       const p: WidgetProps = { venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'appointments', hostElement: document.createElement('div') }
       const b = { ...base, slug: 'studio-b', products: [servicio('unas', 'Uñas', 45)] }
-      const { rerender } = render(<BookingFlow props={p} />); await flush(); await elegir('corte'); await alCalendario(); await dia(8); await elige10()
+      const { rerender } = render(<BookingFlow key="studio-a" props={p} />); await flush(); await elegir('corte'); await alCalendario(); await dia(8); await elige10()
       if (aparta) await luego(() => apartados[0].ok({ holdId: 'c' + '7'.repeat(24), expiresAt: '2026-10-06T19:10:00Z' }))
       await antes(); vi.mocked(api.getAvailability).mockClear()
       const catalogo = pendientes<any>(vi.mocked(api.getVenueInfo))
-      rerender(<BookingFlow props={{ ...p, venue: 'studio-b' }} />); await flush()
-      const vuelveA = async () => { rerender(<BookingFlow props={p} />); await luego(() => catalogo[1].ok(carta(60))) }
+      rerender(<BookingFlow key="studio-b" props={{ ...p, venue: 'studio-b' }} />); await flush()
+      const vuelveA = async () => { rerender(<BookingFlow key="studio-a" props={p} />); await luego(() => catalogo[1].ok(carta(60))) }
       return { sueltos, apartados, vuelveA, abreB: () => luego(() => catalogo[0].ok(b)), enB: async () => {
         if (!state.selectedDate.value) await dia(8)
         if (!state.selectedSlot.value) await elige10()
@@ -848,20 +851,26 @@ describe('reservar una cita de cero', () => {
       const { sueltos, abreB, enB } = await pasaAB(atras, false); await abreB(); await dia(8)
       await luego(() => sueltos.forEach(s => s.ok())); await enB()
     })
-    it('su reserva en A sigue en camino y pasa a B, o regresa a A: no sale otra hasta que conteste', async () => {
+    it('su reserva en A sigue en camino y pasa a B: B empieza, y puede mandar la suya, cuando A termina', async () => {
       const reservas = pendientes<any>(vi.mocked(api.createReservation))
       const intenta = async () => {
         fireEvent.input(screen.getByLabelText(/Nombre/), { target: { value: 'Ana' } }); fireEvent.input(screen.getByLabelText(/Teléfono/), { target: { value: '5512345678' } })
         fireEvent.click(screen.getByRole('button', { name: /^(Reserva cita|Reservando)/ })); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush()
       }
-      const { abreB, vuelveA } = await pasaAB(reserva); await abreB(); await dia(8); await elige10()
-      await intenta(); expect(reservas).toHaveLength(1)
-      await vuelveA(); await elegir('corte'); await alCalendario(); await dia(8); await elige10()
-      await intenta(); expect(reservas).toHaveLength(1)
-      await luego(() => reservas[0].no(sinRed())); await intenta(); expect(reservas).toHaveLength(2)
+      const { abreB } = await pasaAB(reserva); await abreB()
+      expect(screen.queryByRole('button', { name: '8 de octubre de 2026' })).toBeNull() // B espera a que A termine
+      await luego(() => reservas[0].no(sinRed())); await dia(8); await elige10()
+      await intenta(); expect(reservas).toHaveLength(2); expect(vi.mocked(api.createReservation).mock.calls[1][0]).toBe('studio-b')
     })
-    it('su reserva en A sigue en camino, pasa a B y B le cambia la duración: se trae el catálogo de B, no se queda con el de antes', async () => {
-      pendientes<any>(vi.mocked(api.createReservation)); const { apartados, abreB } = await pasaAB(reserva); await abreB(); await dia(8); await elige10()
+    it('su reserva en A sigue en camino, pasa a B y regresa a A antes de que conteste: no sale otra, y ve cómo quedó', async () => {
+      const reservas = pendientes<any>(vi.mocked(api.createReservation)), { vuelveA } = await pasaAB(reserva); await vuelveA()
+      await reserva().catch(() => {}); expect(reservas).toHaveLength(1)
+      await luego(() => reservas[0].ok({ confirmationCode: 'QA1', cancelSecret: 's', startsAt: LAS_10.startsAt, endsAt: LAS_10.endsAt, status: 'CONFIRMED' }))
+      expect(pagina()).toMatch(/Gracias por tu reserva/)
+    })
+    it('mandó en A, pasa a B y B le cambia la duración: se trae el catálogo de B, no se queda con el de antes', async () => {
+      const reservas = pendientes<any>(vi.mocked(api.createReservation)), { apartados, abreB } = await pasaAB(reserva); await abreB()
+      await luego(() => reservas[0].no(sinRed())); await dia(8); await elige10()
       const catalogos = pendientes<any>(vi.mocked(api.getVenueInfo)); await luego(() => apartados[apartados.length - 1].no(cambio(30)))
       expect(vi.mocked(api.getVenueInfo).mock.calls.map(c => c[0])).toEqual(['studio-b'])
       await luego(() => catalogos[0].ok({ ...base, slug: 'studio-b', products: [servicio('unas', 'Uñas', 30)] }))
@@ -873,10 +882,10 @@ describe('reservar una cita de cero', () => {
       await abreB(); await dia(8); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush(); expect(pagina()).toMatch(NO_HAY)
       await luego(() => sueltos[0].no(sinRed())); expect(pagina()).toMatch(NO_HAY)
     })
-    it('su reserva en A esperaba a soltar otro apartado y ya pasó a B, que sigue cargando: no se manda', async () => {
+    it('su reserva en A esperaba a soltar otro apartado y ya pasó a B, que sigue cargando: se manda una vez, a A', async () => {
       const { sueltos } = await pasaAB(async () => { await atras(); await reservaPorSoltar() }, false)
       await luego(() => sueltos.forEach(s => s.ok())); await act(async () => { await vi.advanceTimersByTimeAsync(7_000) }); await flush()
-      expect(api.createReservation).not.toHaveBeenCalled()
+      expect(vi.mocked(api.createReservation).mock.calls.map(c => c[0])).toEqual(['studio-a'])
     })
     it('la reserva de A falla mientras carga B: sigue cargando, sin botones de A que tocar', async () => {
       const reservas = pendientes<any>(vi.mocked(api.createReservation))
@@ -890,30 +899,30 @@ describe('reservar una cita de cero', () => {
       await abreB(); if (como === 'mal') await luego(() => apartados.forEach(a => a.no(contesto(409, 'x'))))
       expect(screen.getByRole('button', { name: '8 de octubre de 2026' })).toBeTruthy(); await enB()
     })
-    it('la reserva de A contesta que esa hora ya no está cuando va en B: la hora de B se queda', async () => {
+    it('la reserva de A contesta que esa hora ya no está cuando la página ya es la de B: B no se entera', async () => {
       const reservas = pendientes<any>(vi.mocked(api.createReservation))
-      const { abreB, enB } = await pasaAB(reserva); await abreB(); await dia(8); await elige10(); const suya = state.selectedSlot.value
+      const { abreB, enB } = await pasaAB(reserva); await abreB()
       await luego(() => reservas[0].no(contesto(409, 'x'))); vi.mocked(api.createReservation).mockClear()
-      expect(state.selectedSlot.value).toBe(suya); await enB()
+      expect(state.toastMessage.value).toBeNull(); await enB()
     })
     it('no se pudo soltar en A y abre B: el «Intentar de Nuevo» de A no sale en B', async () => {
       const { abreB, enB } = await pasaAB(async () => { vi.mocked(api.cancelHold).mockReset().mockRejectedValue(sinRed()); await atras() })
       await abreB()
       expect(screen.queryByRole('button', { name: 'Intentar de Nuevo' })).toBeNull(); await enB()
     })
-    it('mandó su reserva en A, esperaba a que se soltara el apartado anterior y abre B: no le llega nada de A', async () => {
+    it('mandó su reserva en A, esperaba a que se soltara el apartado anterior y abre B: se manda, y a B no le llega nada de A', async () => {
       vi.mocked(api.getVenueInfo).mockReset().mockResolvedValue(carta(60)); vi.mocked(api.getAvailability).mockResolvedValue(lista(LAS_10, { ...LAS_10, startsAt: '2026-10-08T18:00:00Z', endsAt: '2026-10-08T19:00:00Z' }))
       let n = 0; vi.mocked(api.nuevoNumeroDeApartado).mockImplementation(() => 'c' + String(++n).padStart(24, '0'))
       const apartados = pendientes<any>(vi.mocked(api.createHold)); vi.mocked(api.cancelHold).mockReset().mockRejectedValue(sinRed())
       const p: WidgetProps = { venue: 'studio-a', locale: 'es', theme: 'light', mode: 'inline', flowType: 'appointments', hostElement: document.createElement('div') }
-      const { rerender } = render(<BookingFlow props={p} />); await flush(); await elegir('corte'); await alCalendario(); await dia(8); await elige10(); await atras()
+      const { rerender } = render(<BookingFlow key="studio-a" props={p} />); await flush(); await elegir('corte'); await alCalendario(); await dia(8); await elige10(); await atras()
       fireEvent.click(screen.getByRole('button', { name: /12:00/ })); await flush(); await luego(() => apartados[0].no(sinRed())); await luego(() => apartados[1].no(sinRed()))
       pendientes(vi.mocked(api.cancelHold)) // ahora soltarlo se cuelga: la reserva espera ahí
-      vi.mocked(api.createReservation).mockReset().mockImplementation(() => new Promise(() => {})); await reserva(); expect(api.cancelHold).toHaveBeenCalledTimes(1)
+      guarda(); await reserva(); expect(api.cancelHold).toHaveBeenCalledTimes(1)
       vi.mocked(api.getVenueInfo).mockReset().mockImplementation(async slug => (slug === 'studio-b' ? { ...base, slug: 'studio-b', products: [servicio('unas', 'Uñas', 45)] } : con(30)))
-      rerender(<BookingFlow props={{ ...p, venue: 'studio-b' }} />); await flush(); await dia(8); await elige10()
-      await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }); await flush()
-      expect(api.createReservation).not.toHaveBeenCalled()
+      rerender(<BookingFlow key="studio-b" props={{ ...p, venue: 'studio-b' }} />); await flush()
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000) }); await flush(); await dia(8); await elige10()
+      expect(vi.mocked(api.createReservation).mock.calls.map(c => c[0])).toEqual(['studio-a'])
       expect(vi.mocked(api.getVenueInfo).mock.calls.map(c => c[0])).toEqual(['studio-b'])
       expect(state.selectedProduct.value?.id).toBe('unas'); expect(state.selectedSlot.value).toBeTruthy()
     })
